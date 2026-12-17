@@ -789,11 +789,12 @@ void Engine::publishFeed() noexcept
         const double lead = midi_.clock().synthetic() || a.nsPerFrame <= 0.0
                                 ? 0.0
                                 : static_cast<double>(a.leadNs) / a.nsPerFrame;
-        const double ppf = transport_.bpm() / (60.0 * config_.sampleRate);
+        const double ppf = transport_.transport().ppqPerFrame();
         feedAcc_.heardPpq = transport_.playing() ? std::max(0.0, feedAcc_.ppq - lead * ppf) : feedAcc_.ppq;
     }
     feedAcc_.bpm = static_cast<float>(transport_.bpm());
     feedAcc_.playing = transport_.playing();
+     feedAcc_.transportSeq = transport_.transport().transportSeq();
     feedAcc_.scene = b_->timing.scene;
     feedAcc_.pattern = b_->timing.pattern;
     feedAcc_.pendingScene = switcher_.state().pendingScene;

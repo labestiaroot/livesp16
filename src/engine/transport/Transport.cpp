@@ -98,7 +98,7 @@ void Transport::stopAtZero() noexcept
     state_ = State::Stopped;
 }
 
-void Transport::command(const TransportCmd& c) noexcept
+void Transport::command(const TransportCmd& c, bool bumpSeq) noexcept
 {
     const double v = c.value == c.value ? c.value : 0.0; // NaN = 0
     switch (c.kind)
@@ -118,8 +118,8 @@ void Transport::command(const TransportCmd& c) noexcept
             if (state_ == State::Stopped || state_ == State::Paused)
                 state_ = State::Playing; // the anchor holds the paused / located position
             break;
-        case TransportCmd::Pause: command({TransportCmd::Stop, 0.0}); break;
-        case TransportCmd::HardStop: command({TransportCmd::Stop, 2.0}); break;
+        case TransportCmd::Pause: command({TransportCmd::Stop, 0.0}, false); break;
+        case TransportCmd::HardStop: command({TransportCmd::Stop, 2.0}, false); break;
         case TransportCmd::Stop:
         {
             const int kind = v < 0.5 ? 0 : (v < 1.5 ? 1 : 2);
@@ -150,6 +150,22 @@ void Transport::command(const TransportCmd& c) noexcept
             locate(v > 0.0 ? v : 0.0);
             locatedPending_ = true;
             break;
+    }
+    if (bumpSeq)
+    {
+        switch (c.kind)
+        {
+            case TransportCmd::Play:
+            case TransportCmd::Stop:
+            case TransportCmd::Pause:
+            case TransportCmd::HardStop:
+            case TransportCmd::Continue:
+            case TransportCmd::Locate:
+                ++transportSeq_;
+                break;
+            default:
+                break;
+        }
     }
 }
 

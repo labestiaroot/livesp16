@@ -1,4 +1,5 @@
 #include "app/SurfaceHost.h"
+#include "app/UiSync.h"
 
 #include "app/EngineHost.h"
 #include "app/SettingsValues.h"
@@ -333,7 +334,7 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
         router_.setDirectPads(direct);
     if (feed != nullptr)
     {
-        perf_.observe(feed->playing, feed->scene, feed->pattern, feed->blocks);
+        perf_.observe(feed->playing, feed->scene, feed->pattern, feed->blocks, feed->transportSeq);
         perf_.observeQueued(feed->pendingScene, feed->pendingPattern);
     }
     if (engine_ != nullptr)
@@ -377,7 +378,8 @@ void SurfaceHost::paintLamps(double nowMs, const engine::UiFeed* feed)
         // The step being heard of the current pattern (from its pass start, less the output latency): the step a
         // pad hit is recorded on.
         const long long length = std::max(1, perf_.patternLength(perf_.currentScene(), perf_.currentPattern()));
-        const auto step = static_cast<long long>(std::floor((feed->heardPpq - feed->patternStartPpq) * 4.0));
+        const double stepPos = app::heardPatternStep(feed->heardPpq, feed->patternStartPpq, feed->ppq);
+        const auto step = static_cast<long long>(std::floor(stepPos));
         lf.playing = true;
         lf.playStep = static_cast<int>((step % length + length) % length);
         lf.beatPhase = feed->heardPpq - std::floor(feed->heardPpq);

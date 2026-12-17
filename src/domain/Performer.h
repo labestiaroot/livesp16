@@ -120,7 +120,7 @@ public:
     void erase(int track, bool held) noexcept;
 
     // Once per UI frame with the engine's feed (blocks = 0: no engine block yet, nothing is adopted).
-    void observe(bool playing, int scene, int pattern, std::uint64_t blocks) noexcept;
+    void observe(bool playing, int scene, int pattern, std::uint64_t blocks, std::uint64_t transportSeq = 0) noexcept;
     // The switch the engine has queued (feed.pendingScene / pendingPattern, -1 none), after observe(): adopted once
     // settled, so a switch queued elsewhere (SCENE MANAGER, MIDI, the arranger) flashes the lamps too.
     void observeQueued(int scene, int pattern) noexcept;
@@ -209,6 +209,8 @@ private:
     bool recArmed_ = false;
     int preCount_ = 0, nudge_ = 0;
     std::uint64_t feedBlocks_ = 0, postedAt_ = 0, postedScopeSeq_ = 0;
+     std::uint64_t feedTransportSeq_ = 0, postedTransportSeq_ = 0;
+     bool transportCmdPending_ = false, sceneCmdPending_ = false;
     int feedScene_ = -1, feedPattern_ = -1;
     int pendingScene_ = -1, pendingPattern_ = -1;
     std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> pendingScoped_ {};

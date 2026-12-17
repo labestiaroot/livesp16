@@ -343,6 +343,8 @@ void Performer::setShift(bool held) noexcept
 void Performer::transportCmd(int kind, double value) noexcept
 {
     postedAt_ = feedBlocks_;
+    postedTransportSeq_ = feedTransportSeq_;
+    transportCmdPending_ = true;
     if (bridge_ != nullptr)
         bridge_->transport(static_cast<TransportCmd::Kind>(kind), value);
 }
@@ -377,7 +379,12 @@ void Performer::stop()
 {
     // STOP returns to step 1 and cuts loops; pressed again while stopped it cuts the remaining voices and FX tails.
     // Guard against fast double-tap while the engine feed still reports playing within the settle window.
-    const bool stopPending = feedBlocks_ > 0 && feedBlocks_ < postedAt_ + kSettleBlocks && feedPlaying_;
+    const bool seqTracking = (feedTransportSeq_ != 0 || postedTransportSeq_ != 0);
+    bool stopPending = false;
+    if (seqTracking)
+        stopPending = transportCmdPending_ && feedPlaying_ && ! (feedTransportSeq_ > postedTransportSeq_);
+    else
+        stopPending = feedBlocks_ > 0 && feedBlocks_ < postedAt_ + kSettleBlocks && feedPlaying_;
     if (state_ == TransportState::Stopped && ! stopPending)
         transportCmd(TransportCmd::HardStop, 0.0);
     else
@@ -435,9 +442,10 @@ void Performer::erase(int track, bool held) noexcept
         bridge_->control(ControlId::Erase, 0.0f, held, wrap(track, base::kTracks));
 }
 
-void Performer::observe(bool playing, int scene, int pattern, std::uint64_t blocks) noexcept
+void Performer::observe(bool playing, int scene, int pattern, std::uint64_t blocks, std::uint64_t transportSeq) noexcept
 {
     feedBlocks_ = blocks;
+    feedTransportSeq_ = transportSeq;
     if (bridge_ != nullptr && bridge_->switchSeq() > postedScopeSeq_)
         for (auto& row : pendingScoped_)
             row.fill(-1);
@@ -448,7 +456,25 @@ void Performer::observe(bool playing, int scene, int pattern, std::uint64_t bloc
     feedPattern_ = wrap(pattern, base::kPatterns);
     if (pendingPattern_ >= 0 && feedScene_ == pendingScene_ && feedPattern_ == pendingPattern_)
         pendingScene_ = pendingPattern_ = -1; // the switch happened
-    if (blocks < postedAt_ + kSettleBlocks)
+    // Acknowledge a posted command once the feed has advanced past the posted seq.
+    const bool seqTracking = (feedTransportSeq_ != 0 || postedTransportSeq_ != 0);
+    bool canAdopt = true;
+    if (transportCmdPending_)
+    {
+        if (seqTracking)
+        {
+            canAdopt = (feedTransportSeq_ > postedTransportSeq_);
+            if (canAdopt)
+                transportCmdPending_ = false;
+        }
+        else
+        {
+            canAdopt = (blocks >= postedAt_ + kSettleBlocks);
+            if (canAdopt)
+                transportCmdPending_ = false;
+        }
+    }
+    if (! canAdopt)
         return; // the engine may not have seen our last command yet
     if (playing && (state_ == TransportState::Stopped || state_ == TransportState::Paused))
         state_ = TransportState::Playing; // started elsewhere (MIDI START, a project open)
@@ -460,8 +486,23 @@ void Performer::observe(bool playing, int scene, int pattern, std::uint64_t bloc
 
 void Performer::observeQueued(int scene, int pattern) noexcept
 {
-    if (feedBlocks_ == 0 || feedBlocks_ < postedAt_ + kSettleBlocks)
+    if (feedBlocks_ == 0)
+        return;
+    const bool seqTracking = (feedTransportSeq_ != 0 || postedTransportSeq_ != 0);
+    if (sceneCmdPending_)
+    {
+        bool canAdopt = true;
+        if (seqTracking)
+            canAdopt = (feedTransportSeq_ > postedTransportSeq_);
+        else
+            canAdopt = (feedBlocks_ >= postedAt_ + kSettleBlocks);
+        if (! canAdopt)
+            return; // our own request may not be in the feed yet
+    }
+    else if (! seqTracking && feedBlocks_ < postedAt_ + kSettleBlocks)
         return; // our own request may not be in the feed yet
+    if (sceneCmdPending_ && (! seqTracking || feedTransportSeq_ > postedTransportSeq_))
+        sceneCmdPending_ = false;
     if (pattern < 0)
     {
         pendingScene_ = pendingPattern_ = -1;
@@ -492,6 +533,8 @@ void Performer::requestPattern(int scene, int pattern)
         bridge_->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(scene),
                                                  static_cast<std::uint8_t>(pattern), false, 0.0f});
     postedAt_ = feedBlocks_;
+    postedTransportSeq_ = feedTransportSeq_;
+    sceneCmdPending_ = (bridge_ != nullptr);
     if (current)
         pendingScene_ = pendingPattern_ = -1; // the current pattern again cancels a pending switch (SCN-021)
     else
@@ -530,6 +573,8 @@ void Performer::requestScopedPattern(model::PatternScope scope, int scene, int t
                                                      static_cast<std::uint8_t>(cur),
                                                      static_cast<std::uint8_t>(pattern), false, 0.0f});
             postedAt_ = feedBlocks_;
+            postedTransportSeq_ = feedTransportSeq_;
+            sceneCmdPending_ = (bridge_ != nullptr);
             pendingScene_ = cur;
             pendingPattern_ = pattern;
         }

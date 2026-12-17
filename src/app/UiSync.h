@@ -48,4 +48,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
                  UiSyncCache* cache = nullptr, std::uint64_t projectRevision = 0) noexcept;
 // The engine's feed into the shell's EngineFeeds (meters, play positions).
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept;
+
+// Single shared step-follow helper: the heard step position (4 steps per quarter) for the current pattern pass.
+double heardPatternStep(double heardPpq, double patternStartPpq, double ppq) noexcept;
 } // namespace app

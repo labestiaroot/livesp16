@@ -234,9 +234,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             const int patLen = std::clamp(scene.patterns[static_cast<std::size_t>(playingPat)].length,
                                           base::kMinPatternSteps, base::kStepsPerPattern);
             const int maxBars = std::clamp((patLen + 15) / 16, 1, 4);
-            const double stepPos = (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0)
-                                       ? (feed->heardPpq - feed->patternStartPpq) * 4.0
-                                       : feed->ppq * 4.0;
+            const double stepPos = heardPatternStep(feed->heardPpq, feed->patternStartPpq, feed->ppq);
             const long long whole = static_cast<long long>(std::floor(stepPos));
             const int playStep0 = static_cast<int>(((whole % patLen) + patLen) % patLen);
             st.shownBar = std::clamp(playStep0 / 16, 0, maxBars - 1);
@@ -292,5 +290,12 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
     gui::PlayheadSnapshot ph;
     ph.trackPosition = feed.position;
     feeds.supply(m, ph);
+}
+
+double heardPatternStep(double heardPpq, double patternStartPpq, double ppq) noexcept
+{
+    if (heardPpq > 0.0 || patternStartPpq > 0.0)
+        return (heardPpq - patternStartPpq) * 4.0;
+    return ppq * 4.0;
 }
 } // namespace app

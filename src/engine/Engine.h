@@ -161,6 +161,7 @@ struct UiFeed
     std::int16_t arrangerRow = -1;          // the arrangement row the song plays (−1 none, ARR-007)
     std::uint8_t arrangerRemaining = 0;     // passes left in it, the current one included
     std::uint64_t blocks = 0;               // engine blocks since prepare
+     std::uint32_t transportSeq = 0;         // monotonic counter bumped on bridge transport/scene commands
     float afsOver = 0.0f;                   // the analog filter's drive output peak, held (OVER ≥ afs::kOverThreshold)
     std::int32_t afsLatency = 0;            // the loop's measured latency in frames (0 none, −1 failed)
     std::uint32_t afsPings = 0;             // measurements finished so far
