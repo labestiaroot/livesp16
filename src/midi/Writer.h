@@ -77,6 +77,8 @@ public:
     std::uint64_t late() const noexcept { return late_; }
     std::uint64_t staleClocks() const noexcept { return stale_; }
     std::uint64_t dropped() const noexcept { return dropped_; } // heap / SysEx buffer full
+    std::uint64_t lostPortDrops() const noexcept { return lostPortDrops_; }       // port.write() < 0 (port lost)
+    std::uint64_t backpressureRetries() const noexcept { return backpressure_; }  // port.write() == 0 (full, retry)
     std::int64_t worstLatenessNs() const noexcept { return worstLate_; }
 
 private:
@@ -113,6 +115,7 @@ private:
     std::size_t partialLen_ = 0;
     std::uint8_t running_ = 0;
     std::uint64_t written_ = 0, bytes_ = 0, late_ = 0, stale_ = 0, dropped_ = 0;
+    std::uint64_t lostPortDrops_ = 0, backpressure_ = 0;
     std::int64_t worstLate_ = 0;
 };
 } // namespace midi

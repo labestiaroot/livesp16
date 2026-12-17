@@ -116,11 +116,18 @@ bool Writer::pushSysex(std::span<const std::uint8_t> chunk, bool last, bool abor
 bool Writer::writeBytes(std::span<const std::uint8_t> b, std::int64_t now, hal::MidiPort& port) noexcept
 {
     const int n = port.write(b);
-    if (n <= 0)
+    if (n < 0)
     {
+        ++lostPortDrops_; // port lost: drop the message
+        partialLen_ = 0;
+        return false;
+    }
+    if (n == 0)
+    {
+        ++backpressure_; // port full: keep bytes for retry (POLLOUT)
         for (std::size_t i = 0; i < b.size() && i < partial_.size(); ++i)
             partial_[i] = b[i];
-        partialLen_ = n < 0 ? 0 : std::min(b.size(), partial_.size()); // a lost port drops it
+        partialLen_ = std::min(b.size(), partial_.size());
         return false;
     }
     budget_.wrote(now, n);
@@ -144,8 +151,16 @@ bool Writer::writeSysex(std::int64_t now, hal::MidiPort& port) noexcept
         const std::size_t run = sysexHead_ + sysexEnd_ <= kSysexBytes ? sysexEnd_ : kSysexBytes - sysexHead_;
         const std::span<const std::uint8_t> bytes {sysex_.data() + sysexHead_, run};
         const int n = port.write(bytes);
-        if (n <= 0)
+        if (n < 0)
+        {
+            ++lostPortDrops_;
             return false;
+        }
+        if (n == 0)
+        {
+            ++backpressure_;
+            return false;
+        }
         for (int i = 0; i < n; ++i)
         {
             const std::uint8_t b = bytes[static_cast<std::size_t>(i)];
@@ -175,14 +190,22 @@ std::int64_t Writer::service(std::int64_t now, hal::MidiPort& port) noexcept
     }
     for (;;)
     {
-        // Merged SysEx first (it arrived "now"); while one is open on the wire, only realtime may cut in.
-        if (sysexEnd_ > 0 && ! writeSysex(now, port))
-            return now;
+        // Merged SysEx first (it arrived "now"). MIDI 1.0 allows single-byte realtime to interleave anywhere inside
+        // SysEx, so a stalled/backpressured SysEx drain must not block due realtime messages.
+        const bool sysexBlocked = (sysexEnd_ > 0 && ! writeSysex(now, port));
         if (size_ == 0)
-            return kNever;
+            return sysexBlocked ? now : kNever;
         const Entry& top = heap_[static_cast<std::size_t>(0)];
         const bool realtime = top.cls == static_cast<std::uint8_t>(OutClass::Realtime);
-        if (sysexOpen_ && ! realtime)
+        if (sysexBlocked)
+        {
+            if (! realtime)
+                return now; // only realtime may cut in while SysEx is stalled
+            if (top.deadline - now > budget_.prerollNs(top.size))
+                return now; // realtime not due yet: retry the stalled SysEx drain
+            // due realtime: fall through to emit it (cuts in)
+        }
+        else if (sysexOpen_ && ! realtime)
             return now + budget_.byteNs() + 1'000'000; // waits for the rest of the SysEx
         if (top.deadline - now > budget_.prerollNs(top.size))
             return budget_.writeAt(top.deadline, top.size); // not due yet
