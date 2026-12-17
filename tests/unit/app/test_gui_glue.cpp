@@ -758,3 +758,49 @@ TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen 
     CHECK_FALSE(gui.frame(surface, nowMs));
     CHECK(gui.idle());
 }
+
+
+TEST_CASE("SSOT: Feeds::poll + UiSync silence muted/zero-volume racks despite residual feed peak", "[app][gui][feeds][ssot]")
+{
+    auto proj = model::newProject();
+    proj->scenes[0].bus.volume = 0;   // zero volume -> silence
+    proj->scenes[0].bus.mute = false;
+    proj->scenes[1].bus.volume = 100;
+    proj->scenes[1].bus.mute = true;  // muted -> silence
+
+    engine::UiFeed feed {};
+    feed.scene = 0;
+    feed.pattern = 0;
+    feed.playing = true;
+    // residual non-zero peaks / GR that must be silenced
+    feed.rackPeak[0][0] = 0.9f;
+    feed.rackPeak[0][1] = 0.8f;
+    feed.rackGrDb[0] = -3.0f;
+    feed.rackPeak[1][0] = 0.7f;
+    feed.rackPeak[1][1] = 0.6f;
+    feed.rackGrDb[1] = -5.0f;
+
+    gui::UiState st;
+    app::fillUiState(st, *proj, &feed, nullptr, nullptr, 1);
+
+    // UiSync silences rack peak (-120 dB) and GR (0.0 dB) for muted / zero-volume racks.
+    CHECK(st.racks[0].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[0].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[0].grDb == Catch::Approx(0.0f));
+    CHECK(st.racks[1].levelDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[1].peakDb == Catch::Approx(-120.0f));
+    CHECK(st.racks[1].grDb == Catch::Approx(0.0f));
+
+    // Feeds::poll silences too, even with residual non-zero feed peak.
+    gui::EngineFeeds feeds;
+    app::supplyFeeds(feeds, feed);
+    feeds.poll(100.0, &st);
+    CHECK(feeds.rack(1).db[0] == Catch::Approx(-120.0f).margin(0.01f));
+    CHECK(feeds.rack(1).db[1] == Catch::Approx(-120.0f).margin(0.01f));
+    CHECK(feeds.rack(1).peakDb[0] == Catch::Approx(-120.0f).margin(0.01f));
+    CHECK(feeds.rackGrDb(1) == Catch::Approx(0.0f).margin(0.01f));
+    CHECK(feeds.rack(2).db[0] == Catch::Approx(-120.0f).margin(0.01f));
+    CHECK(feeds.rackGrDb(2) == Catch::Approx(0.0f).margin(0.01f));
+    CHECK(feeds.rackPeakHoldDb(1) == Catch::Approx(-120.0f).margin(0.01f));
+    CHECK(feeds.rackPeakHoldDb(2) == Catch::Approx(-120.0f).margin(0.01f));
+}

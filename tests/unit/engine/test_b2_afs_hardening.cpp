@@ -716,3 +716,62 @@ TEST_CASE("b2.afs.red01_signed_correlation_and_prepare_finite_guard", "[b2][afs]
     CHECK(base::rt::violationCount() == violationsBefore);
 #endif
 }
+
+TEST_CASE("b2.afs.looping_false_when_active_but_loop_unavailable", "[b2][afs]")
+{
+    [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
+    AnalogFilterSlot slot;
+    slot.prepare(44100.0);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(false, nullptr, nullptr);
+        slot.endBlock();
+    }
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.setConfig({.active = true, .track = -1});
+    }
+    for (int b = 0; b < 140; ++b)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        slot.beginBlock(false, nullptr, nullptr);
+        slot.endBlock();
+    }
+    CHECK(slot.active());
+    CHECK_FALSE(slot.loopAvailable());
+    CHECK_FALSE(slot.looping());
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == violationsBefore);
+#endif
+}
+
+TEST_CASE("b2.afs.signed_correlation_rejects_inverted_polarity_return", "[b2][afs]")
+{
+    [[maybe_unused]] const std::size_t violationsBefore = base::rt::violationCount();
+    constexpr int kN = 64;
+    constexpr int kLag = 20;
+    const float* click = ExternalLoop::click();
+    REQUIRE(click != nullptr);
+    std::array<float, kN> pos {}, neg {};
+    pos.fill(0.0f);
+    neg.fill(0.0f);
+    for (int j = 0; j < ExternalLoop::kClickLength; ++j)
+    {
+        pos[static_cast<std::size_t>(kLag + j)] = click[static_cast<std::size_t>(j)];
+        neg[static_cast<std::size_t>(kLag + j)] = -click[static_cast<std::size_t>(j)];
+    }
+    float bestPos = 0.0f, bestNeg = 0.0f;
+    int lagPos = -1, lagNeg = -1;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        ExternalLoop::correlate(pos.data(), kN, click, ExternalLoop::kClickLength, 0, kN, bestPos, lagPos);
+        ExternalLoop::correlate(neg.data(), kN, click, ExternalLoop::kClickLength, 0, kN, bestNeg, lagNeg);
+    }
+    CHECK(lagPos == kLag);
+    CHECK(bestPos > 0.0f);
+    CHECK(lagNeg == -1);
+    CHECK(bestNeg == 0.0f);
+#if APP_RT_CHECKS
+    CHECK(base::rt::violationCount() == violationsBefore);
+#endif
+}

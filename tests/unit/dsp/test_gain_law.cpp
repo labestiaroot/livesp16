@@ -55,3 +55,26 @@ TEST_CASE("gain law constexpr bit-table matches IEEE-754 anchors and exact float
     CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(std::numeric_limits<float>::quiet_NaN())) == 0x00000000u);
     CHECK(std::bit_cast<std::uint32_t>(GainLaw::gain(std::numeric_limits<float>::infinity())) == 0x00000000u);
 }
+
+TEST_CASE("GainLaw semantic helpers: masterGain/headphoneGain/sendGain", "[gainlaw][ssot]")
+{
+    for (int idx : {0, 64, 100, 127})
+    {
+        CHECK(GainLaw::masterGain(idx) == Catch::Approx(GainLaw::gain(idx)));
+        CHECK(GainLaw::headphoneGain(idx) == Catch::Approx(GainLaw::gain(idx) * 0.5f));
+        CHECK(GainLaw::sendGain(idx) == Catch::Approx(GainLaw::gain(idx) * 0.5f));
+    }
+    // negative / out-of-range clamp parity
+    CHECK(GainLaw::masterGain(-5) == Catch::Approx(GainLaw::gain(-5)));
+    CHECK(GainLaw::masterGain(500) == Catch::Approx(GainLaw::gain(500)));
+    CHECK(GainLaw::headphoneGain(-5) == Catch::Approx(GainLaw::gain(-5) * 0.5f));
+    CHECK(GainLaw::headphoneGain(500) == Catch::Approx(GainLaw::gain(500) * 0.5f));
+    CHECK(GainLaw::sendGain(-1) == Catch::Approx(GainLaw::gain(-1) * 0.5f));
+    CHECK(GainLaw::sendGain(200) == Catch::Approx(GainLaw::gain(200) * 0.5f));
+    // floating-point overloads
+    CHECK(GainLaw::masterGain(50.0f) == Catch::Approx(GainLaw::gain(50)));
+    CHECK(GainLaw::headphoneGain(50.0f) == Catch::Approx(GainLaw::gain(50) * 0.5f));
+    CHECK(GainLaw::sendGain(50.0f) == Catch::Approx(GainLaw::gain(50) * 0.5f));
+    CHECK(GainLaw::masterGain(-1.0f) == 0.0f);
+    CHECK(GainLaw::sendGain(std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+}
