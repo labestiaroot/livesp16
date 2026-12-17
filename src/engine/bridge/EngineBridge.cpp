@@ -662,6 +662,9 @@ void EngineBridge::applySwitch(Engine& e, const SwitchMsg& m) noexcept
         case SwitchOp::ArrangerStart: e.arranger().startFrom(static_cast<int>(m.value)); break;
     }
     switchSeq_.fetch_add(1, std::memory_order_release);
+    if (m.op == SwitchOp::Request || m.op == SwitchOp::RequestAtPassEnd || m.op == SwitchOp::RequestForScope
+        || m.op == SwitchOp::Queue)
+        e.transport().transport().bumpTransportSeq();
 }
 
 void EngineBridge::applyRack(Engine& e, const RackMsg& m) noexcept

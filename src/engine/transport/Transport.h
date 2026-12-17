@@ -61,7 +61,7 @@ public:
     static constexpr int kMaxPreCountBars = 2;
 
     void prepare(double sampleRate) noexcept;              // Stopped at 0; tempo, nudge and the hook are kept
-    void command(const TransportCmd&) noexcept;            // from the bridge drain
+    void command(const TransportCmd&, bool bumpSeq = true) noexcept; // from the bridge drain
     void setTempo(double bpm) noexcept;                    // = SetTempo (ParamChange transport.tempo)
     void setNudge(int direction, float amount) noexcept;   // SYN-005: tempo × (1 + direction · amount) while ≠ 0
     void setCorrection(CorrectionFn fn, void* user) noexcept
@@ -83,6 +83,8 @@ public:
         return (syncBpm_ > 0.0 ? syncBpm_ : bpm_) * (1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_));
     }
     double ppqPerFrame() const noexcept { return ppf_; }    // effective, quarters per frame
+     std::uint32_t transportSeq() const noexcept { return transportSeq_; } // monotonic counter, bumped on bridge commands
+     void bumpTransportSeq() noexcept { ++transportSeq_; }
     double sampleRate() const noexcept { return sampleRate_; }
     int nudge() const noexcept { return nudgeDir_; }
     float nudgeAmount() const noexcept { return nudgeAmount_; }
@@ -120,5 +122,6 @@ private:
     bool restartPending_ = false, restartedEdge_ = false, armed_ = false;
     CorrectionFn correction_ = nullptr;
     void* correctionUser_ = nullptr;
+     std::uint32_t transportSeq_ = 0;
 };
 } // namespace engine::transport

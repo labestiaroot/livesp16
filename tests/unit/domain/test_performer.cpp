@@ -559,3 +559,151 @@ TEST_CASE("B1: rapid double stop within settle window while feedPlaying emits St
     CHECK(buf->refs.load() == 0);
     dsp::freeSampleBuffer(buf);
 }
+
+TEST_CASE("SSOT: observe() adopts playing/scene/pattern immediately when transportSeq advances (zero settle window)", "[domain][performer][ssot]")
+{
+    edit::CommandBus bus;
+    domain::Performer perf {bus, nullptr};
+
+    // Baseline: feed at seq=10, stopped at scene 0 pattern 0.
+    perf.observe(false, 0, 0, 100, 10);
+    CHECK(perf.transport() == TransportState::Stopped);
+    CHECK(perf.currentScene() == 0);
+    CHECK(perf.currentPattern() == 0);
+
+    // Post a play command (records postedTransportSeq_=10, transportCmdPending_=true).
+    perf.play();
+    CHECK(perf.transport() == TransportState::Playing);
+
+    // Feed has NOT advanced (transportSeq == postedTransportSeq_): must NOT overwrite transport state
+    // even if feed disagrees (still stopped) and even if blocks advanced plenty.
+    perf.observe(false, 1, 2, 100 + int(Performer::kSettleBlocks) + 100, 10);
+    CHECK(perf.transport() == TransportState::Playing); // not prematurely overwritten
+
+    // Feed advances (transportSeq 11 > posted 10): immediate adoption, no 32-block settle window.
+    perf.observe(true, 1, 2, 101 /*only +1 block*/, 11);
+    CHECK(perf.transport() == TransportState::Playing);
+    CHECK(perf.currentScene() == 1);
+    CHECK(perf.currentPattern() == 2);
+}
+
+TEST_CASE("SSOT: observe() keeps kSettleBlocks fallback when transportSeq == 0 (backward compat)", "[domain][performer][ssot]")
+{
+    edit::CommandBus bus;
+    domain::Performer perf {bus, nullptr};
+
+    // Baseline with legacy (seq==0) feed.
+    perf.observe(false, 0, 0, 100, 0);
+    perf.play(); // postedTransportSeq_=0, feedTransportSeq_=0 => seqTracking false
+
+    // Within settle window: must NOT adopt transport state (legacy block guard).
+    perf.observe(false, 2, 3, 100 + int(Performer::kSettleBlocks) - 1, 0);
+    CHECK(perf.transport() == TransportState::Playing);
+
+    // At settle boundary: adopts.
+    perf.observe(true, 2, 3, 100 + int(Performer::kSettleBlocks), 0);
+    CHECK(perf.transport() == TransportState::Playing);
+    CHECK(perf.currentScene() == 2);
+    CHECK(perf.currentPattern() == 3);
+}
+
+TEST_CASE("SSOT: observeQueued() adopts immediately on transportSeq advance and blocks while seq pending", "[domain][performer][ssot]")
+{
+    Rig r;
+    runBlocks(*r.engine, 2);
+    r.bridge.collect();
+    const auto f0 = r.engine->uiFeed();
+    r.perf.observe(f0.playing, f0.scene, f0.pattern, f0.blocks, f0.transportSeq);
+    r.perf.observeQueued(f0.pendingScene, f0.pendingPattern);
+
+    const auto baseSeq = f0.transportSeq;
+    const auto baseBlocks = f0.blocks;
+
+    // Request a pattern switch (sets sceneCmdPending_ because bridge != null).
+    r.perf.requestPattern(1, 2);
+    CHECK(r.perf.pendingScene() == 1);
+    CHECK(r.perf.pendingPattern() == 2);
+
+    // Feed hasn't advanced seq yet (same as posted) -> observeQueued must NOT adopt/clear.
+    r.perf.observe(f0.playing, f0.scene, f0.pattern, baseBlocks + 1, baseSeq);
+    r.perf.observeQueued(-1, -1); // engine reports no queue, but our command is still pending
+    CHECK(r.perf.pendingScene() == 1);
+    CHECK(r.perf.pendingPattern() == 2);
+
+    // Feed advances seq -> observeQueued can now adopt the engine's queued state (clear).
+    r.perf.observe(f0.playing, f0.scene, f0.pattern, baseBlocks + 2, baseSeq + 1);
+    r.perf.observeQueued(-1, -1);
+    CHECK(r.perf.pendingScene() == -1);
+    CHECK(r.perf.pendingPattern() == -1);
+
+    // Immediate adoption of a queued pattern when seq advances (no 32-block window).
+    r.perf.requestPattern(0, 3);
+    // requestPattern captured postedTransportSeq_ == current feedTransportSeq_ (baseSeq+1)
+    r.perf.observe(f0.playing, f0.scene, f0.pattern, baseBlocks + 3, baseSeq + 1); // same seq
+    r.perf.observeQueued(f0.scene, 3);
+    CHECK(r.perf.pendingScene() == 0); // still blocked (pending, seq not advanced)
+    CHECK(r.perf.pendingPattern() == 3);
+
+    r.perf.observe(f0.playing, f0.scene, f0.pattern, baseBlocks + 3 /*no settle window needed*/, baseSeq + 2);
+    r.perf.observeQueued(f0.scene, 3);
+    CHECK(r.perf.pendingScene() == f0.scene);
+    CHECK(r.perf.pendingPattern() == 3);
+}
+
+TEST_CASE("SSOT: stop() double-tap guard with transportSeq tracking (real engine)", "[domain][performer][ssot]")
+{
+    auto* buf = dsp::allocateSampleBuffer(44100, 1, 44100.0);
+    REQUIRE(buf != nullptr);
+    float* ch = dsp::writableChannel(buf, 0);
+    for (int i = 0; i < 44100; ++i)
+        ch[i] = 0.25f * static_cast<float>(std::sin(i * 0.05));
+
+    {
+        Rig r;
+        REQUIRE(r.bridge.installPreview(buf));
+        r.perf.play();
+        runBlocks(*r.engine, int(Performer::kSettleBlocks) + 1);
+        r.bridge.collect();
+        auto f = r.engine->uiFeed();
+        r.perf.observe(f.playing, f.scene, f.pattern, f.blocks, f.transportSeq);
+        REQUIRE(r.engine->preview().active());
+        REQUIRE(f.playing);
+        REQUIRE(f.transportSeq > 0u); // seq tracking active
+
+        // First stop: posts Stop(1). Do NOT drain/run (engine hasn't seen it yet).
+        r.perf.stop();
+        // Keep engine playing in the queued command stream (mirrors B1 pattern) so the guarded
+        // second Stop(1) is processed while playing (normal stop), not as a stopped->hard-stop.
+        r.bridge.transport(engine::TransportCmd::Play);
+        // Stale feed: same transportSeq, still playing (command not processed yet).
+        r.perf.observe(true, f.scene, f.pattern, f.blocks, f.transportSeq);
+        CHECK(r.perf.transport() == TransportState::Stopped);
+
+        // Second stop while pending (same seq, feed still playing): guard emits Stop(1), not HardStop.
+        r.perf.stop();
+        runBlocks(*r.engine, 4);
+        r.bridge.collect();
+        // Drain order: Stop(1), Play, Stop(1) -> ends stopped; last Stop(1) was applied while playing.
+        CHECK(r.engine->transport().state() == engine::transport::State::Stopped);
+        CHECK(r.engine->preview().active()); // preview survived (not hard-stopped)
+
+        // Let feed settle (seq advanced, shows stopped).
+        runBlocks(*r.engine, 2);
+        r.bridge.collect();
+        f = r.engine->uiFeed();
+        r.perf.observe(f.playing, f.scene, f.pattern, f.blocks, f.transportSeq);
+        REQUIRE_FALSE(f.playing);
+
+        // Now a stop with no pending and feed stopped => HardStop.
+        r.perf.stop();
+        runBlocks(*r.engine, 4);
+        r.bridge.collect();
+        CHECK_FALSE(r.engine->preview().active());
+
+        REQUIRE(r.bridge.installPreview(nullptr));
+        runBlocks(*r.engine, 4);
+        r.bridge.collect();
+    }
+    CHECK(buf->refs.load() == 0);
+    dsp::freeSampleBuffer(buf);
+}

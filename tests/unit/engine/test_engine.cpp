@@ -1472,3 +1472,177 @@ TEST_CASE("engine.vol_zero_culling: settled vol==0 culls track cleanly and respe
     e->setFxType(0, engine::fxbank::insertSlot(4, 0), -1);
     e->setSample(0, 4, nullptr);
 }
+
+TEST_CASE("SSOT: UiFeed.transportSeq increments monotonically on transport commands, no double-bump on Pause/HardStop", "[engine][ssot]")
+{
+    auto e = makeEngine();
+
+    auto step = [&](int blocks = 2) {
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+        std::array<const float*, 2> in {l.data(), r.data()};
+        for (int i = 0; i < blocks; ++i)
+        {
+            engine::AudioIO io; io.in = in.data(); io.numIn = 2; io.out = out.data(); io.numOut = Engine::kOutputs; io.frames = engine::kBlockFrames;
+            base::rt::ScopedRealtimeThread rt; e->process(io);
+        }
+        return e->uiFeed();
+    };
+
+    auto f = step();
+    CHECK(f.transportSeq == 0u);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    f = step();
+    const auto s1 = f.transportSeq;
+    CHECK(s1 > 0u);
+    CHECK(f.playing);
+
+    // Pause is Stop(0) internally but must bump only once.
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Pause, 0.0});
+    f = step();
+    const auto s2 = f.transportSeq;
+    CHECK(s2 == s1 + 1u);
+    CHECK_FALSE(f.playing);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Continue, 0.0});
+    f = step();
+    const auto s3 = f.transportSeq;
+    CHECK(s3 == s2 + 1u);
+    CHECK(f.playing);
+
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Locate, 4.0});
+    f = step();
+    const auto s4 = f.transportSeq;
+    CHECK(s4 == s3 + 1u);
+
+    // HardStop is Stop(2) internally but must bump only once.
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    f = step();
+    const auto s5 = f.transportSeq;
+    CHECK(s5 == s4 + 1u);
+    CHECK_FALSE(f.playing);
+
+    // Monotonic overall.
+    CHECK(s1 < s2);
+    CHECK(s2 < s3);
+    CHECK(s3 < s4);
+    CHECK(s4 < s5);
+}
+
+TEST_CASE("SSOT: UiFeed.transportSeq increments on scene queue/request switches via bridge", "[engine][ssot]")
+{
+    auto e = makeEngine();
+    engine::bridge::EngineBridge bridge(*e);
+
+    auto step = [&](int blocks = 2) {
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+        std::array<const float*, 2> in {l.data(), r.data()};
+        for (int i = 0; i < blocks; ++i)
+        {
+            engine::AudioIO io; io.in = in.data(); io.numIn = 2; io.out = out.data(); io.numOut = Engine::kOutputs; io.frames = engine::kBlockFrames;
+            base::rt::ScopedRealtimeThread rt; e->process(io);
+        }
+        bridge.collect();
+        return e->uiFeed();
+    };
+
+    auto f = step();
+    const auto s0 = f.transportSeq;
+
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, 1, 0}));
+    f = step();
+    const auto s1 = f.transportSeq;
+    CHECK(s1 == s0 + 1u);
+
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::RequestAtPassEnd, 2, 0}));
+    f = step();
+    const auto s2 = f.transportSeq;
+    CHECK(s2 == s1 + 1u);
+
+    {
+        engine::bridge::SwitchMsg q {};
+        q.op = engine::bridge::SwitchOp::Queue;
+        q.scene = 3;
+        q.value = 1.0f;
+        REQUIRE(bridge.post(q));
+    }
+    f = step();
+    const auto s3 = f.transportSeq;
+    CHECK(s3 == s2 + 1u);
+
+    {
+        engine::bridge::SwitchMsg r {};
+        r.op = engine::bridge::SwitchOp::RequestForScope;
+        r.scene = 0;
+        r.pattern = 1;
+        r.track = 0;
+        r.scope = model::PatternScope::Global;
+        REQUIRE(bridge.post(r));
+    }
+    f = step();
+    const auto s4 = f.transportSeq;
+    CHECK(s4 == s3 + 1u);
+}
+
+TEST_CASE("SSOT: publishFeed heardPpq follows effective ppqPerFrame (nudge) not stored bpm", "[engine][ssot]")
+{
+    auto e = makeEngine();
+
+    e->transport().setTempo(120.0);
+    e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    {
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+        std::array<const float*, 2> in {l.data(), r.data()};
+        for (int i = 0; i < 8; ++i)
+        {
+            engine::AudioIO io; io.in = in.data(); io.numIn = 2; io.out = out.data(); io.numOut = Engine::kOutputs; io.frames = engine::kBlockFrames;
+            base::rt::ScopedRealtimeThread rt; e->process(io);
+        }
+    }
+    const auto before = e->uiFeed();
+    REQUIRE(before.playing);
+    REQUIRE(before.bpm == Catch::Approx(120.0f));
+
+    // Apply +10% nudge: effective BPM becomes 132 but stored BPM stays 120.
+    e->transport().transport().setNudge(+1, 0.10f);
+    {
+        std::vector<std::vector<float>> bufs(Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, Engine::kOutputs> out {};
+        for (int c = 0; c < Engine::kOutputs; ++c)
+            out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+        std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
+        std::array<const float*, 2> in {l.data(), r.data()};
+        engine::AudioIO io; io.in = in.data(); io.numIn = 2; io.out = out.data(); io.numOut = Engine::kOutputs; io.frames = engine::kBlockFrames;
+        base::rt::ScopedRealtimeThread rt; e->process(io);
+    }
+    const auto nudged = e->uiFeed();
+
+    // Stored BPM must remain 120.
+    CHECK(nudged.bpm == Catch::Approx(120.0f));
+
+    // heardPpq delta should reflect effective ppqPerFrame (nudge applied), not stored bpm.
+    const double sr = e->transport().transport().sampleRate();
+    const double effectivePpf = 120.0 * 1.10 / (60.0 * sr); // 132 BPM effective
+    const double storedPpf = 120.0 / (60.0 * sr);           // 120 BPM stored
+    const double heardDelta = nudged.heardPpq - before.heardPpq;
+    const double ppqDelta = nudged.ppq - before.ppq;
+
+    // ppq advanced by effective rate.
+    CHECK(ppqDelta == Catch::Approx(effectivePpf * engine::kBlockFrames).margin(1e-9));
+    // heardPpq also advanced by effective rate (same lead compensation, so delta matches).
+    CHECK(heardDelta == Catch::Approx(effectivePpf * engine::kBlockFrames).margin(1e-9));
+    // And it must NOT match the stored-bpm rate.
+    CHECK(std::fabs(heardDelta - storedPpf * engine::kBlockFrames) > 1e-9);
+}

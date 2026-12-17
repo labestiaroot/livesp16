@@ -648,7 +648,7 @@ jobs:
     name: diff-coverage (llvm-cov)
     if: github.event_name == 'pull_request'
     needs: [lint, clang-compile-gate]
-    timeout-minutes: 15
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
@@ -685,6 +685,9 @@ jobs:
         env:
           CCACHE_COMPILERCHECK: content
         run: |
+          if ! ls /usr/lib/llvm-*/lib/clang/*/lib/linux/libclang_rt.profile-*.a >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends libclang-rt-18-dev
+          fi
           cmake --preset linux-clang \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \

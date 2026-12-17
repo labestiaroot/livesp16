@@ -966,3 +966,71 @@ TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transp
     app::fillUiState(st, bus.project(), &feed, nullptr, nullptr, bus.revision());
     CHECK(st.shownBar == 0);
 }
+
+TEST_CASE("SSOT: heardPatternStep() parity (UiSync/SurfaceHost shared helper)", "[app][ssot]")
+{
+    // When heardPpq is valid (or patternStartPpq non-zero), use heard-relative step.
+    CHECK(app::heardPatternStep(2.0, 1.0, 9.0) == Catch::Approx((2.0 - 1.0) * 4.0));
+    // heardPpq==0 but patternStartPpq>0 is still a valid heard reference (start of pass).
+    CHECK(app::heardPatternStep(0.0, 1.0, 9.0) == Catch::Approx((0.0 - 1.0) * 4.0));
+    // Fallback to ppq when no heard reference is available.
+    CHECK(app::heardPatternStep(0.0, 0.0, 3.25) == Catch::Approx(3.25 * 4.0));
+    // heardPpq present, patternStartPpq zero (early in pass).
+    CHECK(app::heardPatternStep(0.5, 0.0, 9.0) == Catch::Approx(0.5 * 4.0));
+}
+
+TEST_CASE("SSOT: SurfaceHost::frame() passes feed->transportSeq to Performer::observe() and preserves XY FX strip active", "[app][surface][ssot]")
+{
+    Rig r;
+
+    // Baseline feed: stopped, seq=10.
+    engine::UiFeed f {};
+    f.blocks = 100;
+    f.transportSeq = 10;
+    f.playing = false;
+    f.scene = 0;
+    f.pattern = 0;
+    r.gui.surface().frame(r.now, &f);
+
+    // Post a play via performer (sets pending, postedSeq=10).
+    r.gui.surface().performer().play();
+    CHECK(r.gui.surface().performer().transport() == domain::TransportState::Playing);
+
+    // Feed has NOT advanced seq (same seq==10) but disagrees (stopped) - must NOT overwrite transport state.
+    // Blocks advanced a lot, which would have triggered the old 32-block fallback; with seq tracking it must not.
+    engine::UiFeed stale = f;
+    stale.blocks = 200;
+    stale.playing = false;
+    stale.scene = 1;
+    stale.pattern = 2;
+    stale.transportSeq = 10; // same seq
+    r.gui.surface().frame(r.now, &stale);
+    CHECK(r.gui.surface().performer().transport() == domain::TransportState::Playing); // not prematurely overwritten
+
+    // Feed advances seq -> immediate adoption (proves frame() passed transportSeq to observe()).
+    engine::UiFeed advanced = stale;
+    advanced.transportSeq = 11;
+    advanced.playing = true;
+    advanced.scene = 1;
+    advanced.pattern = 2;
+    r.gui.surface().frame(r.now, &advanced);
+    CHECK(r.gui.surface().performer().transport() == domain::TransportState::Playing);
+    CHECK(r.gui.surface().performer().currentScene() == 1);
+    CHECK(r.gui.surface().performer().currentPattern() == 2);
+
+    // Preserve setXyFxStripActive(): frame() must still apply XY strip active from screen/project state.
+    // Exercise the xyfx-screen path (frame() calls setXyFxStripActive based on screen id / project flag).
+    r.gui.shell().open("xyfx");
+    CHECK(r.gui.shell().current().id == "xyfx");
+    r.gui.surface().frame(r.now, &advanced); // xyfx screen active -> setXyFxStripActive(true) path
+    r.gui.shell().open("home");
+    r.gui.surface().frame(r.now, &advanced); // home screen -> setXyFxStripActive(false) path
+
+    // TransportSeq adoption still works after XY-strip frames (no regression).
+    r.gui.surface().performer().stop();
+    engine::UiFeed stopped = advanced;
+    stopped.transportSeq = 12;
+    stopped.playing = false;
+    r.gui.surface().frame(r.now, &stopped);
+    CHECK(r.gui.surface().performer().transport() == domain::TransportState::Stopped);
+}

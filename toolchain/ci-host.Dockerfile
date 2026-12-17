@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     git \
     libasound2-dev \
+    libclang-rt-18-dev \
     libegl-dev \
     libgles-dev \
     libx11-dev \
