@@ -54,15 +54,6 @@ inline double normalizeSocTempC(long long raw) noexcept
     return (raw >= 1000 || raw <= -1000) ? static_cast<double>(raw) / 1000.0 : static_cast<double>(raw);
 }
 
-inline double readSocTempC() noexcept
-{
-    std::ifstream in("/sys/class/thermal/thermal_zone0/temp");
-    long long raw = 0;
-    if (! (in >> raw))
-        return -1.0;
-    return normalizeSocTempC(raw);
-}
-
 inline bool writeTelemetryJson(const std::filesystem::path& path, const TelemetrySnapshot& s) noexcept
 {
     std::error_code ec;

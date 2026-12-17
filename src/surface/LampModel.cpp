@@ -116,6 +116,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
                 p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
             p.selected = pad == selected;
             p.muted = look.muted;
+            p.effectiveMuted = look.effectiveMuted;
             p.mutedLevel = options_.mutedPadLevel;
             p.soloed = look.soloed;
             p.anySolo = anyS;
@@ -201,6 +202,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
                     p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
                 p.selected = track == selected;
                 p.muted = look.muted;
+                p.effectiveMuted = look.effectiveMuted;
                 p.mutedLevel = options_.mutedPadLevel;
                 p.soloed = look.soloed;
                 p.anySolo = anySolo;

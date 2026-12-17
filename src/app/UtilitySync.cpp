@@ -110,7 +110,7 @@ void UtilitySync::frame()
     if (all || c.metronomeVolume != old.metronomeVolume)
         post(ControlId::MetronomeVolume, static_cast<float>(c.metronomeVolume));
     if (all || c.metronomeMonitor != old.metronomeMonitor)
-        post(ControlId::MetronomePhonesOnly, 0.0f, c.metronomeMonitor == 2);
+        post(ControlId::MetronomeMonitor, static_cast<float>(c.metronomeMonitor));
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
     if (ok)

@@ -93,6 +93,22 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
         }();
         return &kDevMode;
     }
+    if (key == "browse.previewMonitor")
+    {
+        static const utility::Setting kBrowsePreviewMonitor = []
+        {
+            utility::Setting s {};
+            s.key = "browse.previewMonitor";
+            s.column.label = "PREVIEW MONITOR";
+            s.column.kind = gui::ColumnSpec::Kind::Enum;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn; // 0/1 enum rendered as simple label; clamped to 0..1
+            s.defaultValue = 0.0f;
+            return s;
+        }();
+        return &kBrowsePreviewMonitor;
+    }
     return nullptr;
 }
 

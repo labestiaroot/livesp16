@@ -63,12 +63,19 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
     gui::screens::registerAll(screens, bodies);
     gui::screens::registerPopups(popups);
 
+    gui::Shell* shellPtr = nullptr;
     gui::ShellConfig cfg;
     cfg.screens = &screens;
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
+    cfg.commands = [&](const gui::UiCommand& c) {
+        if (c.id == "scene.focus" && shellPtr != nullptr)
+            shellPtr->state().focusedScene = c.a;
+        return true;
+    };
     gui::Shell shell(std::move(cfg));
+    shellPtr = &shell;
 
     gui::DrawList dl;
     double now = 5000.0;
@@ -163,6 +170,7 @@ TEST_CASE("PR-B: HomeScreen Global Selector previews rack without queue + RACKS 
     gui::screens::registerPopups(popups);
 
     std::vector<gui::UiCommand> cmds;
+    gui::Shell* shellPtr = nullptr;
     gui::ShellConfig cfg;
     cfg.screens = &screens;
     cfg.bodies = &bodies;
@@ -170,9 +178,12 @@ TEST_CASE("PR-B: HomeScreen Global Selector previews rack without queue + RACKS 
     cfg.values = &values;
     cfg.commands = [&](const gui::UiCommand& c) {
         cmds.push_back(c);
+        if (c.id == "scene.focus" && shellPtr != nullptr)
+            shellPtr->state().focusedScene = c.a;
         return true;
     };
     gui::Shell shell(std::move(cfg));
+    shellPtr = &shell;
 
     gui::DrawList dl;
     double now = 5000.0;

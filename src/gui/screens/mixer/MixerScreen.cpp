@@ -407,7 +407,6 @@ public:
                 // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value
                 // idempotently and pushes FocusedRack, queuing only when stopped.
                 host_->state().previewRack = -1;
-                host_->state().focusedScene = next;
                 host_->command({"scene.focus", next});
                 syncStripBinding();
                 return true;
@@ -422,7 +421,6 @@ public:
             {
                 const int rack = host_->state().activeScene();
                 host_->state().previewRack = -1;
-                host_->state().focusedScene = rack;
                 host_->command({"scene.focus", rack});
                 setLayer(1);
             }
@@ -607,7 +605,6 @@ private:
             {
                 const int r0 = ch - 1;
                 host_->state().previewRack = -1;
-                host_->state().focusedScene = r0;
                 host_->command({"scene.focus", r0});
                 syncStripBinding();
             }

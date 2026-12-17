@@ -766,3 +766,111 @@ TEST_CASE("pr2.metronome.phones.only.isolates.click.into.phonesAux", "[pr2][metr
         CHECK_FALSE(bb0.phonesAuxActive);
     }
 }
+
+TEST_CASE("pr2.metronome.monitor.modes.master_only_headphones_only_both", "[pr2][metronome][hf2][monitor]")
+{
+    auto runUntil = [](EngineRig& rig, auto pred) {
+        for (int b = 0; b < 64; ++b)
+        {
+            rig.block();
+            if (pred(rig.e->buffers()))
+                return true;
+        }
+        return false;
+    };
+
+    // Mode 1 (Master only): click renders into master via masterAux; headphones output stays strictly silent.
+    {
+        EngineRig rig(true);
+        REQUIRE(rig.e->outputs().hasPhones());
+        rig.e->outputs().headphones().setCue(static_cast<int>(engine::mix::Cue::Out34)); // silent non-master cue
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomeMonitor, 1.0f));
+
+        bool found = false;
+        for (int b = 0; b < 64; ++b)
+        {
+            rig.e->outputs().headphones().setCue(static_cast<int>(engine::mix::Cue::Out34));
+            rig.block();
+            const auto& bb = rig.e->buffers();
+            if (bb.masterAuxActive && peakOfBlock(bb.masterAux) > 0.05f)
+            {
+                found = true;
+                break;
+            }
+        }
+        REQUIRE(found);
+        // Force one more block with cue held and volume at zero to observe strict phones-output silence.
+        rig.e->outputs().headphones().setCue(static_cast<int>(engine::mix::Cue::Out34));
+        rig.e->outputs().setHeadphoneVolume(0.0f);
+        rig.block();
+        // Re-trigger a click window check: render more blocks until a click lands.
+        found = false;
+        for (int b = 0; b < 64; ++b)
+        {
+            rig.e->outputs().headphones().setCue(static_cast<int>(engine::mix::Cue::Out34));
+            rig.block();
+            const auto& bb = rig.e->buffers();
+            if (bb.masterAuxActive && peakOfBlock(bb.masterAux) > 0.05f)
+            {
+                found = true;
+                break;
+            }
+        }
+        REQUIRE(found);
+        const auto& bb = rig.e->buffers();
+        CHECK(bb.masterAuxActive);
+        CHECK_FALSE(bb.auxActive);
+        CHECK_FALSE(bb.phonesAuxActive);
+        CHECK(peakOfBlock(bb.master) > 0.05f);
+        CHECK(rig.e->metronomeMonitor() == 1);
+        CHECK_FALSE(rig.e->metronomePhonesOnly());
+
+        const int ph = 2 * static_cast<int>(engine::OutPort::Phones);
+        const float* phL = bb.port[static_cast<std::size_t>(ph)];
+        const float* phR = bb.port[static_cast<std::size_t>(ph + 1)];
+        CHECK((phL == nullptr || peakOf(phL, kN) == 0.0f));
+        CHECK((phR == nullptr || peakOf(phR, kN) == 0.0f));
+    }
+
+    // Mode 2 (Headphones only): click renders into phonesAux only.
+    {
+        EngineRig rig(true);
+        REQUIRE(rig.e->outputs().hasPhones());
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomeMonitor, 2.0f));
+
+        REQUIRE(runUntil(rig, [](const engine::BlockBuffers& bb) {
+            return bb.phonesAuxActive && peakOfBlock(bb.phonesAux) > 0.05f;
+        }));
+        const auto& bb = rig.e->buffers();
+        CHECK(bb.phonesAuxActive);
+        CHECK_FALSE(bb.auxActive);
+        CHECK_FALSE(bb.masterAuxActive);
+        CHECK(peakOfBlock(bb.master) < kIdle);
+        CHECK(rig.e->metronomeMonitor() == 2);
+        CHECK(rig.e->metronomePhonesOnly());
+    }
+
+    // Mode 0 (Master+Headphones): click renders into aux (both).
+    {
+        EngineRig rig(true);
+        REQUIRE(rig.e->outputs().hasPhones());
+        rig.e->transport().setMetronome(true);
+        rig.e->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+        REQUIRE(rig.bridge->control(engine::bridge::ControlId::MetronomeMonitor, 0.0f));
+
+        REQUIRE(runUntil(rig, [](const engine::BlockBuffers& bb) {
+            return bb.auxActive && peakOfBlock(bb.aux) > 0.05f;
+        }));
+        const auto& bb = rig.e->buffers();
+        CHECK(bb.auxActive);
+        CHECK_FALSE(bb.phonesAuxActive);
+        CHECK_FALSE(bb.masterAuxActive);
+        CHECK(peakOfBlock(bb.master) > 0.05f);
+        CHECK(rig.e->metronomeMonitor() == 0);
+        CHECK_FALSE(rig.e->metronomePhonesOnly());
+    }
+}

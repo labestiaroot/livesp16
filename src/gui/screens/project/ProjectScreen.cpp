@@ -307,8 +307,6 @@ public:
         auto& src = projectSource(shell_);
         src.poll(); // a running save's progress → its Progress popup
         const bool dirty = src.dirty();
-        if (shell_ != nullptr)
-            shell_->state().dirty = dirty;
         const auto& name = src.currentName();
         summary_.format("%.*s%s", static_cast<int>(name.size()), name.data(), dirty ? " \xC2\xB7 edited" : "");
         panelTitle(dl, ctx, "CURRENT PROJECT", summary_.view());

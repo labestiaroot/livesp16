@@ -294,7 +294,8 @@ std::unique_ptr<PopupWidget> makeBrowseSetting(const PopupSpec& s, ScreenHost& h
     SettingRow monitor;
     monitor.label = "PREVIEW MONITOR";
     monitor.options.assign(std::begin(kPreviewMonitor), std::end(kPreviewMonitor));
-    monitor.disabled = true; // v2: the preview plays on MAIN (aux after the master fader)
+    const int mon = std::clamp(static_cast<int>(std::lround(h.values().get("browse.previewMonitor", 0))), 0, 1);
+    monitor.current = mon;
     req.rows.push_back(std::move(monitor));
     SettingRow volume;
     volume.label = "PREVIEW VOLUME";
@@ -302,8 +303,14 @@ std::unique_ptr<PopupWidget> makeBrowseSetting(const PopupSpec& s, ScreenHost& h
     volume.value = volume.spec != nullptr ? h.values().get("browse.previewVolume", 0) : 50.0f;
     volume.disabled = volume.spec == nullptr;
     req.rows.push_back(std::move(volume));
-    req.onCommit = [&h](int row, int, float value)
+    req.onCommit = [&h](int row, int option, float value)
     {
+        if (row == 0)
+        {
+            h.values().set("browse.previewMonitor", 0, static_cast<float>(option));
+            h.command({"browse.setting", 4, option});
+            return;
+        }
         if (row != 1)
             return;
         h.values().set("browse.previewVolume", 0, value);
