@@ -214,6 +214,9 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
 
 ### Fixed
+- **XY FX Surface & Monitor/SSOT-3 Closure (`PR-CLOSURE-1`–`PR-CLOSURE-2`):**
+  - **`PR-CLOSURE-1` (`#109`):** Implemented the full interactive `XyFxScreen` (`480x272` 2D X/Y pad, 22-effect picker, Hold/Latch/Wet/Output/Strip/Bypass + KnobStrip), separated `XyField::StripTouch` from `XyField::Strip` (fixing `pos = 0` disabling strip mode), and wired `xyfx.latch`/`xyfx.bypass` end-to-end into `Engine::xyFx()` and `EngineSync`.
+  - **`PR-CLOSURE-2`:** Enabled and persisted `browse.previewMonitor` in the Browse settings popup (`makeBrowseSetting`), wired 3-mode `transport.metronomeMonitor` (`0: Master+Headphones`, `1: Master` via `BlockBuffers::masterAux`, `2: Headphones` via `phonesAux`), removed dead `readSocTempC()` from `Telemetry.h`, and closed the remaining `focusedScene`, `ProjectScreen` `dirty`, and `surface::PadLamp::effectiveMuted` SSOT-3 gaps.
 - **Block 2 Transport Adoption & Strip Lifecycle (`PR-SSOT-1`, `PR-SSOT-3`):**
   - **`PR-SSOT-1` (`#105`):** Eliminated the `kSettleBlocks` blind window via immediate seq-aware `Performer::observe()`/`observeQueued()` adoption.
   - **`PR-SSOT-3` (`#107`):** Reset stale performer strip state on project load via `Performer::resetStripState()` without clobbering PR `#99` `xyFxStripActive_` routing.
