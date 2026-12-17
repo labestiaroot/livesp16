@@ -13,7 +13,9 @@ std::unique_ptr<Widget> makeXyFx(const ScreenSpec&, const BodyArgs& a)
 }
 } // namespace gui::screens::xyfx
 
-void registerXyFx(ScreenRegistry& screens, BodyRegistry& bodies)
+namespace gui::screens
+{
+void registerXyFx(gui::ScreenRegistry& screens, gui::BodyRegistry& bodies)
 {
     bodies.add("XyFx", &gui::screens::xyfx::makeXyFx);
     screens.add(ScreenSpec{.id = "xyfx",
@@ -21,5 +23,8 @@ void registerXyFx(ScreenRegistry& screens, BodyRegistry& bodies)
                           .parent = "home",
                           .body = BodyTemplate::Full,
                           .contextBar = ContextBarKind::Menu,
-                          .bodyComponent = "XyFx"});
+                          .rail = {},
+                          .bodyComponent = "XyFx",
+                          .strip = {}});
 }
+} // namespace gui::screens

@@ -23,4 +23,7 @@ private:
 std::unique_ptr<Widget> makeXyFx(const ScreenSpec&, const BodyArgs&);
 } // namespace gui::screens::xyfx
 
-void registerXyFx(ScreenRegistry&, BodyRegistry&);
+namespace gui::screens
+{
+void registerXyFx(gui::ScreenRegistry&, gui::BodyRegistry&);
+} // namespace gui::screens

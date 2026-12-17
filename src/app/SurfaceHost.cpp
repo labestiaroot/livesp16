@@ -3,6 +3,7 @@
 #include "app/EngineHost.h"
 #include "app/SettingsValues.h"
 #include "base/Log.h"
+#include "edit/CommandBus.h"
 #include "gui/core/Shell.h"
 #include "hal/Input.h"
 #include "hal/Platform.h"
