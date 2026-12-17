@@ -1,6 +1,8 @@
-﻿﻿#include "app/SystemMonitor.h"
+#include "app/SystemMonitor.h"
 
 #include "app/Telemetry.h"
+
+#include "hal/Platform.h"
 
 #include "base/os/Cpu.h"
 
@@ -142,45 +144,6 @@ SystemSnapshot SystemMonitor::sampleFrom(const base::os::ProcStatSample& prev, c
     s.rssKb = rssKb;
     s.samplePoolBytes = samplePoolBytes;
     s.onDemandFxBytes = onDemandFxBytes;
-    return s;
-}
-
-SystemSnapshot SystemMonitor::sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                                        double tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                                        std::uint64_t onDemandFxBytes)
-{
-    return sampleFrom(prev, cur, static_cast<float>(tempC), rssKb, samplePoolBytes, onDemandFxBytes);
-}
-
-SystemSnapshot SystemMonitor::sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                                        std::optional<float> tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                                        std::uint64_t onDemandFxBytes)
-{
-    if (! tempC.has_value())
-        return sampleFrom(prev, cur, -1.0f, rssKb, samplePoolBytes, onDemandFxBytes);
-    return sampleFrom(prev, cur, *tempC, rssKb, samplePoolBytes, onDemandFxBytes);
-}
-
-SystemSnapshot SystemMonitor::sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                                        std::optional<double> tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                                        std::uint64_t onDemandFxBytes)
-{
-    if (! tempC.has_value())
-        return sampleFrom(prev, cur, -1.0f, rssKb, samplePoolBytes, onDemandFxBytes);
-    return sampleFrom(prev, cur, static_cast<float>(*tempC), rssKb, samplePoolBytes, onDemandFxBytes);
-}
-
-SystemSnapshot SystemMonitor::sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                                        float tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                                        std::uint64_t onDemandFxBytes)
-{
-    SystemSnapshot s = SystemMonitor::sampleFrom(prev, cur, tempC, rssKb, samplePoolBytes, onDemandFxBytes);
-    {
-        std::lock_guard lock(mutex_);
-        prev_ = cur;
-        hasPrev_ = true;
-        latest_ = s;
-    }
     return s;
 }
 

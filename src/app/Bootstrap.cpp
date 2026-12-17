@@ -895,7 +895,7 @@ int run(hal::PlatformSettings settings)
                 const std::uint64_t poolBytes = samples.pool().residentBytes() > 0
                                                   ? static_cast<std::uint64_t>(samples.pool().residentBytes())
                                                   : 0u;
-                systemMonitor.sample(poolBytes, static_cast<std::uint64_t>(engine->uiFeed().onDemandBytes));
+                systemMonitor.sample(poolBytes, static_cast<std::uint64_t>(engine->feed().onDemandBytes));
                 power.pollSensors(nowMs);
 
                 const auto f = engine->feed();

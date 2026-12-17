@@ -1,4 +1,4 @@
-﻿// Unified system monitor (PR-HF3): ONE source of truth for CPU / temperature / RAM & pools.
+// Unified system monitor (PR-HF3): ONE source of truth for CPU / temperature / RAM & pools.
 // Message-thread only: reads /proc/stat, sysfs thermal sensors and /proc/self/statm; never call from the audio thread.
 #pragma once
 
@@ -6,6 +6,7 @@
 
 #include "base/os/Cpu.h"
 
+#include "hal/Platform.h"
 #include "hal/System.h"
 
 #include <array>
@@ -72,17 +73,6 @@ public:
     static SystemSnapshot sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
                                     std::optional<double> tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
                                     std::uint64_t onDemandFxBytes);
-
-    SystemSnapshot sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur, float tempC,
-                             std::uint64_t rssKb, std::uint64_t samplePoolBytes, std::uint64_t onDemandFxBytes);
-    SystemSnapshot sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur, double tempC,
-                             std::uint64_t rssKb, std::uint64_t samplePoolBytes, std::uint64_t onDemandFxBytes);
-    SystemSnapshot sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                             std::optional<float> tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                             std::uint64_t onDemandFxBytes);
-    SystemSnapshot sampleFrom(const base::os::ProcStatSample& prev, const base::os::ProcStatSample& cur,
-                             std::optional<double> tempC, std::uint64_t rssKb, std::uint64_t samplePoolBytes,
-                             std::uint64_t onDemandFxBytes);
 
     void update(const SystemSnapshot& snap);
 
