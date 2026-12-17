@@ -214,9 +214,9 @@ TEST_CASE("ContextBar PR-D2: renders BPM, POS, MIXER, BUSES (N), SONG, UTILITY (
         CHECK(bar.hit(bx, by) == gui::ContextBar::Buses);
     }
     {
-        // Reserved [XY FX] slot must have zero ghost hit-testing (ADR-011 / D-03).
+        // [XY FX] slot is interactive in PR-HF4 (ContextBar::Item::XyFx).
         const auto [rx, ry] = mid(L::xyFxReserved);
-        CHECK(bar.hit(rx, ry) == gui::ContextBar::None);
+        CHECK(bar.hit(rx, ry) == gui::ContextBar::XyFx);
     }
     {
         const auto [ax, ay] = mid(L::songBtn);

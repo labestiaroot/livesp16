@@ -193,9 +193,17 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
                     fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, b.text, r.w - 12),
                     sel ? p.accent : p.text1, b.text);
         }
-        // Reserved slot [XY FX] (PR-D3c): subtle recessed frame only, zero hit-testing / zero ghost control (ADR-011).
-        dl.fill(L::xyFxReserved, p.bg, rad);
-        dl.stroke(L::xyFxReserved, theme::withOpacity(p.border, 0.55f), 1.0f, rad);
+        // [XY FX] interactive slot (PR-HF4): active highlight when XY FX is running.
+        {
+            const bool pr = m.pressed == XyFx;
+            const bool sel = m.xyFxActive;
+            drawRigidBox(dl, p, style, L::xyFxReserved, itemFill(p, sel, pr), sel, pr);
+            glyph::draw(dl, glyph::Kind::Mixer, L::xyFxReserved.x + L::xyFxReserved.w / 2.0f - static_cast<float>(tk::sizeIcon) / 2.0f,
+                        L::xyFxReserved.y + 8, tk::sizeIcon, sel ? p.accent : p.text1);
+            dl.text(L::xyFxReserved.x + L::xyFxReserved.w / 2, L::xyFxReserved.y + 48, Align::Centre,
+                    fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, "XY FX", L::xyFxReserved.w - 12),
+                    sel ? p.accent : p.text1, "XY FX");
+        }
         break;
     }
     case ContextBarKind::TrackContext:
@@ -291,7 +299,8 @@ ContextBar::Item ContextBar::hit(float x, float y) const noexcept
             return Mixer;
         if (in(L::busesBtn, x, y))
             return Buses;
-        // L::xyFxReserved is intentionally non-interactive in PR-D2 (ADR-011 Zero-Ghost).
+        if (in(L::xyFxReserved, x, y))
+            return XyFx;
         if (in(L::songBtn, x, y))
             return Song;
         if (in(L::utilityBtn, x, y))

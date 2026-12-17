@@ -19,6 +19,7 @@ struct ContextBarModel
     bool playing = false;
     int patternScope = 0;       // legacy field (not drawn in ContextBar per D-03)
     int activeDevices = 0;      // active non-bypassed device count (BUSES (N))
+    bool xyFxActive = false;    // XY FX running/active highlight
     int menuSelected = -1;      // 0 MIXER, 1 BUSES, 2 SONG, 3 UTILITY, -1 none
     int pressed = -1;           // Item pressed (surface-3 for motion.fast)
     // TrackContext
@@ -49,6 +50,7 @@ public:
         Mixer,
         Buses,
         Devices = Buses, // legacy alias for Buses
+        XyFx,
         Song,
         Utility,
         TrackBox,

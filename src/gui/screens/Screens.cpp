@@ -36,6 +36,7 @@ void registerAll(ScreenRegistry& screens, BodyRegistry& bodies)
     registerRender(screens, bodies);
     registerSceneManager(screens, bodies);
     registerPluginPage(screens, bodies);
+    registerXyFx(screens, bodies);
 }
 
 void registerPopups(PopupRegistry& popups)

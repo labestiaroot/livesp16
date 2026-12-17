@@ -275,10 +275,10 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 1. PR-D2 D-03: ContextBar [BUSES] opens device.matrix, [XY FX] reserved is a zero-ghost no-op, and
+    // 1. PR-HF4: ContextBar [BUSES] opens device.matrix, [XY FX] opens xyfx screen, and
     //    pattern.cycleScope cycles GLB (0) -> SCN (1) -> TRK (2) -> GLB (0).
     touchRect(gui::layout::xyFxReserved);
-    CHECK(gui.shell().current().id == "home");
+    CHECK(gui.shell().current().id == "xyfx");
     touchRect(gui::layout::busesBtn);
     CHECK(gui.shell().current().id == "device.matrix");
     tap(Control::Back);

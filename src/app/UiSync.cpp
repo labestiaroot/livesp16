@@ -243,6 +243,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         }
     }
     st.masterGain = dsp::GainLaw::gain(p.settings.masterVolume);
+    st.xyFxActive = feed != nullptr && feed->xyFxActive;
 
     constexpr float kDspBudgetWarnThreshold = 0.80f;
     constexpr float kDspBudgetClearThreshold = 0.70f;

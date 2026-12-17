@@ -4,6 +4,7 @@
 #include "engine/bridge/EngineBridge.h"
 #include "engine/bridge/EngineMsg.h"
 #include "engine/fx/FxModel.h"
+#include "engine/fx/XyFx.h"
 #include "engine/fx/FxSlotBank.h"
 #include "engine/mod/MotionPlayer.h"
 #include "engine/scene/SceneImage.h"
@@ -136,6 +137,26 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
                  ok;
     for (int u = 0; u < base::kMasterChainMax; ++u)
         ok = syncFxSlot(project, scene, {ChainTarget::Master, 0, static_cast<std::uint8_t>(u)}) && ok;
+    const auto& s = project.xyFx;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.effect), false,
+                         static_cast<int>(engine::fxbank::XyField::Effect)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.x, false, static_cast<int>(engine::fxbank::XyField::X), 1) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.mix * 100.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Mix)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.hold ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Hold)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.output), false,
+                         static_cast<int>(engine::fxbank::XyField::Output)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.stripEnabled ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Strip)) &&
+         ok;
     return ok;
 }
 
@@ -238,6 +259,18 @@ void EngineSync::installProject(const model::Project& project, const std::functi
         }
     if (onBatch)
         onBatch();
+    // Replay XY FX persistent state.
+    const auto& xs = project.xyFx;
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.effect), false,
+                    static_cast<int>(engine::fxbank::XyField::Effect));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.x, false, static_cast<int>(engine::fxbank::XyField::X), 1);
+    bridge_.control(engine::bridge::ControlId::Xy, xs.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1);
+    bridge_.control(engine::bridge::ControlId::Xy, xs.mix * 100.0f, false, static_cast<int>(engine::fxbank::XyField::Mix));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.hold ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Hold));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.output), false,
+                    static_cast<int>(engine::fxbank::XyField::Output));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.stripEnabled ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Strip));
     bridge_.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f);
 }
 

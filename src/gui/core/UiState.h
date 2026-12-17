@@ -138,6 +138,7 @@ struct UiState
                                  // tracks when focusedScene < 0 so turning the knob refreshes TRACKS immediately.
     int patternScope = 0;        // 0 = Global, 1 = Scene, 2 = Track
     int activeDeviceCount = 0;
+    bool xyFxActive = false;
     int mixerLayer = 0;          // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
     int sceneLaunchQuantize = 4; // 0..4: Off, Step, Beat, Bar, Pattern
     int deviceMatrixTab = 0;     // 0 = Tracks, 1 = Racks 1-16, 2 = Global Buses, 3 = Outputs (O1)
