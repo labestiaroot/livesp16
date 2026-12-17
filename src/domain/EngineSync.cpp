@@ -141,8 +141,10 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
     ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.effect), false,
                          static_cast<int>(engine::fxbank::XyField::Effect)) &&
          ok;
-    ok = bridge_.control(engine::bridge::ControlId::Xy, s.x, false, static_cast<int>(engine::fxbank::XyField::X)) && ok;
-    ok = bridge_.control(engine::bridge::ControlId::Xy, s.y, false, static_cast<int>(engine::fxbank::XyField::Y)) && ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.x, false, static_cast<int>(engine::fxbank::XyField::X), 1) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1) &&
+         ok;
     ok = bridge_.control(engine::bridge::ControlId::Xy, s.mix * 100.0f, false,
                          static_cast<int>(engine::fxbank::XyField::Mix)) &&
          ok;
@@ -261,8 +263,8 @@ void EngineSync::installProject(const model::Project& project, const std::functi
     const auto& xs = project.xyFx;
     bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.effect), false,
                     static_cast<int>(engine::fxbank::XyField::Effect));
-    bridge_.control(engine::bridge::ControlId::Xy, xs.x, false, static_cast<int>(engine::fxbank::XyField::X));
-    bridge_.control(engine::bridge::ControlId::Xy, xs.y, false, static_cast<int>(engine::fxbank::XyField::Y));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.x, false, static_cast<int>(engine::fxbank::XyField::X), 1);
+    bridge_.control(engine::bridge::ControlId::Xy, xs.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1);
     bridge_.control(engine::bridge::ControlId::Xy, xs.mix * 100.0f, false, static_cast<int>(engine::fxbank::XyField::Mix));
     bridge_.control(engine::bridge::ControlId::Xy, xs.hold ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Hold));
     bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.output), false,

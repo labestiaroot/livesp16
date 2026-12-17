@@ -441,7 +441,7 @@ void XyFx::onField(XyField field, float value, int b) noexcept
     case XyField::X:
     case XyField::Y:
         (field == XyField::X ? x_ : y_) = clamp01(value);
-        if (! touch_ && ! stripTouch_ && ! hardStopping_)
+        if (b == 0 && ! touch_ && ! stripTouch_ && ! hardStopping_)
         {
             nudgeFrames_ = nudgeLength_;
             sleeping_ = false;
