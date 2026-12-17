@@ -727,3 +727,103 @@ TEST_CASE("pr3.xy.endtoend.onField.updates.state", "[pr3][xy][endtoend]")
     CHECK(rig.xy->x() == Catch::Approx(100.0f / 127.0f));
     CHECK(rig.xy->y() == Catch::Approx(100.0f / 127.0f));
 }
+
+TEST_CASE("pr3.xy.bypass.suppresses.wet.output.cleanly", "[pr3][xy][bypass]")
+{
+    XyRig rig;
+    rig.buildPrepare();
+    rig.select("FILTER");
+    rig.touch(true);
+
+    alignas(16) float l[kN] {};
+    alignas(16) float r[kN] {};
+    fillSine(l, r, 3, 0.4f);
+    rig.process(l, r);
+    REQUIRE(rig.xy->running());
+    REQUIRE(rig.xy->engaged());
+    CHECK(rig.xy->wetGain() > 0.0f);
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::Bypass, 1.0f, 0);
+    }
+    CHECK(rig.xy->bypassed());
+    CHECK_FALSE(rig.xy->engaged());
+
+    // The wet gain ramps to zero; from then on the block passes the dry signal bit-exactly.
+    for (int blk = 0; blk < 16; ++blk)
+    {
+        alignas(16) float inL[kN] {};
+        alignas(16) float inR[kN] {};
+        fillSine(inL, inR, 3, 0.4f);
+        alignas(16) float outL[kN] {};
+        alignas(16) float outR[kN] {};
+        std::memcpy(outL, inL, sizeof outL);
+        std::memcpy(outR, inR, sizeof outR);
+        rig.process(outL, outR);
+        if (blk == 15)
+        {
+            CHECK_FALSE(rig.xy->running());
+            CHECK(rig.xy->wetGain() <= 0.0f);
+            CHECK(std::memcmp(outL, inL, sizeof outL) == 0);
+            CHECK(std::memcmp(outR, inR, sizeof outR) == 0);
+        }
+    }
+
+    // Leaving bypass with the touch still held brings the wet path back without a stuck gain.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::Bypass, 0.0f, 0);
+    }
+    CHECK_FALSE(rig.xy->bypassed());
+    for (int blk = 0; blk < 12; ++blk)
+    {
+        alignas(16) float wl[kN] {};
+        alignas(16) float wr[kN] {};
+        fillSine(wl, wr, 3, 0.4f);
+        rig.process(wl, wr);
+    }
+    CHECK(rig.xy->running());
+    CHECK(rig.xy->wetGain() == Catch::Approx(1.0f).margin(0.02f));
+}
+
+TEST_CASE("pr3.xy.strip.touch.at.zero.preserves.strip.enabled", "[pr3][xy][strip]")
+{
+    XyRig rig;
+    rig.buildPrepare();
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::Strip, 1.0f, 0);
+    }
+    REQUIRE(rig.xy->stripEnabled());
+
+    // Contact at position 0: StripTouch moves X/Y, it never writes the Strip toggle.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onStrip(0, true);
+    }
+    CHECK(rig.xy->stripEnabled());
+    CHECK(rig.xy->x() == 0.0f);
+    CHECK(rig.xy->y() == 0.0f);
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onStrip(0, false);
+        rig.xy->onField(engine::fxbank::XyField::StripTouch, 0.0f, 0); // release at position 0
+    }
+    CHECK(rig.xy->stripEnabled());
+
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::StripTouch, 100.0f, 0); // contact at position 100
+        CHECK(rig.xy->stripEnabled());
+        CHECK(rig.xy->x() == Catch::Approx(100.0f / 127.0f));
+    }
+
+    // Only an explicit Strip off disables it.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        rig.xy->onField(engine::fxbank::XyField::Strip, 0.0f, 0);
+    }
+    CHECK_FALSE(rig.xy->stripEnabled());
+}
