@@ -19,6 +19,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -55,10 +56,17 @@ struct Packet
     std::string_view deviceName() const noexcept;
     bool master() const noexcept { return (flags & flags::kMaster) != 0; }
     bool playing() const noexcept { return (flags & flags::kPlaying) != 0; }
-    // BPM with the pitch applied (0 = no track).
+    // BPM with the pitch applied (0 = no track / invalid).
     double effectiveBpm() const noexcept
     {
-        return bpm100 == kNoBpm ? 0.0 : bpm100 / 100.0 * (static_cast<double>(pitch) / kPitchNormal);
+        if (bpm100 == kNoBpm)
+            return 0.0;
+        const double p = static_cast<double>(pitch) / static_cast<double>(kPitchNormal);
+        const double bpm = (static_cast<double>(bpm100) / 100.0) * p;
+        // Finite/range sanity: no NaN/Inf or absurd tempo can escape parsing/follower logic.
+        if (!std::isfinite(bpm) || bpm <= 0.0 || bpm > 500.0)
+            return 0.0;
+        return bpm;
     }
 };
 
