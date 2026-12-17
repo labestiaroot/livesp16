@@ -631,3 +631,20 @@ TEST_CASE("Fpu: KeepDenormalMode restores modified FTZ mode on scope exit and pr
 
     setDenormalsFlushToZero(original);
 }
+
+TEST_CASE("Fpu: enableFlushToZero() makes denormalsFlushToZero() report true (guarding Fpu.cpp)", "[base_os][fpu][ssot]")
+{
+    const bool original = denormalsFlushToZero();
+    setDenormalsFlushToZero(false);
+    REQUIRE_FALSE(denormalsFlushToZero());
+
+    enableFlushToZero();
+    CHECK(denormalsFlushToZero());
+    CHECK(isFlushToZeroEnabled());
+
+    // Idempotent.
+    enableFlushToZero();
+    CHECK(denormalsFlushToZero());
+
+    setDenormalsFlushToZero(original);
+}

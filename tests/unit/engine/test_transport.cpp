@@ -345,3 +345,51 @@ TEST_CASE("transport.tempo: the clock's BPM range is the project.tempo catalogue
     t.prepare(44100.0);
     CHECK(t.bpm() == s.defaultValue);
 }
+
+TEST_CASE("transport.seq: transportSeq increments monotonically on Play/Stop/Continue/Locate and not on Pause/HardStop double-bump", "[transport][ssot]")
+{
+    Transport t;
+    t.prepare(44100.0);
+    CHECK(t.transportSeq() == 0u);
+
+    t.command({TransportCmd::Play, 0});
+    CHECK(t.transportSeq() == 1u);
+    block(t);
+
+    // Pause is Stop(0) internally but must bump only once (Pause dispatches to Stop with bumpSeq=false).
+    t.command({TransportCmd::Pause, 0});
+    CHECK(t.transportSeq() == 2u);
+    CHECK(t.state() == State::Paused);
+
+    t.command({TransportCmd::Continue, 0});
+    CHECK(t.transportSeq() == 3u);
+
+    // HardStop is Stop(2) internally but must bump only once.
+    t.command({TransportCmd::HardStop, 0});
+    CHECK(t.transportSeq() == 4u);
+    CHECK(t.state() == State::Stopped);
+
+    t.command({TransportCmd::Locate, 4.0});
+    CHECK(t.transportSeq() == 5u);
+
+    t.command({TransportCmd::Play, 0});
+    CHECK(t.transportSeq() == 6u);
+
+    // Normal Stop(1) bumps once.
+    t.command({TransportCmd::Stop, 1.0});
+    CHECK(t.transportSeq() == 7u);
+
+    // SetTempo / nudge do not bump transportSeq.
+    const auto seqBefore = t.transportSeq();
+    t.command({TransportCmd::SetTempo, 140.0});
+    CHECK(t.transportSeq() == seqBefore);
+
+    // Monotonicity across a mixed sequence.
+    std::uint32_t prev = t.transportSeq();
+    for (int i = 0; i < 3; ++i)
+    {
+        t.command({TransportCmd::Locate, static_cast<double>(i)});
+        REQUIRE(t.transportSeq() == prev + 1);
+        prev = t.transportSeq();
+    }
+}
