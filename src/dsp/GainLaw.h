@@ -109,5 +109,19 @@ public:
     {
         return decibels(clampIndex(index));
     }
+
+    // Semantic gain helpers (SSOT): keep master / headphone / send curves from drifting. masterGain is the
+    // plain fader law; headphoneGain and sendGain apply the shared × 0.5 (their 127 = unity).
+    static float masterGain(int index) noexcept { return gain(index); }
+    template <std::floating_point F>
+    static float masterGain(F index) noexcept { return gain(clampIndex(index)); }
+
+    static float headphoneGain(int index) noexcept { return gain(index) * 0.5f; }
+    template <std::floating_point F>
+    static float headphoneGain(F index) noexcept { return gain(clampIndex(index)) * 0.5f; }
+
+    static float sendGain(int index) noexcept { return gain(index) * 0.5f; }
+    template <std::floating_point F>
+    static float sendGain(F index) noexcept { return gain(clampIndex(index)) * 0.5f; }
 };
 } // namespace dsp

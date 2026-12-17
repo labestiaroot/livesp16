@@ -17,7 +17,7 @@ constexpr int kGate = HeadphoneRouter::kGateFrames;
 float levelGain(int index) noexcept
 {
     index = index < 0 ? 0 : (index > 127 ? 127 : index);
-    return dsp::GainLaw::gain(index) * 0.5f; // MIX-041: the fader law × 0.5 (127 = unity)
+    return dsp::GainLaw::headphoneGain(index); // MIX-041: the fader law × 0.5 (127 = unity)
 }
 
 // The selector input of a cue (research SOURCE_PAIRS with router +0x98 = 1: CueMaster and Cue12 are both in2/3).

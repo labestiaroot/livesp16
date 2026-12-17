@@ -240,7 +240,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
             st.shownBar = std::clamp(playStep0 / 16, 0, maxBars - 1);
         }
     }
-    st.masterGain = dsp::GainLaw::gain(p.settings.masterVolume);
+    st.masterGain = dsp::GainLaw::masterGain(p.settings.masterVolume);
     st.xyFxActive = feed != nullptr && feed->xyFxActive;
 
     constexpr float kDspBudgetWarnThreshold = 0.80f;

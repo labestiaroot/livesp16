@@ -1034,3 +1034,83 @@ TEST_CASE("SSOT: SurfaceHost::frame() passes feed->transportSeq to Performer::ob
     r.gui.surface().frame(r.now, &stopped);
     CHECK(r.gui.surface().performer().transport() == domain::TransportState::Stopped);
 }
+TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.active UI value", "[app][surface][ssot][afs]")
+{
+    auto created = hal::createPlatform({});
+    REQUIRE(created.ok());
+
+    class FakePanel final : public hal::Panel
+    {
+    public:
+        hal::PanelCaps caps() const noexcept override
+        {
+            hal::PanelCaps c;
+            c.lamps = true;
+            return c;
+        }
+        base::Result<void> start(hal::TriggerSink*) override { return {}; }
+        void stop() override {}
+        bool pop(hal::ControlEvent&) noexcept override { return false; }
+        void setLamp(hal::Control c, hal::Rgb, std::uint8_t level) noexcept override
+        {
+            if (c == hal::Control::AfsActive)
+                level_ = level;
+        }
+        void commitLamps() noexcept override {}
+        std::uint8_t level_ = 255;
+    };
+
+    class FakeLampPlatform final : public hal::Platform
+    {
+    public:
+        explicit FakeLampPlatform(std::unique_ptr<hal::Platform> base)
+            : base_(std::move(base))
+        {
+        }
+        std::string_view id() const noexcept override { return base_->id(); }
+        std::string describe() const override { return base_->describe(); }
+        hal::Capabilities caps() const noexcept override { return base_->caps(); }
+        const hal::BoardProfile& board() const noexcept override { return base_->board(); }
+        hal::Clock& clock() noexcept override { return base_->clock(); }
+        hal::AudioSystem& audio() noexcept override { return base_->audio(); }
+        hal::MidiSystem& midi() noexcept override { return base_->midi(); }
+        hal::Storage& storage() noexcept override { return base_->storage(); }
+        hal::Power& power() noexcept override { return base_->power(); }
+        hal::Sensors& sensors() noexcept override { return base_->sensors(); }
+        hal::SystemTuning& tuning() noexcept override { return base_->tuning(); }
+        base::threads::ThreadMap& threadMap() noexcept override { return base_->threadMap(); }
+        hal::Panel* panel() noexcept override { return &panel_; }
+        FakePanel& fakePanel() noexcept { return panel_; }
+
+    private:
+        std::unique_ptr<hal::Platform> base_;
+        FakePanel panel_;
+    };
+
+    FakeLampPlatform plat(std::move(created.value()));
+    edit::CommandBus bus;
+    app::AppContext ctx;
+    ctx.platform = &plat;
+    app::GuiHost gui(bus, nullptr, "", {}, ctx);
+    auto& values = gui.shell().values();
+    REQUIRE(values.spec("afs.active") != nullptr);
+    values.set("afs.active", 0, 1.0f);
+
+    double now = 1000.0;
+    engine::UiFeed f0 {};
+    f0.afsLooping = false;
+    gui.surface().frame(now, &f0);
+    CHECK(plat.fakePanel().level_ == 0);
+
+    now += 300.0;
+    engine::UiFeed f1 {};
+    f1.afsLooping = true;
+    gui.surface().frame(now, &f1);
+    CHECK(plat.fakePanel().level_ != 0);
+
+    now += 300.0;
+    engine::UiFeed f2 {};
+    f2.afsLooping = false;
+    gui.surface().frame(now, &f2);
+    CHECK(plat.fakePanel().level_ == 0);
+}

@@ -89,7 +89,7 @@ void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silence
     std::uint16_t silenced = silencedMask;
     if (state != nullptr)
         for (std::size_t r = 0; r < base::kRacks; ++r)
-            if (state->racks[r].mute)
+            if (state->racks[r].mute || state->racks[r].volume <= 0)
                 silenced = static_cast<std::uint16_t>(silenced | (std::uint16_t {1} << r));
     if (live_)
     {
