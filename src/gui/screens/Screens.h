@@ -39,6 +39,7 @@ void registerProject(ScreenRegistry&, BodyRegistry&);
 void registerRender(ScreenRegistry&, BodyRegistry&);
 void registerSceneManager(ScreenRegistry&, BodyRegistry&);
 void registerPluginPage(ScreenRegistry&, BodyRegistry&); // PLUGIN (a PLUGIN track's OPEN UI, plugin/)
+void registerXyFx(ScreenRegistry&, BodyRegistry&);       // XY FX screen
 
 void registerAll(ScreenRegistry&, BodyRegistry&);
 void registerPopups(PopupRegistry&);

@@ -830,6 +830,7 @@ void Engine::publishFeed() noexcept
     feedAcc_.dspHigh = governor_.dspHigh();
     feedAcc_.dspLoad = governor_.load();
     feedAcc_.onDemandBytes = static_cast<std::uint32_t>(governor_.onDemandBytes());
+    feedAcc_.xyFxActive = xyFx_.running() || xyFx_.engaged();
     feed_.store(feedAcc_);
     feedAcc_.sceneTriggeredMask = 0;
     feedAcc_.clip = 0;

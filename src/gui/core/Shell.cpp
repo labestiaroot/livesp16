@@ -593,6 +593,7 @@ void Shell::updateFrameModels(double nowMs)
     cb.playing = state_.playing;
     cb.patternScope = state_.patternScope;
     cb.activeDevices = state_.activeDeviceCount;
+    cb.xyFxActive = state_.xyFxActive;
     cb.menuSelected = -1;
     for (const auto id : nav_.path())
     {
@@ -967,6 +968,10 @@ void Shell::contextAction(ContextBar::Item item)
     case ContextBar::Song:
         if (current != kArranger)
             open(kArranger);
+        break;
+    case ContextBar::XyFx:
+        if (current != "xyfx")
+            open("xyfx");
         break;
     case ContextBar::Utility:
         if (current != kUtility)

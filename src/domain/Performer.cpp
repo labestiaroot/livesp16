@@ -4,6 +4,7 @@
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "engine/bridge/EngineBridge.h"
+#include "engine/fx/XyFx.h"
 #include "model/MusicTime.h"
 #include "model/Project.h"
 #include "model/RibbonLaw.h"
@@ -177,6 +178,8 @@ void Performer::strip(int position, bool contact) noexcept
     stripContact_ = contact;
     if (bridge_ != nullptr)
         bridge_->control(ControlId::RibbonStrip, static_cast<float>(stripPos_), contact);
+    if (xyFxStripActive_ && bridge_ != nullptr)
+        bridge_->control(ControlId::Xy, static_cast<float>(stripPos_), contact, static_cast<int>(engine::fxbank::XyField::Strip));
 }
 
 void Performer::setStripApplyTo(int applyTo) noexcept

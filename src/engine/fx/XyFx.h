@@ -206,6 +206,9 @@ public:
     bool engaged() const noexcept;
     float wetGain() const noexcept { return gain_; }
     bool running() const noexcept { return running_; }
+    bool hold() const noexcept { return hold_; }
+    bool latched() const noexcept { return latched_; }
+    float mix() const noexcept { return mix_; }
     int effect() const noexcept { return effect_; }
     int knobX() const noexcept;
     int knobY() const noexcept;

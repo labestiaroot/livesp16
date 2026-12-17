@@ -125,6 +125,22 @@ struct ProjectOrigin
     bool imported() const noexcept { return ! format.empty(); }
 };
 
+struct XyFxState
+{
+    int effect = 0;
+    float x = 0.5f;
+    float y = 0.5f;
+    float mix = 1.0f;
+    bool hold = false;
+    bool latch = false;
+    int output = 0;
+    bool stripEnabled = false;
+    bool active = false;
+    bool bypassed = true;
+    Unknown unknown {};
+    friend bool operator== (const XyFxState&, const XyFxState&) = default;
+};
+
 struct Project
 {
     ProjectSettings settings {};
@@ -142,6 +158,7 @@ struct Project
     ProjectRouting routing {};
     EffectSlot sendBFx {};
     std::array<EffectSlot, base::kExtraSendSlots> extraSendBFx {};
+    XyFxState xyFx {};
     Unknown unknown {};
     friend bool operator== (const Project&, const Project&) = default;
 

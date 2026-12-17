@@ -185,6 +185,7 @@ struct UiFeed
     bool dspHigh = false;
     float dspLoad = 0.0f;
     std::uint32_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid bytes (ADR-DSP-LIFECYCLE §6.3)
+    bool xyFxActive = false;       // XY FX running or engaged (PR-HF4)
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 

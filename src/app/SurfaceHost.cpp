@@ -343,6 +343,7 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
                 engineEvent(ev);
     }
     recorder_.update(perf_.recArmed(), perf_.transport() != domain::TransportState::Stopped);
+    perf_.setXyFxStripActive(shell_.current().id == "xyfx" || perf_.bus().project().xyFx.stripEnabled);
     router_.frame(nowMs);
     // The status row: REC armed, the pads' MUTE / SOLO badge.
     auto& st = shell_.state();
