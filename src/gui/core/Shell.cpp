@@ -264,11 +264,15 @@ void Shell::back()
     {
         // BACK at root leaves the focused scene through the sole-owner domain command (PR-B single focus path).
         // Optimistic preview keeps TRACKS on the last rack for an immediate refresh; if no domain handles
-        // the command (tests / no engine), fall back to clearing focus directly.
+        // the command (tests / no engine), the fallback owns the whole focus state, so the optimistic preview is
+        // cleared with it — previewRack never stays stale after exiting focus (PR-SSOT-RACK W8).
         const int last = std::clamp(state_.focusedScene, 0, base::kScenes - 1);
         state_.previewRack = last;
         if (! command({"scene.focus", -1}))
+        {
             state_.focusedScene = -1;
+            state_.previewRack = -1;
+        }
         changedSinceFrame_ = true;
         return;
     }

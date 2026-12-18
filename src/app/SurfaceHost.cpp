@@ -313,10 +313,9 @@ void SurfaceHost::readSettings()
     o.brightness = static_cast<surface::LampBrightness>(std::clamp(get("lamps.brightness"), 0, 3));
     o.mutedPadLevel = surface::mutedPadLevel(get("lamps.mutedBrightness")); // MUTE LED BRIGHTNESS
     router_.setOptions(o);
-    auto& st = shell_.state();
-    st.sequenceFollow = settings_->sequenceFollow();
-    st.developerMode = settings_->developerMode();
-    st.dark = true;
+    // PR-SSOT-RACK (W7): sequenceFollow / developerMode / dark have ONE writer — GuiHost::frame() reads the settings
+    // into UiState every frame (this host runs inside it); readSettings() keeps only the surface's own needs so it
+    // never races UiState.
     if (engine_ != nullptr)
         engine_->triggers().setFeel(o.feel); // the fast path's pad curve
     if (auto* panel = platform_ != nullptr ? platform_->panel() : nullptr)

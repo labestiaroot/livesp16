@@ -458,6 +458,15 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
             if (host_ != nullptr)
                 host_->state().previewRack = -1;
         }
+        else
+        {
+            // PR-SSOT-RACK (W8): previewRack is the SSOT Global cursor — FrameArea's scene.focus / scene.selectGlobal
+            // and Shell::back reset or retarget it. The local Selector shadow re-syncs to it every build (cleared on
+            // an external reset), so a stale globalSceneCursor_ can never override it: the rack highlight follows the
+            // exact rack UiSync shows in TRACKS, and the Selector turns from what is on screen.
+            globalSceneCursor_ =
+                (state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1;
+        }
         for (int s = 0; s < kScenes; ++s)
             if (((state.sceneTriggeredMask >> s) & 1u) != 0)
                 sceneBreathMs_[static_cast<std::size_t>(s)] = ctx.nowMs;
@@ -469,8 +478,8 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         drawnShift_ = state.shift;
 
         const bool focusTracks = state.focusedScene >= 0;
-        // Effective Global cursor: local preview (Selector turn, zero commands) else shared previewRack
-        // (e.g. BACK returning to Global), so header + rack highlight + TRACKS (via UiSync) stay consistent.
+        // Effective Global cursor (SSOT, W8): the synced Selector shadow — previewRack when one is set, else none —
+        // so header + rack highlight + TRACKS (via UiSync) always follow the same rack.
         const int effectiveCursor =
             globalSceneCursor_ >= 0 ? globalSceneCursor_
                                     : ((state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1);

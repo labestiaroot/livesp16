@@ -281,7 +281,8 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
         break;
     case PadMode::Mute:
         if (shell_.focusedScene() < 0)
-            perf_.toggleRackMute(0, pad);
+            // Rack = pad on the rackBus(s, s) diagonal — the identity LampModel's rack lamps paint.
+            perf_.toggleRackMute(pad, pad);
         else
             perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad);
         break;
@@ -334,7 +335,8 @@ void PadModes::solo(int pad, double nowMs)
     if (heldMode_ == PadMode::Mute)
         heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
     if (shell_.focusedScene() < 0)
-        perf_.toggleRackSolo(0, pad);
+        // Rack = pad on the rackBus(s, s) diagonal — the rack LampModel's solo lamps pulse.
+        perf_.toggleRackSolo(pad, pad);
     else
         perf_.toggleSolo(editScene(shell_, perf_.currentScene()), pad);
 }

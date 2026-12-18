@@ -15,11 +15,14 @@ std::string_view effectName(model::EffectType t) noexcept
     return d != nullptr && ! d->name.empty() ? d->name : id;
 }
 
+// PR-SSOT-RACK (W9): the project's single-owner store — the same settings engine::scene::afsConfigOf resolves into
+// every SceneImage (RED-01 / CTRL-MR-08). The model has no per-scene AFS, so `scene` is intentionally unread.
 const model::AfsSettings& afsOf(const model::Project& p, int /*scene*/) noexcept
 {
     return p.settings.afs;
 }
 
+// Writes that single-owner store (one undo step); null when nothing changes.
 std::unique_ptr<edit::Command> setAfs(const model::Project& p, int /*scene*/, const model::AfsSettings& value)
 {
     auto cmd = std::make_unique<edit::SetProjectAfs>(value);

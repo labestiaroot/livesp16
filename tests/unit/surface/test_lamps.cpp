@@ -37,8 +37,9 @@ struct Shell final : ShellPort
     void focusScene(int s) override { focusSceneIdx = s; }
     bool inSceneView() const override { return inScene; }
     bool inTrackView() const override { return inTrack; }
+    bool inMixer() const override { return mixer; }
     int focusSceneIdx = -1;
-    bool inScene = false, inTrack = false;
+    bool inScene = false, inTrack = false, mixer = false;
 };
 
 struct Panel final : hal::Panel
@@ -484,10 +485,20 @@ TEST_CASE("lamp frame TWL-03: Hold SCENE flips 16 Scenes -> 16 Tracks; SceneView
     CHECK(f[Control::Pad5].mode == LampMode::On);
     CHECK(f[Control::Pad1].mode == LampMode::Dim);
 
-    r.perf.toggleMute(0, 1);
-    r.tap(Control::PadModeMute);
+    // SSOT-08 (PR-SSOT-RACK): the MUTE / held-MUTE (SOLO) pad view answers the FOCUSED rack (editScene), never the
+    // playing scene (P = 0, F = 2): the pad PadModes::toggleMute / toggleSolo targets is the pad the lamp answers on.
+    r.perf.toggleMute(0, 1);        // the playing scene's Track 2 mute: the OLD bug painted this while F != P
+    r.press(Control::PadModeMute);  // hold MUTE: the SOLO view
+    r.perf.toggleSolo(2, 3);        // the focused rack's Track 4 solo: PadModes::solo's target pulses
     f = r.frame();
-    CHECK(f[Control::Pad2].mode == LampMode::Off); // Mute mode wins over SceneView State 1
+    CHECK(f[Control::Pad4].mode == LampMode::Pulse);  // Scene 2's solo: Scene 0's Track 4 would stay Dim
+    CHECK(f[Control::Pad2].mode == LampMode::Faint);  // Scene 2's Track 2 under the solo, never Scene 0's Off
+    r.release(Control::PadModeMute); // no pad used: the release works as the MUTE mode key press
+    f = r.frame();
+    CHECK(f[Control::Pad2].mode == LampMode::Faint); // focused Scene 2's Track 2 unmuted: never playing Scene 0's Off
+    r.perf.toggleMute(2, 1); // the focused rack's Track 2 mute: PadModes::toggleMute's exact target
+    f = r.frame();
+    CHECK(f[Control::Pad2].mode == LampMode::Off); // the focused rack's mute answers on the same pad, 1:1
 }
 
 TEST_CASE("lamp frame BUG1+A1: StepKeys::lamps reflects focused Scene N triggers and pattern length while Performer plays Scene 0",
@@ -542,4 +553,69 @@ TEST_CASE("PR-B: lamps match pad routing, Global rack pads vs Focused editScene 
     CHECK(global[Control::Pad1].mode == LampMode::On); // current Scene 0
     CHECK(global[Control::Pad3].mode == LampMode::Dim); // populated Scene 2
     CHECK(global[Control::Pad2].mode != LampMode::Off); // empty Scene 1 (Faint), not the Track 2 mute
+}
+
+// PR-SSOT-RACK (SSOT-08): the ONE Global Rack View predicate — focused < 0 AND an actual Global surface (the Home
+// scene grid or the Mixer's Global layer). While it holds, PadModes' MUTE / held-MUTE (SOLO) act on the rackBus(s, s)
+// diagonal and LampModel paints the same diagonal, so the pressed pad and its lamp stay 1:1; a bare focused < 0 on a
+// non-Global surface (the default shell, a track screen) keeps the 16 pads on the edit scene's track lamps instead.
+TEST_CASE("PR-SSOT-RACK SSOT-08: isGlobalRackView keeps PadModes' rack actions and LampModel's rack lamps 1:1",
+          "[surface][lamps][ssot08]")
+{
+    Rig r;
+    r.perf.setStepTrigger(2, 0, 0, 0, true); // Rack 3 (scene 2) owns content so its Global pad lights Dim
+
+    // The predicate itself: Global only while focused < 0 AND an actual Global surface holds.
+    CHECK_FALSE(isGlobalRackView(r.shell)); // the default shell: focused < 0, no SceneView / Mixer
+    r.shell.inTrack = true;
+    CHECK_FALSE(isGlobalRackView(r.shell)); // a track screen is never Global
+    r.shell.inTrack = false;
+    r.shell.inScene = true;
+    CHECK(isGlobalRackView(r.shell)); // the Home scene grid
+    r.shell.inScene = false;
+    r.shell.mixer = true;
+    CHECK(isGlobalRackView(r.shell)); // the Mixer's Global layer
+    r.shell.focusSceneIdx = 0;
+    CHECK_FALSE(isGlobalRackView(r.shell)); // focused >= 0 is the Focused Rack view, never Global
+    r.shell.focusSceneIdx = -1;
+    r.shell.mixer = false;
+    r.shell.inScene = true;
+
+    // Global on the Home grid: MUTE + Pad 2 toggles Rack 2 on the rackBus(1, 1) diagonal and the same pad's lamp
+    // answers Off; SOLO (hold MUTE) + Pad 4 toggles Rack 4 on (3, 3) and the same pad breathes.
+    r.tap(Control::PadModeMute);
+    r.tap(Control::Pad2);
+    REQUIRE(r.perf.rackBus(1, 1).mute);
+    auto f = r.frame();
+    CHECK(f[Control::Pad2].mode == LampMode::Off); // the action's diagonal is the lamp's diagonal
+    CHECK(f[Control::Pad3].mode == LampMode::Dim); // populated Rack 3: content, not the mute, sets the others
+    r.press(Control::PadModeMute); // hold: the SOLO view stays Global
+    r.tap(Control::Pad4);
+    REQUIRE(r.perf.rackBus(3, 3).solo);
+    f = r.frame();
+    CHECK(f[Control::Pad4].mode == LampMode::Pulse); // the soloed Rack 4 pulses on its own pad
+    CHECK(f[Control::Pad2].mode == LampMode::Off); // a muted rack under a solo stays dark
+    r.release(Control::PadModeMute); // a pad was used: the release restores the MUTE mode the press found
+
+    // The Mixer's Global layer is the same Global: the same rack lamps on the same pads.
+    r.shell.inScene = false;
+    r.shell.mixer = true;
+    f = r.frame();
+    CHECK(f[Control::Pad2].mode == LampMode::Off);
+    CHECK(f[Control::Pad4].mode == LampMode::Pulse);
+
+    // A bare focused < 0 with no Global surface: the pads stay 16 TRACK lamps on the edit scene (the playing
+    // scene fallback) — Rack 2's mute and Rack 4's solo never leak onto them.
+    r.shell.mixer = false;
+    r.perf.toggleMute(0, 5); // the playing scene's Track 6 mute does show
+    f = r.frame();
+    CHECK(f[Control::Pad6].mode == LampMode::Off); // the TRACK mute lamp on the edit scene
+    CHECK(f[Control::Pad2].mode == LampMode::Dim); // Rack 2's mute does not paint here
+    CHECK(f[Control::Pad4].mode == LampMode::Dim); // Rack 4's solo does not paint here
+    r.shell.inTrack = true; // a track screen with focused < 0: still not Global, still track lamps
+    CHECK_FALSE(isGlobalRackView(r.shell));
+    f = r.frame();
+    CHECK(f[Control::Pad6].mode == LampMode::Off);
+    CHECK(f[Control::Pad2].mode == LampMode::Dim);
+    CHECK(f[Control::Pad4].mode == LampMode::Dim);
 }

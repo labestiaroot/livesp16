@@ -93,4 +93,14 @@ inline int editScene(const ShellPort& shell, int fallbackScene) noexcept
     const int f = shell.focusedScene();
     return f >= 0 ? f : fallbackScene;
 }
+
+// PR-SSOT-RACK (SSOT-08) canonical Global Rack View predicate: focused < 0 AND an actual Global surface — the Home
+// scene grid or the Mixer's Global layer. Every rack/scene pad paint and open decision (LampModel's paintScenePads,
+// InputRouter's TRACK-held open) resolves through this ONE predicate so LCD and pads never disagree on what Global
+// is. A bare focusedScene < 0 outside it (the default shell, a popup, a track screen) is the PR-B Rack = pad action
+// contract above, never Global Rack View: those surfaces keep track/slice lamps on the edit scene.
+inline bool isGlobalRackView(const ShellPort& s) noexcept
+{
+    return s.focusedScene() < 0 && (s.inSceneView() || s.inMixer());
+}
 } // namespace surface
