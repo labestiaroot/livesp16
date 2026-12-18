@@ -56,10 +56,10 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
     else
         assert(ownerThread_ == curThread && "PreviewVoice::install() must execute on the single RT/audio thread");
 #endif
-    // SSOT-09 (B1): only a stop with nothing installed and nothing playing is a no-op. The same pointer
-    // re-installed always re-triggers: a still-playing head moves to the 2 ms fade pool below (click-free
-    // overlap), and a one-shot that finished restarts from frame 0 instead of staying silent.
-    if (buffer == nullptr && installed_ == nullptr && ! head_.active)
+    // SSOT-09 (B1): a redundant stop is a no-op, and the same pointer re-installed while the head is
+    // already playing is idempotent (no double-gain overlap). The real re-trigger case is only when the
+    // one-shot finished (!head_.active) but installed_ is still stale — that must restart from frame 0.
+    if (buffer == installed_ && (buffer == nullptr || head_.active))
         return;
     installed_ = buffer;
     if (head_.active)

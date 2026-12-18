@@ -32,6 +32,7 @@ public:
     static constexpr double kDebounceMs = 120;
     static constexpr double kMaxSeconds = 30;
     static constexpr std::int64_t kLimitBytes = 256ll << 20; // a preview never takes more than this
+    static constexpr int kMaxPublishRetries = 4;              // bounded retry budget when onPlay refuses (queue-full)
     using Clock = std::function<double()>;                   // milliseconds, monotonic (default: base::os)
 
     PreviewService(SamplePool&, Workers&, double engineRate, Clock clock = {});
@@ -69,6 +70,7 @@ private:
     std::filesystem::path focused_, playing_;
     std::filesystem::path pendingFile_;                 // B4: the publish the full bridge queue refused
     const dsp::SampleBuffer* pendingBuffer_ = nullptr;  // held with our own reference until the retry resolves
+    int publishRetries_ = 0;                             // bounded retries for a held queue-refused publish
     double focusAt_ = 0;
     bool pending_ = false;
     std::shared_ptr<std::atomic<bool>> inFlight_; // the decode in flight's cancel flag

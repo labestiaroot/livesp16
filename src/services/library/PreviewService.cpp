@@ -97,7 +97,16 @@ void PreviewService::tick()
         start(focused_);
     }
     if (pendingBuffer_ != nullptr)
-        publish(pendingFile_, pendingBuffer_); // B4: retry the publish the full bridge queue refused
+    {
+        // B4: bounded retry for a queue-refused publish. Exhaustion (or a missing/disabled sink) must not leak.
+        if (! onPlay || ! enabled_ || publishRetries_ >= kMaxPublishRetries)
+            clearPendingPlay();
+        else
+        {
+            ++publishRetries_;
+            publish(pendingFile_, pendingBuffer_);
+        }
+    }
     std::erase_if(owned_, [](const dsp::SampleBuffer* b) {
         if (b->refs.load(std::memory_order_acquire) != 0)
             return false;
@@ -111,8 +120,10 @@ void PreviewService::publish(const fs::path& file, const dsp::SampleBuffer* buff
     const bool played = onPlay && onPlay(buffer);
     if (! played)
     {
-        if (onPlay && buffer != nullptr)
+        if (onPlay && buffer != nullptr && enabled_)
             hold(file, buffer); // B4: the bridge's queue is momentarily full — retried on the next tick()
+        else
+            clearPendingPlay(); // no sink / disabled: nothing to retry, reclaim the hold
         return;
     }
     clearPendingPlay(); // whatever just played supersedes any held retry
@@ -131,6 +142,7 @@ void PreviewService::hold(const fs::path& file, const dsp::SampleBuffer* buffer)
     clearPendingPlay();
     pendingFile_ = file;
     pendingBuffer_ = buffer;
+    publishRetries_ = 0;
     dsp::retain(buffer);
 }
 
@@ -140,6 +152,7 @@ void PreviewService::clearPendingPlay() noexcept
         dsp::release(pendingBuffer_); // never frees: the owner's sweep / pool does that at refs 0
     pendingBuffer_ = nullptr;
     pendingFile_.clear();
+    publishRetries_ = 0;
 }
 
 void PreviewService::start(const fs::path& file)
