@@ -1712,32 +1712,6 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     b.sendBActive = true;
 }
 
-// ---- Overshoot safety ceiling (MasterLimiter off; the law and rationale: Mixer.h) ----
-
-float Mixer::shapeOvershoot(float x) noexcept
-{
-    constexpr float kHeadroom = 0.95f; // ceiling − knee: 1.0f + kHeadroom is the ±1.95f asymptote
-    const float a = std::fabs(x);
-    if (a <= 1.0f) [[likely]]
-        return x; // finite and within ±1.0f: bit-exact identity, zero rounding (NFR-030)
-    if (! std::isfinite(x)) // NaN or ±Inf never reaches the DAC
-        return 0.0f;
-    return std::copysign(1.0f + kHeadroom * std::tanh((a - 1.0f) * (1.0f / kHeadroom)), x);
-}
-
-void Mixer::processSafetyCeiling(float* l, float* r, int n) noexcept
-{
-    // The usual block lies strictly inside ±1.0f and is finite: both channels pass untouched (bit-exact). The
-    // branchless IEEE predicate fails on NaN/±Inf and on anything ≥ 1.0f, so only such blocks pay the loop.
-    if (dsp::isPairSilentBelow(l, r, n, 1.0f))
-        return;
-    for (int i = 0; i < n; ++i)
-    {
-        l[i] = shapeOvershoot(l[i]);
-        r[i] = shapeOvershoot(r[i]);
-    }
-}
-
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
 {
     const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedMasterTap();
@@ -1851,8 +1825,6 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     }
     if (globals_[static_cast<std::size_t>(GlobalParam::MasterLimiter)] != 0)
         limiter_.process(m.l, m.r, kN);
-    else // off (default): |x| ≤ 1.0f stays bit-exact (NFR-030); the C1 ceiling folds any summed overshoot
-        processSafetyCeiling(m.l, m.r, kN);
     if (scSub)
         sidechain_->publishMasterTap(model::SidechainTap::PostFader, m.l, m.r);
     storeMeter(meters_, kMeterMaster, kernels::meter(m.l, m.r, kN));

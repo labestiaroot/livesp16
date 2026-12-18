@@ -5,9 +5,8 @@
 //                         GainLaw × 0.5) → fader (GainLaw) → main bus / send bus; ramps 100 samples
 //   send (step 10):       send bus → Send FX hook (null = Send FX Off = the return is silence) → return fader
 //   master (step 11):     main bus + Send A/B returns → Master FX → + input monitor →
-//                         master fader → + aux (preview, metronome) → master soft limiter (MasterLimiter, off by
-//                         default; off applies the transparent overshoot safety ceiling instead) → meter → output
-//                         trim (MIX-060) → BlockBuffers::master
+//                         master fader → + aux (preview, metronome) → master soft limiter (optional, default off) →
+//                         meter → output trim (MIX-060) → BlockBuffers::master
 //
 // Threads: the constructor and prepare() off the audio thread; every other member on the audio thread (the engine
 // applies the setters at block start, the note router calls applyLocks / hardMute before process()). Performance:
@@ -109,7 +108,7 @@ enum class GlobalParam : std::uint8_t
     SendBReturnVolume, // 0–127, GainLaw (sendBReturnVolume, 100 = 0 dB) — Send B
     HeadphoneVolume,   // 0–127, kept for the output router (GainLaw × 0.5)
     SoftLimiter,       // input soft limiter on/off (bSoftLimitter, OQ-13): kept for the sampling input stage
-    MasterLimiter,     // master soft limiter on/off (default off, SSOT-10/NFR-030; off = overshoot safety ceiling)
+    MasterLimiter,     // master soft limiter on/off (default off)
     OutputTrim         // 0–1023 (MIX-060)
 };
 
@@ -417,17 +416,6 @@ private:
     void endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept;
     static void rackJob(void* ctx, std::uint32_t mask) noexcept;
 
-    // Transparent overshoot safety ceiling applied by processMaster when MasterLimiter is off (PR-SSOT-AUDIO).
-    // shapeOvershoot: identity for finite |x| ≤ 1.0f (bit-exact, NFR-030), 0 for non-finite x, and above 1.0f
-    // copysign(1.0f + 0.95f·tanh((|x| − 1.0f)·(1.0f/0.95f)), x) — C1-continuous onto the identity at ±1.0f
-    // (tanh 0 = 0, slope 0.95f·(1/0.95f) = 1), asymptote ±1.95f: after the codec group's 0.5f mainGain that is
-    // ±0.975f at the AK4458, which hard-clips only past ±2.0f — unreachable even with 16 racks summed. Static,
-    // stateless, allocation-free; the |x| ≤ 1.0f branch is the expected case and skips the tanh entirely.
-    // processSafetyCeiling skips whole blocks strictly inside ±1.0f (its branchless IEEE predicate fails on
-    // NaN/±Inf, so a poisoned block always takes the per-sample loop).
-    static float shapeOvershoot(float x) noexcept;
-    static void processSafetyCeiling(float* l, float* r, int n) noexcept;
-
     struct RackJobCtx
     {
         Mixer* mixer = nullptr;
@@ -471,10 +459,7 @@ private:
     std::uint16_t rackOut_ = 0;
     std::array<TrackResult, kRackBuses> rackResult_ {};
 
-    // Buses. MasterLimiter defaults to 0 (off, SSOT-10 / NFR-030): up to 0 dBFS (|x| ≤ 1.0f) the master is
-    // bit-transparent, and with it off processMaster still runs the overshoot safety ceiling (shapeOvershoot):
-    // only |x| > 1.0f or non-finite samples are folded, to at most ±1.95f — after CodecGroup's 0.5f mainGain
-    // that is ±0.975f at the AK4458 DAC, below hard-clip even with 16 racks summed. 1 = the −3 dBFS knee.
+    // Buses.
     std::array<int, 7> globals_ {100, 100, 100, 100, 0, 0, 1023};
     GainRamp returnRamp_, returnBRamp_, masterRamp_, trimRamp_;
     SoftLimiter limiter_;

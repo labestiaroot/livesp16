@@ -10,6 +10,7 @@
 #include "platform/imx6/boards/Sp16Board.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -53,14 +54,34 @@ struct TpdfDitherState
     }
 };
 
+// RT-safe C1-transparent DAC soft clipper (the Mixer stays 100% linear when MasterLimiter is off; CodecGroup
+// applies mainGain = −0.5f (−6.02 dB), so the AK4458 hard-clips only past |sample × gain| > 1.0f, i.e. a float
+// master above 2.0f): identity — bit-exact, zero rounding — up to the 0.95f knee (−0.45 dBFS DAC = 1.90f float
+// master); above it 0.95f + 0.049f·tanh((|v| − 0.95f)·(1.0f/0.049f)) — C1-continuous, slope 1 at the knee,
+// asymptote 0.999f (−0.01 dBFS DAC), so quantization never sees a raw clamp edge. NaN/±Inf → 0. Static,
+// stateless, allocation-free; the in-knee branch (the 99.9% case) skips the tanh entirely.
+inline float softClipDacUnit(float v) noexcept
+{
+    if (! std::isfinite(v))
+        return 0.0f;
+    const float a = std::fabs(v);
+    if (a <= 0.95f) [[likely]]
+        return v; // bit-exact linear up to −0.45 dBFS DAC (1.90f float master)
+    constexpr float kKnee = 0.95f;
+    constexpr float kHead = 0.049f; // asymptote 0.999f (−0.01 dBFS DAC), C1 slope = 1 at 0.95f
+    return std::copysign(kKnee + kHead * std::tanh((a - kKnee) * (1.0f / kHead)), v);
+}
+
 // The logical pairs → the 16-channel interleaved S16 TDM frame (unused slots 0), × gain. Each logical channel is
 // quantized to one 32-bit signed word (0x1p31f scale, round-half-away, clamped to ±0x7fffffff, NaN → 0: the AK4458
 // TDM256 slots are 32 bits on the wire, SSOT-10) and stored in two consecutive 16-bit frame slots: the high half in
 // out[slot], the low half in out[slot + 1] whenever slot is even and no explicit mapping occupies slot + 1; an
 // odd-slot mapping keeps a single 16-bit slot (its word's high half). `logical` holds kTdmPairs·2 channel pointers
 // (null = silent). When `dither` is non-null, applies TPDF dither to non-zero samples at the word's LSB.
+// `softClip` (CodecGroup's MAIN path): apply softClipDacUnit to the DAC-domain sample × gain before quantization;
+// false (default) = the exact raw-clamp behavior, bit for bit.
 void packTdm(std::span<const float* const> logical, int frames, const boards::TdmMap& map, float gain,
-             std::int16_t* interleaved, TpdfDitherState* dither = nullptr) noexcept;
+             std::int16_t* interleaved, TpdfDitherState* dither = nullptr, bool softClip = false) noexcept;
 // A stereo pair → interleaved S24_LE (low-aligned in 32 bits) × gain; null = silence.
 void packS24(const float* left, const float* right, int frames, float gain, std::int32_t* interleaved) noexcept;
 // Interleaved stereo S24_LE → a planar pair × gain.
@@ -81,7 +102,10 @@ public:
     static constexpr int kDelayFrames = 64; // one period behind MAIN (stock phones latency parity)
     void reset() noexcept;                 // stream start / recover / sleep wake: zero history
     // left/right may be null (that channel packs as silence); out receives 2·frames interleaved S24_LE words.
-    void pack(const float* left, const float* right, int frames, float gain, std::int32_t* out) noexcept;
+    // `softClip` (CodecGroup's PHONES path): apply softClipDacUnit to the DAC-domain sample × gain before
+    // quantization; false (default) = the exact raw-clamp behavior, bit for bit.
+    void pack(const float* left, const float* right, int frames, float gain, std::int32_t* out,
+              bool softClip = false) noexcept;
 
 private:
     std::array<std::int32_t, 2 * kDelayFrames> history_ {};

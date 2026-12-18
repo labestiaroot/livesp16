@@ -547,8 +547,11 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
                     for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                         chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
                     // −mainGain: the AK4458 DAC inverts phase; the negated gain restores stock polarity (SSOT-10).
+                    // softClip: the C1 DAC soft clipper — the Mixer stays 100% linear (MasterLimiter off); the
+                    // −6.02 dB mainGain puts hard-clip at float master > 2.0f, so only overshoot past the 0.95f
+                    // DAC knee (float 1.90f) folds, transparently.
                     io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, -options_.mainGain, ringPtr,
-                                &mainDither_);
+                                &mainDither_, /*softClip=*/true);
                 }
                 return 0;
             },
@@ -576,7 +579,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
                 for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                     chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
                 io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, -options_.mainGain, stackTdm.data(),
-                            &mainDither_);
+                            &mainDither_, /*softClip=*/true);
             }
             std::size_t written = 0;
             while (written < chunk)
@@ -609,7 +612,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
     }
 
     if (! silent)
-        io::packTdm(logical, static_cast<int>(period), options_.map, -options_.mainGain, tdm_.data(), &mainDither_);
+        io::packTdm(logical, static_cast<int>(period), options_.map, -options_.mainGain, tdm_.data(), &mainDither_,
+                    /*softClip=*/true);
     std::size_t done = 0;
     while (done < period)
     {
@@ -658,7 +662,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                     std::memset(ringPtr, 0, chunkFrames * 2u * sizeof(std::int32_t));
                 else if (delayed != nullptr)
                     delayed->pack(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
-                                  static_cast<int>(chunkFrames), gain, ringPtr);
+                                  static_cast<int>(chunkFrames), gain, ringPtr, /*softClip=*/true);
                 else
                     io::packS24(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
                                 static_cast<int>(chunkFrames), gain, ringPtr);
@@ -696,7 +700,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                     if (delayed != nullptr)
                         delayed->pack(left != nullptr ? left + done : nullptr,
                                       right != nullptr ? right + done : nullptr, static_cast<int>(chunk), gain,
-                                      stackAux.data());
+                                      stackAux.data(), /*softClip=*/true);
                     else
                         io::packS24(left != nullptr ? left + done : nullptr,
                                     right != nullptr ? right + done : nullptr, static_cast<int>(chunk), gain,
@@ -729,7 +733,7 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
     if (! silent)
     {
         if (delayed != nullptr)
-            delayed->pack(left, right, static_cast<int>(period), gain, fallbackBytes.data());
+            delayed->pack(left, right, static_cast<int>(period), gain, fallbackBytes.data(), /*softClip=*/true);
         else
             io::packS24(left, right, static_cast<int>(period), gain, fallbackBytes.data());
     }

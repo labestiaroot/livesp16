@@ -103,6 +103,28 @@ inline PackConstants makePackConstants(float gain, float scale = 0.0f) noexcept
     };
 }
 
+// softClipDacUnit over four lanes (the `softClip` pack paths): shapes the DAC-domain product x·gain, so the
+// caller quantizes the result with a unity-gain PackConstants (bit-exact: v·1.0f == v). The all-lanes-in-knee
+// case (the 99.9% common case) is the exact fast path with zero overhead — the same single multiply the raw
+// path performs; only a lane that is non-finite or past the 0.95f knee pays the scalar softClipDacUnit. vmaxq
+// propagation carries +Inf (and NaN) past the guard, so a poisoned lane always reaches the shaping loop, and
+// the quantizers zero NaN lanes either way (raw-path parity).
+inline float32x4_t softClip4DacUnit(float32x4_t x, float gain) noexcept
+{
+    constexpr float kKneeF = 0.95f; // softClipDacUnit's knee (CodecMap.h)
+    const float32x4_t v = vmulq_f32(x, vdupq_n_f32(gain));
+    const float32x4_t a = vabsq_f32(v);
+    const float32x2_t a2 = vmax_f32(vget_low_f32(a), vget_high_f32(a));
+    if (vget_lane_f32(vpmax_f32(a2, a2), 0) <= kKneeF) [[likely]]
+        return v; // every lane finite within the knee: bit-exact pass-through, no shaping
+    alignas(16) float v4[4] {}; // lint-ok: 16-byte NEON vector alignment
+    vst1q_f32(v4, v);
+    for (int k = 0; k < 4; ++k)
+        if (! (std::isfinite(v4[k]) && std::fabs(v4[k]) <= kKneeF)) // only the offending lanes pay the tanh
+            v4[k] = softClipDacUnit(v4[k]);
+    return vld1q_f32(v4);
+}
+
 inline int32x4_t quantize4(float32x4_t x, const PackConstants& c) noexcept
 {
     float32x4_t v = vmulq_f32(x, c.gain);
@@ -231,7 +253,7 @@ bool parseTdmMap(std::string_view text, boards::TdmMap& base) noexcept
 }
 
 void packTdm(std::span<const float* const> logical, int frames, const boards::TdmMap& map, float gain,
-             std::int16_t* out, TpdfDitherState* dither) noexcept
+             std::int16_t* out, TpdfDitherState* dither, bool softClip) noexcept
 {
     constexpr int ch = boards::kMainPcmChannels;
     if (frames <= 0)
@@ -254,7 +276,9 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
     int i = 0;
     constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
 #if CODECMAP_NEON
-    const PackConstants c = makePackConstants(gain);
+    // softClip folds the gain into the shaper (softClip4DacUnit returns the DAC-domain product), so the
+    // quantizers below run at unity gain — v·1.0f is bit-exact, and false keeps the raw × gain path untouched.
+    const PackConstants c = makePackConstants(softClip ? 1.0f : gain);
     for (; i <= frames - 4; i += 4)
     {
         std::array<int16x4_t, ch> cols {}; // value-initialized: a free slot stays 0 unless a low half lands there
@@ -265,7 +289,9 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
                 continue;
             if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
                 APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
-            const float32x4_t x = vld1q_f32(src + i);
+            float32x4_t x = vld1q_f32(src + i);
+            if (softClip) // DAC-domain shaping before quantization (CodecMap.h softClipDacUnit)
+                x = softClip4DacUnit(x, gain);
             const int32x4_t word = dither == nullptr ? quantize4TdmWord(x, c)
                                                      : quantize4TdmWordDithered(x, loadTdmDither4(x, *dither, c), c);
             cols[static_cast<std::size_t>(slot)] = vqmovn_s32(vshrq_n_s32(word, 16)); // high half
@@ -293,8 +319,14 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
             }
             if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
                 APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
-            const std::int32_t word =
-                dither != nullptr ? toTdmWordDithered(src[i], gain, *dither) : toTdmWord(src[i], gain);
+            float s = src[i];
+            float g = gain;
+            if (softClip)
+            {
+                s = softClipDacUnit(s * g); // DAC domain: shape before quantization, fold the gain in
+                g = 1.0f;
+            }
+            const std::int32_t word = dither != nullptr ? toTdmWordDithered(s, g, *dither) : toTdmWord(s, g);
             frameOut[slot] = static_cast<std::int16_t>(word >> 16); // high half
             if ((slot & 1) == 0 && slot + 1 < ch && slotSrc[static_cast<std::size_t>(slot + 1)] == nullptr)
                 frameOut[slot + 1] = static_cast<std::int16_t>(word); // low half
@@ -371,7 +403,8 @@ void PhonesOutput::reset() noexcept
     cursor_ = 0;
 }
 
-void PhonesOutput::pack(const float* left, const float* right, int frames, float gain, std::int32_t* out) noexcept
+void PhonesOutput::pack(const float* left, const float* right, int frames, float gain, std::int32_t* out,
+                        bool softClip) noexcept
 {
     if (frames <= 0 || out == nullptr)
         return;
@@ -380,7 +413,8 @@ void PhonesOutput::pack(const float* left, const float* right, int frames, float
 #if CODECMAP_NEON
     // Four frames per pass while four history slots remain contiguous; the scalar tail covers the wrap and the
     // last frames — both paths are bit-exact, so chunked callers see one continuous 64-frame delay.
-    const PackConstants c = makePackConstants(gain);
+    // softClip folds the gain into the shaper, so the quantizer below runs at unity gain (raw path untouched).
+    const PackConstants c = makePackConstants(softClip ? 1.0f : gain);
     for (; i <= frames - 4 && cursor_ + 4u <= static_cast<unsigned>(kDelayFrames); i += 4)
     {
         if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
@@ -390,8 +424,13 @@ void PhonesOutput::pack(const float* left, const float* right, int frames, float
             if (right != nullptr)
                 APP_PREFETCH_READ(right + i + kPrefetchFloatFrames);
         }
-        const float32x4_t lx = left != nullptr ? vld1q_f32(left + i) : c.zero;
-        const float32x4_t rx = right != nullptr ? vld1q_f32(right + i) : c.zero;
+        float32x4_t lx = left != nullptr ? vld1q_f32(left + i) : c.zero;
+        float32x4_t rx = right != nullptr ? vld1q_f32(right + i) : c.zero;
+        if (softClip) // DAC-domain shaping before quantization (CodecMap.h softClipDacUnit)
+        {
+            lx = softClip4DacUnit(lx, gain);
+            rx = softClip4DacUnit(rx, gain);
+        }
         const std::size_t at = 2 * static_cast<std::size_t>(cursor_);
         // emit the delayed frames first, then overwrite them: out[i] = input[i − 64]
         vst1q_s32(out + 2 * i, vld1q_s32(history_.data() + at));
@@ -412,8 +451,17 @@ void PhonesOutput::pack(const float* left, const float* right, int frames, float
             if (right != nullptr)
                 APP_PREFETCH_READ(right + i + kPrefetchFloatFrames);
         }
-        const std::int32_t wl = toPhonesWord(left != nullptr ? left[i] : 0.0f, gain);
-        const std::int32_t wr = toPhonesWord(right != nullptr ? right[i] : 0.0f, gain);
+        float g = gain;
+        float sl = left != nullptr ? left[i] : 0.0f;
+        float sr = right != nullptr ? right[i] : 0.0f;
+        if (softClip)
+        {
+            sl = softClipDacUnit(sl * g); // DAC domain: shape before quantization, fold the gain in
+            sr = softClipDacUnit(sr * g);
+            g = 1.0f;
+        }
+        const std::int32_t wl = toPhonesWord(sl, g);
+        const std::int32_t wr = toPhonesWord(sr, g);
         const std::size_t at = 2 * static_cast<std::size_t>(cursor_);
         out[2 * i] = history_[at];
         out[2 * i + 1] = history_[at + 1];
