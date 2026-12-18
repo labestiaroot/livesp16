@@ -24,6 +24,7 @@ void PreviewVoice::prepare(double sampleRate)
         endHead(f);
     installed_ = nullptr;
     ownerThread_ = nullptr;
+    forcedSteals_ = 0; // W1: the counter measures one engine lifetime, prepare() starts the next
     gain_ = target_;
 }
 
@@ -55,7 +56,10 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
     else
         assert(ownerThread_ == curThread && "PreviewVoice::install() must execute on the single RT/audio thread");
 #endif
-    if (buffer == installed_)
+    // SSOT-09 (B1): only a stop with nothing installed and nothing playing is a no-op. The same pointer
+    // re-installed always re-triggers: a still-playing head moves to the 2 ms fade pool below (click-free
+    // overlap), and a one-shot that finished restarts from frame 0 instead of staying silent.
+    if (buffer == nullptr && installed_ == nullptr && ! head_.active)
         return;
     installed_ = buffer;
     if (head_.active)
@@ -127,6 +131,8 @@ void PreviewVoice::render(float* auxL, float* auxR) noexcept
             endHead(h);
     };
     renderOne(head_);
+    if (! head_.active && installed_ != nullptr)
+        installed_ = nullptr; // SSOT-09 (B1): the one-shot ended — re-arms posting the same buffer as a re-trigger
     for (auto& f : fading_)
         renderOne(f);
 }

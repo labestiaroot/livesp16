@@ -190,8 +190,12 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
     const bool monSilent =
         gate_.closed() || (dsp::isPairSilentBelow(mon.auxL, mon.auxR, kN, base::kPhonesSleepThreshold) &&
                            dsp::isPairSilentBelow(mon.inputL, mon.inputR, kN, base::kPhonesSleepThreshold));
-    const bool phonesAuxSilent = dsp::isPairSilentBelow(mon.phonesL, mon.phonesR, kN, base::kPhonesSleepThreshold);
-    if (allRampsIdle && (levelMuted || (cueSilent && monSilent && phonesAuxSilent)))
+    // SSOT-09 (B3): a non-null phonesAux pair means a writer rendered the isolated preview / metronome into it
+    // this block (OutputRouterStage passes the pointers only while phonesAuxActive). That is activity in itself:
+    // the router stays awake with idleBlocks_ = 0, so a soft-attack preview below the -120 dBFS threshold is
+    // never slept or cut off mid-audition (the null pair case keeps isPairSilentBelow trivially true).
+    const bool phonesAuxActive = mon.phonesL != nullptr && mon.phonesR != nullptr;
+    if (! phonesAuxActive && allRampsIdle && (levelMuted || (cueSilent && monSilent)))
     {
         if (idleBlocks_ < base::kIdleSleepHoldBlocks)
             ++idleBlocks_;
