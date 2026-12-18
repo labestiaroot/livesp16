@@ -34,9 +34,11 @@ public:
 
     static Log& instance(); // the process log (the one global of base/: logging must work before composition)
 
-    void setLevel(LogLevel l) noexcept { level_ = l; }
-    LogLevel level() const noexcept { return level_; }
-    void setStderr(bool on) noexcept { stderr_ = on; }
+    // W6: relaxed atomics — RT threads read the level and the stderr flag, the main thread sets them; a plain
+    // member here is a data race (TSAN) and a torn read on the flag.
+    void setLevel(LogLevel l) noexcept { level_.store(l, std::memory_order_relaxed); }
+    LogLevel level() const noexcept { return level_.load(std::memory_order_relaxed); }
+    void setStderr(bool on) noexcept { stderr_.store(on, std::memory_order_relaxed); }
 
     // Rotates any existing non-empty file at `path` to `.prev` and opens a fresh log sink capped at `maxBytes`.
     bool openFile(const std::string& path, std::size_t maxBytes = kDefaultMaxFileBytes);
@@ -95,8 +97,8 @@ private:
         char text[110];
     };
 
-    LogLevel level_ = LogLevel::Info;
-    bool stderr_ = true;
+    std::atomic<LogLevel> level_ {LogLevel::Info};
+    std::atomic<bool> stderr_ {true};
     Sink primary_;
     Sink mirror_;
     std::string fallbackPath_ {kDefaultFallbackPath};

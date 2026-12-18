@@ -166,6 +166,27 @@ public:
     bool setValue(clap_id id, double value) noexcept { return beginEdit(id) && edit(id, value) && endEdit(id); }
     bool editsPending() const noexcept { return toAudio_.sizeApprox() != 0; }
     std::uint32_t paramsChanged() const noexcept { return paramsSerial_; } // bumps on rescans and value changes
+    // SSOT-03: the audio thread's immutable view of one parameter, copied out under inAudioCall_. refreshParams()
+    // rebuilds params_/values_/paramIndex_ on the main thread and publishes a snapshot by an atomic pointer; the
+    // audio thread (automate/modulate/flushInstead and the adapters' strip-mod paths) never reads those containers.
+    // A superseded snapshot is freed only once no guarded read can be in flight, so the copy is always live.
+    struct RtParamView
+    {
+        void* cookie = nullptr;
+        double minValue = 0.0, maxValue = 1.0, defaultValue = 0.0;
+        double value = 0.0; // the audio-side mirror of the value cache
+        std::uint32_t flags = 0;
+        bool readOnly() const noexcept; // CLAP_PARAM_IS_READONLY
+        bool stepped() const noexcept;  // CLAP_PARAM_IS_STEPPED
+    };
+    // Audio thread: id's cookie, range, flags and mirrored value (false = unknown id, `out` untouched). No
+    // allocation, no lock: a binary search over the published snapshot plus the copy above.
+    bool rtParam(clap_id id, RtParamView& out) const noexcept;
+    // Any thread: a queued host edit or a CLAP request_process / preset wake is waiting for the next process().
+    bool wakePending() const noexcept
+    {
+        return processRequested_.load(std::memory_order_acquire) || editsPending();
+    }
     // The plug-in's own values (params.get_value; the cache where it gives none), in params() order.
     void pluginValues(std::vector<double>& out) const;
     // After input the plug-in handled on the main thread (org.sixteen.screen/1, which reports nothing to the host):
@@ -262,6 +283,12 @@ private:
     void queryNotePorts();
     void queryLatency();
     void refreshParams();
+    // SSOT-03: rebuilds the audio-side snapshot from params_/values_ and publishes it (main thread).
+    void publishSnapshot() noexcept;
+    // SSOT-03: frees superseded snapshots once no guarded audio read can be in flight (main thread).
+    void pruneRetiredSnapshots() noexcept;
+    // SSOT-03: values_[k] = v and the audio-side mirror of it in one place (main thread).
+    void cacheValueAt(std::size_t k, double v) noexcept;
     base::Result<std::vector<std::byte>> saveParamsState();
     // state.save; `delivered` = the edits delivered before it was called (an edit delivered during it may or may not
     // be in it).
@@ -323,6 +350,27 @@ private:
     std::unordered_map<clap_id, std::size_t> paramIndex_;
     std::uint32_t paramsSerial_ = 0;
 
+    // SSOT-03: the immutable audio-side parameter table. Built by refreshParams on the main thread, published by
+    // an atomic pointer (release), read by the audio thread's rtParam() under inAudioCall_ (acquire). A superseded
+    // snapshot waits in retiredSnapshots_ until the audio side is observed out of every such read — so nothing
+    // the audio thread touches is ever cleared or freed under it, and destruction frees what remains (no leak).
+    struct ParamSnapshot
+    {
+        struct Entry // plain data: rtParam copies it out under the guard, so no pointer outlives the guard
+        {
+            clap_id id = 0;
+            void* cookie = nullptr;
+            double minValue = 0.0, maxValue = 1.0, defaultValue = 0.0;
+            std::uint32_t flags = 0;
+        };
+        std::vector<Entry> entries;                    // params() order: entries[k] mirrors values_[k]
+        std::unique_ptr<std::atomic<double>[]> values; // the audio-side value mirror (index k ↔ values_[k])
+        std::vector<std::uint32_t> order;              // entry indices sorted by id (rtParam's binary search)
+    };
+    std::unique_ptr<ParamSnapshot> snapshot_;                  // current (main thread owns it)
+    std::atomic<const ParamSnapshot*> snapshotPub_ {nullptr};  // published to the audio thread
+    std::vector<std::unique_ptr<ParamSnapshot>> retiredSnapshots_; // superseded, freed once quiesced
+
     struct Timer
     {
         clap_id id;
@@ -351,7 +399,9 @@ private:
     // Main ↔ audio.
     std::atomic<std::uint8_t> audio_ {Detached}; // Idle once active
     std::atomic<bool> processing_ {false};
-    std::atomic<std::uint32_t> inAudioCall_ {0}; // active process()/stopNow()/resetNow() calls on audio thread
+    // Active audio-side calls: process()/stopNow()/resetNow() plus rtParam()'s copy-out (SSOT-03) — the main
+    // thread's deactivate()/destruction wait and the retired-snapshot prune key on this counter.
+    mutable std::atomic<std::uint32_t> inAudioCall_ {0};
     base::rt::SpscQueue<OutputEvents::Param, 512> toAudio_;
     base::rt::SpscQueue<OutputEvents::Param, 512> fromAudio_;
     // Delivery of host edits (State): events pushed to toAudio_ (main) / taken by a process() or flush() that has

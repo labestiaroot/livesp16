@@ -200,7 +200,7 @@ void Log::emitRawLocked(LogLevel level, const char* tag, const char* text, std::
         line[lineLen] = '\0';
     }
 
-    if (stderr_)
+    if (stderr_.load(std::memory_order_relaxed)) // W6: main may retarget while a sink write is in flight
         std::fwrite(line, 1, lineLen, stderr);
 
     const std::uint64_t seq = ringSeq_.load(std::memory_order_relaxed);
@@ -355,7 +355,7 @@ void Log::write(LogLevel level, const char* tag, const char* format, ...) noexce
 
 void Log::vwrite(LogLevel level, const char* tag, const char* format, va_list args) noexcept
 {
-    if (level < level_)
+    if (level < level_.load(std::memory_order_relaxed)) // W6: any thread, main may retarget
         return;
     char text[1024];
     if (format != nullptr)
@@ -391,7 +391,7 @@ void Log::emit(LogLevel level, const char* tag, const char* text) noexcept
 
 void Log::realtime(LogLevel level, const char* tag, const char* format, ...) noexcept
 {
-    if (level < level_)
+    if (level < level_.load(std::memory_order_relaxed)) // W6: RT read, main-thread setLevel
         return;
     RtMessage m {};
     m.level = level;

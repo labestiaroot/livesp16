@@ -130,8 +130,9 @@ bool Instance::automate(clap_id id, double value, int frame) noexcept
     if (audio_.load(std::memory_order_acquire) == Detached || ! std::isfinite(value))
         return false;
     const auto t = static_cast<std::uint32_t>(std::clamp(frame, 0, static_cast<int>(maxFrames_) - 1));
-    const ParamInfo* info = param(id);
-    if (! events_.paramValue(t, id, value, info != nullptr ? info->cookie : nullptr))
+    RtParamView info {}; // SSOT-03: the published snapshot, never params_/values_/paramIndex_
+    const bool known = rtParam(id, info);
+    if (! events_.paramValue(t, id, value, known ? info.cookie : nullptr))
         return false;
     if (! fromAudio_.push({OutputEvents::Param::Value, id, value}))
         rescanParams_.store(true, std::memory_order_release);
@@ -143,8 +144,43 @@ bool Instance::modulate(clap_id id, double amount, int frame) noexcept
     if (audio_.load(std::memory_order_acquire) == Detached || ! std::isfinite(amount))
         return false;
     const auto t = static_cast<std::uint32_t>(std::clamp(frame, 0, static_cast<int>(maxFrames_) - 1));
-    const ParamInfo* info = param(id);
-    return events_.paramMod(t, id, amount, info != nullptr ? info->cookie : nullptr);
+    RtParamView info {}; // SSOT-03: the published snapshot, never params_/values_/paramIndex_
+    const bool known = rtParam(id, info);
+    return events_.paramMod(t, id, amount, known ? info.cookie : nullptr);
+}
+
+bool Instance::rtParam(clap_id id, RtParamView& out) const noexcept
+{
+    // Guard first, then the Detached check (the same shape as process()): a read that passes the check is inside
+    // inAudioCall_, so deactivate()/destruction's wait covers it; one that starts after their wait sees Detached
+    // and stops before touching a snapshot they may free.
+    ScopedAudioCall callGuard(inAudioCall_);
+    if (audio_.load(std::memory_order_seq_cst) == Detached)
+        return false; // torn down or between activations: nothing to read (automate/modulate bail the same way)
+    const ParamSnapshot* const s = snapshotPub_.load(std::memory_order_acquire);
+    if (s == nullptr)
+        return false;
+    const std::uint32_t* const ord = s->order.data(); // sorted by id (publishSnapshot)
+    std::size_t lo = 0;
+    std::size_t hi = s->order.size();
+    while (lo < hi)
+    {
+        const std::size_t mid = lo + (hi - lo) / 2;
+        if (s->entries[ord[mid]].id < id)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo >= s->order.size() || s->entries[ord[lo]].id != id)
+        return false; // unknown id: the caller keeps its default view (a null cookie, as before)
+    const ParamSnapshot::Entry& e = s->entries[ord[lo]];
+    out.cookie = e.cookie;
+    out.minValue = e.minValue;
+    out.maxValue = e.maxValue;
+    out.defaultValue = e.defaultValue;
+    out.flags = e.flags;
+    out.value = s->values[ord[lo]].load(std::memory_order_relaxed); // the main thread's mirror store
+    return true;
 }
 
 bool Instance::pushNote_(const engine::notes::NoteEvent& e, NoteDialect d) noexcept
@@ -181,8 +217,9 @@ void Instance::flushInstead() noexcept
             ++n;
             if (p.kind == OutputEvents::Param::Value)
             {
-                const ParamInfo* info = param(p.id);
-                events_.paramValue(0, p.id, p.value, info != nullptr ? info->cookie : nullptr);
+                RtParamView info {}; // SSOT-03: the published snapshot, never params_/values_/paramIndex_
+                const bool known = rtParam(p.id, info);
+                events_.paramValue(0, p.id, p.value, known ? info.cookie : nullptr);
             }
             else
                 events_.paramGesture(p.kind == OutputEvents::Param::Begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN
