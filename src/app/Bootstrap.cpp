@@ -513,6 +513,8 @@ int run(hal::PlatformSettings settings)
     double lastLogSyncMs = -1e9;
     int prevDspMode = -1;
     std::uint64_t prevWindowXruns = audio ? audio->stats().xruns : 0;
+    std::uint64_t prevWindowAuxDrops = audio ? audio->stats().auxDrops : 0;
+    std::uint64_t prevWindowCaptureGaps = audio ? audio->stats().captureGaps : 0;
     float lastSampledLoad = -1.0f;
     std::uint64_t lastSampledXruns = prevWindowXruns;
     bool audioLostLogged = false;
@@ -647,11 +649,14 @@ int run(hal::PlatformSettings settings)
                         return std::string("no audio device\n");
                     const auto s = audio->stats();
                     char text[256];
-                    std::snprintf(text, sizeof text, "%s: %.0f Hz, %d x %d, periods %llu, xruns %llu, load %.1f %%%s\n",
+                    std::snprintf(text, sizeof text,
+                                  "%s: %.0f Hz, %d x %d, periods %llu, xruns %llu, aux drops %llu, capture gaps %llu, "
+                                  "load %.1f %%%s\n",
                                   audio->info().id.c_str(), audio->format().rate, audio->format().periodFrames,
                                   audio->format().periods, static_cast<unsigned long long>(s.periods),
-                                  static_cast<unsigned long long>(s.xruns), static_cast<double>(s.load) * 100.0,
-                                  audio->lost() ? " (lost)" : "");
+                                  static_cast<unsigned long long>(s.xruns), static_cast<unsigned long long>(s.auxDrops),
+                                  static_cast<unsigned long long>(s.captureGaps),
+                                  static_cast<double>(s.load) * 100.0, audio->lost() ? " (lost)" : "");
                     return std::string(text);
                 });
     console.add("cpu", "audio DSP load and per-core CPU usage",
@@ -891,6 +896,15 @@ int run(hal::PlatformSettings settings)
                 xrunInWindow = audio && (curXruns != prevWindowXruns);
                 prevWindowXruns = curXruns;
                 lastSampledXruns = curXruns;
+                // W6: the codec group's non-blocking PHONES/FILTER-SEND drops and LINE-IN/FILTER-RETURN gaps were
+                // invisible before; sample them with the same 1 Hz window so bursts hit the log.
+                const std::uint64_t curAuxDrops = audioStats.auxDrops;
+                const std::uint64_t deltaAuxDrops = curAuxDrops > prevWindowAuxDrops ? (curAuxDrops - prevWindowAuxDrops) : 0;
+                prevWindowAuxDrops = curAuxDrops;
+                const std::uint64_t curCaptureGaps = audioStats.captureGaps;
+                const std::uint64_t deltaCaptureGaps =
+                    curCaptureGaps > prevWindowCaptureGaps ? (curCaptureGaps - prevWindowCaptureGaps) : 0;
+                prevWindowCaptureGaps = curCaptureGaps;
 
                 const std::uint64_t poolBytes = samples.pool().residentBytes() > 0
                                                   ? static_cast<std::uint64_t>(samples.pool().residentBytes())
@@ -908,6 +922,8 @@ int run(hal::PlatformSettings settings)
                 snap.xruns = lastSampledXruns;
                 snap.periods = audioStats.periods;
                 snap.periodFrames = audio ? audio->format().periodFrames : request.periodFrames;
+                snap.auxDrops = curAuxDrops;
+                snap.captureGaps = curCaptureGaps;
                 snap.rssKb = sysSnap.rssKb;
                 snap.tempC = static_cast<double>(sysSnap.tempC);
                 snap.scene = f.scene + 1;
@@ -932,6 +948,14 @@ int run(hal::PlatformSettings settings)
                                  static_cast<unsigned long long>(snap.periods), snap.periodFrames, dspPctLog,
                                  snap.cpuOverall, static_cast<unsigned long long>(snap.rssKb), snap.tempC, snap.scene,
                                  snap.pattern);
+                if (deltaAuxDrops > 0 || deltaCaptureGaps > 0)
+                    APP_LOG_WARN("audio",
+                                 "stream drops: aux +%llu (total %llu), capture gaps +%llu (total %llu, periods=%llu)",
+                                 static_cast<unsigned long long>(deltaAuxDrops),
+                                 static_cast<unsigned long long>(curAuxDrops),
+                                 static_cast<unsigned long long>(deltaCaptureGaps),
+                                 static_cast<unsigned long long>(curCaptureGaps),
+                                 static_cast<unsigned long long>(snap.periods));
                 if (audio && audio->lost() && ! audioLostLogged)
                 {
                     audioLostLogged = true;
@@ -1023,8 +1047,9 @@ int run(hal::PlatformSettings settings)
     {
         const auto s = audio->stats();
         audio->stop();
-        APP_LOG_INFO("audio", "stopped after %llu periods, %llu xruns", static_cast<unsigned long long>(s.periods),
-                     static_cast<unsigned long long>(s.xruns));
+        APP_LOG_INFO("audio", "stopped after %llu periods, %llu xruns, %llu aux drops, %llu capture gaps",
+                     static_cast<unsigned long long>(s.periods), static_cast<unsigned long long>(s.xruns),
+                     static_cast<unsigned long long>(s.auxDrops), static_cast<unsigned long long>(s.captureGaps));
     }
     audio.reset(); // the device is closed before the engine it called goes
     engine->stopDspHelper();

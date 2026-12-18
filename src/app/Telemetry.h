@@ -37,6 +37,8 @@ struct TelemetrySnapshot
     std::uint64_t cmdDropped = 0;
     std::uint64_t installDropped = 0;
     std::uint64_t noteDropped = 0;
+    std::uint64_t auxDrops = 0;    // PHONES / FILTER SEND periods the codec group dropped (hal::AudioStats, W6)
+    std::uint64_t captureGaps = 0; // LINE IN / FILTER RETURN periods without fresh capture (W6)
 };
 
 inline std::uint64_t readRssKb() noexcept
@@ -90,6 +92,8 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         "  \"cmd_dropped\": %llu,\n"
         "  \"install_dropped\": %llu,\n"
         "  \"note_dropped\": %llu,\n"
+        "  \"aux_drops\": %llu,\n"
+        "  \"capture_gaps\": %llu,\n"
         "  \"sample_pool_bytes\": %llu,\n"
         "  \"on_demand_fx_bytes\": %llu\n"
         "}\n",
@@ -98,6 +102,7 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         static_cast<unsigned long long>(s.rssKb), tempBuf, s.scene, s.pattern,
         static_cast<unsigned long long>(s.ampEnvelopeDropped), static_cast<unsigned long long>(s.cmdDropped),
         static_cast<unsigned long long>(s.installDropped), static_cast<unsigned long long>(s.noteDropped),
+        static_cast<unsigned long long>(s.auxDrops), static_cast<unsigned long long>(s.captureGaps),
         static_cast<unsigned long long>(s.samplePoolBytes), static_cast<unsigned long long>(s.onDemandFxBytes));
     const bool ok = n > 0 && base::os::syncStdioFile(f);
     if (std::fclose(f) != 0 || ! ok)

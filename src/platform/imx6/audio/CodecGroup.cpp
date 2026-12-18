@@ -352,6 +352,7 @@ base::Result<void> CodecGroup::start(hal::AudioCallback& callback)
     sendWasSilent_ = false;
     allOutputsSilent_ = false;
     mainDither_ = {};
+    phonesOut_.reset(); // the delay line starts from silence before the RT thread spawns
     lastCap_.fill(0.0f);
     auto pinArena = [](void* ptr, std::size_t bytes) noexcept {
         if (ptr == nullptr || bytes == 0)
@@ -464,6 +465,7 @@ void CodecGroup::prefill() noexcept
     std::fill(tdm_.begin(), tdm_.end(), std::int16_t {0});
     std::fill(phonesBytes_.begin(), phonesBytes_.end(), 0);
     std::fill(sendBytes_.begin(), sendBytes_.end(), 0);
+    phonesOut_.reset(); // the prefill's silence and the delay line agree: phones lag from a clean zero state
     const int count = std::max(1, format_.periods - 1);
     for (int i = 0; i < count; ++i)
     {
@@ -544,8 +546,12 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
                     std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
                     for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                         chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-                    io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, options_.mainGain, ringPtr,
-                                &mainDither_);
+                    // −mainGain: the AK4458 DAC inverts phase; the negated gain restores stock polarity (SSOT-10).
+                    // softClip: the C1 DAC soft clipper — the Mixer stays 100% linear (MasterLimiter off); the
+                    // −6.02 dB mainGain puts hard-clip at float master > 2.0f, so only overshoot past the 0.95f
+                    // DAC knee (float 1.90f) folds, transparently.
+                    io::packTdm(chunkLogical, static_cast<int>(chunkFrames), options_.map, -options_.mainGain, ringPtr,
+                                &mainDither_, /*softClip=*/true);
                 }
                 return 0;
             },
@@ -572,8 +578,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
                 std::array<const float*, 2 * io::kTdmPairs> chunkLogical {};
                 for (std::size_t c = 0; c < chunkLogical.size() && c < logical.size(); ++c)
                     chunkLogical[c] = logical[c] != nullptr ? logical[c] + done : nullptr;
-                io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, options_.mainGain, stackTdm.data(),
-                            &mainDither_);
+                io::packTdm(chunkLogical, static_cast<int>(chunk), options_.map, -options_.mainGain, stackTdm.data(),
+                            &mainDither_, /*softClip=*/true);
             }
             std::size_t written = 0;
             while (written < chunk)
@@ -606,7 +612,8 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
     }
 
     if (! silent)
-        io::packTdm(logical, static_cast<int>(period), options_.map, options_.mainGain, tdm_.data(), &mainDither_);
+        io::packTdm(logical, static_cast<int>(period), options_.map, -options_.mainGain, tdm_.data(), &mainDither_,
+                    /*softClip=*/true);
     std::size_t done = 0;
     while (done < period)
     {
@@ -636,7 +643,7 @@ bool CodecGroup::writeMain(std::span<const float* const> logical, bool silent) n
 }
 
 void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float gain,
-                          std::vector<std::int32_t>& fallbackBytes, bool silent) noexcept
+                          std::vector<std::int32_t>& fallbackBytes, bool silent, io::PhonesOutput* delayed) noexcept
 {
     const auto period = static_cast<std::size_t>(format_.periodFrames);
     if (p.mmap)
@@ -653,6 +660,9 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
                     return err;
                 if (silent)
                     std::memset(ringPtr, 0, chunkFrames * 2u * sizeof(std::int32_t));
+                else if (delayed != nullptr)
+                    delayed->pack(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
+                                  static_cast<int>(chunkFrames), gain, ringPtr, /*softClip=*/true);
                 else
                     io::packS24(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
                                 static_cast<int>(chunkFrames), gain, ringPtr);
@@ -686,8 +696,16 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
             {
                 const std::size_t chunk = std::min(kFallbackChunkFrames, period - done);
                 if (! silent)
-                    io::packS24(left != nullptr ? left + done : nullptr, right != nullptr ? right + done : nullptr,
-                                static_cast<int>(chunk), gain, stackAux.data());
+                {
+                    if (delayed != nullptr)
+                        delayed->pack(left != nullptr ? left + done : nullptr,
+                                      right != nullptr ? right + done : nullptr, static_cast<int>(chunk), gain,
+                                      stackAux.data(), /*softClip=*/true);
+                    else
+                        io::packS24(left != nullptr ? left + done : nullptr,
+                                    right != nullptr ? right + done : nullptr, static_cast<int>(chunk), gain,
+                                    stackAux.data());
+                }
                 const auto n = snd_pcm_mmap_writei(p.pcm, stackAux.data(), static_cast<snd_pcm_uframes_t>(chunk));
                 if (n != static_cast<snd_pcm_sframes_t>(chunk))
                 {
@@ -713,7 +731,12 @@ void CodecGroup::writeAux(Pcm& p, const float* left, const float* right, float g
     }
 
     if (! silent)
-        io::packS24(left, right, static_cast<int>(period), gain, fallbackBytes.data());
+    {
+        if (delayed != nullptr)
+            delayed->pack(left, right, static_cast<int>(period), gain, fallbackBytes.data(), /*softClip=*/true);
+        else
+            io::packS24(left, right, static_cast<int>(period), gain, fallbackBytes.data());
+    }
     const auto n = snd_pcm_writei(p.pcm, fallbackBytes.data(), static_cast<snd_pcm_uframes_t>(period));
     if (n == static_cast<snd_pcm_sframes_t>(period))
     {
@@ -870,7 +893,7 @@ void CodecGroup::run() noexcept
         for (int c = 0; c < 2 * io::kTdmPairs; ++c)
             logical[static_cast<std::size_t>(c)] = buffers_.output(c);
         auto writeGatedAux = [&](Pcm& pcm, int firstOut, float gain, std::vector<std::int32_t>& bytes,
-                                 bool& wasSilent, float threshold) noexcept {
+                                 bool& wasSilent, float threshold, io::PhonesOutput* delayed) noexcept {
             const float* l = buffers_.output(firstOut);
             const float* r = buffers_.output(firstOut + 1);
             if (isPairSilent(l, r, frames, threshold))
@@ -882,16 +905,22 @@ void CodecGroup::run() noexcept
             }
             else
             {
+                // The delay ring froze while the pair slept (writeAux wrote zeros): wipe it so wake plays no stale
+                // frames — the first 64 frames after wake are silence, then the live delayed signal (SSOT-10).
+                if (delayed != nullptr && wasSilent)
+                    delayed->reset();
                 wasSilent = false;
-                writeAux(pcm, l, r, gain, bytes, false);
+                writeAux(pcm, l, r, gain, bytes, false, delayed);
             }
         };
         if (phones_)
-            writeGatedAux(*phones_, io::kPhonesFirst, options_.phonesGain, phonesBytes_, phonesWasSilent_,
-                          base::kPhonesSleepThreshold);
+            // −phonesGain: the AK4452 phones DAC inverts phase (stock parity, SSOT-10); phonesOut_ lags MAIN by
+            // exactly one 64-frame period.
+            writeGatedAux(*phones_, io::kPhonesFirst, -options_.phonesGain, phonesBytes_, phonesWasSilent_,
+                          base::kPhonesSleepThreshold, &phonesOut_);
         if (send_)
             writeGatedAux(*send_, sendOutIdx_, options_.sendGain, sendBytes_, sendWasSilent_,
-                          base::kPhonesSleepThreshold);
+                          base::kPhonesSleepThreshold, nullptr);
         const bool mainSilent = isLogicalSilent(logical, frames);
         if (mainSilent)
         {
@@ -924,6 +953,8 @@ hal::AudioStats CodecGroup::stats() const noexcept
     hal::AudioStats s;
     s.periods = periods_.load(std::memory_order_relaxed);
     s.xruns = xruns_.load(std::memory_order_relaxed);
+    s.auxDrops = auxDrops_.load(std::memory_order_relaxed);      // PHONES / FILTER SEND periods dropped
+    s.captureGaps = captureGaps_.load(std::memory_order_relaxed); // LINE IN / FILTER RETURN periods without data
     s.outputLatencyFrames = static_cast<std::int64_t>(format_.periodFrames) * format_.periods;
     s.inputLatencyFrames = lineIn_ ? format_.periodFrames : 0;
     s.load = load_.last();

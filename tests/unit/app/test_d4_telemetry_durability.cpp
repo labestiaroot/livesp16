@@ -214,3 +214,33 @@ TEST_CASE("d4 telemetry sample pool and on-demand fx bytes serialize accurately"
     CHECK(text.find("\"on_demand_fx_bytes\": 1099511627775") != std::string::npos);
     CHECK(tmpResiduals(tmp.path) == 0);
 }
+
+TEST_CASE("d4 telemetry auxDrops/captureGaps default to 0 and serialize as aux_drops/capture_gaps",
+          "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-aux");
+    const fs::path out = tmp.path / "telemetry.json";
+
+    app::TelemetrySnapshot s; // default-constructed
+    CHECK(s.auxDrops == 0);
+    CHECK(s.captureGaps == 0);
+
+    s = makeSnap(42ULL, 7ULL);
+    CHECK(s.auxDrops == 0);
+    CHECK(s.captureGaps == 0);
+    s.auxDrops = 4294967301ULL;   // > 32-bit
+    s.captureGaps = 1099511627775ULL;
+
+    REQUIRE(app::writeTelemetryJson(out, s));
+    const std::string text = readText(out);
+    CHECK(text.find("\"aux_drops\": 4294967301") != std::string::npos);
+    CHECK(text.find("\"capture_gaps\": 1099511627775") != std::string::npos);
+
+    // Round-trip-like check: rewriting with defaults clears the counters in JSON.
+    app::TelemetrySnapshot clean = makeSnap(1ULL, 0ULL);
+    REQUIRE(app::writeTelemetryJson(out, clean));
+    const std::string cleanText = readText(out);
+    CHECK(cleanText.find("\"aux_drops\": 0") != std::string::npos);
+    CHECK(cleanText.find("\"capture_gaps\": 0") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+}

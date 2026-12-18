@@ -20,15 +20,45 @@ namespace platform::imx6::io
 {
 namespace
 {
-inline std::int16_t toS16Dithered(float sample, float gain, TpdfDitherState& dither) noexcept
+// One 32-bit TDM word (SSOT-10): × gain, unit clamp, 0x1p31f scale, round-half-away, clamped to ±0x7fffffff.
+// 2147483520 is the largest float below 2^31, so the cast cannot overflow and the word stays inside
+// [−0x7fffffff, +0x7fffffff]. NaN → 0. Bit-exact with quantize4TdmWord below.
+inline std::int32_t toTdmWord(float sample, float gain) noexcept
 {
-    if (sample == 0.0f || gain == 0.0f)
+    if (sample != sample)
+        return 0; // NaN → 0
+    float v = sample * gain;
+    v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    float s = v * 2147483648.0f; // 0x1p31f
+    s = s > 2147483520.0f ? 2147483520.0f : (s < -2147483520.0f ? -2147483520.0f : s);
+    return static_cast<std::int32_t>(s + (s >= 0.0f ? 0.5f : -0.5f));
+}
+
+// Dithered variant: TPDF at the word's LSB, non-zero samples only — zero and NaN samples stay bit-exact 0 and
+// consume no dither (matching the NEON path).
+inline std::int32_t toTdmWordDithered(float sample, float gain, TpdfDitherState& dither) noexcept
+{
+    if (sample == 0.0f || gain == 0.0f || sample != sample)
         return 0;
-    const float x = sample * gain;
-    const float clampedUnit = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
-    const float s = clampedUnit * 32767.0f + dither.nextTpdf();
-    const float clamped = s > 32767.0f ? 32767.0f : (s < -32767.0f ? -32767.0f : s);
-    return static_cast<std::int16_t>(static_cast<int>(clamped + (clamped >= 0.0f ? 0.5f : -0.5f)));
+    float v = sample * gain;
+    v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    float s = v * 2147483648.0f + dither.nextTpdf();
+    s = s > 2147483520.0f ? 2147483520.0f : (s < -2147483520.0f ? -2147483520.0f : s);
+    return static_cast<std::int32_t>(s + (s >= 0.0f ? 0.5f : -0.5f));
+}
+
+// One PHONES S24 word (SSOT-10): × gain, unit clamp, 0x1p23f scale, round-half-away, clamped to
+// [−8388608, +8388607] (the +0.5 rounds up to 8388608 at most; the int clamp brings it back), NaN → 0.
+inline std::int32_t toPhonesWord(float sample, float gain) noexcept
+{
+    if (sample != sample)
+        return 0; // NaN → 0
+    float v = sample * gain;
+    v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    float s = v * 8388608.0f; // 0x1p23f
+    s = s + (s >= 0.0f ? 0.5f : -0.5f);
+    const int w = static_cast<int>(s); // |s| ≤ 8388608: the cast cannot overflow
+    return w > 8388607 ? 8388607 : (w < -8388608 ? -8388608 : w);
 }
 } // namespace
 
@@ -45,9 +75,15 @@ struct PackConstants
     float32x4_t zero;
     float32x4_t half;
     float32x4_t negHalf;
+    float32x4_t wordScale;  // 0x1p31f, the 32-bit TDM word scale (SSOT-10)
+    float32x4_t wordClamp;  // ±2147483520, the largest float below 2^31
+    float32x4_t negWordClamp;
+    float32x4_t s24Scale; // 0x1p23f, the phones S24 scale
+    int32x4_t s24Max;     // phones S24 clamp [−8388608, +8388607]
+    int32x4_t s24Min;
 };
 
-inline PackConstants makePackConstants(float gain, float scale) noexcept
+inline PackConstants makePackConstants(float gain, float scale = 0.0f) noexcept
 {
     return {
         vdupq_n_f32(gain),
@@ -58,7 +94,35 @@ inline PackConstants makePackConstants(float gain, float scale) noexcept
         vdupq_n_f32(0.0f),
         vdupq_n_f32(0.5f),
         vdupq_n_f32(-0.5f),
+        vdupq_n_f32(2147483648.0f),
+        vdupq_n_f32(2147483520.0f),
+        vdupq_n_f32(-2147483520.0f),
+        vdupq_n_f32(8388608.0f),
+        vdupq_n_s32(8388607),
+        vdupq_n_s32(-8388608),
     };
+}
+
+// softClipDacUnit over four lanes (the `softClip` pack paths): shapes the DAC-domain product x·gain, so the
+// caller quantizes the result with a unity-gain PackConstants (bit-exact: v·1.0f == v). The all-lanes-in-knee
+// case (the 99.9% common case) is the exact fast path with zero overhead — the same single multiply the raw
+// path performs; only a lane that is non-finite or past the 0.95f knee pays the scalar softClipDacUnit. vmaxq
+// propagation carries +Inf (and NaN) past the guard, so a poisoned lane always reaches the shaping loop, and
+// the quantizers zero NaN lanes either way (raw-path parity).
+inline float32x4_t softClip4DacUnit(float32x4_t x, float gain) noexcept
+{
+    constexpr float kKneeF = 0.95f; // softClipDacUnit's knee (CodecMap.h)
+    const float32x4_t v = vmulq_f32(x, vdupq_n_f32(gain));
+    const float32x4_t a = vabsq_f32(v);
+    const float32x2_t a2 = vmax_f32(vget_low_f32(a), vget_high_f32(a));
+    if (vget_lane_f32(vpmax_f32(a2, a2), 0) <= kKneeF) [[likely]]
+        return v; // every lane finite within the knee: bit-exact pass-through, no shaping
+    alignas(16) float v4[4] {}; // lint-ok: 16-byte NEON vector alignment
+    vst1q_f32(v4, v);
+    for (int k = 0; k < 4; ++k)
+        if (! (std::isfinite(v4[k]) && std::fabs(v4[k]) <= kKneeF)) // only the offending lanes pay the tanh
+            v4[k] = softClipDacUnit(v4[k]);
+    return vld1q_f32(v4);
 }
 
 inline int32x4_t quantize4(float32x4_t x, const PackConstants& c) noexcept
@@ -71,18 +135,62 @@ inline int32x4_t quantize4(float32x4_t x, const PackConstants& c) noexcept
     return vcvtq_s32_f32(vaddq_f32(s, round));
 }
 
-inline int32x4_t quantize4Dithered(float32x4_t src, float32x4_t dither4, const PackConstants& c) noexcept
+// One 32-bit TDM word per lane (SSOT-10): NaN lanes are zeroed before the gain, the ±2147483520 clamp keeps
+// vcvt out of overflow, round-half-away matches toTdmWord bit for bit.
+inline int32x4_t quantize4TdmWord(float32x4_t x, const PackConstants& c) noexcept
 {
-    const uint32x4_t nonZero = vmvnq_u32(vceqq_f32(src, c.zero));
-    float32x4_t v = vmulq_f32(src, c.gain);
+    const uint32x4_t notNan = vceqq_f32(x, x);
+    float32x4_t v = vmulq_f32(vbslq_f32(notNan, x, c.zero), c.gain);
     v = vmaxq_f32(v, c.negOne);
     v = vminq_f32(v, c.one);
-    float32x4_t s = vaddq_f32(vmulq_f32(v, c.scale), dither4);
-    s = vmaxq_f32(s, c.negScale);
-    s = vminq_f32(s, c.scale);
+    float32x4_t s = vmulq_f32(v, c.wordScale);
+    s = vmaxq_f32(s, c.negWordClamp);
+    s = vminq_f32(s, c.wordClamp);
+    const float32x4_t round = vbslq_f32(vcgeq_f32(s, c.zero), c.half, c.negHalf);
+    return vcvtq_s32_f32(vaddq_f32(s, round));
+}
+
+// Dither lanes only where the source sample is non-zero and not NaN: parity with toTdmWordDithered, which
+// consumes no dither state for those samples either.
+inline float32x4_t loadTdmDither4(float32x4_t x, TpdfDitherState& dither, const PackConstants& c) noexcept
+{
+    const uint32x4_t live = vandq_u32(vmvnq_u32(vceqq_f32(x, c.zero)), vceqq_f32(x, x));
+    alignas(16) float d4[4] { // lint-ok: 16-byte NEON vector alignment
+        vgetq_lane_u32(live, 0) ? dither.nextTpdf() : 0.0f,
+        vgetq_lane_u32(live, 1) ? dither.nextTpdf() : 0.0f,
+        vgetq_lane_u32(live, 2) ? dither.nextTpdf() : 0.0f,
+        vgetq_lane_u32(live, 3) ? dither.nextTpdf() : 0.0f,
+    };
+    return vld1q_f32(d4);
+}
+
+inline int32x4_t quantize4TdmWordDithered(float32x4_t src, float32x4_t dither4, const PackConstants& c) noexcept
+{
+    const uint32x4_t nonZero = vmvnq_u32(vceqq_f32(src, c.zero));
+    const uint32x4_t notNan = vceqq_f32(src, src);
+    float32x4_t v = vmulq_f32(vbslq_f32(notNan, src, c.zero), c.gain);
+    v = vmaxq_f32(v, c.negOne);
+    v = vminq_f32(v, c.one);
+    float32x4_t s = vaddq_f32(vmulq_f32(v, c.wordScale), dither4);
+    s = vmaxq_f32(s, c.negWordClamp);
+    s = vminq_f32(s, c.wordClamp);
     const float32x4_t round = vbslq_f32(vcgeq_f32(s, c.zero), c.half, c.negHalf);
     const int32x4_t q = vcvtq_s32_f32(vaddq_f32(s, round));
-    return vandq_s32(q, vreinterpretq_s32_u32(nonZero));
+    return vandq_s32(q, vreinterpretq_s32_u32(vandq_u32(nonZero, notNan)));
+}
+
+// One PHONES S24 word per lane (SSOT-10): |s ± 0.5| ≤ 8388608 so vcvt never saturates, the int clamp lands on
+// [−8388608, +8388607], NaN lanes → 0. Bit-exact with toPhonesWord.
+inline int32x4_t quantize4PhonesWord(float32x4_t x, const PackConstants& c) noexcept
+{
+    const uint32x4_t notNan = vceqq_f32(x, x);
+    float32x4_t v = vmulq_f32(vbslq_f32(notNan, x, c.zero), c.gain);
+    v = vmaxq_f32(v, c.negOne);
+    v = vminq_f32(v, c.one);
+    const float32x4_t s = vmulq_f32(v, c.s24Scale);
+    const float32x4_t round = vbslq_f32(vcgeq_f32(s, c.zero), c.half, c.negHalf);
+    const int32x4_t q = vcvtq_s32_f32(vaddq_f32(s, round));
+    return vminq_s32(vmaxq_s32(q, c.s24Min), c.s24Max);
 }
 
 inline void transposeStore8x4(const int16x4_t c0, const int16x4_t c1, const int16x4_t c2, const int16x4_t c3,
@@ -145,7 +253,7 @@ bool parseTdmMap(std::string_view text, boards::TdmMap& base) noexcept
 }
 
 void packTdm(std::span<const float* const> logical, int frames, const boards::TdmMap& map, float gain,
-             std::int16_t* out, TpdfDitherState* dither) noexcept
+             std::int16_t* out, TpdfDitherState* dither, bool softClip) noexcept
 {
     constexpr int ch = boards::kMainPcmChannels;
     if (frames <= 0)
@@ -168,37 +276,27 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
     int i = 0;
     constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
 #if CODECMAP_NEON
-    const PackConstants c = makePackConstants(gain, 32767.0f);
-    const int16x4_t zero16 = vdup_n_s16(0);
+    // softClip folds the gain into the shaper (softClip4DacUnit returns the DAC-domain product), so the
+    // quantizers below run at unity gain — v·1.0f is bit-exact, and false keeps the raw × gain path untouched.
+    const PackConstants c = makePackConstants(softClip ? 1.0f : gain);
     for (; i <= frames - 4; i += 4)
     {
-        std::array<int16x4_t, ch> cols {};
+        std::array<int16x4_t, ch> cols {}; // value-initialized: a free slot stays 0 unless a low half lands there
         for (int slot = 0; slot < ch; ++slot)
         {
             const float* src = slotSrc[static_cast<std::size_t>(slot)];
             if (src == nullptr)
-            {
-                cols[static_cast<std::size_t>(slot)] = zero16;
                 continue;
-            }
             if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
                 APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
-            const float32x4_t x = vld1q_f32(src + i);
-            if (dither == nullptr)
-            {
-                cols[static_cast<std::size_t>(slot)] = vqmovn_s32(quantize4(x, c));
-            }
-            else
-            {
-                const uint32x4_t nz = vmvnq_u32(vceqq_f32(x, c.zero));
-                alignas(16) float d4[4] { // lint-ok: 16-byte NEON vector alignment
-                    vgetq_lane_u32(nz, 0) ? dither->nextTpdf() : 0.0f,
-                    vgetq_lane_u32(nz, 1) ? dither->nextTpdf() : 0.0f,
-                    vgetq_lane_u32(nz, 2) ? dither->nextTpdf() : 0.0f,
-                    vgetq_lane_u32(nz, 3) ? dither->nextTpdf() : 0.0f,
-                };
-                cols[static_cast<std::size_t>(slot)] = vqmovn_s32(quantize4Dithered(x, vld1q_f32(d4), c));
-            }
+            float32x4_t x = vld1q_f32(src + i);
+            if (softClip) // DAC-domain shaping before quantization (CodecMap.h softClipDacUnit)
+                x = softClip4DacUnit(x, gain);
+            const int32x4_t word = dither == nullptr ? quantize4TdmWord(x, c)
+                                                     : quantize4TdmWordDithered(x, loadTdmDither4(x, *dither, c), c);
+            cols[static_cast<std::size_t>(slot)] = vqmovn_s32(vshrq_n_s32(word, 16)); // high half
+            if ((slot & 1) == 0 && slot + 1 < ch && slotSrc[static_cast<std::size_t>(slot + 1)] == nullptr)
+                cols[static_cast<std::size_t>(slot + 1)] = vmovn_s32(word); // low half (truncated 16 bits)
         }
         std::int16_t* dstFrame = out + static_cast<std::size_t>(i) * ch;
         transposeStore8x4(cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7], dstFrame, ch);
@@ -213,16 +311,25 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
         {
             const float* src = slotSrc[static_cast<std::size_t>(slot)];
             if (src == nullptr)
-                frameOut[slot] = 0;
-            else
             {
-                if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
-                    APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
-                if (dither != nullptr)
-                    frameOut[slot] = toS16Dithered(src[i], gain, *dither);
-                else
-                    frameOut[slot] = shared::toS16(src[i] * gain);
+                // slot − 1's word already stored its low half here: keep it, zero only a free slot
+                if (! ((slot & 1) != 0 && slotSrc[static_cast<std::size_t>(slot - 1)] != nullptr))
+                    frameOut[slot] = 0;
+                continue;
             }
+            if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+                APP_PREFETCH_READ(src + i + kPrefetchFloatFrames);
+            float s = src[i];
+            float g = gain;
+            if (softClip)
+            {
+                s = softClipDacUnit(s * g); // DAC domain: shape before quantization, fold the gain in
+                g = 1.0f;
+            }
+            const std::int32_t word = dither != nullptr ? toTdmWordDithered(s, g, *dither) : toTdmWord(s, g);
+            frameOut[slot] = static_cast<std::int16_t>(word >> 16); // high half
+            if ((slot & 1) == 0 && slot + 1 < ch && slotSrc[static_cast<std::size_t>(slot + 1)] == nullptr)
+                frameOut[slot + 1] = static_cast<std::int16_t>(word); // low half
         }
     }
 }
@@ -287,6 +394,80 @@ void unpackS24(const std::int32_t* in, int frames, float* l, float* r, float gai
             APP_PREFETCH_READ(in + 2 * (i + kPrefetchS24Frames));
         l[i] = shared::fromS24(in[2 * i]) * gain;
         r[i] = shared::fromS24(in[2 * i + 1]) * gain;
+    }
+}
+
+void PhonesOutput::reset() noexcept
+{
+    history_.fill(0);
+    cursor_ = 0;
+}
+
+void PhonesOutput::pack(const float* left, const float* right, int frames, float gain, std::int32_t* out,
+                        bool softClip) noexcept
+{
+    if (frames <= 0 || out == nullptr)
+        return;
+    int i = 0;
+    constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
+#if CODECMAP_NEON
+    // Four frames per pass while four history slots remain contiguous; the scalar tail covers the wrap and the
+    // last frames — both paths are bit-exact, so chunked callers see one continuous 64-frame delay.
+    // softClip folds the gain into the shaper, so the quantizer below runs at unity gain (raw path untouched).
+    const PackConstants c = makePackConstants(softClip ? 1.0f : gain);
+    for (; i <= frames - 4 && cursor_ + 4u <= static_cast<unsigned>(kDelayFrames); i += 4)
+    {
+        if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+        {
+            if (left != nullptr)
+                APP_PREFETCH_READ(left + i + kPrefetchFloatFrames);
+            if (right != nullptr)
+                APP_PREFETCH_READ(right + i + kPrefetchFloatFrames);
+        }
+        float32x4_t lx = left != nullptr ? vld1q_f32(left + i) : c.zero;
+        float32x4_t rx = right != nullptr ? vld1q_f32(right + i) : c.zero;
+        if (softClip) // DAC-domain shaping before quantization (CodecMap.h softClipDacUnit)
+        {
+            lx = softClip4DacUnit(lx, gain);
+            rx = softClip4DacUnit(rx, gain);
+        }
+        const std::size_t at = 2 * static_cast<std::size_t>(cursor_);
+        // emit the delayed frames first, then overwrite them: out[i] = input[i − 64]
+        vst1q_s32(out + 2 * i, vld1q_s32(history_.data() + at));
+        vst1q_s32(out + 2 * i + 4, vld1q_s32(history_.data() + at + 4));
+        int32x4x2_t lr;
+        lr.val[0] = quantize4PhonesWord(lx, c);
+        lr.val[1] = quantize4PhonesWord(rx, c);
+        vst2q_s32(history_.data() + at, lr);
+        cursor_ = (cursor_ + 4u) & static_cast<unsigned>(kDelayFrames - 1);
+    }
+#endif
+    for (; i < frames; ++i)
+    {
+        if ((i & 7) == 0 && i + kPrefetchFloatFrames < frames)
+        {
+            if (left != nullptr)
+                APP_PREFETCH_READ(left + i + kPrefetchFloatFrames);
+            if (right != nullptr)
+                APP_PREFETCH_READ(right + i + kPrefetchFloatFrames);
+        }
+        float g = gain;
+        float sl = left != nullptr ? left[i] : 0.0f;
+        float sr = right != nullptr ? right[i] : 0.0f;
+        if (softClip)
+        {
+            sl = softClipDacUnit(sl * g); // DAC domain: shape before quantization, fold the gain in
+            sr = softClipDacUnit(sr * g);
+            g = 1.0f;
+        }
+        const std::int32_t wl = toPhonesWord(sl, g);
+        const std::int32_t wr = toPhonesWord(sr, g);
+        const std::size_t at = 2 * static_cast<std::size_t>(cursor_);
+        out[2 * i] = history_[at];
+        out[2 * i + 1] = history_[at + 1];
+        history_[at] = wl;
+        history_[at + 1] = wr;
+        cursor_ = (cursor_ + 1u) & static_cast<unsigned>(kDelayFrames - 1);
     }
 }
 
