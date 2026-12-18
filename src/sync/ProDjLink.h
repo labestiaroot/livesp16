@@ -75,6 +75,7 @@ public:
     int master() const noexcept { return master_; } // the followed device number, 0 = none
     bool autoAvailable() const noexcept;
     std::span<const Device> devices() const noexcept { return {devices_.data(), static_cast<std::size_t>(count_)}; }
+    std::uint64_t ignoredDevices() const noexcept { return ignoredDevices_; }
 
 private:
     Device* find(int number) noexcept;
@@ -90,6 +91,7 @@ private:
     bool allowAllPlayers_ = false;
     std::array<Device, kMaxDevices> devices_ {};
     int count_ = 0;
+    std::uint64_t ignoredDevices_ = 0;
     int master_ = 0;
     std::int64_t masterSeenNs_ = 0;
     engine::midi_rt::BeatGrid grid_ {};
@@ -103,6 +105,8 @@ struct ListenerPorts
 class ProDjLinkListener
 {
 public:
+    static constexpr int kMaxPacketsPerWake = 64; // bound drain per socket to keep tick()/publish()/shutdown responsive
+
     ProDjLinkListener(engine::midi_rt::MidiHub& hub, const base::threads::ThreadMap& map) noexcept;
     ~ProDjLinkListener(); // stops
     ProDjLinkListener(const ProDjLinkListener&) = delete;
@@ -126,6 +130,8 @@ public:
 
     int followedMaster() const noexcept { return followed_.load(std::memory_order_relaxed); } // 0 = none
     std::uint64_t packets() const noexcept { return packets_.load(std::memory_order_relaxed); }
+    std::uint64_t ignoredDevices() const noexcept { return ignoredDevices_.load(std::memory_order_relaxed); }
+    std::uint64_t burstTruncations() const noexcept { return burstTruncations_.load(std::memory_order_relaxed); }
 
 private:
     void loop(std::array<base::os::UdpSocket, 3>& sockets) noexcept;
@@ -142,5 +148,7 @@ private:
     std::atomic<bool> allowAllPlayers_ {false};
     std::atomic<int> followed_ {0};
     std::atomic<std::uint64_t> packets_ {0};
+    std::atomic<std::uint64_t> ignoredDevices_ {0};
+    std::atomic<std::uint64_t> burstTruncations_ {0};
 };
 } // namespace pdjl

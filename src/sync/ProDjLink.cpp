@@ -43,7 +43,10 @@ Device* ProDjLinkFollower::upsert(const Packet& p, std::int64_t at) noexcept
     if (d == nullptr)
     {
         if (count_ == kMaxDevices)
+        {
+            ++ignoredDevices_; // observable: a 9th+ device was seen but the table is full (kMaxDevices == 8)
             return nullptr;
+        }
         d = &devices_[static_cast<std::size_t>(count_++)];
         *d = Device {};
         d->number = p.device;
@@ -245,6 +248,7 @@ void ProDjLinkListener::loop(std::array<base::os::UdpSocket, 3>& sockets) noexce
     {
         hub_.publishGrid(f.grid());
         followed_.store(f.master(), std::memory_order_relaxed);
+        ignoredDevices_.store(f.ignoredDevices(), std::memory_order_relaxed);
     };
     while (! stopping_.load(std::memory_order_acquire))
     {
@@ -257,19 +261,30 @@ void ProDjLinkListener::loop(std::array<base::os::UdpSocket, 3>& sockets) noexce
             if (tag >= sockets.size())
                 continue;
             base::os::Datagram info;
-            while (sockets[tag].receive(buffer, info))
+            int drained = 0;
+            while (drained < kMaxPacketsPerWake && sockets[tag].receive(buffer, info))
             {
+                ++drained;
                 const std::int64_t at = base::os::monotonicNs();
                 packets_.fetch_add(1, std::memory_order_relaxed);
                 const Packet p = parse({buffer.data(), info.size}, kRoles[tag]);
                 changed = f.onPacket(p, at) || changed;
+            }
+            if (drained >= kMaxPacketsPerWake)
+            {
+                // Cap hit: leave remaining datagrams queued so tick()/publish()/shutdown stay responsive
+                // under a UDP storm (ERR-05: passive receive-only; no TX/backpressure possible).
+                burstTruncations_.fetch_add(1, std::memory_order_relaxed);
             }
         }
         changed = f.tick(base::os::monotonicNs()) || changed;
         if (changed)
             publish();
         else
+        {
             followed_.store(f.master(), std::memory_order_relaxed);
+            ignoredDevices_.store(f.ignoredDevices(), std::memory_order_relaxed);
+        }
     }
 }
 } // namespace pdjl

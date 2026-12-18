@@ -35,7 +35,9 @@ std::string_view Packet::deviceName() const noexcept
 Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
 {
     Packet p;
-    if (datagram.size() <= kKind)
+    // Malformed/truncated/oversized: reject clearly invalid datagrams before any field read.
+    constexpr std::size_t kMaxDatagram = 1500;
+    if (datagram.size() <= kKind || datagram.size() > kMaxDatagram)
         return p;
     for (std::size_t i = 0; i < kMagic.size(); ++i)
         if (static_cast<std::uint8_t>(datagram[i]) != kMagic[i])
@@ -43,6 +45,7 @@ Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
     const Reader r {datagram};
     const std::uint8_t kind = r.u8(kKind);
     const std::size_t size = datagram.size();
+    // Per-kind minimum sizes cover the highest field offset read (incl. 0x5c Beat, 0xa6 CDJ Status, 0x37 Mixer).
     if (port == kPortAnnounce && kind == kKindKeepAlive && size >= 0x36)
     {
         p.kind = PacketKind::KeepAlive;
@@ -53,7 +56,7 @@ Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
         for (std::size_t i = 0; i < p.ip.size(); ++i)
             p.ip[i] = r.u8(0x2c + i);
     }
-    else if (port == kPortBeat && kind == kKindBeat && size >= 0x60)
+    else if (port == kPortBeat && kind == kKindBeat && size >= 0x60) // highest read: 0x5c (beatInBar)
     {
         p.kind = PacketKind::Beat;
         r.name(0x0b, p);
@@ -62,9 +65,9 @@ Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
         p.nextBarMs = r.u32(0x2c);
         p.pitch = r.u32(0x54);
         p.bpm100 = r.u16(0x5a);
-        p.beatInBar = r.u8(0x5c);
+        p.beatInBar = static_cast<int>(r.u8(0x5c));
     }
-    else if (port == kPortStatus && kind == kKindCdjStatus && size >= 0xd4)
+    else if (port == kPortStatus && kind == kKindCdjStatus && size >= 0xd4) // highest read: 0xa6 (beatInBar)
     {
         p.kind = PacketKind::CdjStatus;
         r.name(0x0b, p);
@@ -73,9 +76,9 @@ Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
         p.pitch = r.u32(0x8c);
         p.bpm100 = r.u16(0x92);
         p.beatNumber = r.u32(0xa0);
-        p.beatInBar = r.u8(0xa6);
+        p.beatInBar = static_cast<int>(r.u8(0xa6));
     }
-    else if (port == kPortStatus && kind == kKindMixerStatus && size >= 0x38)
+    else if (port == kPortStatus && kind == kKindMixerStatus && size >= 0x38) // highest read: 0x37 (beatInBar)
     {
         p.kind = PacketKind::MixerStatus;
         r.name(0x0b, p);
@@ -83,10 +86,24 @@ Packet parse(std::span<const std::byte> datagram, std::uint16_t port) noexcept
         p.flags = r.u8(0x27);
         p.pitch = r.u32(0x28);
         p.bpm100 = r.u16(0x2e);
-        p.beatInBar = r.u8(0x37);
+        p.beatInBar = static_cast<int>(r.u8(0x37));
     }
+
+    // beatInBar is 1..4 on wire (0 = unknown). Clamp anything malformed.
     if (p.beatInBar < 0 || p.beatInBar > 4)
         p.beatInBar = 0;
+
+    // BPM/pitch finite/range sanity: never leak NaN/Inf/absurd tempo downstream.
+    if (p.bpm100 != kNoBpm)
+    {
+        const double pitchRatio = static_cast<double>(p.pitch) / static_cast<double>(kPitchNormal);
+        const double bpm = (static_cast<double>(p.bpm100) / 100.0) * pitchRatio;
+        if (p.pitch == 0 || !std::isfinite(pitchRatio) || !std::isfinite(bpm) || bpm <= 0.0 || bpm > 500.0)
+        {
+            p.bpm100 = kNoBpm;
+            p.pitch = kPitchNormal;
+        }
+    }
     return p;
 }
 } // namespace pdjl
