@@ -104,11 +104,11 @@ public:
     // Audio thread writes (a full lane queue evicts), the message thread reads the telemetry: relaxed atomics.
     std::uint64_t overwrittenEvents() const noexcept
     {
-        return overwrittenEvents_.load(std::memory_order_relaxed);
+        return overwrittenEvents_.v.load(std::memory_order_relaxed);
     }
     std::uint64_t droppedEvents() const noexcept
     {
-        return overwrittenEvents_.load(std::memory_order_relaxed);
+        return overwrittenEvents_.v.load(std::memory_order_relaxed);
     }
 
 private:
@@ -174,7 +174,18 @@ private:
     std::array<std::uint8_t, N> modMask_ {};         // bit f = field f is modulated
     std::array<std::uint8_t, N> events_ {};
     std::array<std::array<Event, kMaxEvents>, N> queue_ {};
-    std::atomic<std::uint64_t> overwrittenEvents_ {0};
+    struct MovableAtomicU64 {
+        std::atomic<std::uint64_t> v{0};
+        MovableAtomicU64() = default;
+        MovableAtomicU64(const MovableAtomicU64& o) noexcept : v(o.v.load(std::memory_order_relaxed)) {}
+        MovableAtomicU64& operator=(const MovableAtomicU64& o) noexcept { v.store(o.v.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+        MovableAtomicU64(MovableAtomicU64&& o) noexcept : v(o.v.load(std::memory_order_relaxed)) {}
+        MovableAtomicU64& operator=(MovableAtomicU64&& o) noexcept { v.store(o.v.load(std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+        std::uint64_t load(std::memory_order o = std::memory_order_seq_cst) const noexcept { return v.load(o); }
+        void store(std::uint64_t x, std::memory_order o = std::memory_order_seq_cst) noexcept { v.store(x, o); }
+        std::uint64_t fetch_add(std::uint64_t x, std::memory_order o = std::memory_order_seq_cst) noexcept { return v.fetch_add(x, o); }
+    };
+    MovableAtomicU64 overwrittenEvents_ {};
 };
 
 using AmpEnvelopeBank = AmpEnvelopeLanes<kTracks>;
