@@ -15,6 +15,7 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -80,10 +81,12 @@ TEST_CASE("e4.seq.gateframes: extreme ppf_/gate values stay bounded and UB-free"
     CHECK(seq.gateFrames(step) == 0);
 
     // huge gate via LockSet MidiLength (clamped to 64 internally)
-    float bigGate = 1e9f;
+    std::array<float, model::kLockSlotCount> lockValues{};
+    constexpr auto kMidiLenSlot = static_cast<std::size_t>(model::LockSlot::MidiLength);
+    lockValues[kMidiLenSlot] = 1e9f;
     engine::notes::LockSet ls{};
-    ls.mask = 1ULL << static_cast<int>(model::LockSlot::MidiLength);
-    ls.values = &bigGate;
+    ls.mask = 1ULL << kMidiLenSlot;
+    ls.values = lockValues.data();
     step.locks = &ls;
     runCollect(seq, router, 0.0, 64.0 * 1e-30, 120.0, true);
     CHECK(seq.gateFrames(step) == (1LL << 40));
@@ -240,12 +243,14 @@ TEST_CASE("e4.seq.mutedrack: flushMutedRackOffs flushes muted rack only", "[seq]
 
     rig.clock.play();
     rig.step();
-    REQUIRE(rig.ofRack(0, NoteKind::On).size() == 1);
-    REQUIRE(rig.ofRack(1, NoteKind::On).size() == 1);
+    const auto r0Ons = rig.ofRack(0, NoteKind::On);
+    const auto r1Ons = rig.ofRack(1, NoteKind::On);
+    REQUIRE(r0Ons.size() == 1);
+    REQUIRE(r1Ons.size() == 1);
     REQUIRE(rig.seq.pendingOffs() == 2);
 
-    const auto noteIdR0 = rig.ofRack(0, NoteKind::On)[0].e.noteId;
-    const auto noteIdR1 = rig.ofRack(1, NoteKind::On)[0].e.noteId;
+    const auto noteIdR0 = r0Ons[0].e.noteId;
+    const auto noteIdR1 = r1Ons[0].e.noteId;
 
     rig.hits.clear();
     // mute rack 1
@@ -254,7 +259,7 @@ TEST_CASE("e4.seq.mutedrack: flushMutedRackOffs flushes muted rack only", "[seq]
 
     const auto offsR0 = rig.ofRack(0, NoteKind::Off);
     const auto offsR1 = rig.ofRack(1, NoteKind::Off);
-    CHECK(offsR1.size() == 1);
+    REQUIRE(offsR1.size() == 1);
     CHECK(offsR1[0].e.noteId == noteIdR1);
     // rack 1 off emitted at frame 0
     CHECK(offsR1[0].e.frame == 0);
