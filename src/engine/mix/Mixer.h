@@ -5,8 +5,8 @@
 //                         GainLaw × 0.5) → fader (GainLaw) → main bus / send bus; ramps 100 samples
 //   send (step 10):       send bus → Send FX hook (null = Send FX Off = the return is silence) → return fader
 //   master (step 11):     main bus + Send A/B returns → Master FX → + input monitor →
-//                         master fader → + aux (preview, metronome) → master soft limiter (optional, default off) →
-//                         meter → output trim (MIX-060) → BlockBuffers::master
+//                         master fader → + aux (preview, metronome) → master soft limiter (MasterLimiter, on by
+//                         default) → meter → output trim (MIX-060) → BlockBuffers::master
 //
 // Threads: the constructor and prepare() off the audio thread; every other member on the audio thread (the engine
 // applies the setters at block start, the note router calls applyLocks / hardMute before process()). Performance:
@@ -108,7 +108,7 @@ enum class GlobalParam : std::uint8_t
     SendBReturnVolume, // 0–127, GainLaw (sendBReturnVolume, 100 = 0 dB) — Send B
     HeadphoneVolume,   // 0–127, kept for the output router (GainLaw × 0.5)
     SoftLimiter,       // input soft limiter on/off (bSoftLimitter, OQ-13): kept for the sampling input stage
-    MasterLimiter,     // master soft limiter on/off (default off)
+    MasterLimiter,     // master soft limiter on/off (default on, SSOT-10: 1–5 racks stay musical; 0 bypasses)
     OutputTrim         // 0–1023 (MIX-060)
 };
 
@@ -459,8 +459,9 @@ private:
     std::uint16_t rackOut_ = 0;
     std::array<TrackResult, kRackBuses> rackResult_ {};
 
-    // Buses.
-    std::array<int, 7> globals_ {100, 100, 100, 100, 0, 0, 1023};
+    // Buses. MasterLimiter defaults to 1 (on, SSOT-10): with 1 rack the tanh knee is transparent below −3 dBFS,
+    // with 4–5 racks the master limits musically instead of hard-clipping at ±1.0f; 0 still bypasses cleanly.
+    std::array<int, 7> globals_ {100, 100, 100, 100, 0, 1, 1023};
     GainRamp returnRamp_, returnBRamp_, masterRamp_, trimRamp_;
     SoftLimiter limiter_;
     StereoBlock return_ {}, returnB_ {};
