@@ -170,6 +170,9 @@ private:
     void killStep() noexcept;
     void trim() noexcept; // OnDemand: release what is neither current, pending nor prefetched; publish missing/present
     bool canMonitorTail(const ProcessContext& ctx) const noexcept;
+    // SSOT-07: true when the current PLUGIN slot's hosted effect has work waiting (queued edits, a wake
+    // request, strip-mod events) — the tailSleeping_ path wakes the slot for it.
+    bool hostedWakePending() const noexcept;
     void wakeTail() noexcept
     {
         silentBlocks_ = 0;

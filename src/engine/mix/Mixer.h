@@ -63,6 +63,10 @@ struct Hooks // null = no FX; the FX slot bank installs them (virtual per block 
     BusInsert* sendBFx = nullptr;                     // Send B: null = Off = return is silence
     BusInsert* masterFx = nullptr;                    // null = pass-through
     BusInsert* xyFx = nullptr;                        // Master XY FX: pre-masterRamp_ & pre-AFS (ADR-DSP-LIFECYCLE §6.1)
+    // SSOT-06: the engine's awake verdict for the XY FX hook (!sleeping || running || engaged; stepMaster sets
+    // it). Default true so a Hooks with xyFx set and xyFxAwake untouched (tests, standalone Mixer use) stays
+    // awake exactly as before.
+    bool xyFxAwake = true;
 };
 
 struct StripParams // per [scene][track]
@@ -369,6 +373,10 @@ public:
     bool sendASleeping() const noexcept { return sendASleeping_; }
     bool sendBSleeping() const noexcept { return sendBSleeping_; }
     bool masterFxSleeping() const noexcept { return masterFxSleeping_; }
+    // SSOT-06: the master carried no audio for the XY FX this block — it slept, or the XY hook was the only
+    // reason it stayed awake. The engine feeds this back as the XY FX's bus-sleep signal, so the master's
+    // XY-induced awakeness never resets the XY FX's own idle drain.
+    bool masterIdleForXy() const noexcept { return masterIdleForXy_; }
     dsp::DspLifecycleState sendALifecycleState(bool hasFx) const noexcept
     {
         if (! hasFx)
@@ -481,6 +489,7 @@ private:
     int masterFxIdleBlocks_ = 0;
     bool masterFxSleeping_ = false;
     const BusInsert* lastMasterFx_ = nullptr;
+    bool masterIdleForXy_ = false; // SSOT-06: set by processMaster, read by Engine::stepMaster
     std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid (focused rack)
     const float* monitorL_ = nullptr;        // input monitor (step 11)
     const float* monitorR_ = nullptr;

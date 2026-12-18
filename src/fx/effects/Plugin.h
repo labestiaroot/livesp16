@@ -28,6 +28,10 @@ public:
     // The slot runs it no more (another scene's took its place, it was uninstalled): a plug-in that is processing
     // stops processing in this call, on the audio thread. Run again later, it starts again.
     virtual void drop(const ProcessContext& ctx) noexcept = 0;
+    // True when the hosted effect holds work its next process() must take (queued CLAP parameter edits, a wake
+    // request, strip-mod events waiting in the bus). A slot whose tail is asleep on silence wakes for it
+    // (SSOT-07) instead of starving until audio returns; default: nothing pending.
+    virtual bool pendingWake() const noexcept { return false; }
 
 protected:
     ~HostedEffect() = default; // owned above fx (refcounted by the plug-in host and the bridge)

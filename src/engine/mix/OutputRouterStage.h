@@ -108,7 +108,6 @@ private:
     std::array<std::array<std::uint8_t, kTracks>, kScenes> assign_ {};
     std::array<std::uint16_t, kScenes> thruBypass_ {};
     int scene_ = 0;
-    int phonesIdleBlocks_ = 0;
     bool bypassDirty_ = true;
     std::uint8_t present_ = 1; // OutPort bits
 
