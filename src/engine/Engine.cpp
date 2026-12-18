@@ -1022,11 +1022,7 @@ void Engine::stepTransport() noexcept
     }
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
-    // ARR-002: the tempo in force before the switcher's scene-BPM step — its SetTempo governs from the next block
-    // start — so afterSwitch settles a "--" row on it, never the scene BPM the switch may have applied.
-    const double tempoBefore = transport_.bpm();
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
-    arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore); // W9: song-mode row BPM / pass-start settle
     sequencer_.syncPatternsFrom(switcher_);
     const std::uint16_t emitMask =
         static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
