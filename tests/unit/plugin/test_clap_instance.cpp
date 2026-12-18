@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <thread>
 
@@ -414,7 +415,9 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
             const auto* hdr = out.at(0);
             REQUIRE(hdr != nullptr);
             REQUIRE((hdr->type == CLAP_EVENT_NOTE_ON || hdr->type == CLAP_EVENT_NOTE_OFF));
-            return reinterpret_cast<const clap_event_note_t*>(hdr)->velocity;
+            clap_event_note_t note {};
+            std::memcpy(&note, hdr, sizeof(note));
+            return note.velocity;
         };
 
         const double onVel = clapVel(NoteKind::On, 255);
@@ -481,7 +484,8 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
                 REQUIRE(out.size() == 1);
-                const auto& x = *reinterpret_cast<const clap_event_note_expression_t*>(out.at(0));
+                clap_event_note_expression_t x {};
+                std::memcpy(&x, out.at(0), sizeof(x));
                 CHECK(std::isfinite(x.value));
             }
 
@@ -492,7 +496,8 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
                 REQUIRE(out.size() == 1);
-                const auto& x = *reinterpret_cast<const clap_event_note_expression_t*>(out.at(0));
+                clap_event_note_expression_t x {};
+                std::memcpy(&x, out.at(0), sizeof(x));
                 CHECK(std::isfinite(x.value));
                 CHECK(x.value >= 0.0);
                 CHECK(x.value <= 1.0);
