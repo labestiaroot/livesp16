@@ -126,8 +126,8 @@ void PreviewService::publish(const fs::path& file, const dsp::SampleBuffer* buff
             clearPendingPlay(); // no sink / disabled: nothing to retry, reclaim the hold
         return;
     }
-    clearPendingPlay(); // whatever just played supersedes any held retry
     playing_ = file;
+    clearPendingPlay(); // whatever just played supersedes any held retry
 }
 
 // Keeps `buffer` for tick()'s next publish attempt: one service reference for the whole hold, so the owned_ sweep
