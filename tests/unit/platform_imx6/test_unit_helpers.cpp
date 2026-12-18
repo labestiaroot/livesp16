@@ -1,5 +1,6 @@
 // The unit's codec map and conversions, the analog loop's DAC law, the MIDI hardware helpers, the USB-B gadget switch
 // and the IRQ / kthread placement parsers.
+#include "hal/Audio.h"
 #include "platform/imx6/audio/CodecGroup.h"
 #include "platform/imx6/io/CodecMap.h"
 #include "platform/imx6/io/DirectDma.h"
@@ -40,9 +41,32 @@ fs::path tempDir(const char* name)
     fs::create_directories(d);
     return d;
 }
+
+// Reference 32-bit TDM word (SSOT-10): mirrors the packTdm contract for test expectations.
+// +1.0f -> 2147483520 (0x7FFFFF80), -1.0f -> -2147483520 (0x80000080), NaN -> 0.
+std::int32_t refTdmWord(float sample, float gain) noexcept
+{
+    if (sample != sample)
+        return 0;
+    float v = sample * gain;
+    v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    float s = v * 2147483648.0f;
+    s = s > 2147483520.0f ? 2147483520.0f : (s < -2147483520.0f ? -2147483520.0f : s);
+    return static_cast<std::int32_t>(s + (s >= 0.0f ? 0.5f : -0.5f));
+}
+
+std::int16_t refTdmHi(float sample, float gain) noexcept
+{
+    return static_cast<std::int16_t>(refTdmWord(sample, gain) >> 16);
+}
+
+std::int16_t refTdmLo(float sample, float gain) noexcept
+{
+    return static_cast<std::int16_t>(refTdmWord(sample, gain)); // low 16 bits (truncated)
+}
 } // namespace
 
-TEST_CASE("imx6 codec: the TDM map puts each logical pair on its even slots, the rest is zero")
+TEST_CASE("imx6 codec: the TDM map puts each logical pair on its even slots as 32-bit HI/LO words (SSOT-10)")
 {
     constexpr int frames = 3;
     std::vector<std::vector<float>> ch(8, std::vector<float>(frames));
@@ -56,17 +80,45 @@ TEST_CASE("imx6 codec: the TDM map puts each logical pair on its even slots, the
     std::vector<std::int16_t> out(frames * 16);
     packTdm(ptr, frames, platform::imx6::boards::kTdmMap, 1.0f, out.data());
     auto at = [&](int frame, int slot) { return out[static_cast<std::size_t>(frame * 16 + slot)]; };
-    CHECK(at(0, 12) == platform::shared::toS16(0.01f)); // MAIN L
-    CHECK(at(0, 14) == platform::shared::toS16(0.02f)); // MAIN R
-    CHECK(at(1, 8) == platform::shared::toS16(0.06f));  // OUT 3, frame 1
-    CHECK(at(2, 2) == platform::shared::toS16(0.24f));  // OUT 8, frame 2
-    for (int slot : {1, 3, 5, 7, 9, 11, 13, 15})
-        CHECK(at(1, slot) == 0);
-    // −6 dB and silent pairs.
+    auto expectPair = [&](int frame, int slot, float sample, float gain) {
+        CHECK(at(frame, slot) == refTdmHi(sample, gain));
+        CHECK(at(frame, slot + 1) == refTdmLo(sample, gain));
+    };
+
+    // MAIN L/R at slots 12/14 (even) with LO16 at 13/15.
+    expectPair(0, 12, 0.01f, 1.0f);
+    expectPair(0, 14, 0.02f, 1.0f);
+    // OUT 3 (pair 1 left, ch index 2) frame 1 -> slot 8.
+    expectPair(1, 8, 0.06f, 1.0f);
+    // OUT 8 (pair 3 right, ch index 7) frame 2 -> slot 2.
+    expectPair(2, 2, 0.24f, 1.0f);
+
+    // Every mapped even slot's odd neighbor carries the low half (no free odd slots in default map).
+    for (int frame = 0; frame < frames; ++frame)
+    {
+        for (int p = 0; p < kTdmPairs; ++p)
+        {
+            const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
+            const float* pl = ptr[static_cast<std::size_t>(2 * p)];
+            const float* pr = ptr[static_cast<std::size_t>(2 * p + 1)];
+            const auto base = static_cast<std::size_t>(frame * 16);
+            const auto fl = pl[static_cast<std::size_t>(frame)];
+            const auto fr = pr[static_cast<std::size_t>(frame)];
+            CHECK(out[base + static_cast<std::size_t>(slot.left)] == refTdmHi(fl, 1.0f));
+            CHECK(out[base + static_cast<std::size_t>(slot.left + 1)] == refTdmLo(fl, 1.0f));
+            CHECK(out[base + static_cast<std::size_t>(slot.right)] == refTdmHi(fr, 1.0f));
+            CHECK(out[base + static_cast<std::size_t>(slot.right + 1)] == refTdmLo(fr, 1.0f));
+        }
+    }
+
+    // -6 dB and silent pairs: null channel keeps its even/odd slot pair at 0.
     ptr[2] = ptr[3] = nullptr;
     packTdm(ptr, frames, platform::imx6::boards::kTdmMap, 0.5f, out.data());
-    CHECK(at(0, 12) == platform::shared::toS16(0.005f));
-    CHECK(at(0, 8) == 0);
+    expectPair(0, 12, 0.01f, 0.5f); // MAIN L scaled
+    CHECK(at(0, 8) == 0);            // OUT 3-4 L slot (null) high
+    CHECK(at(0, 9) == 0);            // OUT 3-4 L slot (null) low
+    CHECK(at(0, 10) == 0);           // OUT 3-4 R slot (null) high
+    CHECK(at(0, 11) == 0);           // OUT 3-4 R slot (null) low
 }
 
 TEST_CASE("imx6 codec: audio_map corrects the slots; bad text leaves the map alone")
@@ -385,7 +437,9 @@ TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm acros
             }
         }
 
-        // 4. packTdm across odd/even frame counts, saturation clamping (±1.5f -> ±32767) and null left/right pointers.
+        // 4. packTdm across odd/even frame counts: 32-bit HI/LO word contract (SSOT-10).
+        // Even mapped slot stores word >> 16; odd slot stores low 16 bits when the next slot is unmapped.
+        // +FS -> 0x7FFF/0xFF80 (2147483520), -FS -> 0x8000/0x0080 (-2147483520), NaN -> 0.
         std::array<std::vector<float>, 8> logicalBufs;
         for (auto& buf : logicalBufs)
             buf.resize(n);
@@ -396,8 +450,13 @@ TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm acros
                 const auto ui = static_cast<std::size_t>(i);
                 logicalBufs[uc][ui] = (c % 2 == 0 ? srcL[ui] : srcR[ui]) * (1.0f - 0.05f * static_cast<float>(c));
             }
-        logicalBufs[0][0] = 1.5f;
-        logicalBufs[1][0] = -1.5f;
+        logicalBufs[0][0] = 1.5f;  // saturates to +FS
+        logicalBufs[1][0] = -1.5f; // saturates to -FS
+        if (frames > 1)
+        {
+            logicalBufs[0][1] = std::numeric_limits<float>::quiet_NaN();
+            logicalBufs[1][1] = std::numeric_limits<float>::infinity();
+        }
 
         // Leave logical[2] (out34 L) and logical[5] (out56 R) null to verify null channels stay 0.
         std::array<const float*, 8> logicalPtrs {
@@ -407,8 +466,20 @@ TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm acros
         std::vector<std::int16_t> tdm(n * platform::imx6::boards::kMainPcmChannels, -1);
         packTdm(logicalPtrs, frames, platform::imx6::boards::kTdmMap, 1.0f, tdm.data());
 
-        CHECK(tdm[static_cast<std::size_t>(platform::imx6::boards::kTdmMap[0].left)] == 32767);
-        CHECK(tdm[static_cast<std::size_t>(platform::imx6::boards::kTdmMap[0].right)] == -32767);
+        const auto& mainLSlot = platform::imx6::boards::kTdmMap[0].left;
+        const auto& mainRSlot = platform::imx6::boards::kTdmMap[0].right;
+        CHECK(tdm[static_cast<std::size_t>(mainLSlot)] == static_cast<std::int16_t>(0x7FFF)); // +FS hi
+        CHECK(tdm[static_cast<std::size_t>(mainLSlot + 1)] == static_cast<std::int16_t>(0xFF80)); // +FS lo
+        CHECK(tdm[static_cast<std::size_t>(mainRSlot)] == static_cast<std::int16_t>(-32768)); // -FS hi (0x8000)
+        CHECK(tdm[static_cast<std::size_t>(mainRSlot + 1)] == static_cast<std::int16_t>(0x0080)); // -FS lo
+        if (frames > 1)
+        {
+            const std::size_t base1 = 1 * static_cast<std::size_t>(platform::imx6::boards::kMainPcmChannels);
+            CHECK(tdm[base1 + static_cast<std::size_t>(mainLSlot)] == 0);     // NaN -> 0 hi
+            CHECK(tdm[base1 + static_cast<std::size_t>(mainLSlot + 1)] == 0); // NaN -> 0 lo
+            CHECK(tdm[base1 + static_cast<std::size_t>(mainRSlot)] == static_cast<std::int16_t>(0x7FFF)); // +Inf clamps +FS
+            CHECK(tdm[base1 + static_cast<std::size_t>(mainRSlot + 1)] == static_cast<std::int16_t>(0xFF80));
+        }
         for (int i = 0; i < frames; ++i)
         {
             const auto ui = static_cast<std::size_t>(i);
@@ -418,13 +489,14 @@ TEST_CASE("imx6 codec: packS24, unpackS24 (plain & fused gain) and packTdm acros
                 const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
                 const float* pl = logicalPtrs[static_cast<std::size_t>(2 * p)];
                 const float* pr = logicalPtrs[static_cast<std::size_t>(2 * p + 1)];
-                const std::int16_t expL = pl != nullptr ? platform::shared::toS16(pl[ui]) : 0;
-                const std::int16_t expR = pr != nullptr ? platform::shared::toS16(pr[ui]) : 0;
-                REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == expL);
-                REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == expR);
+                const std::int32_t wl = pl != nullptr ? refTdmWord(pl[ui], 1.0f) : 0;
+                const std::int32_t wr = pr != nullptr ? refTdmWord(pr[ui], 1.0f) : 0;
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == static_cast<std::int16_t>(wl >> 16));
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == static_cast<std::int16_t>(wr >> 16));
+                // No explicit mapping occupies slot+1 in the default map, so low half is stored.
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.left + 1)] == static_cast<std::int16_t>(wl));
+                REQUIRE(tdm[base + static_cast<std::size_t>(slot.right + 1)] == static_cast<std::int16_t>(wr));
             }
-            for (int odd = 1; odd < platform::imx6::boards::kMainPcmChannels; odd += 2)
-                REQUIRE(tdm[base + static_cast<std::size_t>(odd)] == 0);
         }
     }
 }
@@ -1122,7 +1194,7 @@ TEST_CASE("imx6 codec: packTdm undithered parity and TpdfDitherState determinism
             nullptr,        nullptr,        bufs[6].data(), bufs[7].data(),
         };
 
-        // 1. Undithered packTdm(..., nullptr) parity against scalar toS16(src[i] * gain).
+        // 1. Undithered packTdm(..., nullptr) parity against the 32-bit HI/LO contract.
         for (const float gain : {1.0f, 0.75f, 0.0f})
         {
             std::vector<std::int16_t> tdm(n * static_cast<std::size_t>(kCh), -1);
@@ -1136,19 +1208,20 @@ TEST_CASE("imx6 codec: packTdm undithered parity and TpdfDitherState determinism
                     const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
                     const float* pl = ptrs[static_cast<std::size_t>(2 * p)];
                     const float* pr = ptrs[static_cast<std::size_t>(2 * p + 1)];
-                    const std::int16_t expL =
-                        pl != nullptr ? platform::shared::toS16(pl[static_cast<std::size_t>(i)] * gain) : 0;
-                    const std::int16_t expR =
-                        pr != nullptr ? platform::shared::toS16(pr[static_cast<std::size_t>(i)] * gain) : 0;
-                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == expL);
-                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == expR);
+                    const std::int32_t wl = pl != nullptr ? refTdmWord(pl[static_cast<std::size_t>(i)], gain) : 0;
+                    const std::int32_t wr = pr != nullptr ? refTdmWord(pr[static_cast<std::size_t>(i)], gain) : 0;
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.left)] == static_cast<std::int16_t>(wl >> 16));
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.right)] == static_cast<std::int16_t>(wr >> 16));
+                    // Default map: even slots only, so slot+1 is unmapped and receives the low 16 bits.
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.left + 1)] == static_cast<std::int16_t>(wl));
+                    REQUIRE(tdm[base + static_cast<std::size_t>(slot.right + 1)] == static_cast<std::int16_t>(wr));
                 }
-                for (int odd = 1; odd < kCh; odd += 2)
-                    REQUIRE(tdm[base + static_cast<std::size_t>(odd)] == 0);
             }
         }
 
-        // 2. Dithered packTdm(..., &dither): deterministic repeatability on fixed seed & bounded <= 1 LSB perturbation.
+        // 2. Dithered packTdm(..., &dither): deterministic repeatability on fixed seed and bounded <= 2 LSB
+        // perturbation at the 32-bit word level (non-zero samples only): TPDF in [-1,+1] LSB plus
+        // round-half-away (+/-0.5) can shift the rounded word by up to 2 LSB vs undithered.
         constexpr float kDitherGain = 0.75f;
         std::vector<std::int16_t> undithered(n * static_cast<std::size_t>(kCh));
         packTdm(ptrs, frames, platform::imx6::boards::kTdmMap, kDitherGain, undithered.data(), nullptr);
@@ -1163,13 +1236,38 @@ TEST_CASE("imx6 codec: packTdm undithered parity and TpdfDitherState determinism
         REQUIRE(std::memcmp(outA.data(), outB.data(), outA.size() * sizeof(std::int16_t)) == 0);
         CHECK(ditherA.state == ditherB.state);
 
+        auto wordFromHiLo = [](std::int16_t hi, std::int16_t lo) -> std::int32_t {
+            return (static_cast<std::int32_t>(static_cast<std::uint16_t>(hi)) << 16)
+                   | static_cast<std::int32_t>(static_cast<std::uint16_t>(lo));
+        };
         int diffCount = 0;
-        for (std::size_t idx = 0; idx < outA.size(); ++idx)
+        for (int i = 0; i < frames; ++i)
         {
-            const int diff = std::abs(static_cast<int>(outA[idx]) - static_cast<int>(undithered[idx]));
-            REQUIRE(diff <= 1);
-            if (diff != 0)
-                ++diffCount;
+            const std::size_t base = static_cast<std::size_t>(i) * static_cast<std::size_t>(kCh);
+            for (int p = 0; p < kTdmPairs; ++p)
+            {
+                const auto& slot = platform::imx6::boards::kTdmMap[static_cast<std::size_t>(p)];
+                const float* pl = ptrs[static_cast<std::size_t>(2 * p)];
+                const float* pr = ptrs[static_cast<std::size_t>(2 * p + 1)];
+                for (int lr = 0; lr < 2; ++lr)
+                {
+                    const float* src = (lr == 0) ? pl : pr;
+                    const int s = (lr == 0) ? slot.left : slot.right;
+                    const std::int32_t wA = wordFromHiLo(outA[base + static_cast<std::size_t>(s)],
+                                                         outA[base + static_cast<std::size_t>(s + 1)]);
+                    const std::int32_t wU = wordFromHiLo(undithered[base + static_cast<std::size_t>(s)],
+                                                         undithered[base + static_cast<std::size_t>(s + 1)]);
+                    if (src == nullptr || src[static_cast<std::size_t>(i)] == 0.0f)
+                    {
+                        REQUIRE(wA == 0);
+                        continue;
+                    }
+                    const std::int64_t diff = static_cast<std::int64_t>(wA) - static_cast<std::int64_t>(wU);
+                    REQUIRE(std::llabs(diff) <= 2);
+                    if (diff != 0)
+                        ++diffCount;
+                }
+            }
         }
         if (frames >= 64)
             CHECK(diffCount > 0);
@@ -1350,4 +1448,296 @@ TEST_CASE("imx6 storage: unitVolumes marks BOOTMENU_STICK as system=true and kee
     REQUIRE(noBoot.size() == 3);
     CHECK_FALSE(noBoot[1].system);
     CHECK_FALSE(noBoot[2].system);
+}
+
+namespace
+{
+std::int32_t refPhonesWord(float sample, float gain) noexcept
+{
+    if (sample != sample)
+        return 0;
+    float v = sample * gain;
+    v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+    float s = v * 8388608.0f;
+    s = s + (s >= 0.0f ? 0.5f : -0.5f);
+    const int w = static_cast<int>(s);
+    return w > 8388607 ? 8388607 : (w < -8388608 ? -8388608 : w);
+}
+} // namespace
+
+TEST_CASE("imx6 codec: PhonesOutput 64-frame delay, silence, wrap, clamp, NaN and reset", "[imx6][codec][phones]")
+{
+    constexpr int kDelay = platform::imx6::io::PhonesOutput::kDelayFrames;
+    STATIC_REQUIRE(kDelay == 64);
+
+    platform::imx6::io::PhonesOutput phones;
+
+    // 1) Initial 64 frames: outputs exactly 64 frames of silence while history fills.
+    std::array<float, 64> inL {};
+    std::array<float, 64> inR {};
+    for (int i = 0; i < 64; ++i)
+    {
+        inL[static_cast<std::size_t>(i)] = 0.25f + 0.001f * static_cast<float>(i);
+        inR[static_cast<std::size_t>(i)] = -0.25f - 0.001f * static_cast<float>(i);
+    }
+    std::array<std::int32_t, 64 * 2> out {};
+    phones.pack(inL.data(), inR.data(), 64, 1.0f, out.data());
+    for (int i = 0; i < 64; ++i)
+    {
+        INFO("initial silence frame " << i);
+        CHECK(out[static_cast<std::size_t>(2 * i)] == 0);
+        CHECK(out[static_cast<std::size_t>(2 * i + 1)] == 0);
+    }
+
+    // 2) Next 64 frames: exact delayed output of the previous input.
+    std::array<float, 64> in2L {};
+    std::array<float, 64> in2R {};
+    std::array<std::int32_t, 64 * 2> out2 {};
+    phones.pack(in2L.data(), in2R.data(), 64, 1.0f, out2.data());
+    for (int i = 0; i < 64; ++i)
+    {
+        INFO("delayed frame " << i);
+        CHECK(out2[static_cast<std::size_t>(2 * i)] == refPhonesWord(inL[static_cast<std::size_t>(i)], 1.0f));
+        CHECK(out2[static_cast<std::size_t>(2 * i + 1)] == refPhonesWord(inR[static_cast<std::size_t>(i)], 1.0f));
+    }
+
+    // 3) Wrap-around across multiple chunk sizes (17 + 47 + 64) with continuous delay.
+    platform::imx6::io::PhonesOutput phones2;
+    constexpr int total = 17 + 47 + 64;
+    std::array<float, total> seqL {};
+    std::array<float, total> seqR {};
+    for (int i = 0; i < total; ++i)
+    {
+        seqL[static_cast<std::size_t>(i)] = 0.01f * static_cast<float>((i % 17) - 8);
+        seqR[static_cast<std::size_t>(i)] = -0.02f * static_cast<float>((i % 9) - 4);
+    }
+    std::array<std::int32_t, total * 2> delayed {};
+    int produced = 0;
+    for (const int chunk : {17, 47, 64})
+    {
+        phones2.pack(seqL.data() + produced, seqR.data() + produced, chunk, 1.0f,
+                     delayed.data() + 2 * produced);
+        produced += chunk;
+    }
+    REQUIRE(produced == total);
+    for (int i = 0; i < total; ++i)
+    {
+        INFO("chunked frame " << i);
+        const std::int32_t expL = (i < kDelay) ? 0 : refPhonesWord(seqL[static_cast<std::size_t>(i - kDelay)], 1.0f);
+        const std::int32_t expR = (i < kDelay) ? 0 : refPhonesWord(seqR[static_cast<std::size_t>(i - kDelay)], 1.0f);
+        CHECK(delayed[static_cast<std::size_t>(2 * i)] == expL);
+        CHECK(delayed[static_cast<std::size_t>(2 * i + 1)] == expR);
+    }
+
+    // 4) Clamping at +/-1.0f and >1.0f to [-8388608, 8388607], NaN -> 0.
+    platform::imx6::io::PhonesOutput phones3;
+    const std::array<float, 8> clampL {1.0f, -1.0f, 1.5f, -1.5f, std::numeric_limits<float>::quiet_NaN(),
+                                       std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), 0.5f};
+    const std::array<float, 8> clampR {-1.0f, 1.0f, -2.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, -0.5f};
+    std::array<std::int32_t, 8 * 2> warmup {};
+    phones3.pack(clampL.data(), clampR.data(), 8, 1.0f, warmup.data());
+    for (auto s : warmup)
+        CHECK(s == 0); // first 8 frames were silence (delay not yet elapsed)
+
+    // Push 56 more silent frames to complete the 64-frame delay, then read the clamped frame.
+    std::array<float, 56> zero56 {};
+    std::array<std::int32_t, 56 * 2> pad {};
+    phones3.pack(zero56.data(), zero56.data(), 56, 1.0f, pad.data());
+    for (auto s : pad)
+        CHECK(s == 0);
+
+    std::array<float, 8> tail {};
+    std::array<std::int32_t, 8 * 2> got {};
+    phones3.pack(tail.data(), tail.data(), 8, 1.0f, got.data());
+    CHECK(got[0] == 8388607);   // +1.0f
+    CHECK(got[1] == -8388608);  // -1.0f (R[0])
+    CHECK(got[2] == -8388608);  // -1.0f
+    CHECK(got[3] == 8388607);   // +1.0f
+    CHECK(got[4] == 8388607);   // +1.5f clamped
+    CHECK(got[5] == -8388608);  // -2.0f clamped
+    CHECK(got[6] == -8388608);  // -1.5f clamped
+    CHECK(got[7] == 8388607);   // +2.0f clamped
+    CHECK(got[8] == 0);         // NaN
+    CHECK(got[9] == 0);         // NaN
+    CHECK(got[10] == 8388607);  // +Inf -> clamp +1.0
+    CHECK(got[11] == 0);        // 0.0
+    CHECK(got[12] == -8388608); // -Inf -> clamp -1.0
+    CHECK(got[13] == 0);        // 0.0
+    CHECK(got[14] == refPhonesWord(0.5f, 1.0f));
+    CHECK(got[15] == refPhonesWord(-0.5f, 1.0f));
+
+    // 5) reset() clears history so next output is silence again.
+    phones3.reset();
+    std::array<float, 4> impulse {1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<std::int32_t, 4 * 2> afterReset {};
+    phones3.pack(impulse.data(), impulse.data(), 4, 1.0f, afterReset.data());
+    for (auto s : afterReset)
+        CHECK(s == 0);
+}
+
+TEST_CASE("imx6 codec: softClipDacUnit and softClip pack mode (C1 DAC limiter)", "[imx6][codec][softclip]")
+{
+    // |v| <= 0.95f: identity (bit-exact linear, no rounding).
+    CHECK(softClipDacUnit(-0.9f) == -0.9f);
+    CHECK(softClipDacUnit(0.0f) == 0.0f);
+    CHECK(softClipDacUnit(0.95f) == 0.95f);
+    CHECK(softClipDacUnit(-0.95f) == -0.95f);
+
+    // NaN / +/-Inf -> 0.
+    CHECK(softClipDacUnit(std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+    CHECK(softClipDacUnit(std::numeric_limits<float>::infinity()) == 0.0f);
+    CHECK(softClipDacUnit(-std::numeric_limits<float>::infinity()) == 0.0f);
+
+    // Extreme overload: strictly monotonic inside knee transition; at extreme overload
+    // float32 tanh((a-0.95)/0.049) saturates to 1.0f above a~1.4f, so v=-2.0f and
+    // v=-5.0f both yield -0.999f. Assert non-decreasing (<=) there and strictly inside
+    // full-scale (not hard-clipped flat-top).
+    const float o96 = softClipDacUnit(-0.96f);  // sample=1.92f, gain=-0.5f -> v=-0.96f (just above knee)
+    const float o100 = softClipDacUnit(-1.00f); // sample=2.0f,  gain=-0.5f -> v=-1.00f (knee transition)
+    const float o105 = softClipDacUnit(-1.05f); // sample=2.1f,  gain=-0.5f -> v=-1.05f (knee transition)
+    const float o5 = softClipDacUnit(-5.0f);    // sample=10.0f, gain=-0.5f -> v=-5.0f (extreme overload)
+    CHECK(o105 < o100);     // strictly monotonic inside knee transition
+    CHECK(o100 < o96);
+    CHECK(o96 < -0.95f);
+    CHECK(o5 <= o105);      // non-decreasing at extreme overload (float32 tanh saturation)
+    CHECK(o5 > -0.9995f);   // strictly inside full-scale (not hard-clipped flat-top)
+    CHECK(std::fabs(o5) < 1.0f);
+
+    auto tdmWord = [](const std::array<std::int16_t, 16>& fr, int slot) -> std::int32_t {
+        return (static_cast<std::int32_t>(static_cast<std::uint16_t>(fr[static_cast<std::size_t>(slot)])) << 16)
+               | static_cast<std::int32_t>(static_cast<std::uint16_t>(fr[static_cast<std::size_t>(slot + 1)]));
+    };
+
+    // TDM pack: in-knee (v=-0.9f) softClip=true is bit-exact identical to softClip=false.
+    {
+        std::array<float, 1> sL {1.8f};  // gain -0.5 -> v=-0.9f
+        std::array<float, 1> sR {0.0f};
+        std::array<const float*, 8> ptrs {sL.data(), sR.data(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+        std::array<std::int16_t, 16> hard {};
+        std::array<std::int16_t, 16> soft {};
+        packTdm(ptrs, 1, platform::imx6::boards::kTdmMap, -0.5f, hard.data(), nullptr, false);
+        packTdm(ptrs, 1, platform::imx6::boards::kTdmMap, -0.5f, soft.data(), nullptr, true);
+        CHECK(soft == hard);
+    }
+
+    // TDM pack: strict monotonicity inside knee transition; extreme overload saturates
+    // in float32 tanh but must stay non-decreasing and strictly inside full-scale.
+    {
+        std::array<float, 1> s192 {1.92f}; // v=-0.96f, just above knee
+        std::array<float, 1> s20 {2.0f};   // v=-1.00f, knee transition
+        std::array<float, 1> s21 {2.1f};   // v=-1.05f, knee transition
+        std::array<float, 1> s10 {10.0f};  // v=-5.0f, extreme overload (float32 tanh saturation)
+        std::array<float, 1> s0 {0.0f};
+        auto packOne = [&](float* samp) {
+            std::array<const float*, 8> ptrs {samp, s0.data(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+            std::array<std::int16_t, 16> out {};
+            packTdm(ptrs, 1, platform::imx6::boards::kTdmMap, -0.5f, out.data(), nullptr, true);
+            return out;
+        };
+        const auto w96 = tdmWord(packOne(s192.data()), platform::imx6::boards::kTdmMap[0].left);
+        const auto w100 = tdmWord(packOne(s20.data()), platform::imx6::boards::kTdmMap[0].left);
+        const auto w105 = tdmWord(packOne(s21.data()), platform::imx6::boards::kTdmMap[0].left);
+        const auto w10 = tdmWord(packOne(s10.data()), platform::imx6::boards::kTdmMap[0].left);
+        const std::int32_t hardFullNeg = refTdmWord(10.0f, -0.5f); // hard clamp -> -2147483520
+        CHECK(w105 < w100);              // strictly monotonic inside knee transition
+        CHECK(w100 < w96);
+        CHECK(w10 <= w105);              // non-decreasing at extreme overload (float32 tanh saturation)
+        CHECK(w10 > hardFullNeg);        // NOT flat-top hard-clip at -FS
+        CHECK(w10 < 0x7fffffff);         // strictly below full-scale ceiling
+        CHECK(w10 > -2147483647 - 1);    // sane range
+    }
+
+    // TDM pack: NaN/+Inf/-Inf with softClip=true -> 0.
+    {
+        std::array<float, 1> sNan {std::numeric_limits<float>::quiet_NaN()};
+        std::array<float, 1> sPInf {std::numeric_limits<float>::infinity()};
+        std::array<float, 1> sNInf {-std::numeric_limits<float>::infinity()};
+        std::array<float, 1> s0 {0.0f};
+        auto packOne = [&](float* l, float* r) {
+            std::array<const float*, 8> ptrs {l, r, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+            std::array<std::int16_t, 16> out {};
+            packTdm(ptrs, 1, platform::imx6::boards::kTdmMap, 1.0f, out.data(), nullptr, true);
+            return out;
+        };
+        const auto nanOut = packOne(sNan.data(), s0.data());
+        const auto infOut = packOne(sPInf.data(), sNInf.data());
+        CHECK(tdmWord(nanOut, platform::imx6::boards::kTdmMap[0].left) == 0);
+        CHECK(tdmWord(infOut, platform::imx6::boards::kTdmMap[0].left) == 0);
+        CHECK(tdmWord(infOut, platform::imx6::boards::kTdmMap[0].right) == 0);
+    }
+
+    // PhonesOutput: in-knee (v=-0.9f) softClip=true bit-exact identical to softClip=false.
+    {
+        platform::imx6::io::PhonesOutput phHard;
+        platform::imx6::io::PhonesOutput phSoft;
+        std::array<float, 64> inL {};
+        std::array<float, 64> inR {};
+        inL.fill(1.8f); // gain -0.5 -> v=-0.9f
+        inR.fill(1.8f);
+        std::array<std::int32_t, 64 * 2> warmH {}, warmS {};
+        phHard.pack(inL.data(), inR.data(), 64, -0.5f, warmH.data(), false);
+        phSoft.pack(inL.data(), inR.data(), 64, -0.5f, warmS.data(), true);
+        std::array<float, 64> tail {};
+        std::array<std::int32_t, 64 * 2> outH {}, outS {};
+        phHard.pack(tail.data(), tail.data(), 64, -0.5f, outH.data(), false);
+        phSoft.pack(tail.data(), tail.data(), 64, -0.5f, outS.data(), true);
+        CHECK(outH == outS);
+        CHECK(outH[0] == refPhonesWord(1.8f, -0.5f));
+    }
+
+    // PhonesOutput: strict monotonicity inside knee transition; extreme overload saturates
+    // in float32 tanh but must stay non-decreasing and strictly inside full-scale.
+    {
+        platform::imx6::io::PhonesOutput ph96;
+        platform::imx6::io::PhonesOutput ph100;
+        platform::imx6::io::PhonesOutput ph105;
+        platform::imx6::io::PhonesOutput ph10;
+        std::array<float, 64> in96 {}; in96.fill(1.92f); // v=-0.96f
+        std::array<float, 64> in100 {}; in100.fill(2.0f); // v=-1.00f
+        std::array<float, 64> in105 {}; in105.fill(2.1f); // v=-1.05f
+        std::array<float, 64> in10 {}; in10.fill(10.0f);  // v=-5.0f, extreme overload
+        std::array<float, 64> z {};
+        std::array<std::int32_t, 64 * 2> warm96 {}, warm100 {}, warm105 {}, warm10 {};
+        std::array<std::int32_t, 64 * 2> out96 {}, out100 {}, out105 {}, out10 {};
+        ph96.pack(in96.data(), z.data(), 64, -0.5f, warm96.data(), true);
+        ph100.pack(in100.data(), z.data(), 64, -0.5f, warm100.data(), true);
+        ph105.pack(in105.data(), z.data(), 64, -0.5f, warm105.data(), true);
+        ph10.pack(in10.data(), z.data(), 64, -0.5f, warm10.data(), true);
+        ph96.pack(z.data(), z.data(), 64, -0.5f, out96.data(), true);
+        ph100.pack(z.data(), z.data(), 64, -0.5f, out100.data(), true);
+        ph105.pack(z.data(), z.data(), 64, -0.5f, out105.data(), true);
+        ph10.pack(z.data(), z.data(), 64, -0.5f, out10.data(), true);
+        const std::int32_t hardFullNeg = refPhonesWord(10.0f, -0.5f); // -8388608
+        CHECK(out105[0] < out100[0]);    // strictly monotonic inside knee transition
+        CHECK(out100[0] < out96[0]);
+        CHECK(out10[0] <= out105[0]);    // non-decreasing at extreme overload (float32 tanh saturation)
+        CHECK(out10[0] > hardFullNeg);   // NOT flat-top hard-clip
+        CHECK(out10[0] < 8388607);       // strictly below full-scale ceiling
+    }
+
+    // PhonesOutput: NaN/+Inf/-Inf with softClip=true -> 0.
+    {
+        platform::imx6::io::PhonesOutput ph;
+        std::array<float, 64> badL {};
+        std::array<float, 64> badR {};
+        badL.fill(std::numeric_limits<float>::quiet_NaN());
+        badR.fill(std::numeric_limits<float>::infinity());
+        badR[1] = -std::numeric_limits<float>::infinity();
+        std::array<std::int32_t, 64 * 2> warm {}, out {};
+        ph.pack(badL.data(), badR.data(), 64, 1.0f, warm.data(), true);
+        std::array<float, 64> z {};
+        ph.pack(z.data(), z.data(), 64, 1.0f, out.data(), true);
+        CHECK(out[0] == 0); // NaN
+        CHECK(out[1] == 0); // +Inf
+        CHECK(out[3] == 0); // -Inf (R channel of frame 1)
+    }
+}
+
+TEST_CASE("imx6 codec: AudioStats defaults auxDrops/captureGaps to 0 (W6)", "[imx6][codec][telemetry]")
+{
+    hal::AudioStats s;
+    CHECK(s.periods == 0);
+    CHECK(s.xruns == 0);
+    CHECK(s.auxDrops == 0);
+    CHECK(s.captureGaps == 0);
 }
