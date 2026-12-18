@@ -24,6 +24,7 @@ void PreviewVoice::prepare(double sampleRate)
         endHead(f);
     installed_ = nullptr;
     ownerThread_ = nullptr;
+    forcedSteals_ = 0; // W1: the counter measures one engine lifetime, prepare() starts the next
     gain_ = target_;
 }
 
@@ -55,7 +56,10 @@ void PreviewVoice::install(const SampleBuffer* buffer) noexcept
     else
         assert(ownerThread_ == curThread && "PreviewVoice::install() must execute on the single RT/audio thread");
 #endif
-    if (buffer == installed_)
+    // SSOT-09 (B1): a redundant stop is a no-op, and the same pointer re-installed while the head is
+    // already playing is idempotent (no double-gain overlap). The real re-trigger case is only when the
+    // one-shot finished (!head_.active) but installed_ is still stale — that must restart from frame 0.
+    if (buffer == installed_ && (buffer == nullptr || head_.active))
         return;
     installed_ = buffer;
     if (head_.active)
@@ -127,6 +131,8 @@ void PreviewVoice::render(float* auxL, float* auxR) noexcept
             endHead(h);
     };
     renderOne(head_);
+    if (! head_.active && installed_ != nullptr)
+        installed_ = nullptr; // SSOT-09 (B1): the one-shot ended — re-arms posting the same buffer as a re-trigger
     for (auto& f : fading_)
         renderOne(f);
 }

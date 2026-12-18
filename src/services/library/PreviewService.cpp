@@ -30,6 +30,7 @@ PreviewService::~PreviewService()
 {
     *alive_ = false;
     supersede();
+    clearPendingPlay(); // B4: release the retry hold before the spent-buffer sweep below
     // Buffers the engine still holds are released by it later; only spent ones are freed here.
     for (const auto* b : owned_)
         if (b->refs.load(std::memory_order_acquire) == 0)
@@ -54,6 +55,7 @@ void PreviewService::focus(const fs::path& file)
         return;
     focused_ = file;
     supersede();
+    clearPendingPlay(); // B4: a new focus supersedes any held retry of the old one
     pending_ = enabled_ && isFile(file);
     focusAt_ = now();
     if (! pending_ && ! playing_.empty())
@@ -80,6 +82,7 @@ void PreviewService::setEnabled(bool on)
 void PreviewService::stop()
 {
     supersede();
+    clearPendingPlay(); // B4: no retry survives an explicit stop
     pending_ = false;
     playing_.clear();
     if (onPlay)
@@ -93,6 +96,17 @@ void PreviewService::tick()
         pending_ = false;
         start(focused_);
     }
+    if (pendingBuffer_ != nullptr)
+    {
+        // B4: bounded retry for a queue-refused publish. Exhaustion (or a missing/disabled sink) must not leak.
+        if (! onPlay || ! enabled_ || publishRetries_ >= kMaxPublishRetries)
+            clearPendingPlay();
+        else
+        {
+            ++publishRetries_;
+            publish(pendingFile_, pendingBuffer_);
+        }
+    }
     std::erase_if(owned_, [](const dsp::SampleBuffer* b) {
         if (b->refs.load(std::memory_order_acquire) != 0)
             return false;
@@ -103,8 +117,42 @@ void PreviewService::tick()
 
 void PreviewService::publish(const fs::path& file, const dsp::SampleBuffer* buffer)
 {
-    if (onPlay && onPlay(buffer))
-        playing_ = file;
+    const bool played = onPlay && onPlay(buffer);
+    if (! played)
+    {
+        if (onPlay && buffer != nullptr && enabled_)
+            hold(file, buffer); // B4: the bridge's queue is momentarily full — retried on the next tick()
+        else
+            clearPendingPlay(); // no sink / disabled: nothing to retry, reclaim the hold
+        return;
+    }
+    playing_ = file;
+    clearPendingPlay(); // whatever just played supersedes any held retry
+}
+
+// Keeps `buffer` for tick()'s next publish attempt: one service reference for the whole hold, so the owned_ sweep
+// never frees it (pool buffers simply cannot be evicted) while the retry is pending.
+void PreviewService::hold(const fs::path& file, const dsp::SampleBuffer* buffer)
+{
+    if (pendingBuffer_ == buffer)
+    {
+        pendingFile_ = file; // the retry failed again: the hold is already in place
+        return;
+    }
+    clearPendingPlay();
+    pendingFile_ = file;
+    pendingBuffer_ = buffer;
+    publishRetries_ = 0;
+    dsp::retain(buffer);
+}
+
+void PreviewService::clearPendingPlay() noexcept
+{
+    if (pendingBuffer_ != nullptr)
+        dsp::release(pendingBuffer_); // never frees: the owner's sweep / pool does that at refs 0
+    pendingBuffer_ = nullptr;
+    pendingFile_.clear();
+    publishRetries_ = 0;
 }
 
 void PreviewService::start(const fs::path& file)

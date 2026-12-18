@@ -3,7 +3,9 @@
 // the pool's buffer is used when the file is resident at the engine rate — and handed to `onPlay`, which the
 // composition root wires to the engine's preview slot (engine/voice/PreviewVoice; installing it starts one playback).
 // A new focus cancels an in-flight decode; stop() and PREVIEW off call onPlay(nullptr). Switching PREVIEW on plays the
-// focused file once, at once.
+// focused file once, at once. An onPlay that returns false (the engine bridge's install queue momentarily full during
+// rapid encoder scroll) is never a silent drop: the service holds that buffer with its own reference and retries the
+// publish on the next tick(), until it succeeds or a new focus / stop() supersedes it (SSOT-09).
 //
 // References: onPlay's receiver takes its own reference (as EngineBridge::installSample does) and returns false when
 // it could not take the buffer. Preview buffers that are not pooled belong to this service, which frees one once its
@@ -30,6 +32,7 @@ public:
     static constexpr double kDebounceMs = 120;
     static constexpr double kMaxSeconds = 30;
     static constexpr std::int64_t kLimitBytes = 256ll << 20; // a preview never takes more than this
+    static constexpr int kMaxPublishRetries = 4;              // bounded retry budget when onPlay refuses (queue-full)
     using Clock = std::function<double()>;                   // milliseconds, monotonic (default: base::os)
 
     PreviewService(SamplePool&, Workers&, double engineRate, Clock clock = {});
@@ -54,6 +57,8 @@ public:
 private:
     void start(const std::filesystem::path&);
     void publish(const std::filesystem::path&, const dsp::SampleBuffer*);
+    void hold(const std::filesystem::path&, const dsp::SampleBuffer*); // B4: the queue-refused buffer, held for tick()'s retry
+    void clearPendingPlay() noexcept;
     double now() const;
     void supersede() noexcept;
 
@@ -63,6 +68,9 @@ private:
     Clock clock_;
     bool enabled_ = true;
     std::filesystem::path focused_, playing_;
+    std::filesystem::path pendingFile_;                 // B4: the publish the full bridge queue refused
+    const dsp::SampleBuffer* pendingBuffer_ = nullptr;  // held with our own reference until the retry resolves
+    int publishRetries_ = 0;                             // bounded retries for a held queue-refused publish
     double focusAt_ = 0;
     bool pending_ = false;
     std::shared_ptr<std::atomic<bool>> inFlight_; // the decode in flight's cancel flag

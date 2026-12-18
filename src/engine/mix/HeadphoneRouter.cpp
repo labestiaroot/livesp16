@@ -190,8 +190,11 @@ void HeadphoneRouter::process(const OutputBuffers& out, const float* const*, con
     const bool monSilent =
         gate_.closed() || (dsp::isPairSilentBelow(mon.auxL, mon.auxR, kN, base::kPhonesSleepThreshold) &&
                            dsp::isPairSilentBelow(mon.inputL, mon.inputR, kN, base::kPhonesSleepThreshold));
+    // SSOT-09 (B3): a non-null phonesAux pair carries isolated preview/metronome this block; sleep only when it
+    // is absent or below -120 dBFS (S24_LE), matching the cue/monitor sleep threshold. Audible (> -120 dBFS)
+    // samples wake immediately on block 1 via the idleBlocks_ reset below.
     const bool phonesAuxSilent = dsp::isPairSilentBelow(mon.phonesL, mon.phonesR, kN, base::kPhonesSleepThreshold);
-    if (allRampsIdle && (levelMuted || (cueSilent && monSilent && phonesAuxSilent)))
+    if (phonesAuxSilent && allRampsIdle && (levelMuted || (cueSilent && monSilent)))
     {
         if (idleBlocks_ < base::kIdleSleepHoldBlocks)
             ++idleBlocks_;

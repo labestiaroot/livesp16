@@ -255,14 +255,12 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     {
         if (sh.ctx.settings != nullptr)
             values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
-        if (sh.ctx.engine != nullptr)
-            sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f,
-                                            values[kPreviewMonitor] != 0.0f);
         if (! visited)
         {
-            open(track);
+            open(track); // open() reads the monitor setting and syncs the preview state itself
             return;
         }
+        syncPreviewState(); // SSOT-09 (B2): the engine and the preview service follow the settings from frame 0
         if (! query.empty()) // TEXT: the hits stay, the focus too
         {
             view.focusRow = std::max(0, focus);
@@ -297,6 +295,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         visited = true;
         if (sh.ctx.settings != nullptr)
             values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
+        syncPreviewState(); // SSOT-09 (B2): the engine and the preview service follow the settings from frame 0
         roots();
         const std::string path = assignedPath(sh.scene(), track & (base::kTracks - 1));
         int target = -1;
@@ -352,6 +351,21 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
             return;
         }
         pv.focus(nodes[static_cast<std::size_t>(i)].file);
+    }
+
+    // SSOT-09 (B2): push the browse.* preview settings' current values into the preview service and the engine
+    // bridge on every entry to BROWSE (open/resume), not only when the user edits them: the PREVIEW VOLUME default
+    // (50) and PREVIEW ON must hold on the engine from frame 0, and PREVIEW MONITOR must reach the phones router.
+    void syncPreviewState()
+    {
+        host()->preview().setEnabled(values[kPreview] != 0.0f);
+        if (sh.ctx.engine == nullptr)
+            return;
+        const int vol = std::clamp(static_cast<int>(std::lround(values[kPreviewVolume])), 0, 127);
+        sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewGain,
+                                        static_cast<float>(vol) / 127.0f);
+        sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f,
+                                        values[kPreviewMonitor] != 0.0f);
     }
 
     void setting(int k, int v)
