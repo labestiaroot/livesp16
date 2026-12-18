@@ -32,6 +32,7 @@ FixtureIntrospect gInfo;
 
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, nullptr};
 enum Kind { ClapNotes, MidiNotes, BothNotes, NoNotes, MidiPreferred, SecondPort, Kinds };
+static int gGainCookie = 0;
 const clap_plugin_descriptor_t kDesc[Kinds] = {
     {.clap_version = CLAP_VERSION, .id = "test.synth.clap", .name = "Synth (CLAP notes)", .vendor = "test",
      .features = kFeatures},
@@ -94,6 +95,7 @@ bool paramInfo(const clap_plugin_t*, std::uint32_t i, clap_param_info_t* info)
             info->max_value = 2.0;
             info->default_value = 1.0;
             info->flags = CLAP_PARAM_IS_AUTOMATABLE;
+            info->cookie = &gGainCookie;
             return true;
         case 1:
             info->id = kRestart;
@@ -219,6 +221,7 @@ void applyEvent(const clap_plugin_t* p, const clap_event_header_t* e, const clap
             const auto* v = reinterpret_cast<const clap_event_param_value_t*>(e);
             ++gInfo.paramValues;
             gInfo.lastParamTime = e->time;
+            gInfo.lastParamCookie.store(v->cookie, std::memory_order_relaxed);
             if (v->param_id == kGain)
                 s.gain = v->value;
             if (v->param_id == kRestart)

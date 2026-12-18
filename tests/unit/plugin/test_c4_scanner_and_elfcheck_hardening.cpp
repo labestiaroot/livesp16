@@ -102,6 +102,29 @@ std::size_t countProbeArtifacts(const std::string& dir)
     }
     return n;
 }
+
+std::string makeIncompleteProbeStub(const TempDir& t)
+{
+    const std::string p = t.path + "/probe_stub.sh";
+    const std::string script =
+        "#!/bin/sh\n"
+        "echo \"probe stdout noise\"\n"
+        "echo \"probe stderr noise\" 1>&2\n"
+        "result=\"\"\n"
+        "for result do :; done\n"
+        "printf 'plugin\\tbogus\\n' > \"$result\"\n"
+        "exit 0\n";
+    REQUIRE(base::os::writeFileSynced(
+        p, {reinterpret_cast<const std::byte*>(script.data()), script.size()}));
+    std::error_code ec;
+    fs::permissions(p,
+                    fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write |
+                        fs::perms::group_exec | fs::perms::group_read |
+                        fs::perms::others_exec | fs::perms::others_read,
+                    fs::perm_options::replace, ec);
+    REQUIRE(! ec);
+    return p;
+}
 } // namespace
 
 TEST_CASE("c4: ElfCheck permits benign auxiliary exports alongside clap_entry", "[plugin][c4]")
@@ -320,5 +343,68 @@ TEST_CASE("c4: Scanner rejects oversized cache without loading", "[plugin][c4]")
         auto r = s.loadCache();
         REQUIRE_FALSE(r);
         CHECK(r.error().message == "The plug-in cache is too large");
+    }
+}
+
+TEST_CASE("c4: Scanner reports incomplete probe result and prunes retained failure logs", "[plugin][c4]")
+{
+    SECTION("maxFailureLogs=2 retains and FIFO-prunes .log files")
+    {
+        TempDir t;
+        const std::string stub = makeIncompleteProbeStub(t);
+        const std::string src = plugintest::exampleSynth();
+        REQUIRE(fs::exists(src));
+
+        const auto makeCopy = [&](const std::string& name) {
+            const std::string p = t.path + "/" + name;
+            fs::copy_file(src, p);
+            return p;
+        };
+
+        ScanOptions o = baseOptions(t);
+        o.probeExe = stub;
+        o.probeArgs.clear();
+        o.cacheFile.clear();
+        o.maxFailureLogs = static_cast<std::size_t>(2);
+        Scanner s(o);
+
+        const auto& first = s.scan(makeCopy("p1.clap"));
+        CHECK(first.blocked == "The plug-in could not be checked");
+        CHECK(first.crashed == true);
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(1));
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(1));
+
+        for (int i = 2; i <= 3; ++i)
+        {
+            const auto& entry = s.scan(makeCopy("p" + std::to_string(i) + ".clap"));
+            CHECK(entry.blocked == "The plug-in could not be checked");
+            CHECK(entry.crashed == true);
+        }
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(2));
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(2));
+    }
+
+    SECTION("maxFailureLogs=0 keeps no .log files")
+    {
+        TempDir t;
+        const std::string stub = makeIncompleteProbeStub(t);
+        const std::string src = plugintest::exampleSynth();
+        REQUIRE(fs::exists(src));
+
+        const std::string p = t.path + "/z1.clap";
+        fs::copy_file(src, p);
+
+        ScanOptions o = baseOptions(t);
+        o.probeExe = stub;
+        o.probeArgs.clear();
+        o.cacheFile.clear();
+        o.maxFailureLogs = static_cast<std::size_t>(0);
+        Scanner s(o);
+
+        const auto& entry = s.scan(p);
+        CHECK(entry.blocked == "The plug-in could not be checked");
+        CHECK(entry.crashed == true);
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(0));
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(0));
     }
 }

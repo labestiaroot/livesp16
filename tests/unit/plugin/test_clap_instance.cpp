@@ -4,9 +4,13 @@
 // allocation allowed there).
 #include "PluginTestUtil.h"
 #include "plugin/clap/DsoRegistry.h"
+#include "plugin/clap/Events.h"
 
 #include <clap/ext/params.h>
 
+#include <array>
+#include <cmath>
+#include <limits>
 #include <thread>
 
 #include <catch_amalgamated.hpp>
@@ -330,4 +334,169 @@ TEST_CASE("clap: engine automation (PARAM_VALUE, into the cache) and modulation 
     while (! h.inst->detach())
         h.block();
     h.audio.run([&] { CHECK_FALSE(h.inst->automate(1, 0.5)); }); // detached: refused
+}
+
+TEST_CASE("clap: setValue delivers the param cookie to the plug-in in process (BL-W3-01)", "[plugin][clap][params]")
+{
+    DsoRegistry reg;
+    AudioThread audio;
+    auto inst = make(reg, plugintest::behaviourFixture(), "test.synth.clap");
+    auto& fx = plugintest::introspect(*inst);
+    fx.reset();
+    fx.lastParamCookie.store(nullptr);
+
+    const auto* p = inst->param(1);
+    REQUIRE(p != nullptr);
+    REQUIRE(p->cookie != nullptr);
+
+    REQUIRE(inst->setValue(1, 0.75));
+    CHECK(inst->editsPending());
+
+    Block out;
+    const auto ctx = context();
+    audio.run([&] { out.wrote = inst->process(ctx, nullptr, nullptr, out.l.data(), out.r.data()); });
+
+    CHECK(fx.paramValues >= 1);
+    CHECK(fx.lastParamCookie.load() == p->cookie);
+}
+
+TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expressions (BL-03)", "[plugin][clap][events]")
+{
+    using plugin::clap::InputEvents;
+    using plugin::clap::NoteDialect;
+    using plugin::clap::pushNote;
+    using engine::notes::NoteEvent;
+    using engine::notes::NoteKind;
+
+    const auto midiOff = [&](std::uint8_t velocity) {
+        InputEvents out;
+        NoteEvent e {};
+        e.kind = NoteKind::Off;
+        e.velocity = velocity;
+        e.key = 60;
+        e.semitones = 0;
+        e.frame = 0;
+        REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
+        REQUIRE(out.size() == 1);
+        const auto* hdr = out.at(0);
+        REQUIRE(hdr != nullptr);
+        REQUIRE(hdr->type == CLAP_EVENT_MIDI);
+        return *reinterpret_cast<const clap_event_midi_t*>(hdr);
+    };
+
+    SECTION("MIDI note-off velocity is clamped to 0..127")
+    {
+        const auto v200 = midiOff(200);
+        CHECK(v200.data[0] == 0x80);
+        CHECK(v200.data[2] == 127);
+
+        const auto v255 = midiOff(255);
+        CHECK(v255.data[0] == 0x80);
+        CHECK(v255.data[2] == 127);
+
+        const auto v0 = midiOff(0);
+        CHECK(v0.data[0] == 0x80);
+        CHECK(v0.data[2] == 0);
+    }
+
+    SECTION("CLAP note velocity is normalized and clamped to <= 1.0")
+    {
+        const auto clapVel = [&](NoteKind kind, std::uint8_t velocity) {
+            InputEvents out;
+            NoteEvent e {};
+            e.kind = kind;
+            e.velocity = velocity;
+            e.semitones = 0;
+            e.frame = 0;
+            e.noteId = 42;
+            REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
+            REQUIRE(out.size() == 1);
+            const auto* hdr = out.at(0);
+            REQUIRE(hdr != nullptr);
+            REQUIRE((hdr->type == CLAP_EVENT_NOTE_ON || hdr->type == CLAP_EVENT_NOTE_OFF));
+            return reinterpret_cast<const clap_event_note_t*>(hdr)->velocity;
+        };
+
+        const double onVel = clapVel(NoteKind::On, 255);
+        CHECK(onVel <= 1.0);
+        CHECK(onVel >= 0.0);
+
+        const double offVel = clapVel(NoteKind::Off, 255);
+        CHECK(offVel <= 1.0);
+        CHECK(offVel >= 0.0);
+    }
+
+    SECTION("Bend/Pressure/Cc reject NaN and Inf with bounded finite values")
+    {
+        const auto nonFinite = std::array<double, 3> {std::numeric_limits<double>::quiet_NaN(),
+                                                      std::numeric_limits<double>::infinity(),
+                                                      -std::numeric_limits<double>::infinity()};
+
+        for (const double v : nonFinite)
+        {
+            // MIDI bend -> 14-bit 0..16383
+            {
+                InputEvents out;
+                NoteEvent e {};
+                e.kind = NoteKind::Bend;
+                e.value = static_cast<float>(v);
+                REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
+                REQUIRE(out.size() == 1);
+                const auto& m = *reinterpret_cast<const clap_event_midi_t*>(out.at(0));
+                const int bend14 = static_cast<int>(m.data[1]) | (static_cast<int>(m.data[2]) << 7);
+                CHECK(bend14 >= 0);
+                CHECK(bend14 <= 16383);
+            }
+
+            // MIDI pressure -> 0..127
+            {
+                InputEvents out;
+                NoteEvent e {};
+                e.kind = NoteKind::Pressure;
+                e.value = static_cast<float>(v);
+                REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
+                REQUIRE(out.size() == 1);
+                const auto& m = *reinterpret_cast<const clap_event_midi_t*>(out.at(0));
+                CHECK(m.data[1] <= 127);
+            }
+
+            // MIDI CC -> 0..127
+            {
+                InputEvents out;
+                NoteEvent e {};
+                e.kind = NoteKind::Cc;
+                e.key = 7;
+                e.value = static_cast<float>(v);
+                REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
+                REQUIRE(out.size() == 1);
+                const auto& m = *reinterpret_cast<const clap_event_midi_t*>(out.at(0));
+                CHECK(m.data[2] <= 127);
+            }
+
+            // CLAP bend/pressure expressions -> finite and bounded
+            {
+                InputEvents out;
+                NoteEvent e {};
+                e.kind = NoteKind::Bend;
+                e.value = static_cast<float>(v);
+                REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
+                REQUIRE(out.size() == 1);
+                const auto& x = *reinterpret_cast<const clap_event_note_expression_t*>(out.at(0));
+                CHECK(std::isfinite(x.value));
+            }
+
+            {
+                InputEvents out;
+                NoteEvent e {};
+                e.kind = NoteKind::Pressure;
+                e.value = static_cast<float>(v);
+                REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
+                REQUIRE(out.size() == 1);
+                const auto& x = *reinterpret_cast<const clap_event_note_expression_t*>(out.at(0));
+                CHECK(std::isfinite(x.value));
+                CHECK(x.value >= 0.0);
+                CHECK(x.value <= 1.0);
+            }
+        }
+    }
 }

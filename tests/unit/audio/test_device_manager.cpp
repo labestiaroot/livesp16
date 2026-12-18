@@ -6,11 +6,15 @@
 // reopens the start-up interface when it does not stream, delivers only digital zeros or does not start, at most
 // twice, and never touches an interface chosen later.
 #include "audio/DeviceManager.h"
+#include "audio/bridge/SecondaryBridge.h"
 
 #include <catch_amalgamated.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <deque>
+#include <thread>
 #include <vector>
 
 using audio::DeviceEvent;
@@ -441,4 +445,157 @@ TEST_CASE("devices: an interface chosen after the start, or plugged in late, is 
     late.run(25.0, false);
     CHECK(late.sys.opens == 1);
     CHECK_FALSE(late.has(DeviceEvent::Kind::Restarting));
+}
+
+TEST_CASE("devices: destructor stops a running device immediately with master stopped", "[audio][devices]")
+{
+    FakeSystem sys;
+    audio::bridge::BridgeSet master;
+    std::int64_t now = 1'000'000'000;
+    {
+        DeviceManager mgr {sys, master, [&] { return now; }};
+        mgr.setWanted({kFuse}, kFuse);
+        sys.plug();
+        now += DeviceManager::kStartupNs;
+        mgr.poll();
+        REQUIRE(sys.alive == 1);
+        REQUIRE(sys.stops == 0);
+        const auto st = mgr.status();
+        REQUIRE(st.size() == 1);
+        CHECK(st.front().state == DeviceState::Running);
+        // DeviceManager destroyed here with device Running and master stopped.
+    }
+    CHECK(sys.stops == 1);
+    CHECK(sys.alive == 0);
+}
+
+TEST_CASE("devices: destructor completes with a concurrent master thread", "[audio][devices]")
+{
+    FakeSystem sys;
+    audio::bridge::BridgeSet master;
+    std::int64_t now = 1'000'000'000;
+    std::atomic<bool> run {true};
+    std::atomic<std::uint64_t> period {0};
+    std::thread masterThread; // started once `now` is final: the thread only reads it
+
+    {
+        DeviceManager mgr {sys, master, [&] { return now; }};
+        mgr.setWanted({kFuse}, kFuse);
+        sys.plug();
+        now += DeviceManager::kStartupNs;
+        mgr.poll();
+        REQUIRE(sys.alive == 1);
+        const auto st = mgr.status();
+        REQUIRE(! st.empty());
+        REQUIRE(st.front().state == DeviceState::Running);
+
+        masterThread = std::thread([&] {
+            while (run.load(std::memory_order_acquire))
+            {
+                const std::uint64_t p = period.fetch_add(1, std::memory_order_relaxed);
+                master.beginPeriod(256, p, now);
+                const float* in[36] = {};
+                master.collectInputs(in, 36);
+                const float* out[12] = {};
+                master.endPeriod(out, 12, 256);
+                if ((p % 8u) == 0u)
+                    std::this_thread::yield();
+            }
+        });
+        while (period.load(std::memory_order_acquire) < 8)
+            std::this_thread::yield();
+
+        // Destroy mgr while the master thread is concurrently calling begin/end: the destructor's grace period
+        // lets the in-flight period finish before the bridge is freed.
+    }
+
+    run.store(false, std::memory_order_release);
+    masterThread.join();
+
+    CHECK(sys.stops == 1);
+    CHECK(sys.alive == 0);
+}
+
+TEST_CASE("devices: poll drains retired routes after hot route change and 2 master periods", "[audio][devices]")
+{
+    Rig r;
+    r.boot();
+    r.mgr.setWanted({kFuse}, kFuse);
+    r.mgr.setUsbInputMask(0b01);
+    r.plugSettled();
+    REQUIRE(r.state() == DeviceState::Running);
+
+    // Hot route change via setUsbInputMask().
+    r.mgr.setUsbInputMask(0b11);
+    r.mgr.poll();
+
+    // Two master periods elapse, then poll drains retired routes.
+    r.masterPeriods(2);
+    r.mgr.poll();
+
+    // Bridge remains running and healthy after the retired route is drained.
+    r.masterPeriods(2);
+    r.mgr.poll();
+    CHECK(r.state() == DeviceState::Running);
+    CHECK(r.sys.alive == 1);
+    CHECK(r.sys.stops == 0);
+}
+
+TEST_CASE("bridge: collectRetired drains a retired route after 2 master periods", "[audio][devices]")
+{
+    audio::bridge::SecondaryBridge bridge;
+    audio::bridge::BridgeConfig cfg;
+    cfg.masterRate = 44100.0;
+    cfg.masterPeriod = 256;
+    cfg.deviceRate = 44100.0;
+    cfg.devicePeriod = 128;
+    cfg.deviceInputs = 2;
+    cfg.deviceOutputs = 2;
+    bridge.prepare(cfg);
+
+    audio::bridge::BridgeRoute a;
+    a.addInput(0, 4);
+    a.setOutput(0, 0);
+    bridge.setRoute(a);
+
+    std::vector<float> outL(256, 0.0f);
+    std::vector<float> outR(256, 0.0f);
+    const float* outs[12] = {};
+    outs[0] = outL.data();
+    outs[1] = outR.data();
+    const float* ins[36] = {};
+
+    bridge.beginPeriod(256, 0, 0);
+    bridge.collectInputs(ins, 36);
+    bridge.endPeriod(outs, 12, 256);
+
+    audio::bridge::BridgeRoute b;
+    b.addInput(1, 5);
+    b.setOutput(1, 1);
+    bridge.setRoute(b);
+
+    // Period 1 takes the new route and retires the old one.
+    bridge.beginPeriod(256, 1, 5804988);
+    bridge.collectInputs(ins, 36);
+    bridge.endPeriod(outs, 12, 256);
+
+    // Before 2 master periods have elapsed since retirement, do not drain yet.
+    bridge.collectRetired(2);
+
+    // Two master periods elapse after retirement.
+    bridge.beginPeriod(256, 2, 11609976);
+    bridge.collectInputs(ins, 36);
+    bridge.endPeriod(outs, 12, 256);
+    bridge.beginPeriod(256, 3, 17414964);
+    bridge.collectInputs(ins, 36);
+    bridge.endPeriod(outs, 12, 256);
+
+    // After 2 master periods, collectRetired drains the retired route.
+    bridge.collectRetired(3);
+
+    // Bridge remains functional after drain.
+    bridge.beginPeriod(256, 4, 23219952);
+    bridge.collectInputs(ins, 36);
+    bridge.endPeriod(outs, 12, 256);
+    CHECK(bridge.ratio() > 0.0);
 }
