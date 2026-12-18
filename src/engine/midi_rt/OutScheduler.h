@@ -74,7 +74,7 @@ private:
         std::int64_t at;
         std::uint8_t port, ch, note;
         std::int8_t owner;
-        std::uint8_t rack = 0;
+        std::int8_t rack = 0;
     };
     MidiHub* hub_ = nullptr;
     std::int64_t blockStart_ = 0;

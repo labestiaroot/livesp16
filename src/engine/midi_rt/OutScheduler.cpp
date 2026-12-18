@@ -49,14 +49,16 @@ void OutScheduler::setSounding(int port, int ch, int note, bool on) noexcept
 
 void OutScheduler::removePendingOff(int port, int ch, int note) noexcept
 {
-    for (int i = 0; i < numOffs_; ++i)
+    // Remove ALL matching pending offs for (port, ch, note), not just the first: overlapping notes coming from
+    // different owners (or retriggered notes) each carry their own pending off, and stopping at the first match
+    // leaks the rest.
+    for (int i = 0; i < numOffs_;)
     {
         const auto& o = offs_[static_cast<std::size_t>(i)];
         if (o.port == port && o.ch == ch && o.note == note)
-        {
             offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
-            return;
-        }
+        else
+            ++i;
     }
 }
 
@@ -83,7 +85,7 @@ void OutScheduler::note(int port, int ch, int note, int vel, std::int64_t t, std
         return;
     }
     offs_[static_cast<std::size_t>(numOffs_++)] = {t + (length < 1 ? 1 : length), u8(port), u8(ch), u8(note),
-                                                   static_cast<std::int8_t>(owner), u8(rack)};
+                                                   static_cast<std::int8_t>(owner), static_cast<std::int8_t>(rack)};
 }
 
 void OutScheduler::noteOff(int port, int ch, int note, std::int64_t t) noexcept
@@ -145,11 +147,14 @@ void OutScheduler::trackNotesOff(int track) noexcept
 
 void OutScheduler::rackNotesOff(int rack) noexcept
 {
-    const auto r = u8(rack);
+    if (rack < 0)
+        return; // never touch global/unassigned notes (o.rack < 0)
     for (int i = 0; i < numOffs_;)
     {
         const PendingOff o = offs_[static_cast<std::size_t>(i)];
-        if (o.owner >= 0 && o.rack == r)
+        // End pending offs on rack r even when they are ownerless (o.owner == -1): otherwise ownerless notes
+        // on that rack are left stuck/orphaned. Global/unassigned notes (o.rack < 0) never match r >= 0.
+        if (o.rack == rack)
         {
             offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
             message(o.port, u8(0x80 | o.ch), o.note, 0, 3, blockStart_);
@@ -162,11 +167,10 @@ void OutScheduler::rackNotesOff(int rack) noexcept
 
 void OutScheduler::rackTrackNotesOff(int rack, int track) noexcept
 {
-    const auto r = u8(rack);
     for (int i = 0; i < numOffs_;)
     {
         const PendingOff o = offs_[static_cast<std::size_t>(i)];
-        if (o.owner == track && o.rack == r)
+        if (o.owner == track && o.rack == rack)
         {
             offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
             message(o.port, u8(0x80 | o.ch), o.note, 0, 3, blockStart_);
@@ -192,10 +196,15 @@ void OutScheduler::endBlock() noexcept
     for (int i = 0; i < numOffs_;)
     {
         const PendingOff o = offs_[static_cast<std::size_t>(i)];
+        // Half-open block window [blockStart_, blockStart_ + kBlockFrames): emit only offs strictly before `end`.
+        // Overdue offs (o.at < blockStart_) clamp to frame 0; never emit frame == kBlockFrames out of bounds.
         if (o.at < end)
         {
             offs_[static_cast<std::size_t>(i)] = offs_[static_cast<std::size_t>(--numOffs_)];
-            message(o.port, u8(0x80 | o.ch), o.note, 0, 3, o.at);
+            std::int64_t at = o.at < blockStart_ ? blockStart_ : o.at;
+            if (at >= end)
+                at = end - 1;
+            message(o.port, u8(0x80 | o.ch), o.note, 0, 3, at);
             setSounding(o.port, o.ch, o.note, false);
         }
         else
