@@ -360,3 +360,23 @@ TEST_CASE("SPEC-D2-20: 5 legacy screens are strictly lazy-loaded (0 instances on
     }
     CHECK(sLegacyConstructed == 55);
 }
+
+TEST_CASE("DD-A-01: a busSleepMask flip marks the shell dirty on both flanks without input and clears after the frame",
+          "[gui][shell][slp][dd-a-01]")
+{
+    ModalTestRig rig;
+    rig.frame(4); // past the screen-enter motion window, every frame model drawn, nothing animating
+    REQUIRE_FALSE(rig.shell->dirty(rig.now));
+
+    // 0 -> 1 with no input at all: the SLP badge would appear, so a frame is due.
+    rig.shell->state().busSleepMask = 1;
+    CHECK(rig.shell->dirty(rig.now));
+    rig.frame(2); // the frame's updateFrameModels() draws the idle-sleep state and the gate clears
+    CHECK_FALSE(rig.shell->dirty(rig.now));
+
+    // 1 -> 0 with no input at all: the badge would disappear; the falling flank is dirty too.
+    rig.shell->state().busSleepMask = 0;
+    CHECK(rig.shell->dirty(rig.now));
+    rig.frame(2);
+    CHECK_FALSE(rig.shell->dirty(rig.now));
+}

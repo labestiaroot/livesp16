@@ -65,8 +65,9 @@ public:
     int outputPairs() const noexcept { return pairs_; } // device channel pairs with an engine port
     int inputChannels() const noexcept { return inputs_; }
     engine::UiFeed feed() const noexcept { return engine_->uiFeed(); }
-    // Message thread, once per UI frame: frees what the engine retired, services the FX instances.
-    void collect() { bridge_->collect(); }
+    // Message thread, once per UI frame: frees what the engine retired, services the FX instances and XyFx supervisor.
+    void poll();
+    void collect() { poll(); }
     // The secondary devices' bridges around the engine (app/ExtAudioHost; null = none). The set must outlive the
     // device callback (take it out only with the device stopped, or keep it alive two periods longer).
     void setBridges(audio::bridge::BridgeSet* set) noexcept { bridges_.store(set, std::memory_order_release); }
@@ -96,6 +97,7 @@ private:
     std::array<float*, engine::Engine::kOutputs> out_ {};
     std::array<const float*, engine::Engine::kInputs> in_ {};
     int pairs_ = 1, inputs_ = 0;
+    std::uint16_t availableOutputs_ = 1;
     bool unit_ = false;
     std::atomic<int> sendPair_ {0}, returnPair_ {0};
     std::atomic<int> outputLatency_ {0};

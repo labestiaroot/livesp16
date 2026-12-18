@@ -1,4 +1,5 @@
-// PR-HF4 end-to-end XY FX: commands, ContextBar navigation, project persistence and Touch Strip dispatch.
+// PR-HF4 end-to-end XY FX: commands, ContextBar navigation, project persistence, Touch Strip dispatch and the
+// EngineHost::poll() off-RT supervisor (DD-P0-01: on-demand ring/tank install, real-audio XY effects, Output routing).
 #include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/UiRouter.h"
@@ -464,4 +465,192 @@ TEST_CASE("XY FX end-to-end: bypass and latch replay through EngineSync::install
     const auto& v = r.view<viewmodel::XyFxView>("xyfx");
     CHECK(v.bypass);
     CHECK(v.latch);
+}
+
+TEST_CASE("XY FX supervisor: EngineHost::poll() serves the on-demand buffers, the effects process real audio and Output routes",
+          "[app][xyfx][supervisor][dd-p0-01]")
+{
+    // 8 device output channels (MAIN .. OUT 7/8) so XyField::Output 3 is an available port, and a THRU track on
+    // LINE IN that carries a real sine through the whole engine onto the master bus where the XyFx insert sits.
+    struct SupervisorRig
+    {
+        app::EngineHost host {8, 0, 44100.0};
+        edit::CommandBus bus;
+        app::AppContext context;
+        app::UiRouter router;
+        std::vector<std::vector<float>> bufs =
+            std::vector<std::vector<float>>(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+        std::array<float*, engine::Engine::kOutputs> out {};
+        std::vector<float> silence = std::vector<float>(engine::kBlockFrames);
+        std::vector<float> sine = std::vector<float>(engine::kBlockFrames);
+        std::array<const float*, engine::Engine::kInputs> in {};
+        double now = 0;
+
+        SupervisorRig()
+        {
+            constexpr double kPi = 3.14159265358979323846;
+            for (int i = 0; i < engine::kBlockFrames; ++i)
+                sine[static_cast<std::size_t>(i)] =
+                    0.5f * static_cast<float>(std::sin(2.0 * kPi * 3.0 * static_cast<double>(i) /
+                                                        static_cast<double>(engine::kBlockFrames)));
+            bus.setApplyHook([this](const edit::ChangeSet& c, const model::Project& pr) { host.sync().apply(c, pr); });
+            auto p = model::newProject();
+            auto& thru = p->scenes[0].tracks[0];
+            thru.type = model::TrackType::Thru;
+            thru.inputSource = model::input::kCodeLine;
+            thru.volume = 100;
+            bus.replaceProject(std::move(p));
+            host.sync().installProject(bus.project());
+            for (int c = 0; c < engine::Engine::kOutputs; ++c)
+                out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
+            for (auto& i : in)
+                i = silence.data();
+            context.bus = &bus;
+            context.engine = &host;
+            app::registerFrameArea(router, context);
+        }
+        void render(int blocks, bool signal)
+        {
+            for (auto& i : in)
+                i = signal ? sine.data() : silence.data();
+            for (int k = 0; k < blocks; ++k)
+            {
+                engine::AudioIO io;
+                io.in = in.data();
+                io.numIn = engine::Engine::kInputs;
+                io.out = out.data();
+                io.numOut = engine::Engine::kOutputs;
+                io.frames = engine::kBlockFrames;
+                base::rt::ScopedRealtimeThread rt;
+                host.engine().process(io);
+            }
+        }
+        float outPeak(int channel) const
+        {
+            float peak = 0.0f;
+            for (const float v : bufs[static_cast<std::size_t>(channel)])
+                peak = std::max(peak, std::abs(v));
+            return peak;
+        }
+        void frame()
+        {
+            host.collect(); // EngineHost::poll(): the XyFx off-RT supervisor pass
+            bus.flush();
+            router.frame(now += 16);
+        }
+        bool cmd(std::string_view id, int a = 0, int b = 0, int c = 0) { return router.command({id, a, b, c}); }
+    };
+
+    SupervisorRig r;
+    r.render(2, false);
+    r.frame(); // the project is installed, the bridge drained, one supervisor pass already done
+    auto& xy = r.host.engine().xyFx();
+
+    const int tape = engine::fxbank::xyIndexOf("TAPE STOP");
+    const int echo = engine::fxbank::xyIndexOf("ECHO OUT");
+    const int looper = engine::fxbank::xyIndexOf("LOOPER");
+    REQUIRE(tape >= 0);
+    REQUIRE(echo >= 0);
+    REQUIRE(looper >= 0);
+
+    SECTION("(a) a history effect's ring is armed by the field and installed only by the supervisor")
+    {
+        REQUIRE(r.cmd("xyfx.effect", tape));
+        r.render(2, false);
+        CHECK(xy.effect() == tape);
+        CHECK(xy.needsHistoryRing()); // armed and unserved: no ring reached the audio path
+        CHECK(xy.onDemandBytes() == 0u);
+        r.host.collect();
+        CHECK_FALSE(xy.needsHistoryRing());
+        CHECK(xy.historyRingBytes() == static_cast<std::size_t>(705600)); // 2.0 s stereo @ 44.1 kHz
+        CHECK(xy.onDemandBytes() == static_cast<std::size_t>(705600));
+    }
+
+    SECTION("(a) an echo effect's tank is armed by the field and installed only by the supervisor")
+    {
+        REQUIRE(r.cmd("xyfx.effect", echo));
+        r.render(2, false);
+        CHECK(xy.effect() == echo);
+        CHECK(xy.needsEchoTank());
+        CHECK(xy.echoTankBytes() == 0u);
+        r.host.collect();
+        CHECK_FALSE(xy.needsEchoTank());
+        CHECK(xy.echoTankBytes() > 0u);
+        CHECK(xy.onDemandBytes() == xy.echoTankBytes());
+    }
+
+    SECTION("(c) XyField::Output routes through poll(): the field moves, the engine waits, the supervisor routes")
+    {
+        REQUIRE(r.cmd("xyfx.output", 3)); // OUT 7/8: available on this host
+        r.render(2, false);
+        CHECK(xy.output() == 3);
+        CHECK(xy.routedOutput() == 0); // nothing routed it yet: the audio path does not route
+        r.host.collect();
+        CHECK(xy.routedOutput() == 3);
+        r.host.collect(); // idempotent while the field stays put
+        CHECK(xy.routedOutput() == 3);
+
+        REQUIRE(r.cmd("xyfx.output", 5)); // no such pair on 8 channels: the route resolves Off
+        r.render(2, false);
+        r.host.collect();
+        CHECK(xy.routedOutput() == -1);
+
+        REQUIRE(r.cmd("xyfx.output", 0)); // back to MAIN
+        r.render(2, false);
+        r.host.collect();
+        CHECK(xy.routedOutput() == 0);
+    }
+
+    SECTION("(b) LOOPER: the installed ring records the LINE IN sine and keeps playing it after the input is cut")
+    {
+        REQUIRE(r.cmd("xyfx.effect", looper));
+        r.render(2, false); // drain Effect into the engine, still before any supervisor pass
+        REQUIRE(xy.effect() == looper);
+        REQUIRE(xy.needsHistoryRing());
+        r.host.collect(); // poll(): the ring is in place before any audio is engaged
+        CHECK_FALSE(xy.needsHistoryRing());
+        CHECK(xy.historyRingBytes() > 0u);
+        // Shortest forward loop (X=0, Y=0) so it wraps inside the render window; b=1 does not arm a nudge.
+        REQUIRE(r.host.bridge().control(engine::bridge::ControlId::Xy, 0.0f, false,
+                                        static_cast<int>(engine::fxbank::XyField::X), 1));
+        REQUIRE(r.host.bridge().control(engine::bridge::ControlId::Xy, 0.0f, false,
+                                        static_cast<int>(engine::fxbank::XyField::Y), 1));
+        r.render(1, false);
+        REQUIRE(xy.x() == Catch::Approx(0.0f));
+        REQUIRE(xy.y() == Catch::Approx(0.0f));
+        r.render(8, true);
+        REQUIRE(xy.inPeak() > 0.2f); // the insert really sees the THRU signal: real audio reaches it
+        REQUIRE(r.cmd("xyfx.touch", 1));
+        r.render(200, true); // engaged: the 0.125-beat loop window (2756 frames) fills with the sine and wraps
+        REQUIRE(xy.running());
+        r.render(4, false); // LINE IN cut: a dry passthrough would fall silent from here
+        CHECK(xy.running());
+        CHECK(r.outPeak(0) > 0.1f); // the loop replays the ring's recorded material: not a silent passthrough
+        CHECK(xy.outPeak() > 0.1f);
+        REQUIRE(r.cmd("xyfx.touch", 0));
+        r.render(20, false);
+        CHECK_FALSE(xy.running());
+    }
+
+    SECTION("(b) ECHO OUT: the installed tank echoes the recorded sine past the input cut, then releases")
+    {
+        REQUIRE(r.cmd("xyfx.effect", echo));
+        r.render(2, false); // drain Effect into the engine, still before any supervisor pass
+        REQUIRE(xy.effect() == echo);
+        REQUIRE(xy.needsEchoTank());
+        r.host.collect(); // poll(): the tank is in place before the capture starts
+        CHECK_FALSE(xy.needsEchoTank());
+        CHECK(xy.echoTankBytes() > 0u);
+        REQUIRE(r.cmd("xyfx.touch", 1));
+        r.render(190, true); // engaged capture: the 0.5-beat delay line (11025 frames) fills with the sine
+        REQUIRE(xy.running());
+        REQUIRE(xy.inPeak() > 0.2f);
+        r.render(8, false); // cut: only the tank's delayed material can still sound
+        CHECK(xy.running());
+        CHECK(r.outPeak(0) > 0.05f); // the echo rings on: not a silent passthrough
+        CHECK(xy.outPeak() > 0.05f);
+        REQUIRE(r.cmd("xyfx.touch", 0));
+        r.render(30, false);
+        CHECK_FALSE(xy.running());
+    }
 }

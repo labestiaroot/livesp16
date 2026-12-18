@@ -76,6 +76,7 @@ private:
     ScannedFile probe(const std::string& path, std::uint64_t size, std::int64_t mtime);
     ScannedFile& slot(const std::string& path);
     void retainFailureLog(const std::string& logPath);
+    void prunePersistedFailureLogs();
 
     ScanOptions opt_;
     std::vector<ScannedFile> files_;
@@ -83,5 +84,6 @@ private:
     std::size_t probes_ = 0;
     std::uint64_t serial_ = 0;
     bool scanTruncated_ = false;
+    bool failureLogsHydrated_ = false;
 };
 } // namespace plugin::scan

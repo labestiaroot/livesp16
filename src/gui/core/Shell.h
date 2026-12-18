@@ -209,6 +209,7 @@ private:
     bool drawnCpuHigh_ = false;
     std::array<std::array<char, 32>, layout::railDenseMax> railText_{};
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
+    bool drawnIdleSleep_{false};
 
     enum class TouchOwner : std::uint8_t
     {

@@ -38,6 +38,7 @@ EngineHost::EngineHost(int outputChannels, int inputChannels, double rate, Chann
     config.topology.outputs = 0;
     for (int k = 0; k < pairs_; ++k)
         config.topology.outputs |= engine::bit(kPairs[k]);
+    availableOutputs_ = config.topology.outputs;
     config.topology.inputs = static_cast<std::uint8_t>((1u << inputs_) - 1);
     config.topology.analogLoop = unit && pairs_ == static_cast<int>(std::size(kPairs)) &&
                                  inputs_ == model::input::kInReturnR + 1;
@@ -57,6 +58,27 @@ int EngineHost::residentFxInstances() const noexcept
     for (int s = 0; s < engine::fxbank::kFxSlots; ++s)
         total += engine_->fx().slot(s).instanceCount();
     return total;
+}
+
+void EngineHost::poll()
+{
+    bridge_->collect();
+    if (! engine_)
+        return;
+    auto& xy = engine_->xyFx();
+    const std::uint64_t block = engine_->blockIndex();
+    if (xy.needsHistoryRing())
+    {
+        auto ring = xy.makeHistoryRing();
+        xy.installHistoryRing(ring.release(), block);
+    }
+    if (xy.needsEchoTank())
+    {
+        auto tank = xy.makeEchoTank();
+        xy.installEchoTank(tank.release(), block);
+    }
+    (void) xy.collectRetired(block);
+    xy.routeOutput(availableOutputs_, 0);
 }
 
 base::Result<void> EngineHost::attachPanel(hal::Panel& panel)
