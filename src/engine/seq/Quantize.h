@@ -39,7 +39,7 @@ struct RecordedPosition
 };
 
 // `pos` = the hit's position in steps from the start of the current pass, 0 ≤ pos < length. `swingSteps` = the swing
-// delay of odd steps in steps (0–0.5). grid24 > 1 snaps to the straight grid; the trigger is stored on the step whose
+// delay of odd steps in steps (0–0.75). grid24 > 1 snaps to the straight grid; the trigger is stored on the step whose
 // line is at or before the grid point, the rest as its offset. Swing is not compensated — quantised recordings swing
 // like step entry. grid24 = 1 (OFF) stores the exact timing as the nearest step + offset, compensated for that step's
 // swing so the playback lands on the hit (±1/48 step).

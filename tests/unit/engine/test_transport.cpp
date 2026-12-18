@@ -393,3 +393,27 @@ TEST_CASE("transport.seq: transportSeq increments monotonically on Play/Stop/Con
         prev = t.transportSeq();
     }
 }
+
+TEST_CASE("transport.nudge: syncBpm wins over nudge and release does not drop below stored tempo", "[transport]")
+{
+    Transport t;
+    t.prepare(44100.0);
+    t.setTempo(120.0);
+    t.command({TransportCmd::Play, 0});
+
+    // External sync correction active and followed tempo present (syncBpm_ > 0).
+    t.setCorrection([](void*, double, double&, double&) noexcept {}, nullptr);
+    t.startAt(0.0, 0.0, 130.0); // sets syncBpm_ = 130.0
+    REQUIRE(t.effectiveBpm() == 130.0);
+
+    t.setNudge(1, 0.10f);
+    CHECK(t.effectiveBpm() == 130.0);
+
+    t.setNudge(-1, 0.10f);
+    CHECK(t.effectiveBpm() == 130.0);
+
+    // Releasing nudge must not make effective BPM fall to tempo/(1+amount).
+    t.setNudge(0, 0.10f);
+    CHECK(t.effectiveBpm() == 130.0);
+    CHECK(t.bpm() == 120.0);
+}

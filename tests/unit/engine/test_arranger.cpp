@@ -4,6 +4,7 @@
 // start, startFrom / locate, plan swaps while playing, 999 rows.
 #include "ArrTestUtil.h"
 
+#include "engine/Engine.h"
 #include "engine/seq/ArrangementPlan.h"
 #include "model/Project.h"
 
@@ -319,4 +320,50 @@ TEST_CASE("seq.arranger: the plan is built from the project's arrangement and pa
     es::buildArrangementPlan(*project, *plan);
     CHECK(plan->count == 0);
     CHECK(plan->rowAt(0) == -1);
+}
+
+TEST_CASE("seq.arranger: afterSwitch applies row bpm and preserves tempoBefore on '--' row over scene bpm (real Engine)",
+          "[arrangement]")
+{
+    engine::Engine eng;
+    engine::EngineConfig cfg;
+    cfg.sampleRate = 48000.0;
+    eng.prepare(cfg);
+
+    // Scene 1 has a fixed scene BPM that must NOT win when the row is "--".
+    eng.switcher().setSceneBpm(1, 170.0f);
+    eng.switcher().setPatternLength(0, 0, 16);
+    eng.switcher().setPatternLength(1, 0, 16);
+
+    engine::seq::ArrangementPlan plan {};
+    plan.count = 2;
+    plan.rows[0] = {0, 0, 1, 140.0f, 0}; // fixed 140 BPM
+    plan.rows[1] = {1, 0, 1, 0.0f, 0};    // "--" (nullopt) -> preserve tempoBefore
+    plan.startPpq16[0] = 0;
+    plan.startPpq16[1] = 16; // one 16-step pass
+    plan.startPpq16[2] = 32;
+
+    eng.setArrangementPlan(&plan);
+    eng.arranger().setSongMode(true);
+    eng.transport().setTempo(120.0);
+
+    // Start playback; arranger cues row 0 and applies its fixed BPM.
+    eng.transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    for (int i = 0; i < 4; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.arranger().active());
+    CHECK(eng.arranger().playing().row == 0);
+    CHECK(eng.transport().bpm() == 140.0);
+
+    // Run until row 1 starts (pattern end of 16 steps at 140 BPM).
+    const int blocksToRow1 =
+        static_cast<int>(std::ceil((4.0 * 60.0 * 48000.0 / 140.0) / static_cast<double>(engine::kBlockFrames))) + 8;
+    for (int i = 0; i < blocksToRow1; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.arranger().active());
+    CHECK(eng.arranger().playing().row == 1);
+    // Row 1 is "--": preserve tempoBefore (140), do NOT adopt scene BPM 170.
+    CHECK(eng.transport().bpm() == 140.0);
 }

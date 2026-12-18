@@ -224,6 +224,9 @@ TEST_CASE("seq.record: the grid of every PAD QUANTIZE unit", "[seq][record]")
     CHECK((q.step == 5 && q.offset24 == 8));
     q = quantizeHit(3.3, 8, 1, 0.5); // OFF on a swung step: compensated
     CHECK((q.step == 3 && q.offset24 == static_cast<int>(std::lround((3.3 - 3 - 0.5) * 24))));
+    q = quantizeHit(3.2, 8, 1, 0.75); // 75% swing on an odd step: compensated, not clamped to 0.5
+    CHECK((q.step == 3 && q.offset24 == static_cast<int>(std::lround((3.2 - 3.0 - 0.75) * 24))));
+    CHECK(q.offset24 == -13); // (3.2 - 3 - 0.75) × 24 = -13.2; a 0.5 clamp would give -7
 }
 
 TEST_CASE("seq.record: ERASE held removes the track's triggers as the playhead passes", "[seq][record]")

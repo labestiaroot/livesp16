@@ -1033,7 +1033,10 @@ void Engine::stepTransport() noexcept
     }
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
+    const double tempoBefore = transport_.bpm();
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
+    if (arranger_.engaged())
+        arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore);
     sequencer_.syncPatternsFrom(switcher_);
     const std::uint16_t emitMask =
         static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
