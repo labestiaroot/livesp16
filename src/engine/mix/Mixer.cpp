@@ -1706,7 +1706,6 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
                 sidechain_->publishSendTap(1, model::SidechainTap::PostInsert, nullptr, nullptr);
                 sidechain_->publishSendTap(1, model::SidechainTap::PostFader, nullptr, nullptr);
             }
-            return;
         }
     }
     else
