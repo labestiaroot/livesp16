@@ -385,7 +385,7 @@ void Instance::publishSnapshot() noexcept
     auto next = std::make_unique<ParamSnapshot>();
     const std::size_t n = params_.size();
     next->entries.resize(n);
-    next->values.reset(n > 0 ? new std::atomic<double>[n] : nullptr);
+    next->values = n > 0 ? std::make_unique<std::atomic<double>[]>(n) : nullptr;
     for (std::size_t k = 0; k < n; ++k)
     {
         const ParamInfo& p = params_[k];
