@@ -69,6 +69,9 @@ public:
     void process(const ::fx::ProcessContext& ctx, float* l, float* r) noexcept override;
     int latencySamples() const noexcept override { return static_cast<int>(latency()); }
     void drop(const ::fx::ProcessContext& ctx) noexcept override;
+    // SSOT-07: queued CLAP parameter edits, a wake request or strip-mod events in the bus — the asleep slot's
+    // process() must take them.
+    bool pendingWake() const noexcept override;
 
 private:
     ~PluginEffect() = default;
@@ -98,8 +101,11 @@ private:
     std::atomic<std::uint32_t> target_ {0}, total_ {0}, wetDelay_ {0};
     std::atomic<bool> bypass_ {false};
     std::atomic<float> mix_{1.0f};
-    engine::mod::StripPlugModBus* bus_ = nullptr;
-    int busSlot_ = -1;
+    // SSOT-04: installInto (message thread) resolves the bus and slot and publishes them (release) before the
+    // scene bit is OR-ed into the mask; drainStripMods (audio thread) acquire-loads the mask first, so a set bit
+    // always comes with the bus and slot it may pop with — never a half-published pair.
+    std::atomic<engine::mod::StripPlugModBus*> bus_ {nullptr};
+    std::atomic<int> busSlot_ {-1};
     std::atomic<std::uint16_t> busSceneMask_ {0};
     // audio thread
     std::array<StripModEntry, 32> stripModState_ {};

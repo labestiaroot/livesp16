@@ -53,7 +53,7 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
 {
     if (maskB == 0 || ! hasWorker() || stop_.load(std::memory_order_relaxed))
     {
-        ++skipped_;
+        skipped_.fetch_add(1, std::memory_order_relaxed); // W1: cross-thread telemetry
         job(ctx, maskA | maskB);
         return;
     }
@@ -63,14 +63,14 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
     const std::uint32_t ticket = go_.load(std::memory_order_relaxed) + 1;
     go_.store(ticket, std::memory_order_release);
     base::os::wakeOne(go_);
-    ++forks_;
+    forks_.fetch_add(1, std::memory_order_relaxed); // W1: cross-thread telemetry
     job(ctx, maskA);
     for (int i = 0; i < kSpinLoads; ++i)
     {
         if (reached(done_.load(std::memory_order_acquire), ticket))
             return;
     }
-    ++sleeps_;
+    sleeps_.fetch_add(1, std::memory_order_relaxed); // W1: cross-thread telemetry
     for (std::uint32_t d = done_.load(std::memory_order_acquire); ! reached(d, ticket);
          d = done_.load(std::memory_order_acquire))
     {

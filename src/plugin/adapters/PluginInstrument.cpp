@@ -55,12 +55,12 @@ void PluginInstrument::drainStripMods() noexcept
 
 void PluginInstrument::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept
 {
-    const auto* p = instance_->param(ev.clapId);
-    if (p == nullptr || p->readOnly())
+    clap::Instance::RtParamView p {}; // SSOT-03: the audio-side snapshot, never the main thread's param/value cache
+    if (! instance_->rtParam(ev.clapId, p) || p.readOnly())
         return;
-    if (! std::isfinite(p->minValue) || ! std::isfinite(p->maxValue) || p->maxValue < p->minValue)
+    if (! std::isfinite(p.minValue) || ! std::isfinite(p.maxValue) || p.maxValue < p.minValue)
         return;
-    const bool modulatable = (p->flags & CLAP_PARAM_IS_MODULATABLE) != 0;
+    const bool modulatable = (p.flags & CLAP_PARAM_IS_MODULATABLE) != 0;
     StripModEntry* entry = nullptr;
     for (auto& e : stripModState_)
     {
@@ -99,21 +99,21 @@ void PluginInstrument::applyStripMod(const engine::mod::StripPlugMod& ev) noexce
         }
         if (entry == nullptr)
             return;
-        double baseVal = instance_->value(ev.clapId);
+        double baseVal = p.value; // the snapshot's mirror of the value cache (SSOT-03)
         if (! std::isfinite(baseVal))
-            baseVal = std::isfinite(p->defaultValue) ? p->defaultValue : p->minValue;
-        baseVal = std::clamp(baseVal, p->minValue, p->maxValue);
-        if (p->stepped())
+            baseVal = std::isfinite(p.defaultValue) ? p.defaultValue : p.minValue;
+        baseVal = std::clamp(baseVal, p.minValue, p.maxValue);
+        if (p.stepped())
             baseVal = std::round(baseVal);
         entry->id = ev.clapId;
         entry->baseVal = baseVal;
         entry->active = true;
     }
     const double v01 = std::isfinite(ev.value01) ? std::clamp(static_cast<double>(ev.value01), 0.0, 1.0) : 0.0;
-    double targetVal = p->minValue + (p->maxValue - p->minValue) * v01;
-    if (p->stepped() || (ev.flags & engine::mod::kStripModStepped) != 0)
+    double targetVal = p.minValue + (p.maxValue - p.minValue) * v01;
+    if (p.stepped() || (ev.flags & engine::mod::kStripModStepped) != 0)
         targetVal = std::round(targetVal);
-    targetVal = std::clamp(targetVal, p->minValue, p->maxValue);
+    targetVal = std::clamp(targetVal, p.minValue, p.maxValue);
     if (modulatable)
         instance_->modulate(ev.clapId, targetVal - entry->baseVal, 0);
     else
@@ -126,10 +126,10 @@ void PluginInstrument::releaseActiveStripMods() noexcept
     {
         if (! e.active)
             continue;
-        const auto* p = instance_->param(e.id);
-        if (p != nullptr && ! p->readOnly())
+        clap::Instance::RtParamView p {}; // SSOT-03: the audio-side snapshot
+        if (instance_->rtParam(e.id, p) && ! p.readOnly())
         {
-            if ((p->flags & CLAP_PARAM_IS_MODULATABLE) != 0)
+            if ((p.flags & CLAP_PARAM_IS_MODULATABLE) != 0)
                 instance_->modulate(e.id, 0.0, 0);
             else
                 instance_->automate(e.id, e.baseVal, 0);

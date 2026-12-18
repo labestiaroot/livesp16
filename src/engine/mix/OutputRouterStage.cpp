@@ -42,7 +42,6 @@ void OutputRouterStage::prepare(double sampleRate) noexcept
     gate_.reset(gate_.target());
     buses_ = {};
     outputs_ = {};
-    phonesIdleBlocks_ = 0;
 }
 
 bool OutputRouterStage::set(RoutingParam p, base::Scope scope, float value) noexcept
@@ -208,17 +207,13 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
         const bool pairSilent = rampsIdle && ((lSilent && rSilent) || tv == 0.0f || k == 0.0f);
         if (isPhones)
         {
-            if (pairSilent)
-            {
-                if (phonesIdleBlocks_ < base::kIdleSleepHoldBlocks)
-                    ++phonesIdleBlocks_;
-                if (phonesIdleBlocks_ >= base::kIdleSleepHoldBlocks)
-                    return; // SLEEPING: b.port already initialized to nullptr
-            }
-            else
-            {
-                phonesIdleBlocks_ = 0;
-            }
+            // SSOT-07: the HeadphoneRouter owns the phones sleep state (its own idle holdout on the same
+            // -120 dBFS threshold); the stage suppresses the port on phones_.sleeping() directly instead of
+            // counting a second idle counter that can drift out of phase with the router's. A wake is the
+            // router's too: it renders the block before this stage runs, so the port re-emits the same block
+            // the router wakes in.
+            if (phones_.sleeping())
+                return; // SLEEPING: b.port already initialized to nullptr
         }
         else if (pairSilent)
         {

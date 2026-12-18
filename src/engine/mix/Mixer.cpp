@@ -1737,8 +1737,14 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
     const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive || b.masterAuxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
-    const bool xyFxAwake = h.xyFx != nullptr;
+    const bool xyFxAwake = h.xyFx != nullptr && h.xyFxAwake; // SSOT-06: the engine's XY awake verdict
     const bool masterRampsIdle = masterRamp_.idle() && trimRamp_.idle();
+    // SSOT-06: what the XY FX is fed this block — the master slept, or the XY hook was the only reason it stayed
+    // awake (a draining master FX is the XY FX's input, so it keeps the bus not-idle until it sleeps). The engine
+    // returns this as the XY bus-sleep signal: feeding the master's XY-induced awakeness back instead would reset
+    // the XY FX's idle drain every block and keep the master and the XY FX awake on each other forever.
+    masterIdleForXy_ = ! hasMasterInput && ! hasPostMasterAudio && masterRampsIdle &&
+                       (! masterFxAwake || masterFxSleeping_);
     if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && ! xyFxAwake && masterRampsIdle)
     {
         b.master.clear();

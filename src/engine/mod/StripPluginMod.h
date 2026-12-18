@@ -89,6 +89,12 @@ public:
         tail_.store(h, std::memory_order_release);
     }
 
+    // Consumer side only (the thread that pops): true when the queue holds events. Wait-free.
+    bool hasItems() const noexcept
+    {
+        return tail_.load(std::memory_order_relaxed) != head_.load(std::memory_order_acquire);
+    }
+
 private:
     static constexpr std::size_t kCacheLineBytes = 64;
     alignas(kCacheLineBytes) std::atomic<std::size_t> head_ {0};
@@ -127,6 +133,14 @@ public:
         if (slot < 0 || slot >= base::kTotalFxChainSlots)
             return 0xFFu;
         return fxTargetScenes_[static_cast<std::size_t>(slot)].load(std::memory_order_acquire);
+    }
+
+    // Consumer side only (the thread that pops): true when the slot's queue holds strip-mod events.
+    bool hasFx(int slot) const noexcept
+    {
+        if (slot < 0 || slot >= base::kTotalFxChainSlots)
+            return false;
+        return fxQueues_[static_cast<std::size_t>(slot)].hasItems();
     }
 
 private:

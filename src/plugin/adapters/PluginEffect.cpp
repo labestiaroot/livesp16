@@ -42,19 +42,30 @@ void PluginEffect::releaseFn(const void* p) noexcept
 
 bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, int slot)
 {
-    if (slot >= 0 && slot < engine::fxbank::kFxSlots && scene >= 0 && scene < base::kScenes)
+    const bool slotOk = slot >= 0 && slot < engine::fxbank::kFxSlots && scene >= 0 && scene < base::kScenes;
+    // SSOT-04: the first install resolves the strip-mod bus; later ones reuse the published pair.
+    const bool first = slotOk && busSlot_.load(std::memory_order_acquire) < 0;
+    engine::mod::StripPlugModBus* bus = nullptr;
+    if (first)
+        bus = engine::mod::StripPlugModRegistry::findBus(&bridge);
+    retain();
+    // installRaw frees the message's object (our new reference) when the queue is full.
+    if (! bridge.installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot,
+                            static_cast<const engine::fxbank::FxPlugin*>(this), &releaseFn))
+        return false; // SSOT-04: no scene bit stays behind a push that did not happen
+    if (slotOk)
     {
-        if (busSlot_ < 0)
+        // Published (release) BEFORE the scene bit is OR-ed in: drainStripMods() loads the mask acquire, so a
+        // set bit guarantees the bus and slot it pops with are visible — a premature OR would leave a stale bit
+        // the audio thread could pop events through for a slot that never took the install.
+        if (first)
         {
-            bus_ = engine::mod::StripPlugModRegistry::findBus(&bridge);
-            busSlot_ = slot;
+            bus_.store(bus, std::memory_order_release);
+            busSlot_.store(slot, std::memory_order_release);
         }
         busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
     }
-    retain();
-    // installRaw frees the message's object (our new reference) when the queue is full.
-    return bridge.installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot,
-                             static_cast<const engine::fxbank::FxPlugin*>(this), &releaseFn);
+    return true;
 }
 
 void PluginEffect::setMix(float wet01) noexcept
@@ -104,14 +115,20 @@ void PluginEffect::Delay::clear(std::uint32_t delay) noexcept
 
 void PluginEffect::drainStripMods() noexcept
 {
-    if (bus_ == nullptr || busSlot_ < 0)
-        return;
-    const std::uint8_t targetScene = bus_->targetSceneFx(busSlot_);
+    // SSOT-04: the mask first (acquire) — its release store is ordered after the bus/slot publication, so a set
+    // bit guarantees the bus and slot loaded below are the ones that push populated.
     const std::uint16_t mask = busSceneMask_.load(std::memory_order_acquire);
+    if (mask == 0)
+        return;
+    auto* const bus = bus_.load(std::memory_order_acquire);
+    const int slot = busSlot_.load(std::memory_order_acquire);
+    if (bus == nullptr || slot < 0)
+        return;
+    const std::uint8_t targetScene = bus->targetSceneFx(slot);
     if (targetScene >= base::kScenes || ((mask >> targetScene) & 1u) == 0)
         return;
     engine::mod::StripPlugMod ev {};
-    while (bus_->popFx(busSlot_, ev))
+    while (bus->popFx(slot, ev))
     {
         if (ev.scene < base::kScenes && ((mask >> ev.scene) & 1u) != 0)
             applyStripMod(ev);
@@ -120,12 +137,12 @@ void PluginEffect::drainStripMods() noexcept
 
 void PluginEffect::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept
 {
-    const auto* p = instance_->param(ev.clapId);
-    if (p == nullptr || p->readOnly())
+    clap::Instance::RtParamView p {}; // SSOT-03: the audio-side snapshot, never the main thread's param/value cache
+    if (! instance_->rtParam(ev.clapId, p) || p.readOnly())
         return;
-    if (! std::isfinite(p->minValue) || ! std::isfinite(p->maxValue) || p->maxValue < p->minValue)
+    if (! std::isfinite(p.minValue) || ! std::isfinite(p.maxValue) || p.maxValue < p.minValue)
         return;
-    const bool modulatable = (p->flags & CLAP_PARAM_IS_MODULATABLE) != 0;
+    const bool modulatable = (p.flags & CLAP_PARAM_IS_MODULATABLE) != 0;
     StripModEntry* entry = nullptr;
     for (auto& e : stripModState_)
     {
@@ -164,21 +181,21 @@ void PluginEffect::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept
         }
         if (entry == nullptr)
             return;
-        double baseVal = instance_->value(ev.clapId);
+        double baseVal = p.value; // the snapshot's mirror of the value cache (SSOT-03)
         if (! std::isfinite(baseVal))
-            baseVal = std::isfinite(p->defaultValue) ? p->defaultValue : p->minValue;
-        baseVal = std::clamp(baseVal, p->minValue, p->maxValue);
-        if (p->stepped())
+            baseVal = std::isfinite(p.defaultValue) ? p.defaultValue : p.minValue;
+        baseVal = std::clamp(baseVal, p.minValue, p.maxValue);
+        if (p.stepped())
             baseVal = std::round(baseVal);
         entry->id = ev.clapId;
         entry->baseVal = baseVal;
         entry->active = true;
     }
     const double v01 = std::isfinite(ev.value01) ? std::clamp(static_cast<double>(ev.value01), 0.0, 1.0) : 0.0;
-    double targetVal = p->minValue + (p->maxValue - p->minValue) * v01;
-    if (p->stepped() || (ev.flags & engine::mod::kStripModStepped) != 0)
+    double targetVal = p.minValue + (p.maxValue - p.minValue) * v01;
+    if (p.stepped() || (ev.flags & engine::mod::kStripModStepped) != 0)
         targetVal = std::round(targetVal);
-    targetVal = std::clamp(targetVal, p->minValue, p->maxValue);
+    targetVal = std::clamp(targetVal, p.minValue, p.maxValue);
     if (modulatable)
         instance_->modulate(ev.clapId, targetVal - entry->baseVal, 0);
     else
@@ -191,10 +208,10 @@ void PluginEffect::releaseActiveStripMods() noexcept
     {
         if (! e.active)
             continue;
-        const auto* p = instance_->param(e.id);
-        if (p != nullptr && ! p->readOnly())
+        clap::Instance::RtParamView p {}; // SSOT-03: the audio-side snapshot
+        if (instance_->rtParam(e.id, p) && ! p.readOnly())
         {
-            if ((p->flags & CLAP_PARAM_IS_MODULATABLE) != 0)
+            if ((p.flags & CLAP_PARAM_IS_MODULATABLE) != 0)
                 instance_->modulate(e.id, 0.0, 0);
             else
                 instance_->automate(e.id, e.baseVal, 0);
@@ -245,6 +262,20 @@ void PluginEffect::process(const engine::BlockContext& ctx, float* l, float* r) 
     }
     wetGain_ = to;
 }
+bool PluginEffect::pendingWake() const noexcept
+{
+    // SSOT-07: the wake signals an asleep CLAP slot must not starve on — host edits queued to the audio thread,
+    // CLAP request_process / a preset wake, and strip-mod events waiting in this slot's bus queue.
+    if (instance_->wakePending())
+        return true;
+    const std::uint16_t mask = busSceneMask_.load(std::memory_order_acquire);
+    if (mask == 0)
+        return false;
+    auto* const bus = bus_.load(std::memory_order_acquire);
+    const int slot = busSlot_.load(std::memory_order_acquire);
+    return bus != nullptr && slot >= 0 && bus->hasFx(slot);
+}
+
 engine::BlockContext PluginEffect::blockOf(const ::fx::ProcessContext& ctx) noexcept
 {
     engine::BlockContext b;

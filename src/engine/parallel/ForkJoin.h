@@ -39,11 +39,12 @@ public:
     // ---- audio thread ----
     // job(ctx, maskB) on the helper (or here without one), job(ctx, maskA) here; returns when both are done.
     void run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB) noexcept;
-    void recordSkippedWorker() noexcept { ++skipped_; }
+    void recordSkippedWorker() noexcept { skipped_.fetch_add(1, std::memory_order_relaxed); }
 
-    std::uint64_t forks() const noexcept { return forks_; }  // blocks handed to the helper
-    std::uint64_t sleeps() const noexcept { return sleeps_; } // joins that had to sleep
-    std::uint64_t skippedWorkers() const noexcept { return skipped_; } // idle/single-item worker skips
+    // W1: relaxed atomic telemetry — the audio thread counts, any thread reads; never order-bearing state.
+    std::uint64_t forks() const noexcept { return forks_.load(std::memory_order_relaxed); }  // blocks handed to the helper
+    std::uint64_t sleeps() const noexcept { return sleeps_.load(std::memory_order_relaxed); } // joins that had to sleep
+    std::uint64_t skippedWorkers() const noexcept { return skipped_.load(std::memory_order_relaxed); } // idle/single skips
 
 private:
     alignas(64) std::atomic<std::uint32_t> go_ {0};
@@ -52,6 +53,7 @@ private:
     void* ctx_ = nullptr;
     std::uint32_t mask_ = 0;
     std::atomic<bool> worker_ {false}, stop_ {false};
-    std::uint64_t forks_ = 0, sleeps_ = 0, skipped_ = 0;
+    // W1: cross-thread telemetry (audio thread writes, the owner reads): relaxed atomics, TSAN-clean.
+    std::atomic<std::uint64_t> forks_ {0}, sleeps_ {0}, skipped_ {0};
 };
 } // namespace engine::parallel

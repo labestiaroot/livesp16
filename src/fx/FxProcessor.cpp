@@ -446,6 +446,17 @@ bool FxProcessor::canMonitorTail(const ProcessContext& ctx) const noexcept
            byp_.state() == dsp::MuteSmoother::Open && shells_[static_cast<std::size_t>(cur_)].settledRunning();
 }
 
+bool FxProcessor::hostedWakePending() const noexcept
+{
+    // SSOT-07: only a PLUGIN slot hosts a CLAP effect whose queued edits / wake requests / strip-mod events
+    // would otherwise starve while the slot sleeps on silence.
+    if (! isClapSlot(cur_) || ! hasInstance(cur_))
+        return false;
+    const auto* plugin = static_cast<const effects::Plugin*>(effects_[static_cast<std::size_t>(cur_)].get());
+    const HostedEffect* node = plugin->node();
+    return node != nullptr && node->pendingWake();
+}
+
 bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcept
 {
     if (idle_)
@@ -461,7 +472,10 @@ bool FxProcessor::process(float* l, float* r, const ProcessContext& ctx) noexcep
         // Always scan L/R via finite-safe SIMD silence check while tailSleeping_ (ADR-DSP-LIFECYCLE §4.3):
         // fixes blind spot when !metered && !tailCandidate and prevents std::max(0, NaN) masking.
         const bool inputSilent = dsp::isPairSilentBelow(l, r, base::kBlockFrames, kSilentTailThreshold);
-        if (tailCandidate && inputSilent)
+        // SSOT-07: a hosted CLAP effect with work waiting (queued parameter edits, a wake request, strip-mod
+        // events) wakes the slot here instead of starving until audio returns; the block below runs it, the
+        // plugin takes its edits, and the tail drains back to sleep on silence.
+        if (tailCandidate && inputSilent && ! hostedWakePending())
         {
             if (metered)
             {

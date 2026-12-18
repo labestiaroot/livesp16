@@ -100,6 +100,8 @@ private:
 bool ParamInfo::stepped() const noexcept { return (flags & CLAP_PARAM_IS_STEPPED) != 0; }
 bool ParamInfo::readOnly() const noexcept { return (flags & CLAP_PARAM_IS_READONLY) != 0; }
 bool ParamInfo::hidden() const noexcept { return (flags & CLAP_PARAM_IS_HIDDEN) != 0; }
+bool Instance::RtParamView::readOnly() const noexcept { return (flags & CLAP_PARAM_IS_READONLY) != 0; }
+bool Instance::RtParamView::stepped() const noexcept { return (flags & CLAP_PARAM_IS_STEPPED) != 0; }
 
 base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, const std::string& path,
                                                          const std::string& pluginId, Role role, const HostInfo& host)
@@ -346,7 +348,10 @@ void Instance::refreshParams()
     paramIndex_.clear();
     ++paramsSerial_;
     if (paramsExt_ == nullptr)
+    {
+        publishSnapshot(); // SSOT-03: an empty table is still the table the audio thread must see
         return;
+    }
     const std::uint32_t rawCount = paramsExt_->count(plugin_);
     if (rawCount > kMaxParams)
         APP_LOG_WARN(kTag, "%s declared %u parameters; clamping to %u", info_.id.c_str(), rawCount, kMaxParams);
@@ -372,6 +377,60 @@ void Instance::refreshParams()
         params_.push_back(std::move(p));
         values_.push_back(v);
     }
+    publishSnapshot(); // SSOT-03: publish the rebuilt table; the old snapshot is retired, never cleared in place
+}
+
+void Instance::publishSnapshot() noexcept
+{
+    auto next = std::make_unique<ParamSnapshot>();
+    const std::size_t n = params_.size();
+    next->entries.resize(n);
+    next->values = n > 0 ? std::make_unique<std::atomic<double>[]>(n) : nullptr;
+    for (std::size_t k = 0; k < n; ++k)
+    {
+        const ParamInfo& p = params_[k];
+        auto& e = next->entries[k];
+        e.id = p.id;
+        e.cookie = p.cookie;
+        e.minValue = p.minValue;
+        e.maxValue = p.maxValue;
+        e.defaultValue = p.defaultValue;
+        e.flags = p.flags;
+        next->values[k].store(values_[k], std::memory_order_relaxed); // the audio-side mirror's seed
+    }
+    next->order.resize(n);
+    for (std::size_t k = 0; k < n; ++k)
+        next->order[k] = static_cast<std::uint32_t>(k);
+    std::sort(next->order.begin(), next->order.end(),
+              [&next](std::uint32_t a, std::uint32_t b) noexcept {
+                  return next->entries[a].id < next->entries[b].id;
+              });
+    // The release publication is what makes the whole snapshot immutable from here on: the audio thread's
+    // acquire load (rtParam) sees this store or a later one, never a half-built table.
+    snapshotPub_.store(next.get(), std::memory_order_release);
+    if (snapshot_ != nullptr)
+        retiredSnapshots_.push_back(std::move(snapshot_));
+    snapshot_ = std::move(next);
+}
+
+void Instance::pruneRetiredSnapshots() noexcept
+{
+    if (retiredSnapshots_.empty())
+        return;
+    // A guarded audio read that started before its superseding publish is still in flight while the counter is
+    // non-zero; one that starts after this observation loads the current published snapshot (that publish is
+    // sequenced before it on this thread), so what is retired here is unreachable either way. Non-blocking: a
+    // busy audio side simply leaves the pruning to a later idle()/deactivate()/destruction.
+    if (inAudioCall_.load(std::memory_order_seq_cst) != 0)
+        return;
+    retiredSnapshots_.clear();
+}
+
+void Instance::cacheValueAt(std::size_t k, double v) noexcept
+{
+    values_[k] = v;
+    if (snapshot_ != nullptr && k < snapshot_->entries.size())
+        snapshot_->values[k].store(v, std::memory_order_relaxed); // SSOT-03: the audio-side mirror
 }
 
 base::Result<void> Instance::activate(double sampleRate, std::uint32_t maxFrames)
@@ -423,6 +482,7 @@ void Instance::deactivate()
     audio_.store(Detached, std::memory_order_seq_cst);
     while (inAudioCall_.load(std::memory_order_seq_cst) != 0)
         base::os::sleepForNs(100000);
+    pruneRetiredSnapshots(); // SSOT-03: Detached and no in-flight call — the retired tables are unreachable
     if (processing_.load(std::memory_order_acquire) && plugin_->stop_processing != nullptr)
     {
         audioToken_.store(base::rt::threadToken(), std::memory_order_release);
@@ -498,6 +558,7 @@ void Instance::idle(std::uint32_t nowMs)
         plugin_->on_main_thread(plugin_);
     drainFromAudio();
     drainPresetError();
+    pruneRetiredSnapshots(); // SSOT-03: free what the audio side has left (a non-blocking peek)
     if (rescanParams_.exchange(false, std::memory_order_acq_rel))
     {
         refreshParams();
@@ -576,7 +637,7 @@ void Instance::flushInactive(const InputEvents& in)
         if (const auto& p = out.param(k); p.kind == OutputEvents::Param::Value)
             if (auto it = paramIndex_.find(p.id); it != paramIndex_.end())
             {
-                values_[it->second] = p.value;
+                cacheValueAt(it->second, p.value); // SSOT-03: the cache and its audio-side mirror together
                 any = true;
             }
     if (any)
@@ -597,7 +658,7 @@ void Instance::drainFromAudio()
         if (p.kind == OutputEvents::Param::Value)
             if (auto it = paramIndex_.find(p.id); it != paramIndex_.end())
             {
-                values_[it->second] = p.value;
+                cacheValueAt(it->second, p.value); // SSOT-03: the cache and its audio-side mirror together
                 any = true;
             }
     if (any)
@@ -658,7 +719,7 @@ int Instance::adoptPluginValues(std::span<const double> before)
         if (params_[k].readOnly() || ! activated_ || ! queueParam(OutputEvents::Param::Value, params_[k].id, v))
         {
             // Read-only, or inactive (the plug-in already holds it: nothing to supersede), or the queue is full.
-            values_[k] = v;
+            cacheValueAt(k, v); // SSOT-03: the cache and its audio-side mirror together
             ++paramsSerial_;
             dirty_.store(true, std::memory_order_release);
         }
@@ -677,7 +738,7 @@ bool Instance::queueParam(OutputEvents::Param::Kind kind, clap_id id, double v) 
         v = std::clamp(v, p.minValue, p.maxValue);
         if (p.stepped())
             v = std::round(v);
-        values_[it->second] = v;
+        cacheValueAt(it->second, v); // SSOT-03: the cache and its audio-side mirror together
         ++paramsSerial_;
         dirty_.store(true, std::memory_order_release); // the plug-in's state changes with it
     }

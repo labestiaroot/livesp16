@@ -1661,9 +1661,16 @@ void Engine::stepMaster() noexcept
         }
     }
     transport_.renderClick(ctx_, b, metronomeMonitor_, outputs_.hasPhones());
+    // SSOT-06: the master's idle sleep respects the XY FX's own sleep state, so a sleeping or idle XY FX no
+    // longer blocks the master's idle sleep permanently while its hook is installed.
+    hooks_.xyFxAwake = ! xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged();
     mixer_.processMaster(b, hooks_);
     const bool afsMasterKeepAlive = afs_.keepAliveMaster();
-    xyFx_.setBusSleeping(! mixer_.hasActiveAudio() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);
+    // The XY FX's bus-sleep signal is the master's own idle state (SSOT-06), never its XY-induced awakeness:
+    // setBusSleeping(false) resets the XY FX's idle drain, and hasActiveAudio() is true exactly while the XY
+    // FX keeps the master awake, so feeding it back here would wedge both awake on each other.
+    xyFx_.setBusSleeping(mixer_.masterIdleForXy() && ! xyFx_.running() && ! xyFx_.engaged() &&
+                         ! afsMasterKeepAlive);
     const bool afsIdle = ! afs_.needsHook() && ! afsMasterKeepAlive;
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
