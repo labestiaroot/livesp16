@@ -242,6 +242,7 @@ void ScenePatternSwitcher::setPatternLength(int scene, int pattern, int steps) n
     if (! validScene(scene) || ! validPattern(pattern))
         return;
     length_[scene][pattern] = static_cast<std::uint8_t>(steps < 1 ? 1 : (steps > kMaxSteps ? kMaxSteps : steps));
+    ++patternVersion_; // W9: a length edit is a pattern-grid change — Sequencer::syncPatternsFrom re-syncs cleanly
 }
 
 void ScenePatternSwitcher::setPatternMuteSolo(int scene, int pattern, std::uint16_t mute, std::uint16_t solo) noexcept
@@ -252,6 +253,7 @@ void ScenePatternSwitcher::setPatternMuteSolo(int scene, int pattern, std::uint1
         return;
     mute_[scene][pattern] = mute;
     solo_[scene][pattern] = solo;
+    ++patternVersion_; // W9: a mask edit is a pattern-grid change — Sequencer::syncPatternsFrom re-syncs cleanly
     if (scene == state_.scene && pattern == state_.pattern)
         masksDirty_ = true; // an edit of the playing pattern: the mixer hears it at the next block start
 }

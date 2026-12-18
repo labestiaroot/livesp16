@@ -357,13 +357,20 @@ void Engine::activateScene(int s) noexcept
 
 void Engine::setFocusedRack(int rack) noexcept
 {
+    // PR-SSOT-RACK (W5) focus parity with activateScene: outputs, track slots and the slice pads re-point to the
+    // focused rack too, so focusing a rack during playback keeps outputs, slot access and slice queries 100% on it
+    // (non-destructive: no voice, CLAP or FX state is touched, unlike the sample rebind activateScene may do).
     const int r = rack & (kScenes - 1);
     sources_.setFocusedRack(r);
     ribbon_.setFocusedRack(r);
     router_.setFocusedRack(r);
     fx_.setFocusedRack(r);
     mixer_.setScene(r, 0);
+    outputs_.setScene(r);
+    slots_.setScene(r);
     slots_.setFocusedRack(r);
+    for (int t = 0; t < kTracks; ++t)
+        slicePads_.setMap(t, sliceMaps_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)]);
 }
 
 void Engine::setSample(int s, int t, const voice::SampleBuffer* buffer) noexcept
@@ -1015,7 +1022,11 @@ void Engine::stepTransport() noexcept
     }
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
+    // ARR-002: the tempo in force before the switcher's scene-BPM step — its SetTempo governs from the next block
+    // start — so afterSwitch settles a "--" row on it, never the scene BPM the switch may have applied.
+    const double tempoBefore = transport_.bpm();
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
+    arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore); // W9: song-mode row BPM / pass-start settle
     sequencer_.syncPatternsFrom(switcher_);
     const std::uint16_t emitMask =
         static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
