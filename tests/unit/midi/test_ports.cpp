@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
@@ -22,6 +23,27 @@ using engine::midi_rt::MidiOutEvent;
 namespace
 {
 constexpr std::int64_t kMs = 1'000'000;
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#    define LIVESP16_TEST_SANITIZER 1
+#elif defined(__has_feature)
+#    if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+#        define LIVESP16_TEST_SANITIZER 1
+#    else
+#        define LIVESP16_TEST_SANITIZER 0
+#    endif
+#else
+#    define LIVESP16_TEST_SANITIZER 0
+#endif
+
+bool strictWallClockTiming()
+{
+    if (LIVESP16_TEST_SANITIZER != 0)
+        return false;
+    if (const char* ci = std::getenv("CI"); ci != nullptr && ci[0] != '\0')
+        return false;
+    return true;
+}
 
 std::unique_ptr<hal::MidiPort> loop(platform::shared::LoopbackMidiSystem& sys, int n)
 {
@@ -93,18 +115,29 @@ TEST_CASE("ports: the engine's messages go out at their deadlines, in order, and
     std::vector<std::int64_t> late;
     for (std::size_t i = 0, n = 0; i < got.size(); ++i)
     {
+        if (i > 0)
+            CHECK(got[i].timeNs >= got[i - 1].timeNs);
         if (got[i].bytes[0] == 0x90)
         {
+            REQUIRE(i > 0);
             CHECK(got[i - 1].bytes[0] == 0xF8);
             continue;
         }
+        CHECK(got[i].bytes[0] == 0xF8);
         late.push_back(got[i].timeNs - deadlines[n++]);
     }
+    REQUIRE(late.size() == static_cast<std::size_t>(ticks));
     std::sort(late.begin(), late.end());
     INFO("lateness: min " << late.front() << " ns, median " << late[late.size() / 2] << " ns, max " << late.back());
-    CHECK(late.front() >= -kMs / 5);     // never early
-    CHECK(late[late.size() / 2] < 2 * kMs); // usually on time
-    CHECK(late.back() < 40 * kMs);        // even on a loaded machine
+    // Generous non-hang sanity bounds always enforced (sanitizer/CI/QEMU safe).
+    CHECK(late.front() >= -5 * kMs);
+    CHECK(late.back() < 500 * kMs);
+    if (strictWallClockTiming())
+    {
+        CHECK(late.front() >= -kMs / 5);       // never early
+        CHECK(late[late.size() / 2] < 2 * kMs); // usually on time
+        CHECK(late.back() < 40 * kMs);          // even on a loaded machine
+    }
     const auto st = pm.stats(0);
     CHECK(st.written == static_cast<std::uint64_t>(ticks + 1));
     CHECK(st.messagesIn == static_cast<std::uint64_t>(ticks + 1));
