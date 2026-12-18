@@ -26,6 +26,31 @@ void Navigator::setCurrent(const ScreenSpec* s, int direction)
     }
 }
 
+void Navigator::eraseHistory(std::string_view id) noexcept
+{
+    std::size_t out = 0;
+    for (std::size_t i = 0; i < historyCount_; ++i)
+        if (history_[i] != id)
+            history_[out++] = history_[i];
+    historyCount_ = out;
+}
+
+void Navigator::pushHistory(std::string_view id) noexcept
+{
+    if (id.empty())
+        return;
+    if (historyCount_ > 0 && history_[historyCount_ - 1] == id)
+        return;
+    eraseHistory(id);
+    if (historyCount_ == history_.size())
+    {
+        for (std::size_t i = 1; i < historyCount_; ++i)
+            history_[i - 1] = history_[i];
+        --historyCount_;
+    }
+    history_[historyCount_++] = id;
+}
+
 bool Navigator::open(std::string_view id)
 {
     if (const auto* s = resolve(id))
@@ -41,6 +66,13 @@ bool Navigator::open(std::string_view id)
             }
         if (presenter_ != nullptr)
             presenter_->dismissAll();
+        if (s->id == kRoot || s->parent.empty())
+            historyCount_ = 0;
+        else if (current_ != nullptr)
+        {
+            eraseHistory(s->id);
+            pushHistory(current_->id);
+        }
         setCurrent(s, dir);
         return true;
     }
@@ -54,6 +86,15 @@ void Navigator::back()
         presenter_->dismissTop();
         return;
     }
+    while (historyCount_ > 0)
+    {
+        const std::string_view prevId = history_[--historyCount_];
+        if (const auto* prev = resolve(prevId); prev != nullptr && prev != current_)
+        {
+            setCurrent(prev, -1);
+            return;
+        }
+    }
     if (current_ == nullptr || current_->parent.empty())
         return; // HOME is the base of every screen
     setCurrent(resolve(current_->parent), -1);
@@ -61,6 +102,7 @@ void Navigator::back()
 
 void Navigator::home()
 {
+    historyCount_ = 0;
     if (presenter_ != nullptr)
         presenter_->dismissAll();
     if (const auto* root = resolve(kRoot); root != nullptr && root != current_)

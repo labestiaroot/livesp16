@@ -378,6 +378,8 @@ int run(hal::PlatformSettings settings)
         engineHook(bus);
     if (engine->sync().stats().scenes == 0) // start() opened nothing through the bus: install the project as it is
         engine->sync().installProject(bus.project());
+    bool lastMasterLimiter = utility.masterLimiter();
+    (void) engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, lastMasterLimiter);
 
     if (audio && toneHz <= 0.0)
     {
@@ -876,6 +878,10 @@ int run(hal::PlatformSettings settings)
                 lastLimiterRev = rev;
                 if (auto* analog = audio ? audio->analogLoop() : nullptr)
                     analog->setLimiter(utility.get(domain::system::kHwLimiterKey, 0) >= 0.5f);
+                const bool masterLimiter = utility.masterLimiter();
+                if (masterLimiter != lastMasterLimiter &&
+                    engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, masterLimiter))
+                    lastMasterLimiter = masterLimiter;
             }
             if (plugins)
             {

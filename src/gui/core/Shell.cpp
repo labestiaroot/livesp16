@@ -276,6 +276,13 @@ void Shell::back()
         changedSinceFrame_ = true;
         return;
     }
+    if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == kMixer && state_.mixerLayer != 0)
+    {
+        state_.mixerLayer = 0;
+        command({"mixer.toggleLayer", 0});
+        changedSinceFrame_ = true;
+        return;
+    }
     if (! popupOpen())
         nav_.rememberFocus(focus_.focused);
     nav_.back();
@@ -575,9 +582,12 @@ void Shell::updateFrameModels(double nowMs)
         dspShown_ = false;
     drawnCpu_ = state_.cpu;
     drawnCpuHigh_ = state_.cpuHigh;
+    const bool idleSleep =
+        (state_.busSleepMask & 1u) != 0 ||
+        (state_.activeRacksMask != 0 && (state_.sleepingRacksMask & state_.activeRacksMask) == state_.activeRacksMask);
     statusRow_.set({nav_.breadcrumb(), state_.playing, state_.recArmed || state_.samplerRec, state_.midiInAtMs,
                     state_.midiOutAtMs, state_.syncBadge, state_.syncLost, cpuText, cpuHigh, state_.padMuteView,
-                    muteModeSummary()});
+                    muteModeSummary(), idleSleep});
     drawnPadMuteView_ = state_.padMuteView;
     ContextBarModel cb = contextBar_.model();
     cb.kind = s.contextBar;
