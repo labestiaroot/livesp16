@@ -187,6 +187,8 @@ struct UiFeed
     float dspLoad = 0.0f;
     std::uint32_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid bytes (ADR-DSP-LIFECYCLE §6.3)
     bool xyFxActive = false;       // XY FX running or engaged (PR-HF4)
+    std::uint64_t voiceDroppedEvents = 0;   // SSOT-05: the 48-lane pool's voice event-queue drops (droppedVoiceEvents)
+    std::uint64_t stretchLaneFallbacks = 0; // SSOT-05: MASTER TEMPO notes that fell back to RESAMPLE (no lane)
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 

@@ -52,6 +52,7 @@ public:
     float telemetry(int which) const noexcept override;
 
     std::size_t bytes() const noexcept { return bytes_; }
+    std::size_t footprintBytes() const noexcept override { return bytes_; }
     int activeAlgorithm() const noexcept { return activeAlgo_; }
     int targetAlgorithm() const noexcept { return targetAlgo_; }
     bool crossfading() const noexcept { return fadeRemaining_ > 0; }

@@ -88,7 +88,7 @@ void TrackVoice::queue(const Event& e) noexcept
 {
     if (numEvents_ == kMaxEventsPerBlock)
     {
-        ++droppedEvents_;
+        droppedEvents_.fetch_add(1, std::memory_order_relaxed);
         // Anti-stuck-note priority: protect Event::Stop from being overwritten by redundant Event::Start.
         int victim = numEvents_ - 1;
         if (e.kind == Event::Stop)

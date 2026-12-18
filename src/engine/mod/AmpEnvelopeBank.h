@@ -47,6 +47,7 @@
 #include "engine/notes/NoteEvent.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace engine::mod
@@ -100,8 +101,15 @@ public:
     void renderGain(int lane, float* gain) noexcept;
     void process(int lane, float* l, float* r) noexcept;
     std::int32_t noteId(int lane) const noexcept { return noteId_[static_cast<std::size_t>(lane)]; }
-    std::uint64_t overwrittenEvents() const noexcept { return overwrittenEvents_; }
-    std::uint64_t droppedEvents() const noexcept { return overwrittenEvents_; }
+    // Audio thread writes (a full lane queue evicts), the message thread reads the telemetry: relaxed atomics.
+    std::uint64_t overwrittenEvents() const noexcept
+    {
+        return overwrittenEvents_.load(std::memory_order_relaxed);
+    }
+    std::uint64_t droppedEvents() const noexcept
+    {
+        return overwrittenEvents_.load(std::memory_order_relaxed);
+    }
 
 private:
     enum Shape : std::uint8_t
@@ -166,7 +174,7 @@ private:
     std::array<std::uint8_t, N> modMask_ {};         // bit f = field f is modulated
     std::array<std::uint8_t, N> events_ {};
     std::array<std::array<Event, kMaxEvents>, N> queue_ {};
-    std::uint64_t overwrittenEvents_ = 0;
+    std::atomic<std::uint64_t> overwrittenEvents_ {0};
 };
 
 using AmpEnvelopeBank = AmpEnvelopeLanes<kTracks>;

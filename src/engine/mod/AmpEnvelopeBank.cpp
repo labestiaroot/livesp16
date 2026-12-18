@@ -136,7 +136,7 @@ template <int N> void AmpEnvelopeLanes<N>::enqueue(int lane, const Event& e) noe
     int n = events_[i];
     if (n == kMaxEvents) // full: prefer evicting a trigger so release/kill events are not lost
     {
-        ++overwrittenEvents_;
+        overwrittenEvents_.fetch_add(1, std::memory_order_relaxed);
         int victim = n - 1;
         if (e.type != EvTrigger)
         {

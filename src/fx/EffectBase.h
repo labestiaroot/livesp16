@@ -12,6 +12,7 @@
 #include "fx/EffectRegistry.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace fx
@@ -40,6 +41,10 @@ public:
     virtual void setQuirkProfile(std::uint32_t mask) noexcept { (void) mask; } // FX-052…055: reference quirks on/off (parity mode)
     virtual float telemetry(int which) const noexcept { (void) which; return 0; } // UID-834: gain reduction, duck envelope (UI reads
                                                                     // via the meter feed, never directly)
+    // Prepared-buffer heap footprint of this instance (delay / reverb / ring buffers), so the on-demand instance
+    // pools account live bytes without touching effect internals (D7 budget, ADR-DSP-LIFECYCLE §6.3). Exact where the
+    // class tracks its allocations; 0 = self-contained (fixed members only). Any thread, relaxed semantics.
+    virtual std::size_t footprintBytes() const noexcept { return 0; }
 };
 // setOption codes: 0…99 = the effect's own type1/type2/sync/lookAhead options; reserved ≥ 100:
 enum ReservedOption : int { kQuirkMask = 100, kDuckTriggerOffset = 101, kClearState = 102, kRetrigger = 103 };

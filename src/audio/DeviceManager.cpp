@@ -297,6 +297,13 @@ void DeviceManager::poll()
             }
         }
     }
+    // W3: drain every managed bridge's retired routes (ObjectSwap<BridgeRoute> retire ring) on this message
+    // thread, so routing snapshots swapped out by the master are freed after the grace period and the ring never
+    // fills (a full ring would block route updates and leak every retired snapshot until teardown).
+    const std::uint64_t masterPeriods = master_set_.masterPeriods();
+    for (auto& [id, e] : devices_)
+        if (e.bridge != nullptr)
+            e.bridge->collectRetired(masterPeriods);
 }
 
 std::vector<DeviceEvent> DeviceManager::takeEvents()

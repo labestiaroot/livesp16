@@ -34,6 +34,7 @@
 #include "engine/voice/stretch/VoiceStretch.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace engine::voice
@@ -110,7 +111,8 @@ public:
     float playPosition() const noexcept;           // position / sample frames (0–1), −1 when idle (PlayheadFeed)
     const SampleBuffer* sample() const noexcept { return sample_; }
     int fadeFrames() const noexcept { return fadeFrames_; } // 2 ms at the engine rate
-    std::uint64_t droppedEvents() const noexcept { return droppedEvents_; }
+    // Audio thread writes (a full block queue evicts), the message thread reads the telemetry: relaxed atomic.
+    std::uint64_t droppedEvents() const noexcept { return droppedEvents_.load(std::memory_order_relaxed); }
 
 private:
     struct Event
@@ -144,7 +146,7 @@ private:
 
     std::array<Event, kMaxEventsPerBlock> events_ {};
     int numEvents_ = 0;
-    std::uint64_t droppedEvents_ = 0;
+    std::atomic<std::uint64_t> droppedEvents_ {0};
 
     stretch::VoiceStretch stretch_;
     dsp::stretch::ScratchScrubber scrubber_;

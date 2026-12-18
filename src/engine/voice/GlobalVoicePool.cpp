@@ -110,7 +110,7 @@ void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
                 {
                     masterTempoSlotsMask_ &= ~slotBit;
                     voices_[idx].attachStretch(nullptr, -1);
-                    ++stretchLaneFallbacks_;
+                    stretchLaneFallbacks_.fetch_add(1, std::memory_order_relaxed);
                 }
             }
             else

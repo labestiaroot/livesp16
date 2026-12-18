@@ -39,9 +39,11 @@ class AnalogFilterSlot;
 namespace engine::mix
 {
 using StageAScratch = engine::StageAScratch;
-constexpr int kMeters = kTracks + 2; // 16 tracks, send return, master
+constexpr int kMeters = kTracks + 3; // 16 tracks, send A return, send B return, master
+constexpr int kMeterCount = kMeters;
 constexpr int kMeterSend = kTracks;
-constexpr int kMeterMaster = kTracks + 1;
+constexpr int kMeterSendB = kTracks + 1;
+constexpr int kMeterMaster = kTracks + 2;
 
 // Lock slots of the mixer's parameters (core::ParamIndex, sequencer.md "Lockable parameters").
 constexpr int kLockVolume = 0, kLockPan = 5, kLockSend = 6, kLockMute = 10;
@@ -91,7 +93,8 @@ struct RackBusParams // per [scene][rack] (Layer 1 RackBus strip)
 };
 
 // Per block. peak = max |x|, sumSq = Σ x² of the block's 64 frames, per channel; clip bit m = peak of meter m ≥ 1.0.
-// Tracks are metered post-fader, the send return after its fader, the master after the limiter and before the trim.
+// Tracks are metered post-fader, the Send A and Send B returns after their faders, the master after the limiter and
+// before the trim.
 struct MeterBlock
 {
     float peak[kMeters][2];

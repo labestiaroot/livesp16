@@ -76,6 +76,7 @@ public:
     float preDelaySamples() const noexcept { return pdCur_; }
     const dsp::reverb::Fdn8& network() const noexcept { return fdn_; }
     std::size_t bytes() const noexcept { return bytes_; }
+    std::size_t footprintBytes() const noexcept override { return bytes_; }
 
 private:
     void targets(bool snap) noexcept; // knob values → delay and coefficient targets

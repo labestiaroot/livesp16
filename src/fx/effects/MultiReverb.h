@@ -66,6 +66,7 @@ public:
 
     // Introspection & budget metrics.
     std::size_t bytes() const noexcept { return bytes_; }
+    std::size_t footprintBytes() const noexcept override { return bytes_; }
     int tailHoldoutBlocks() const noexcept { return quietNeeded_; }
     bool sleeping() const noexcept { return sleeping_; }
     int activeAlgorithm() const noexcept { return activeAlgo_; }
