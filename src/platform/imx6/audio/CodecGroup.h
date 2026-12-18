@@ -9,11 +9,14 @@
 //
 // Logical channels (CodecMap.h): outputs MAIN L/R, OUT 3…8, PHONES L/R, FILTER SEND L/R; inputs LINE IN L/R, FILTER
 // RETURN L/R. A request for fewer channels (AudioRequest: −1 = all, 0 = none) leaves the later streams closed. Fixed
-// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override. The analog loop is calibrated
-// to unity round-trip gain (Prophet-6 --dsi-probe v2): the FILTER SEND is packed at sendGain (default 0.5, −6.02 dB:
-// headroom for the DRIVE stage into the filter board) and the FILTER RETURN is scaled by returnGain after unpacking
-// (default 2.1672 = 2.0 × 1.0836: undoes the send scaling plus the −0.697 dB passband insertion loss of the analog
-// path at DAC=4); filter_send_gain / filter_return_gain override. The return's 180° inversion is the engine's
+// −6 dB on the DAC pairs and PHONES by default (F111), main_gain / phones_gain override. The AK4458 (MAIN TDM) and
+// AK4452 (PHONES) DACs invert phase — matching stock (SSOT-10): writeMain packs the TDM with −mainGain and the
+// phones writeAux packs with −phonesGain, while the FILTER SEND keeps its positive sendGain. PHONES runs exactly one
+// 64-frame period behind MAIN through the phonesOut_ delay ring for stock phones latency parity. The analog loop is
+// calibrated to unity round-trip gain (Prophet-6 --dsi-probe v2): the FILTER SEND is packed at sendGain (default 0.5,
+// −6.02 dB: headroom for the DRIVE stage into the filter board) and the FILTER RETURN is scaled by returnGain after
+// unpacking (default 2.1672 = 2.0 × 1.0836: undoes the send scaling plus the −0.697 dB passband insertion loss of the
+// analog path at DAC=4); filter_send_gain / filter_return_gain override. The return's 180° inversion is the engine's
 // (AudioTopology::invertAnalogReturn). The filter board's controls are analogLoop() (AnalogLoop.h).
 #pragma once
 
@@ -78,7 +81,8 @@ private:
     void run() noexcept;
     bool writeMain(std::span<const float* const> logical, bool silent = false) noexcept;
     void writeAux(Pcm& pcm, const float* left, const float* right, float gain,
-                  std::vector<std::int32_t>& fallbackBytes, bool silent = false) noexcept;
+                  std::vector<std::int32_t>& fallbackBytes, bool silent = false,
+                  io::PhonesOutput* delayed = nullptr) noexcept;
     void readCapture(Pcm& pcm, std::vector<std::int32_t>& fallbackBytes, int firstInput, float gain) noexcept;
     void prefill() noexcept;
     void prefillStream(Pcm& pcm, const void* rwSilence) noexcept;
@@ -106,6 +110,7 @@ private:
     bool sendWasSilent_ = false;
     bool allOutputsSilent_ = false;
     io::TpdfDitherState mainDither_ {};
+    io::PhonesOutput phonesOut_; // 64-frame PHONES delay (SSOT-10): period-thread only, reset in start()/prefill()
     hal::AudioCallback* callback_ = nullptr;
 
     // Cross-core lifecycle atomics (separate cache line from RT hot state and counters)

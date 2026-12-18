@@ -53,8 +53,12 @@ struct TpdfDitherState
     }
 };
 
-// The logical pairs → the 16-channel interleaved S16 TDM frame (unused channels 0), × gain. `logical` holds
-// kTdmPairs·2 channel pointers (null = silent). When `dither` is non-null, applies TPDF dither to non-zero samples.
+// The logical pairs → the 16-channel interleaved S16 TDM frame (unused slots 0), × gain. Each logical channel is
+// quantized to one 32-bit signed word (0x1p31f scale, round-half-away, clamped to ±0x7fffffff, NaN → 0: the AK4458
+// TDM256 slots are 32 bits on the wire, SSOT-10) and stored in two consecutive 16-bit frame slots: the high half in
+// out[slot], the low half in out[slot + 1] whenever slot is even and no explicit mapping occupies slot + 1; an
+// odd-slot mapping keeps a single 16-bit slot (its word's high half). `logical` holds kTdmPairs·2 channel pointers
+// (null = silent). When `dither` is non-null, applies TPDF dither to non-zero samples at the word's LSB.
 void packTdm(std::span<const float* const> logical, int frames, const boards::TdmMap& map, float gain,
              std::int16_t* interleaved, TpdfDitherState* dither = nullptr) noexcept;
 // A stereo pair → interleaved S24_LE (low-aligned in 32 bits) × gain; null = silence.
@@ -65,6 +69,24 @@ inline void unpackS24(const std::int32_t* interleaved, int frames, float gain, f
 {
     unpackS24(interleaved, frames, left, right, gain);
 }
+
+// The PHONES pair's packing stage (SSOT-10): a fixed 64-frame stereo S24 delay + quantization, so PHONES lags MAIN
+// by exactly one period the way the stock phones path does. pack() emits history[i − 64] while it stores the
+// quantized input, so the delayed stream is continuous across calls (mmap chunks and RW periods alike).
+// Scales by 0x1p23f (8388608.0f), clamps to [−8388608, +8388607], NaN → 0; the NEON and scalar paths are
+// bit-exact. Audio thread: a fixed 2·64-int32 ring, zero heap, zero locks.
+class PhonesOutput
+{
+public:
+    static constexpr int kDelayFrames = 64; // one period behind MAIN (stock phones latency parity)
+    void reset() noexcept;                 // stream start / recover / sleep wake: zero history
+    // left/right may be null (that channel packs as silence); out receives 2·frames interleaved S24_LE words.
+    void pack(const float* left, const float* right, int frames, float gain, std::int32_t* out) noexcept;
+
+private:
+    std::array<std::int32_t, 2 * kDelayFrames> history_ {};
+    unsigned cursor_ = 0;
+};
 
 // The HP CUTOFF control voltage: the 12-bit DAC code (DAC7811 on /dev/dac_spi4.0) of afs.hpCutoff 0…1023, kept in
 // the board's calibrated span 4…3276: 4 + 3272·(i/1023)³ (v1 AnalogBoard, an exponential-looking sweep in Hz).

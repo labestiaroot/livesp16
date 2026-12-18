@@ -108,6 +108,10 @@ struct AudioStats
 {
     std::uint64_t periods = 0;
     std::uint64_t xruns = 0;
+    // W6 telemetry: periods the non-blocking aux streams gave up on (PHONES / FILTER SEND playback) and periods
+    // without fresh capture data (LINE IN / FILTER RETURN). Populated by the codec group; 0 on the other devices.
+    std::uint64_t auxDrops = 0;
+    std::uint64_t captureGaps = 0;
     std::int64_t outputLatencyFrames = 0; // device queue + converter, as the device reports it
     std::int64_t inputLatencyFrames = 0;
     float load = 0.0f;                    // fraction of the period spent in process()
