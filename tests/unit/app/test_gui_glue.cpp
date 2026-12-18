@@ -880,3 +880,71 @@ TEST_CASE("fillUiState: tracks[i].muted matches domain::effectiveTrackMuted duri
     CHECK_FALSE(st.tracks[14].muted);
     CHECK_FALSE(st.tracks[15].muted);
 }
+
+TEST_CASE("PR-1: UiFeed (sleepingRacksMask, busSleepMask) -> UiSync -> UiState -> StatusRow SLP badge",
+          "[app][uisync][pr1][idle-sleep]")
+{
+    edit::CommandBus bus;
+    app::GuiHost gui {bus, nullptr, ""};
+    const auto hasSlpText = [](const gui::DrawList& dl) {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == "SLP")
+                return true;
+        return false;
+    };
+
+    // 1. Default (null feed): sleeping masks 0, StatusRow does NOT render "SLP".
+    {
+        auto& st = gui.shell().state();
+        app::fillUiState(st, bus.project(), nullptr);
+        CHECK(st.sleepingRacksMask == 0u);
+        CHECK(st.busSleepMask == 0u);
+        gui::DrawList dl;
+        gui.shell().frame(dl, 1000.0);
+        CHECK_FALSE(hasSlpText(dl));
+    }
+
+    // 2. Partial rack sleep (only 1 of 2 active racks sleeping, master awake): "SLP" stays hidden.
+    {
+        engine::UiFeed feed {};
+        feed.activeRacksMask = 0x0003u;
+        feed.sleepingRacksMask = 0x0001u;
+        feed.busSleepMask = 0x06u; // sendA + sendB sleeping, master (bit 0) awake
+        auto& st = gui.shell().state();
+        app::fillUiState(st, bus.project(), &feed);
+        CHECK(st.activeRacksMask == 0x0003u);
+        CHECK(st.sleepingRacksMask == 0x0001u);
+        CHECK(st.busSleepMask == 0x06u);
+        gui::DrawList dl;
+        gui.shell().frame(dl, 1100.0);
+        CHECK_FALSE(hasSlpText(dl));
+    }
+
+    // 3. Master bus sleeping (busSleepMask bit 0 set): StatusRow renders "SLP".
+    {
+        engine::UiFeed feed {};
+        feed.activeRacksMask = 0x0003u;
+        feed.sleepingRacksMask = 0x0000u;
+        feed.busSleepMask = 0x01u;
+        auto& st = gui.shell().state();
+        app::fillUiState(st, bus.project(), &feed);
+        CHECK(st.busSleepMask == 0x01u);
+        gui::DrawList dl;
+        gui.shell().frame(dl, 1200.0);
+        CHECK(hasSlpText(dl));
+    }
+
+    // 4. All active racks sleeping (even with busSleepMask == 0): StatusRow renders "SLP".
+    {
+        engine::UiFeed feed {};
+        feed.activeRacksMask = 0x0005u;
+        feed.sleepingRacksMask = 0x0005u;
+        feed.busSleepMask = 0x00u;
+        auto& st = gui.shell().state();
+        app::fillUiState(st, bus.project(), &feed);
+        CHECK(st.sleepingRacksMask == 0x0005u);
+        gui::DrawList dl;
+        gui.shell().frame(dl, 1300.0);
+        CHECK(hasSlpText(dl));
+    }
+}

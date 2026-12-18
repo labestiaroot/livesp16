@@ -2,12 +2,22 @@
 // RESTART FX LFOS ON PLAY reach the engine; only the differences are posted, undo included (RIB-004, SET-*).
 #include "app/EngineHost.h"
 #include "app/SettingsValues.h"
+#include "app/UiRouter.h"
 #include "app/UtilitySync.h"
+#include "app/views/Areas.h"
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
+#include "gui/screens/utility/SettingsList.h"
+#include "gui/screens/utility/UtilityView.h"
 #include "params/Params.h"
 
 #include <catch_amalgamated.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <limits>
+#include <string>
+#include <vector>
 
 TEST_CASE("UtilitySync: ribbon user sets and the engine-side preferences")
 {
@@ -166,4 +176,92 @@ TEST_CASE("UtilitySync: transport.metronomeMonitor posts MetronomeMonitor for mo
     CHECK(sync.posts() - before0 == 1);
     CHECK(sync.wanted().metronomeMonitor == 0);
     CHECK(engine.engine().metronomeMonitor() == 0);
+}
+
+TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/Inf rejection, SettingsList Playback row, and Engine sync",
+          "[app][utility][pr1][master-limiter]")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "pr1-master-limiter";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const auto file = dir / "settings.txt";
+
+    // 1. Default false + spec metadata + SettingsList Playback row.
+    {
+        app::SettingsValues sv(file);
+        CHECK_FALSE(sv.masterLimiter());
+        CHECK(sv.get(domain::system::kMasterLimiterKey, 0) == 0.0f);
+        const auto* sp = sv.spec(domain::system::kMasterLimiterKey);
+        REQUIRE(sp != nullptr);
+        CHECK(sp->label == "MASTER LIMITER");
+        CHECK(sp->kind == gui::ColumnSpec::Kind::Bool);
+
+        gui::screens::utility::UtilityView view;
+        const auto playbackRows = gui::screens::utility::rowLabels("utility.playback", sv, &view);
+        CHECK(std::find(playbackRows.begin(), playbackRows.end(), "MASTER LIMITER") != playbackRows.end());
+
+        // 2. NaN / +Inf / -Inf rejected without mutating stored value.
+        sv.set(domain::system::kMasterLimiterKey, 0, std::numeric_limits<float>::quiet_NaN());
+        CHECK_FALSE(sv.masterLimiter());
+        sv.set(domain::system::kMasterLimiterKey, 0, std::numeric_limits<float>::infinity());
+        CHECK_FALSE(sv.masterLimiter());
+        sv.set(domain::system::kMasterLimiterKey, 0, -std::numeric_limits<float>::infinity());
+        CHECK_FALSE(sv.masterLimiter());
+
+        // 3. Round-trip persistence true -> disk -> reload -> false -> disk -> reload.
+        sv.setMasterLimiter(true);
+        CHECK(sv.masterLimiter());
+        CHECK(sv.get(domain::system::kMasterLimiterKey, 0) == 1.0f);
+        REQUIRE(sv.save());
+        CHECK_FALSE(fs::exists(fs::path(file.string() + ".tmp")));
+    }
+    {
+        app::SettingsValues reloaded(file);
+        CHECK(reloaded.masterLimiter());
+        // Adversarial NaN/Inf after true keeps true intact.
+        reloaded.set(domain::system::kMasterLimiterKey, 0, std::numeric_limits<float>::quiet_NaN());
+        reloaded.set(domain::system::kMasterLimiterKey, 0, std::numeric_limits<float>::infinity());
+        reloaded.set(domain::system::kMasterLimiterKey, 0, -std::numeric_limits<float>::infinity());
+        CHECK(reloaded.masterLimiter());
+
+        reloaded.setMasterLimiter(false);
+        CHECK_FALSE(reloaded.masterLimiter());
+        REQUIRE(reloaded.save());
+        CHECK_FALSE(fs::exists(fs::path(file.string() + ".tmp")));
+    }
+    {
+        app::SettingsValues reloadedOff(file);
+        CHECK_FALSE(reloadedOff.masterLimiter());
+    }
+
+    // 4. Synchronization to EngineBridge ControlId::MasterLimiter -> Mixer GlobalParam::MasterLimiter.
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        edit::CommandBus bus;
+        app::SettingsValues settings;
+        app::AppContext ctx;
+        ctx.bus = &bus;
+        ctx.engine = &engine;
+        ctx.settings = &settings;
+        app::UiRouter router;
+        app::registerFrameArea(router, ctx);
+
+        router.frame(1000.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().mixer().global(engine::mix::GlobalParam::MasterLimiter) == 0);
+
+        settings.setMasterLimiter(true);
+        router.frame(1100.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().mixer().global(engine::mix::GlobalParam::MasterLimiter) == 1);
+
+        settings.setMasterLimiter(false);
+        router.frame(1200.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().mixer().global(engine::mix::GlobalParam::MasterLimiter) == 0);
+    }
+
+    fs::remove_all(dir, ec);
 }

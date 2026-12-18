@@ -356,3 +356,171 @@ TEST_CASE("PR-B: MixerScreen Selector turn focuses rack + dirty() with silent me
     CHECK(rig.shell->state().mixerLayer == 1);
     CHECK_FALSE(rig.shell->body()->dirty(rig.now));
 }
+
+TEST_CASE("PR-1: Mixer Layer 1 SelectorPush opens track.menu (or track.browse with SHIFT on Sample) and BACK drops Layer 1 -> Layer 0 -> history",
+          "[gui][pr1][mixer-nav]")
+{
+    MixerRig rig;
+    // Build a non-trivial history: home -> track.menu -> mixer.
+    REQUIRE(rig.shell->open("home"));
+    rig.frame();
+    REQUIRE(rig.shell->open("track.menu"));
+    rig.frame();
+    REQUIRE(rig.shell->open("mixer"));
+    rig.frame();
+    REQUIRE(rig.shell->current().id == "mixer");
+    REQUIRE(rig.shell->state().mixerLayer == 0);
+
+    // Drill down from Layer 0 to Layer 1 via SelectorPush.
+    hal::ControlEvent push {Kind::Press, hal::Control::SelectorPush, 1};
+    rig.shell->dispatch(push, rig.now);
+    rig.frame();
+    REQUIRE(rig.shell->state().mixerLayer == 1);
+    rig.shell->selectTrack(3);
+    rig.values.set("track.type", rig.shell->state().trackScope(3), 0.0f); // Sample track
+
+    // 1. SelectorPush in Layer 1 (no SHIFT) opens track.menu for selectedTrack.
+    rig.shell->dispatch(push, rig.now);
+    rig.frame();
+    CHECK(rig.shell->current().id == "track.menu");
+    CHECK(rig.shell->state().selectedTrack == 3);
+
+    // Return to mixer Layer 1 via BACK.
+    rig.shell->back();
+    rig.frame();
+    REQUIRE(rig.shell->current().id == "mixer");
+    REQUIRE(rig.shell->state().mixerLayer == 1);
+
+    // 2. SHIFT + SelectorPush in Layer 1 on a Sample track opens track.browse.
+    rig.shell->state().shift = true;
+    rig.shell->dispatch(push, rig.now);
+    rig.frame();
+    CHECK(rig.shell->current().id == "track.browse");
+    CHECK(rig.shell->state().selectedTrack == 3);
+    rig.shell->state().shift = false;
+
+    // Return to mixer Layer 1 via BACK.
+    rig.shell->back();
+    rig.frame();
+    REQUIRE(rig.shell->current().id == "mixer");
+    REQUIRE(rig.shell->state().mixerLayer == 1);
+
+    // 3. SHIFT + SelectorPush in Layer 1 on a non-Sample track (track.type == 1 -> Thru) opens track.menu.
+    rig.values.set("track.type", rig.shell->state().trackScope(3), 1.0f);
+    rig.shell->state().shift = true;
+    rig.shell->dispatch(push, rig.now);
+    rig.frame();
+    CHECK(rig.shell->current().id == "track.menu");
+    rig.shell->state().shift = false;
+
+    // Re-establish clean history: home -> track.menu -> mixer (Layer 1) to test BACK unwind.
+    REQUIRE(rig.shell->open("home"));
+    rig.frame();
+    REQUIRE(rig.shell->open("track.menu"));
+    rig.frame();
+    REQUIRE(rig.shell->open("mixer"));
+    rig.frame();
+    rig.shell->state().mixerLayer = 0;
+    rig.frame();
+    rig.shell->dispatch(push, rig.now);
+    rig.frame();
+    REQUIRE(rig.shell->current().id == "mixer");
+    REQUIRE(rig.shell->state().mixerLayer == 1);
+
+    // 4. BACK in Mixer Layer 1 first drops to Layer 0 (emitting mixer.toggleLayer(0)) while staying on mixer.
+    rig.cmds.clear();
+    rig.shell->back();
+    rig.frame();
+    CHECK(rig.shell->current().id == "mixer");
+    CHECK(rig.shell->state().mixerLayer == 0);
+    bool sawToggle0 = false;
+    for (const auto& c : rig.cmds)
+        if (c.id == "mixer.toggleLayer" && c.a == 0)
+            sawToggle0 = true;
+    CHECK(sawToggle0);
+
+    // 5. Second BACK from Mixer Layer 0 returns to previous screen in history ("track.menu"), third to "home".
+    rig.shell->back();
+    rig.frame();
+    CHECK(rig.shell->current().id == "track.menu");
+    rig.shell->back();
+    rig.frame();
+    CHECK(rig.shell->current().id == "home");
+}
+
+TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay on master/send/sendB + Meter::bus(\"sendB\")",
+          "[gui][pr1][mixer-sendb]")
+{
+    for (int busIdx = 0; busIdx < 3; ++busIdx)
+    {
+        CAPTURE(busIdx);
+        MixerRig rig;
+        rig.frame();
+        CHECK_FALSE(rig.shell->body()->dirty(rig.now));
+
+        // Inject a clipping impulse on one bus only (all racks & tracks remain silent at 0.0f).
+        gui::MeterSnapshot hot {};
+        if (busIdx == 0)
+            hot.masterPeak = {1.5f, 1.5f};
+        else if (busIdx == 1)
+            hot.sendPeak = {1.5f, 1.5f};
+        else
+            hot.sendBPeak = {1.5f, 1.5f};
+
+        const double t0 = rig.now + 20.0;
+        rig.shell->feeds().supply(hot, {});
+        rig.shell->feeds().poll(t0, &rig.shell->state());
+        CHECK(rig.shell->body()->dirty(t0));
+
+        // Feed silence: peakDb/holdDb decay and clip latch keep MixerBody::dirty(nowMs) true.
+        gui::MeterSnapshot silent {};
+        rig.shell->feeds().supply(silent, {});
+        const double tMid = t0 + 1000.0; // within kClipLatchMs (2000 ms)
+        rig.shell->feeds().poll(tMid, &rig.shell->state());
+        CHECK(rig.shell->body()->dirty(tMid));
+
+        // Advance well past decay (frameMs clamped to 100 ms/poll, 18 dB/s hold decay -> ~70 polls for >120 dB) + kClipLatchMs + 20 ms: MixerBody settles clean.
+        double t = tMid;
+        for (int step = 0; step < 80; ++step)
+        {
+            t += 100.0;
+            rig.shell->feeds().supply(silent, {});
+            rig.shell->feeds().poll(t, &rig.shell->state());
+        }
+        rig.now = t;
+        rig.frame();
+        CHECK_FALSE(rig.shell->body()->dirty(rig.now));
+    }
+
+    // Meter::bus("sendB") and Meter::dirty() for "sendB".
+    {
+        gui::EngineFeeds feeds;
+        gui::UiState st;
+        st.masterGain = 0.5f;
+
+        gui::Meter sendBMeter({0.0f, 0.0f, 48.0f, 400.0f}, "sendB", &st, &feeds);
+        CHECK_FALSE(sendBMeter.dirty(1000.0));
+
+        const auto silentModel = gui::Meter::bus("sendB", &feeds, &st, 1000.0);
+        CHECK(silentModel.caption == "SEND B");
+        CHECK(silentModel.faderDb == Catch::Approx(-120.0f)); // sendB has no masterGain fader marker
+        CHECK_FALSE(silentModel.clip[0]);
+        CHECK_FALSE(silentModel.clip[1]);
+
+        gui::MeterSnapshot snap {};
+        snap.sendBPeak = {0.5f, 1.2f}; // L ~ -6 dB, R clips
+        feeds.supply(snap, {});
+        feeds.poll(1000.0, &st);
+
+        const auto hotModel = gui::Meter::bus("sendB", &feeds, &st, 1000.0);
+        CHECK(hotModel.caption == "SEND B");
+        CHECK(hotModel.db[0] == Catch::Approx(-6.0206f).margin(0.05f));
+        CHECK(hotModel.peakDb[0] >= hotModel.db[0]);
+        CHECK(hotModel.peakDb[1] >= feeds.sendBPeakHoldDb());
+        CHECK_FALSE(hotModel.clip[0]);
+        CHECK(hotModel.clip[1]);
+        CHECK(hotModel.faderDb == Catch::Approx(-120.0f));
+        CHECK(sendBMeter.dirty(1000.0));
+        CHECK(sendBMeter.dirty(2500.0)); // still within clip latch
+    }
+}
