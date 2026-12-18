@@ -90,7 +90,6 @@ struct EffectsPart
     int activeRack = -1; // -1 = follow sh.scene()
     int activeBus = -1;  // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
     int activeUnit = 0;
-    int matrixRack = -1; // -1 = follow sh.scene(), 0..15 = explicit rack in device.matrix
     std::string_view deviceCaller {}; // remembers "device.matrix" vs "device.fx" across fx.select
 
     int effectiveRack() const noexcept
@@ -99,8 +98,15 @@ struct EffectsPart
     }
     int effectiveMatrixRack() const noexcept
     {
-        if (matrixRack >= 0 && matrixRack < base::kRacks)
-            return matrixRack;
+        // PR-SSOT-LOOP-1: UiState::deviceMatrixRack is the one pinned-rack state (matrixSetRack and the device
+        // matrix screen pin it; FrameArea's scene.delete clears it) — the part-local shadow this replaces went
+        // stale there.
+        if (sh.ctx.host != nullptr)
+        {
+            const int pinned = sh.ctx.host->state().deviceMatrixRack;
+            if (pinned >= 0 && pinned < base::kRacks)
+                return pinned;
+        }
         return std::clamp(sh.scene(), 0, base::kRacks - 1);
     }
     int effectiveTrack() const noexcept
@@ -1022,10 +1028,9 @@ struct EffectsPart
     bool matrixSetRack(const gui::UiCommand& c) noexcept
     {
         const int clamped = std::clamp(c.a, 0, base::kRacks - 1);
-        matrixRack = clamped;
         activeRack = clamped;
         if (sh.ctx.host != nullptr)
-            sh.ctx.host->state().deviceMatrixRack = clamped;
+            sh.ctx.host->state().deviceMatrixRack = clamped; // the one pinned-rack write (see effectiveMatrixRack)
         return true;
     }
 

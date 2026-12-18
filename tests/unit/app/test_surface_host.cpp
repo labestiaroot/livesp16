@@ -446,6 +446,36 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     CHECK(gui.shell().state().sceneLaunchQuantize == 2);
 }
 
+// PR-SSOT-LOOP-1 (single owner): HOME on the Mixer delegates the layer flip to the mixer.toggleLayer command —
+// FrameArea's handler owns the mixerLayer write; SurfaceHost's direct write runs only as the fallback when no
+// handler takes the command.
+TEST_CASE("PR-SSOT-LOOP-1: HOME on the Mixer delegates mixerLayer to the mixer.toggleLayer command (single owner)",
+          "[app][surface][ssot-loop-1]")
+{
+    Rig r;
+    r.tap(Control::Home); // HOME from home opens the Mixer (Layer 1)
+    REQUIRE(r.screen() == "mixer");
+    REQUIRE(r.gui.shell().state().mixerLayer == 0);
+
+    // A handler that takes the command owns the write: its own decision is what stays — the fallback's 0/1 write
+    // must never run behind the handler's back.
+    int took = 0;
+    r.gui.router().addCommand("mixer.toggleLayer", [&r, &took](const gui::UiCommand& c) {
+        ++took;
+        r.gui.shell().state().mixerLayer = c.a != 0 ? 7 : 0; // the owner's own decision (a sentinel, not 0/1)
+        return true;
+    });
+    r.tap(Control::Home);
+    CHECK(r.screen() == "mixer");
+    CHECK(took == 1); // the delegation: one mixer.toggleLayer, carrying the computed next layer 1
+    CHECK(r.gui.shell().state().mixerLayer == 7); // the handler's write won; the fallback write never ran
+
+    // No handler taking the command: SurfaceHost's own fallback settles the layer (7 != 0 -> next 0).
+    r.gui.router().addCommand("mixer.toggleLayer", [](const gui::UiCommand&) { return false; });
+    r.tap(Control::Home);
+    CHECK(r.gui.shell().state().mixerLayer == 0); // the fallback write, not a handler's
+}
+
 TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad, and tile tap drives TrackView, st.scene (stopped), and track/rack commands",
           "[app][twl03][bug1]")
 {

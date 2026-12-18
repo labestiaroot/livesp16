@@ -217,8 +217,10 @@ public:
                 return;
             }
             const int next = shell_.state().mixerLayer == 0 ? 1 : 0;
-            shell_.state().mixerLayer = next;
-            shell_.command({"mixer.toggleLayer", next});
+            // PR-SSOT-LOOP-1: FrameArea's mixer.toggleLayer owns mixerLayer (as scene.focus owns focusedScene);
+            // the direct write stays only as the fallback when no handler is wired.
+            if (! shell_.command({"mixer.toggleLayer", next}))
+                shell_.state().mixerLayer = next;
             return;
         }
         shell_.open("mixer");

@@ -336,6 +336,57 @@ TEST_CASE("track area: BROWSE lists the library, loads a file onto a track and u
     CHECK_FALSE(a.bus.project().scenes[0].tracks[2].playback.sample.empty());
 }
 
+// PR-SSOT-LOOP-1: a browse.load still decoding when the document is replaced (OPEN / CREATE NEW) is stale — its
+// completion must not write into the new document, and BROWSE's loading state must settle cleanly (the loading
+// row clears even though the loaded sample is dropped).
+TEST_CASE("track area: BROWSE drops a load completion that lands after replaceProject (generation guard)",
+          "[app][track][ssot-loop-1]")
+{
+    const auto lib = fs::path(APP_ARTIFACT_DIR) / "app" / "track-browse-generation";
+    fs::remove_all(lib);
+    fs::create_directories(lib / "Samples" / "Drums");
+    writeWav(lib / "Samples" / "Drums" / "kick.wav", 4410);
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    Area a(&samples);
+    auto view = [&] { return a.view<gui::screens::BrowseView>("browse"); };
+
+    REQUIRE(a.cmd("browse.open", 0));
+    REQUIRE(a.cmd("browse.toggle", 0, 0));
+    auto rowOf = [&](std::string_view name) {
+        const auto* b = view();
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+    REQUIRE(a.cmd("browse.toggle", rowOf("Samples"), 0));
+    REQUIRE(a.cmd("browse.toggle", rowOf("Drums"), 0));
+    const int kick = rowOf("kick.wav");
+    REQUIRE(kick > 0);
+
+    // The load is in flight (decoding on the workers, not yet delivered) when the document is replaced.
+    const auto gen = a.bus.generation();
+    REQUIRE(a.cmd("browse.load", 2, kick, 0));
+    CHECK(view()->loadingRow == kick); // the loading indicator holds the row while the decode runs
+    auto replaced = a.bus.replaceProject(std::make_unique<model::Project>());
+    REQUIRE(replaced != nullptr);
+    CHECK(a.bus.generation() == gen + 1);
+
+    // The stale completion lands: nothing is written into the new document, and the loading state settles.
+    samples.workers().drain();
+    samples.frame();
+    CHECK(a.bus.project().scenes[0].tracks[2].playback.sample.empty());
+    CHECK(a.bus.project().samples.empty());
+    CHECK(view()->loading == -1.0f); // no load in flight anymore
+    CHECK(view()->loadingRow == -1);
+
+    // The guard is the generation, not a broken path: a load issued on the new document still lands.
+    REQUIRE(a.cmd("browse.load", 2, kick, 0));
+    samples.workers().drain();
+    samples.frame();
+    CHECK_FALSE(a.bus.project().scenes[0].tracks[2].playback.sample.empty());
+}
+
 TEST_CASE("track area: BROWSE resumes its tree, keeps it over a search and deletes a file after asking",
           "[app][track]")
 {

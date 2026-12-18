@@ -270,7 +270,7 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     case PadMode::Play:
     case PadMode::Track:
         select(pad); // pad n plays and selects track n
-        if (shell_.focusedScene() < 0)
+        if (isGlobalRackView(shell_))
         {
             // Global View (PR-B): explicit Rack = pad, never the focused rack.
             if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
@@ -280,14 +280,14 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
             hit(pad, pad, nowMs);
         break;
     case PadMode::Mute:
-        if (shell_.focusedScene() < 0)
+        if (isGlobalRackView(shell_))
             // Rack = pad on the rackBus(s, s) diagonal — the identity LampModel's rack lamps paint.
             perf_.toggleRackMute(pad, pad);
         else
             perf_.toggleMute(editScene(shell_, perf_.currentScene()), pad);
         break;
     case PadMode::Slice:
-        if (shell_.focusedScene() < 0)
+        if (isGlobalRackView(shell_))
         {
             // Global View: slice index from the edit/current scene so AREA offsets match.
             if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad);
@@ -314,7 +314,7 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
         }
         break;
     case PadMode::Scale:
-        if (shell_.focusedScene() < 0)
+        if (isGlobalRackView(shell_))
         {
             // Global View (PR-B): explicit Rack = pad.
             if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
@@ -334,7 +334,7 @@ void PadModes::solo(int pad, double nowMs)
     soloUsed_ = true;
     if (heldMode_ == PadMode::Mute)
         heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
-    if (shell_.focusedScene() < 0)
+    if (isGlobalRackView(shell_))
         // Rack = pad on the rackBus(s, s) diagonal — the rack LampModel's solo lamps pulse.
         perf_.toggleRackSolo(pad, pad);
     else
@@ -352,7 +352,7 @@ void PadModes::muteOthers(int pad, double nowMs)
         if (heldMode_ == PadMode::Mute)
             heldMode_ = PadMode::Play;
     }
-    if (shell_.focusedScene() < 0)
+    if (isGlobalRackView(shell_))
         perf_.muteOtherRacks(pad);
     else
         perf_.muteOthers(editScene(shell_, perf_.currentScene()), pad);
@@ -362,7 +362,7 @@ void PadModes::pause(int pad, int velocity, double nowMs)
 {
     (void) nowMs;
     sync();
-    if (shell_.focusedScene() < 0)
+    if (isGlobalRackView(shell_))
         perf_.padPressForRack(pad, pad, static_cast<float>(velocity)); // Global: choke explicit Rack = pad
     else
         perf_.padPress(pad, velocity); // with SHIFT held the engine pauses that track (A p.89); the release pairs it
@@ -373,7 +373,7 @@ void PadModes::audition(int pad, int velocity, double nowMs)
     if (pad < 0 || pad >= base::kPads)
         return;
     select(pad);
-    if (shell_.focusedScene() < 0)
+    if (isGlobalRackView(shell_))
     {
         if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
             hit(pad, pad, nowMs);
