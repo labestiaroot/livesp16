@@ -389,7 +389,11 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
     {
         ++taken;
         if (p.kind == OutputEvents::Param::Value)
-            events_.paramValue(0, p.id, p.value, nullptr);
+        {
+            RtParamView info {}; // SSOT-03: the published snapshot, never params_/values_/paramIndex_
+            const bool known = rtParam(p.id, info);
+            events_.paramValue(0, p.id, p.value, known ? info.cookie : nullptr);
+        }
         else
             events_.paramGesture(p.kind == OutputEvents::Param::Begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN
                                                                        : CLAP_EVENT_PARAM_GESTURE_END,

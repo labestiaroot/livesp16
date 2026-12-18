@@ -24,6 +24,7 @@ struct FixtureIntrospect
     std::atomic<int> paramMods {0};
     std::atomic<double> lastModAmount {0.0};
     std::atomic<std::uint32_t> lastParamTime {0};
+    std::atomic<void*> lastParamCookie {nullptr};
     std::atomic<std::uint32_t> lastEventTime {0}, lastFrames {0};
     std::atomic<std::int64_t> lastSteadyTime {-1};
     std::atomic<double> lastTempo {0.0};
@@ -57,6 +58,7 @@ struct FixtureIntrospect
         paramMods = 0;
         lastModAmount = 0.0;
         lastParamTime = 0;
+        lastParamCookie = nullptr;
         lastChannel = -1;
         lastMidiStatus = 0;
         lastEventTime = 0;
