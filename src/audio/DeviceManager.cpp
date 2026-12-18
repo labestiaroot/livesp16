@@ -1,7 +1,9 @@
 #include "audio/DeviceManager.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 namespace audio
 {
@@ -13,12 +15,59 @@ DeviceManager::DeviceManager(hal::AudioSystem& system, bridge::BridgeSet& master
 
 DeviceManager::~DeviceManager()
 {
+    bool hadBridge = false;
+    std::uint64_t maxDetachedAt = 0;
     for (auto& [id, e] : devices_)
     {
         if (e.bridge != nullptr)
+        {
+            hadBridge = true;
             master_set_.detach(e.bridge.get());
+            if (e.detached)
+                maxDetachedAt = std::max(maxDetachedAt, e.detachedAt);
+        }
+    }
+    if (hadBridge)
+        maxDetachedAt = std::max(maxDetachedAt, master_set_.masterPeriods());
+
+    for (auto& [id, e] : devices_)
+    {
         if (e.device != nullptr)
+        {
             e.device->stop();
+            e.device.reset();
+        }
+    }
+
+    if (hadBridge)
+    {
+        const std::uint64_t target = maxDetachedAt + 2;
+        if (master_set_.masterPeriods() < target && master_set_.isMasterActive())
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+            int spins = 0;
+            while (master_set_.masterPeriods() < target)
+            {
+                if (! master_set_.isMasterActive() && master_set_.masterPeriods() > maxDetachedAt)
+                    break;
+                if (std::chrono::steady_clock::now() >= deadline)
+                    break;
+                if (++spins < 64)
+                    std::this_thread::yield();
+                else
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+    }
+
+    const std::uint64_t finalPeriods = master_set_.masterPeriods();
+    for (auto& [id, e] : devices_)
+    {
+        if (e.bridge != nullptr)
+        {
+            e.bridge->collectRetired(finalPeriods);
+            e.bridge.reset();
+        }
     }
 }
 

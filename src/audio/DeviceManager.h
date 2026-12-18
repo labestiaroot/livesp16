@@ -160,8 +160,8 @@ private:
         std::uint64_t periodsSeen = 0;
         bool worked = false; // streamed, with signal on its inputs and its bridge running
         int restarts = 0;
-        std::unique_ptr<hal::AudioDevice> device;
         std::unique_ptr<bridge::SecondaryBridge> bridge;
+        std::unique_ptr<hal::AudioDevice> device; // declared after bridge so device stops/destroys before its callback
         std::uint64_t detachedAt = 0; // master period when it left the BridgeSet
         bool detached = false;
     };

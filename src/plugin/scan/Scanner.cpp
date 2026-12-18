@@ -302,10 +302,13 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
         retainFailureLog(log);
         return block("The plug-in could not be checked", "probe exit status " + std::to_string(*status), true);
     }
-    fs::remove(log, ec);
     const auto ls = lines(bytes.value());
     if (ls.empty() || splitFields(ls.front()).front() != kProbeMagic || ls.back() != "end")
+    {
+        retainFailureLog(log);
         return block("The plug-in could not be checked", "incomplete probe result", true);
+    }
+    fs::remove(log, ec);
     for (std::size_t i = 1; i + 1 < ls.size(); ++i)
     {
         const auto f = splitFields(ls[i]);
