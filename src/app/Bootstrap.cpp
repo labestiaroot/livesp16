@@ -928,10 +928,22 @@ int run(hal::PlatformSettings settings)
                 snap.tempC = static_cast<double>(sysSnap.tempC);
                 snap.scene = f.scene + 1;
                 snap.pattern = f.pattern + 1;
-                snap.ampEnvelopeDropped = engine->engine().sources().envelopes().droppedEvents();
+                // SSOT-05: read the real 48-lane voice pool (where sample voices run), not the legacy 16-track bank.
+                snap.ampEnvelopeDropped = engine->engine().voicePool().envelopes().droppedEvents();
                 snap.cmdDropped = engine->bridge().cmdDropped();
                 snap.installDropped = engine->bridge().installDropped();
                 snap.noteDropped = engine->bridge().noteDropped();
+                {
+                    const auto& pool = engine->engine().fx().devicePool();
+                    snap.devicePoolRetireFull = pool.retireFullCount();
+                    snap.devicePoolFullDrops = pool.poolFullDrops();
+                    snap.devicePoolPooled = static_cast<std::uint64_t>(pool.pooledCount());
+                }
+                snap.bridgeCmdDropped = engine->bridge().cmdDropped();
+                snap.bridgeInstallDropped = engine->bridge().installDropped();
+                snap.bridgeNoteDropped = engine->bridge().noteDropped();
+                snap.voiceDroppedEvents = engine->engine().voicePool().droppedVoiceEvents();
+                snap.stretchLaneFallbacks = engine->engine().voicePool().stretchLaneFallbacks();
                 snap.samplePoolBytes = sysSnap.samplePoolBytes;
                 snap.onDemandFxBytes = sysSnap.onDemandFxBytes;
                 (void) app::writeTelemetryJson(app::kTelemetryTmpPath, snap);
@@ -1063,8 +1075,9 @@ int run(hal::PlatformSettings settings)
         document->bus().setApplyHook({});
     else
         scratchBus->setApplyHook({});
+    // SSOT-05: the 48-lane pool the sample voices run in (the sources' 16-lane bank is the untouched fallback).
     APP_LOG_INFO("engine", "drop counters: amp_envelope=%llu cmd=%llu install=%llu note=%llu",
-                 static_cast<unsigned long long>(engine->engine().sources().envelopes().droppedEvents()),
+                 static_cast<unsigned long long>(engine->engine().voicePool().envelopes().droppedEvents()),
                  static_cast<unsigned long long>(engine->bridge().cmdDropped()),
                  static_cast<unsigned long long>(engine->bridge().installDropped()),
                  static_cast<unsigned long long>(engine->bridge().noteDropped()));

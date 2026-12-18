@@ -292,10 +292,9 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
     for (int c = 0; c < 2; ++c)
     {
         m.sendPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks][c];
-        m.masterPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 1][c];
+        m.sendBPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 1][c];
+        m.masterPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 2][c];
     }
-    if (feed.fx.meteredSlot >= 164 && feed.fx.meteredSlot < 168)
-        m.sendBPeak = {feed.fx.outPeak, feed.fx.outPeak};
     for (int r = 0; r < base::kRacks; ++r)
     {
         const auto ri = static_cast<std::size_t>(r);
