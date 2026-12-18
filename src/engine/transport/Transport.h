@@ -80,7 +80,9 @@ public:
     double bpm() const noexcept { return bpm_; }            // the stored tempo (the display)
     double effectiveBpm() const noexcept
     {
-        return (syncBpm_ > 0.0 ? syncBpm_ : bpm_) * (1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_));
+        if (syncBpm_ > 0.0)
+            return syncBpm_;
+        return bpm_ * (1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_));
     }
     double ppqPerFrame() const noexcept { return ppf_; }    // effective, quarters per frame
      std::uint32_t transportSeq() const noexcept { return transportSeq_; } // monotonic counter, bumped on bridge commands

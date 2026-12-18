@@ -917,7 +917,8 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     c.flag(in.playArrangement, s.playArrangement);
     if (in.swingRate)
     {
-        // Read as the shown 0–75 (%), the model's own unit (an assumption to confirm).
+        // Read as the shown 0–75 (%), confirmed against observed fixtures (observed.json / full.json) and EP085_Main_R
+        // (swingRate / f_1_p0369_swingpercent). The approx entry below reflects the internal getSwingPpq curve, not the 0–75 scale.
         const double x = *in.swingRate;
         if (std::isfinite(x) && x >= 0.0 && x <= 75.0)
         {

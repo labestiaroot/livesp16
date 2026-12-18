@@ -173,10 +173,7 @@ void Transport::startAt(double ppq, double frame, double bpm) noexcept
 {
     rebase();
     if (bpm > 0.0)
-    {
-        const double base = 1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_);
-        syncBpm_ = bpm / base;
-    }
+        syncBpm_ = bpm;
     updateRate();
     const double f = frame < 0.0 ? 0.0 : (frame > kBlockFrames - 1 ? kBlockFrames - 1 : frame);
     restartPending_ = wasPlaying_; // a restart: Stop then Start inside one block
@@ -209,8 +206,7 @@ void Transport::advance(BlockContext& ctx) noexcept
             locate(position(0) + phase);
             locatedEdge_ = true;
         }
-        const double base = 1.0 + nudgeDir_ * static_cast<double>(nudgeAmount_);
-        const double corrected = b > 0.0 ? b / base : 0.0;
+        const double corrected = b > 0.0 ? b : 0.0;
         if (b != effectiveBpm() && corrected != syncBpm_)
         {
             rebase();

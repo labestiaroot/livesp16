@@ -156,13 +156,16 @@ void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
 {
     auto& tr = engine_->transport().transport();
     // NUDGE while following (FW setMidiNudgeOnUp/Down): a persistent offset of the phase, cleared by RESET.
-    const double qpfNow = bpm / (60.0 * sampleRate_);
-    if (tr.nudge() != 0)
+    // Applied only once a valid clock + phase reference exist, using the master's pure rate (qpf from tempo).
+    auto applyNudge = [&](double qpf) noexcept
     {
-        nudgeOffset_ = std::clamp(
-            nudgeOffset_ + tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpfNow * kBlockFrames,
-            -kMaxNudgeOffsetQuarters, kMaxNudgeOffsetQuarters);
-    }
+        if (tr.nudge() != 0)
+        {
+            nudgeOffset_ = std::clamp(
+                nudgeOffset_ + tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpf * kBlockFrames,
+                -kMaxNudgeOffsetQuarters, kMaxNudgeOffsetQuarters);
+        }
+    };
 
     double target = 0.0, tempo = 0.0;
     bool hasPhase = false;
@@ -175,13 +178,14 @@ void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
         tempo = grid.bpm;
         if (grid.mode != BeatGrid::Bpm)
         {
+            const double qpf = tempo / (60.0 * sampleRate_);
+            applyNudge(qpf);
             // The master's beat in our quarters: beat phase from its time; BAR also places the beat in the bar.
             // The frame heard at beatNs is rendered `lead` earlier; the audio input's grid names that frame itself.
             const double beatFrame = grid.beatFrame >= 0.0
                                          ? grid.beatFrame
                                          : clock_.frameOf(grid.beatNs) -
                                                static_cast<double>(clock_.anchor().leadNs) / clock_.anchor().nsPerFrame;
-            const double qpf = tempo / (60.0 * sampleRate_);
             const double beatsSince = (static_cast<double>(blockStart_) - beatFrame) * qpf;
             const double period = grid.mode == BeatGrid::Bar ? 4.0 : 1.0;
             const double masterPhase = (grid.mode == BeatGrid::Bar ? (grid.beatInBar - 1) : 0) + beatsSince;
@@ -199,16 +203,17 @@ void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
         tempo = follower_.tempo();
         if (! (tempo > 0.0))
             return;
+        const double qpf = tempo / (60.0 * sampleRate_);
         if (! follower_.hasPosition() && ! follower_.positionPending() && pendingStart_ == Pending::None)
         {
             // No Start / SPP placed the clock (sync switched on while playing, the clock back after a loss): the
             // transport keeps its bars and locks onto the nearest tick.
-            const double ppf = tempo / (60.0 * sampleRate_);
             follower_.adoptPosition(ppq - nudgeOffset_ +
-                                    (follower_.lastTickTime() - static_cast<double>(blockStart_)) * ppf);
+                                    (follower_.lastTickTime() - static_cast<double>(blockStart_)) * qpf);
         }
         if (follower_.hasPosition())
         {
+            applyNudge(qpf);
             target = follower_.ppqAt(static_cast<double>(blockStart_)) + nudgeOffset_;
             hasPhase = true;
         }

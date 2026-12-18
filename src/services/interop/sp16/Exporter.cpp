@@ -694,7 +694,7 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
     afsToIr(s.afs, pp.afsEnabled, pp.afsRouteMode, pp.afsSendMode, pp.afsSendTrack);
     pp.softLimiter = s.softLimiter;
     pp.playArrangement = s.playArrangement;
-    pp.swingRate = std::clamp(s.swing, 0, 75); // the shown 0–75 (assumed)
+    pp.swingRate = std::clamp(s.swing, 0, 75); // confirmed 0–75 (%) scale (observed.json / full.json & EP085_Main_R swingRate / f_1_p0369_swingpercent)
     pp.bpm = s.tempo;
     pp.patternQuantize = quantizeVar(s.patternQuantize, orig.props.patternQuantize);
     pp.padQuantize = quantizeVar(s.padQuantize, orig.props.padQuantize);
