@@ -40,7 +40,8 @@ bool ChainPlayer::patternEndInBlock(const BlockContext& ctx, bool preCount, cons
     ppq = 0.0;
     if (! ctx.playing || preCount)
         return false; // stopped / counting in: no pattern plays, so none ends
-    const double p0 = ctx.ppqStart, p1 = ctx.ppqEnd;
+    const double p0 = std::isfinite(ctx.ppqStart) ? ctx.ppqStart : 0.0;
+    const double p1 = std::isfinite(ctx.ppqEnd) ? ctx.ppqEnd : p0;
     if (ctx.startedThisBlock && p0 <= kEps)
         return false; // PLAY from the top: the first pass starts here
     const double lenQ = static_cast<double>(sw.currentLength()) * kQuartersPerStep;

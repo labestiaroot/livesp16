@@ -46,6 +46,7 @@
 #include "model/MusicTime.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace engine::seq
@@ -81,10 +82,16 @@ constexpr double unitQuarters(SwitchUnit u, double lenQ) noexcept
 // Frame of PPQ `t` inside a block that starts at `p0` (see the boundary contract above), clamped to the block.
 constexpr int frameAt(double t, double p0, double ppqPerFrame) noexcept
 {
-    if (! (ppqPerFrame > 0.0))
+    if (! (ppqPerFrame > 0.0) || ! std::isfinite(ppqPerFrame))
         return 0;
     const double f = (t - p0) / ppqPerFrame + 1e-6;
-    const int i = f < 0.0 ? 0 : static_cast<int>(f);
+    if (! std::isfinite(f))
+        return f < 0.0 ? 0 : kBlockFrames - 1;
+    if (f < 0.0)
+        return 0;
+    if (f > static_cast<double>(kBlockFrames))
+        return kBlockFrames - 1;
+    const int i = static_cast<int>(f);
     return i > kBlockFrames - 1 ? kBlockFrames - 1 : i;
 }
 
