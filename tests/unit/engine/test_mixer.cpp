@@ -903,3 +903,46 @@ TEST_CASE("M-MR-10: Dual Global Send A/B, independent return volumes, Pre-Master
     CHECK(rig.b->sendBActive);
     CHECK(silentSendB.calls == callsAtSleep + 1);
 }
+
+TEST_CASE("mixer.sendB.meter: kMeterSendB records peak when Send B active and clears on idle/off without disturbing Send A/Master",
+          "[mixer][sendb][meter]")
+{
+    mixertest::Rig rig;
+    Scale sendAFx {0.5f};
+    Scale sendBFx {0.5f};
+    rig.hooks.sendFx = &sendAFx;
+    rig.hooks.sendBFx = &sendBFx;
+
+    auto s0 = strip(0, 0, 127); // vol=0, pan=0, sendA=127 (pre-fader tap)
+    s0.sendB = 127;
+    rig.m().setStrip(0, 0, s0, 0);
+    rig.m().setGlobal(GlobalParam::SendReturnVolume, 100.0f);
+    rig.m().setGlobal(GlobalParam::SendBReturnVolume, 100.0f);
+    rig.m().prepare(44100.0, kN);
+
+    rig.dc(1u, 0.5f); // track 0 active source feeds both sends pre-fader
+    const auto& mOn = rig.m().meters();
+    CHECK(mOn.peak[engine::mix::kMeterSend][0] > 0.0f);
+    CHECK(mOn.peak[engine::mix::kMeterSendB][0] > 0.0f);
+    CHECK(mOn.peak[engine::mix::kMeterMaster][0] > 0.0f);
+    CHECK(rig.m().sendReturnActive());
+    CHECK(rig.m().sendBReturnActive());
+
+    // Turn Send B off (keep Send A active). After idle-sleep holdout, Send B meter/return clears.
+    s0.sendB = 0;
+    rig.m().setStrip(0, 0, s0, 0);
+    rig.m().prepare(44100.0, kN);
+    for (int b = 0; b < base::kIdleSleepHoldBlocks; ++b)
+        rig.dc(1u, 0.5f);
+    rig.dc(1u, 0.5f); // one extra block to observe the slept/cleared meter state
+
+    const auto& mOff = rig.m().meters();
+    CHECK_FALSE(rig.m().sendBReturnActive());
+    CHECK_FALSE(rig.b->sendBActive);
+    CHECK(mOff.peak[engine::mix::kMeterSendB][0] == 0.0f);
+    CHECK(mOff.peak[engine::mix::kMeterSendB][1] == 0.0f);
+    // Send A and Master remain active/undisturbed.
+    CHECK(rig.m().sendReturnActive());
+    CHECK(mOff.peak[engine::mix::kMeterSend][0] > 0.0f);
+    CHECK(mOff.peak[engine::mix::kMeterMaster][0] > 0.0f);
+}

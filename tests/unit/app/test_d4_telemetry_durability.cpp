@@ -244,3 +244,46 @@ TEST_CASE("d4 telemetry auxDrops/captureGaps default to 0 and serialize as aux_d
     CHECK(cleanText.find("\"capture_gaps\": 0") != std::string::npos);
     CHECK(tmpResiduals(tmp.path) == 0);
 }
+
+TEST_CASE("d4 telemetry SSOT pool/bridge/voice counters serialize defaults and non-zero values",
+          "[d4][app][telemetry]")
+{
+    TempDir tmp("telemetry-ssot");
+    const fs::path out = tmp.path / "telemetry.json";
+
+    // Defaults: all 8 new SSOT fields must be present as 0.
+    app::TelemetrySnapshot dflt;
+    REQUIRE(app::writeTelemetryJson(out, dflt));
+    const std::string defText = readText(out);
+    CHECK(defText.find("\"device_pool_retire_full\": 0") != std::string::npos);
+    CHECK(defText.find("\"device_pool_full_drops\": 0") != std::string::npos);
+    CHECK(defText.find("\"device_pool_pooled\": 0") != std::string::npos);
+    CHECK(defText.find("\"bridge_cmd_dropped\": 0") != std::string::npos);
+    CHECK(defText.find("\"bridge_install_dropped\": 0") != std::string::npos);
+    CHECK(defText.find("\"bridge_note_dropped\": 0") != std::string::npos);
+    CHECK(defText.find("\"voice_dropped_events\": 0") != std::string::npos);
+    CHECK(defText.find("\"stretch_lane_fallbacks\": 0") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+
+    // Non-zero (include >32-bit) values round-trip exactly into JSON.
+    app::TelemetrySnapshot s = makeSnap(42ULL, 7ULL);
+    s.devicePoolRetireFull = 4294967301ULL;   // > 32-bit
+    s.devicePoolFullDrops = 17ULL;
+    s.devicePoolPooled = 256ULL;
+    s.bridgeCmdDropped = 1099511627775ULL;    // > 32-bit
+    s.bridgeInstallDropped = 3ULL;
+    s.bridgeNoteDropped = 99ULL;
+    s.voiceDroppedEvents = 8589934593ULL;     // > 32-bit
+    s.stretchLaneFallbacks = 5ULL;
+    REQUIRE(app::writeTelemetryJson(out, s));
+    const std::string text = readText(out);
+    CHECK(text.find("\"device_pool_retire_full\": 4294967301") != std::string::npos);
+    CHECK(text.find("\"device_pool_full_drops\": 17") != std::string::npos);
+    CHECK(text.find("\"device_pool_pooled\": 256") != std::string::npos);
+    CHECK(text.find("\"bridge_cmd_dropped\": 1099511627775") != std::string::npos);
+    CHECK(text.find("\"bridge_install_dropped\": 3") != std::string::npos);
+    CHECK(text.find("\"bridge_note_dropped\": 99") != std::string::npos);
+    CHECK(text.find("\"voice_dropped_events\": 8589934593") != std::string::npos);
+    CHECK(text.find("\"stretch_lane_fallbacks\": 5") != std::string::npos);
+    CHECK(tmpResiduals(tmp.path) == 0);
+}
