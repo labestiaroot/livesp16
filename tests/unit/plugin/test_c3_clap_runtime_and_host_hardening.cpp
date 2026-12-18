@@ -5,6 +5,10 @@
 #include "PluginTestUtil.h"
 #include "engine/Engine.h"
 #include "engine/bridge/EngineBridge.h"
+#include "fx/EffectRegistry.h"
+#include "fx/EffectRegistryOrder.h"
+#include "fx/FxProcessor.h"
+#include "fx/effects/Plugin.h"
 #include "plugin/adapters/PluginInstrument.h"
 #include "plugin/host/PluginFxSlots.h"
 #include "plugin/host/PluginTracks.h"
@@ -432,4 +436,74 @@ TEST_CASE("c3: PluginInstrument bypass AllOff fade-out and fade-in parity", "[pl
 #if APP_RT_CHECKS
     CHECK(base::rt::violationCount() == rtBefore);
 #endif
+}
+
+TEST_CASE("c3: FxProcessor wakes tail-sleeping PLUGIN slot when HostedEffect reports pendingWake (SSOT-07)",
+          "[plugin][fx][c3]")
+{
+    struct PendingWakeStub final : fx::HostedEffect
+    {
+        bool wake = false;
+        int processCalls = 0;
+
+        void process(const fx::ProcessContext&, float* left, float* right) noexcept override
+        {
+            ++processCalls;
+            for (int i = 0; i < base::kBlockFrames; ++i)
+            {
+                left[i] = 0.0f;
+                right[i] = 0.0f;
+            }
+        }
+
+        void setMix(float) noexcept override {}
+        void setBypass(bool) noexcept override {}
+        int latencySamples() const noexcept override { return 0; }
+        void drop(const fx::ProcessContext&) noexcept override {}
+        bool pendingWake() const noexcept override { return wake; }
+    };
+
+    fx::FxProcessor proc;
+    const auto list = fx::listFor(fx::EffectRegistry::builtin(), fx::SlotKind::Insert);
+    proc.build(fx::SlotKind::Insert, list);
+    REQUIRE(proc.prepare(44100.0, base::kBlockFrames));
+
+    const int t = fx::typeIndexOf(list, "plugin");
+    REQUIRE(t >= 0);
+    proc.requestType(t);
+    proc.setParam(t, fx::effects::Plugin::kMix, 1.0f);
+
+    PendingWakeStub stub;
+    auto* plugin = static_cast<fx::effects::Plugin*>(proc.effect(t));
+    REQUIRE(plugin != nullptr);
+    plugin->setNode(&stub);
+
+    fx::ProcessContext ctx {};
+    ctx.sampleRate = 44100.0;
+    ctx.bpm = 120.0;
+    ctx.transportRunning = true;
+    ctx.triggerOffset.fill(-1);
+
+    std::array<float, base::kBlockFrames> l {};
+    std::array<float, base::kBlockFrames> r {};
+
+    // Settle fades / activation and then drain to tail sleep with no pending wake.
+    for (int i = 0; i < 4096 && !proc.tailSleeping(); ++i)
+    {
+        l.fill(0.0f);
+        r.fill(0.0f);
+        proc.process(l.data(), r.data(), ctx);
+    }
+    REQUIRE(proc.tailSleeping());
+    REQUIRE_FALSE(stub.pendingWake());
+    const int callsBeforeWake = stub.processCalls;
+
+    // A queued wake request must wake the slot instead of starving it on silence.
+    stub.wake = true;
+    l.fill(0.0f);
+    r.fill(0.0f);
+    proc.process(l.data(), r.data(), ctx);
+
+    CHECK(stub.processCalls > callsBeforeWake);
+    CHECK_FALSE(proc.tailSleeping());
 }

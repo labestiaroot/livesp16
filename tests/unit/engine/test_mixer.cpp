@@ -946,3 +946,40 @@ TEST_CASE("mixer.sendB.meter: kMeterSendB records peak when Send B active and cl
     CHECK(mOff.peak[engine::mix::kMeterSend][0] > 0.0f);
     CHECK(mOff.peak[engine::mix::kMeterMaster][0] > 0.0f);
 }
+
+TEST_CASE("mixer.xyFx: xyFxAwake gates hook invocation and master idle-sleep (SSOT-06)", "[mixer][xyfx][idle]")
+{
+    struct CountingInsert final : engine::mix::BusInsert
+    {
+        int calls = 0;
+        void process(float*, float*) noexcept override { ++calls; }
+    };
+
+    SECTION("xyFxAwake=true: silent master input still invokes xyFx hook")
+    {
+        mixertest::Rig rig;
+        CountingInsert xy;
+        rig.hooks.xyFx = &xy;
+        rig.hooks.xyFxAwake = true;
+        rig.m().prepare(44100.0, kN);
+
+        rig.block(0u, [](int, int) { return 0.0f; }); // silent master input
+
+        CHECK(xy.calls == 1);
+        CHECK(rig.m().hasActiveAudio());
+    }
+
+    SECTION("xyFxAwake=false: silent master input takes idle-sleep path and skips xyFx hook")
+    {
+        mixertest::Rig rig;
+        CountingInsert xy;
+        rig.hooks.xyFx = &xy;
+        rig.hooks.xyFxAwake = false;
+        rig.m().prepare(44100.0, kN);
+
+        rig.block(0u, [](int, int) { return 0.0f; }); // silent master input
+
+        CHECK(xy.calls == 0);
+        CHECK_FALSE(rig.m().hasActiveAudio());
+    }
+}
