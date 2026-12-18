@@ -594,28 +594,11 @@ bool TrackGrid::dirty(double nowMs) const
 
 void TrackGrid::swapSelection(int picked)
 {
-    auto& state = host_->state();
-    const int sceneIndex = state.scene - 1;
+    // Track exchange was intentionally retired in favour of the HOME SHIFT edit overlay (copy/paste/dup/del);
+    // selecting a tile in TRACK SETTING simply focuses that track for strip editing.
+    (void) sourceScene_;
+    (void) sourceTrack_;
     host_->selectTrack(picked);
-    if (sourceTrack_ == 0 || sourceScene_ != sceneIndex)
-    {
-        sourceTrack_ = picked;
-        sourceScene_ = sceneIndex;
-        host_->showToast("Tap the destination track");
-        return;
-    }
-    const int source = sourceTrack_ - 1;
-    const int destination = picked - 1;
-    sourceTrack_ = 0;
-    if (source == destination)
-        return;
-    if (state.tracks[static_cast<std::size_t>(source)].unsavedTake ||
-        state.tracks[static_cast<std::size_t>(destination)].unsavedTake)
-    {
-        host_->showToast("Save the temporary take before swapping tracks");
-        return;
-    }
-    host_->command({"track.exchange", sceneIndex, source, destination});
 }
 
 bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)

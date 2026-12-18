@@ -231,7 +231,22 @@ void MidiStage::processOut(const BlockContext& ctx) noexcept
     if (ctx.stoppedThisBlock || ts.hardStopThisBlock() || tr.restartedThisBlock())
         outSched_.allNotesOff(); // the hanging-note guard: stop (a restart stopped too)
     const std::uint32_t ports = unitOut_ & (kMaxPorts < 32 ? (1u << kMaxPorts) - 1u : ~0u);
+    const int beforeTrackOut = outSched_.pendingCount();
     trackOut(ctx, ports);
+    const int afterTrackOut = outSched_.pendingCount();
+    if (afterTrackOut > beforeTrackOut)
+    {
+        std::uint32_t activePorts = 0;
+        const MidiOutEvent* evs = outSched_.pendingBegin();
+        for (int i = beforeTrackOut; i < afterTrackOut; ++i)
+        {
+            if (evs[i].bytes[0] != 0xF8)
+                activePorts |= (1u << (evs[i].port & (kMaxPorts - 1)));
+        }
+        for (std::uint32_t m = activePorts, p = 0; m != 0; ++p, m >>= 1)
+            if (m & 1u)
+                event(static_cast<int>(EngineEvent::Kind::MidiActivity), static_cast<int>(p), 1, 0, 0.0f);
+    }
     const ClockOutSettings s {out_[static_cast<std::size_t>(Enable::Clock)], out_[static_cast<std::size_t>(Enable::StartStop)],
                               out_[static_cast<std::size_t>(Enable::SongPosition)], clockWhileStopped_};
     const double at = ctx.startedThisBlock ? tr.startPpq() : ctx.ppqStart;

@@ -376,7 +376,11 @@ public:
 
     // Plans installed with the chain / arrangement (bridge swaps; null = none).
     void setChainPlan(const seq::ChainPlan* p) noexcept { chainPlan_ = p; }
-    void setArrangementPlan(const seq::ArrangementPlan* p) noexcept { arrangementPlan_ = p; }
+    void setArrangementPlan(const seq::ArrangementPlan* p) noexcept
+    {
+        arrangementPlan_ = p;
+        arranger_.install(p);
+    }
 
     // ---- live recording (audio thread) ----
     // Frames from the current block's start back to the frame that was being heard at monotonic time `timeNs` (0 =

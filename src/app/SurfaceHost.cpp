@@ -5,9 +5,11 @@
 #include "app/SettingsValues.h"
 #include "base/Log.h"
 #include "edit/CommandBus.h"
+#include "edit/Commands.h"
 #include "gui/core/Shell.h"
 #include "hal/Input.h"
 #include "hal/Platform.h"
+#include "params/Params.h"
 
 #include <cmath>
 #include <string>
@@ -348,8 +350,47 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     {
         engine::EngineEvent ev;
         while (engine_->engine().events().pop(ev))
-            if (! recorder_.onEvent(ev, perf_.currentScene(), perf_.currentPattern()) && engineEvent)
+        {
+            if (recorder_.onEvent(ev, perf_.currentScene(), perf_.currentPattern()))
+                continue;
+            if (ev.kind == engine::EngineEvent::Kind::MidiActivity)
+            {
+                if (ev.step == 0)
+                {
+                    shell_.state().midiInAtMs = nowMs;
+                    changed_ = true;
+                }
+                else if (ev.step == 1)
+                {
+                    shell_.state().midiOutAtMs = nowMs;
+                    changed_ = true;
+                }
+            }
+            else if (ev.kind == engine::EngineEvent::Kind::MidiParam)
+            {
+                if (ev.value >= 0 && ev.value < params::kParamCount && std::isfinite(ev.amount) &&
+                    ev.step < base::kScenes && ev.track < base::kTracks)
+                {
+                    const auto id = static_cast<params::ParamId>(ev.value);
+                    const auto& spec = params::spec(id);
+                    if (spec.scope == params::ParamScope::Track)
+                    {
+                        const auto scope =
+                            base::Scope::ofTrack(base::SceneIndex {ev.step}, base::TrackIndex {ev.track});
+                        const double val = spec.clamp(static_cast<double>(ev.amount));
+                        const auto cur = params::get(perf_.bus().project(), id, scope);
+                        if (! cur || std::fabs(*cur - val) > 1e-6)
+                        {
+                            perf_.bus().execute(
+                                std::make_unique<edit::SetParam>(id, scope, val, edit::Coalesce::Yes));
+                            changed_ = true;
+                        }
+                    }
+                }
+            }
+            if (engineEvent)
                 engineEvent(ev);
+        }
     }
     recorder_.update(perf_.recArmed(), perf_.transport() != domain::TransportState::Stopped);
     perf_.setXyFxStripActive(shell_.current().id == "xyfx" || perf_.bus().project().xyFx.stripEnabled);
