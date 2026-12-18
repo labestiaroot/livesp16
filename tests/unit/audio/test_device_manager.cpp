@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -598,4 +599,116 @@ TEST_CASE("bridge: collectRetired drains a retired route after 2 master periods"
     bridge.collectInputs(ins, 36);
     bridge.endPeriod(outs, 12, 256);
     CHECK(bridge.ratio() > 0.0);
+}
+
+TEST_CASE("devices: DD-P0-02 teardown with the master stopped is instant; an in-flight period is waited out before the bridge is freed",
+          "[audio][devices][teardown][dd-p0-02]")
+{
+    SECTION("the master is stopped: the destructor completes at once, no grace wait, no deadlock")
+    {
+        FakeSystem sys;
+        audio::bridge::BridgeSet master;
+        std::int64_t now = 1'000'000'000;
+        auto mgr = std::make_unique<DeviceManager>(sys, master, [&now] { return now; });
+        mgr->setWanted({kFuse}, kFuse);
+        sys.plug();
+        now += DeviceManager::kStartupNs;
+        mgr->poll();
+        REQUIRE(sys.alive == 1);
+        REQUIRE(mgr->status().front().state == DeviceState::Running);
+
+        // Three completed master periods, then the master stays stopped for good.
+        for (std::uint64_t p = 0; p < 3u; ++p)
+        {
+            master.beginPeriod(256, p, now);
+            const float* in[36] = {};
+            master.collectInputs(in, 36);
+            const float* out[12] = {};
+            master.endPeriod(out, 12, 256);
+        }
+        REQUIRE(master.masterPeriods() == 3);
+        REQUIRE_FALSE(master.isMasterActive());
+
+        const auto t0 = std::chrono::steady_clock::now();
+        mgr.reset();
+        const auto elapsed = std::chrono::steady_clock::now() - t0;
+        CHECK(elapsed < std::chrono::milliseconds(100)); // master inactive: no wait at all
+        CHECK(sys.stops == 1);
+        CHECK(sys.alive == 0);
+    }
+
+    SECTION("the master holds an active period: no timeout escape, the bridge is freed only once the period ended")
+    {
+        FakeSystem sys;
+        audio::bridge::BridgeSet master;
+        std::int64_t now = 1'000'000'000;
+        auto mgr = std::make_unique<DeviceManager>(sys, master, [&now] { return now; });
+        mgr->setWanted({kFuse}, kFuse);
+        sys.plug();
+        now += DeviceManager::kStartupNs;
+        mgr->poll();
+        REQUIRE(sys.alive == 1);
+        REQUIRE(mgr->status().front().state == DeviceState::Running);
+        const std::int64_t nowAtPeriod = now; // final: the threads below only read this value
+
+        std::atomic<bool> inPeriod {false};
+        std::atomic<bool> releasePeriod {false};
+        std::atomic<bool> destroyed {false};
+        std::atomic<bool> destroyedBeforeRelease {true};
+        std::thread masterThread;
+        std::thread releaser;
+        struct ThreadGuard
+        {
+            std::atomic<bool>& release;
+            std::thread& master;
+            std::thread& releaser;
+            ~ThreadGuard()
+            {
+                release.store(true, std::memory_order_release);
+                if (releaser.joinable())
+                    releaser.join();
+                if (master.joinable())
+                    master.join();
+            }
+        } guard {releasePeriod, masterThread, releaser};
+
+        // The master's audio thread is inside beginPeriod()..endPeriod() and holds the period open.
+        masterThread = std::thread([&master, &inPeriod, &releasePeriod, nowAtPeriod] {
+            master.beginPeriod(256, 0, nowAtPeriod);
+            inPeriod.store(true, std::memory_order_release);
+            while (! releasePeriod.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            const float* in[36] = {};
+            master.collectInputs(in, 36);
+            const float* out[12] = {};
+            master.endPeriod(out, 12, 256);
+        });
+        while (! inPeriod.load(std::memory_order_acquire))
+            std::this_thread::yield();
+
+        // Keep mgr.reset() on the same message thread that called mgr->poll() so SecondaryBridge::routes_
+        // obeys SpscQueue's single-consumer contract under APP_RT_CHECKS. The releaser waits past the removed
+        // 500 ms timeout, snapshots `destroyed`, and then lets endPeriod() finish.
+        const auto t0 = std::chrono::steady_clock::now();
+        releaser = std::thread([&destroyed, &destroyedBeforeRelease, &releasePeriod] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(650));
+            destroyedBeforeRelease.store(destroyed.load(std::memory_order_acquire), std::memory_order_release);
+            releasePeriod.store(true, std::memory_order_release);
+        });
+
+        // ~DeviceManager() runs while the period is active: it must wait activePeriods_ out before freeing.
+        mgr.reset();
+        const auto elapsed = std::chrono::steady_clock::now() - t0;
+        destroyed.store(true, std::memory_order_release);
+
+        releaser.join();
+        masterThread.join();
+        CHECK_FALSE(destroyedBeforeRelease.load(std::memory_order_acquire));
+        CHECK(elapsed >= std::chrono::milliseconds(600));
+        CHECK(destroyed.load(std::memory_order_acquire));
+        CHECK_FALSE(master.isMasterActive());
+        CHECK(master.masterPeriods() == 1);
+        CHECK(sys.stops == 1);
+        CHECK(sys.alive == 0);
+    }
 }

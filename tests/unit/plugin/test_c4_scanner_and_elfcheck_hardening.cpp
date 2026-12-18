@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -406,5 +407,75 @@ TEST_CASE("c4: Scanner reports incomplete probe result and prunes retained failu
         CHECK(entry.crashed == true);
         CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(0));
         CHECK(countLogFiles(t.path) == static_cast<std::size_t>(0));
+    }
+}
+
+TEST_CASE("c4: DD-B-01 a new Scanner instance prunes a previous run's persisted clap-probe logs on disk",
+          "[plugin][c4][dd-b-01]")
+{
+    // One clap-probe-*.log as a previous run could have left it, aged by an exact number of hours so the
+    // FIFO order on disk is deterministic.
+    const auto makeAgedLog = [](const std::string& dir, const char* name, int ageHours) {
+        const std::string p = dir + "/" + name;
+        const char body[] = "clap probe failure log\n";
+        REQUIRE(base::os::writeFileSynced(
+            p, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
+        std::error_code ec;
+        fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::hours(ageHours), ec);
+        REQUIRE(! ec);
+        return p;
+    };
+
+    SECTION("loadCache() hydrates the FIFO: the 2 oldest logs are gone from disk, the 2 newest retained")
+    {
+        TempDir t;
+        ScanOptions prior = baseOptions(t);
+        {
+            Scanner saver(prior); // a previous run's (empty) cache in the same workDir
+            REQUIRE(saver.saveCache());
+        }
+        const std::string oldest = makeAgedLog(t.path, "clap-probe-a-first.log", 4);
+        const std::string old = makeAgedLog(t.path, "clap-probe-b-second.log", 3);
+        const std::string kept1 = makeAgedLog(t.path, "clap-probe-c-third.log", 2);
+        const std::string kept2 = makeAgedLog(t.path, "clap-probe-d-fourth.log", 1);
+
+        ScanOptions o = prior;
+        o.maxFailureLogs = static_cast<std::size_t>(2);
+        Scanner s(o); // a fresh instance: the on-disk FIFO only survives through the prune-on-load
+        REQUIRE(s.loadCache());
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(2));
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(2));
+        CHECK_FALSE(fs::exists(oldest));
+        CHECK_FALSE(fs::exists(old));
+        CHECK(fs::exists(kept1));
+        CHECK(fs::exists(kept2));
+    }
+
+    SECTION("scan() prunes the same way on its first use")
+    {
+        TempDir t;
+        const std::string oldest = makeAgedLog(t.path, "clap-probe-a-first.log", 4);
+        const std::string old = makeAgedLog(t.path, "clap-probe-b-second.log", 3);
+        const std::string kept1 = makeAgedLog(t.path, "clap-probe-c-third.log", 2);
+        const std::string kept2 = makeAgedLog(t.path, "clap-probe-d-fourth.log", 1);
+
+        ScanOptions o = baseOptions(t);
+        o.cacheFile.clear();
+        o.maxFailureLogs = static_cast<std::size_t>(2);
+        Scanner s(o);
+
+        const std::string junk = t.path + "/junk.clap";
+        const char body[] = "not a binary at all";
+        REQUIRE(base::os::writeFileSynced(
+            junk, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
+        const auto& entry = s.scan(junk);
+        CHECK(entry.blocked == "Not a plug-in binary");
+        CHECK(s.probesRun() == 0u); // no new log: only the previous run's four were on the table
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(2));
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(2));
+        CHECK_FALSE(fs::exists(oldest));
+        CHECK_FALSE(fs::exists(old));
+        CHECK(fs::exists(kept1));
+        CHECK(fs::exists(kept2));
     }
 }
