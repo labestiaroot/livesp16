@@ -199,7 +199,9 @@ TEST_CASE("bundle: a project.cbor of schema 1 opens with its SWING 50–75 read 
 {
     const auto dir = scratch("swing1");
     const auto bundle = dir / "Song.sixteen";
-    for (const auto& [stored, opens] : {std::pair {60, 20}, std::pair {75, 50}, std::pair {0, 0}})
+    // Edge cases: explicit 50 -> 0 and 49 -> 0 (schema 1 values below the old 50..75 window clamp to 0).
+    for (const auto& [stored, opens] : {std::pair {60, 20}, std::pair {75, 50}, std::pair {0, 0}, std::pair {50, 0},
+                                        std::pair {49, 0}})
     {
         auto p = sampleProject();
         p->settings.swing = stored; // as 0.2.1 wrote it (0 = never written: 0.2.1's default 50)

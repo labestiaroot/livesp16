@@ -369,8 +369,7 @@ TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge increme
         }
         for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
             scene.bus.chainSlot(u).type = model::EffectType::Chorus;
-        p->arrangement.sections.push_back(
-            {static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(sc), 1, static_cast<std::uint16_t>(1u << sc), {}});
+        p->arrangement.sections.push_back({static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(sc), 1, {}, static_cast<std::uint16_t>(1u << sc)});
     }
     for (int u = 0; u < p->sendChainCount(); ++u)
         p->sendChainSlot(u).type = model::EffectType::Chorus;

@@ -1174,3 +1174,74 @@ TEST_CASE("C9 external sync nudge: ControlId::Nudge accumulates clamped [-4, +4]
     CHECK(r.e->uiFeed().nudgeOffsetMs == 0.0f);
     CHECK(r.e->transport().transport().nudge() == 0);
 }
+
+TEST_CASE("BL-07 MidiStage: nudgeOffset accumulates at 1x when phase-locked and stays zero otherwise", "[midi][sync]")
+{
+    using engine::midi_rt::BeatGrid;
+    using engine::midi_rt::SyncSource;
+
+    // PRO DJ LINK BeatGrid::Beat (phase locked): +10 % and -10 % accumulate symmetrically at the 1x rate.
+    {
+        Rig r;
+        r.midi().setSyncSource(SyncSource::ProDjLink);
+        BeatGrid g;
+        g.valid = true;
+        g.bpm = 120.0;
+        g.mode = BeatGrid::Beat;
+        g.beatFrame = 0.0;
+        g.beatNs = 0;
+        r.midi().hub().publishGrid(g);
+        r.play(120.0);
+        r.e->transport().setNudgeAmount(10.0f);
+        r.blocks(2); // the grid arrives and the correction hook is installed
+
+        const double qpf = 120.0 / (60.0 * kRate);
+        const int n = 10;
+
+        r.e->transport().setNudge(1);
+        const double before = r.midi().nudgeOffset();
+        r.blocks(n);
+        CHECK(r.midi().nudgeOffset() == Catch::Approx(before + 0.10 * qpf * kBlock * n).margin(1e-8));
+
+        r.e->transport().setNudge(-1);
+        const double mid = r.midi().nudgeOffset();
+        r.blocks(n);
+        CHECK(r.midi().nudgeOffset() == Catch::Approx(mid - 0.10 * qpf * kBlock * n).margin(1e-8));
+
+        // Releasing nudge keeps the accumulated offset and stops accumulating (no tempo / (1 + amount) fall).
+        r.e->transport().setNudge(0);
+        const double held = r.midi().nudgeOffset();
+        r.blocks(n);
+        CHECK(r.midi().nudgeOffset() == held);
+    }
+
+    // BeatGrid::Bpm (tempo only, no phase lock): nudgeOffset stays 0.
+    {
+        Rig r;
+        r.midi().setSyncSource(SyncSource::ProDjLink);
+        BeatGrid g;
+        g.valid = true;
+        g.bpm = 120.0;
+        g.mode = BeatGrid::Bpm;
+        r.midi().hub().publishGrid(g);
+        r.play(120.0);
+        r.e->transport().setNudgeAmount(50.0f);
+        r.blocks(2);
+        r.e->transport().setNudge(1);
+        r.blocks(20);
+        CHECK(r.midi().nudgeOffset() == 0.0);
+    }
+
+    // Unlocked / lost DIN clock (no ticks): nudgeOffset stays 0.
+    {
+        Rig r;
+        r.midi().setSyncSource(SyncSource::DinMidi);
+        r.play(120.0);
+        r.e->transport().setNudgeAmount(50.0f);
+        r.blocks(2);
+        REQUIRE_FALSE(r.midi().follower().locked());
+        r.e->transport().setNudge(1);
+        r.blocks(20);
+        CHECK(r.midi().nudgeOffset() == 0.0);
+    }
+}
