@@ -155,12 +155,12 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             }
         }
     }
-    else if (shell_.inSceneView() && shell_.focusedScene() < 0 && ! pads_.trackHeld())
+    else if (isGlobalRackView(shell_) && ! pads_.trackHeld())
         paintScenePads(-1);
-    // PR-B: rack/scene pads only in actual Global View (Home/Mixer Global layer). A bare focusedScene < 0 on a
-    // non-Global screen (e.g. default shell without Global View) must keep painting track/slice pads below.
-    else if ((shell_.inSceneView() || shell_.inMixer()) && shell_.focusedScene() < 0 &&
-             (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute))
+    // PR-B: rack/scene pads only in actual Global Rack View (Home/Mixer Global layer; SSOT-08 isGlobalRackView is
+    // the one predicate). A bare focusedScene < 0 on a non-Global screen (e.g. default shell without Global View)
+    // must keep painting track/slice pads below.
+    else if (isGlobalRackView(shell_) && (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute))
         paintScenePads(-1);
     else if (shell_.inSceneView() && ! pads_.trackHeld() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
         paintTrackPads(editScene(shell_, scene));
@@ -171,15 +171,16 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         // never editScene tracks. Non-Global screens and the default shell (no Global View active) fall through to
         // track/slice pads on editScene(shell_, scene) below.
         const int edit = editScene(shell_, scene);
-        if (shell_.focusedScene() < 0 && (shell_.inSceneView() || shell_.inMixer()))
+        if (isGlobalRackView(shell_))
         {
             paintScenePads(-1);
         }
         else
         {
-            // Mute override wins over SceneView State 1: show the playing scene's mutes.
-            const bool muteView = (pads_.muteHeld() || pads_.mode() == domain::PadMode::Mute);
-            const int lampScene = muteView ? scene : edit;
+            // PR-SSOT-RACK (SSOT-08): MUTE and SOLO (hold MUTE + pad) LEDs track the exact rack PadModes.cpp mutes
+            // and solos — the edit scene (the focused rack when >= 0), never the playing scene, so while P != F
+            // the pad the action toggles and the lamp that answers stay 1:1.
+            const int lampScene = edit;
             const bool anySolo = perf_.anySolo(lampScene);
             const bool onSelected = pads_.padsShowSelected();
             const auto lampModeVal = lampMode(pads_.mode(), pads_.muteHeld());

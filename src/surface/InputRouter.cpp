@@ -294,8 +294,9 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 pads_.silentSelect(pad);
                 if (shell_.inSceneView() && ! pads_.muteHeld() && pads_.mode() != domain::PadMode::Mute)
                 {
-                    // PR-B: Global View opens explicit Rack = pad; Focused keeps 1:1 on editScene tracks.
-                    if (shell_.focusedScene() < 0)
+                    // PR-B / SSOT-08: Global Rack View opens explicit Rack = pad; Focused keeps 1:1 on editScene
+                    // tracks (isGlobalRackView == focusedScene < 0 here: inSceneView already holds).
+                    if (isGlobalRackView(shell_))
                         shell_.openTrackView(pad, pad);
                     else
                         shell_.openTrackView(editScene(shell_, perf_.currentScene()), pad);
