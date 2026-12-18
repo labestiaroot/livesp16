@@ -833,6 +833,17 @@ void Engine::publishFeed() noexcept
     feedAcc_.activeScenesMask = b_->activeScenesMask;
     feedAcc_.activeRacksMask = b_->activeRacksMask;
     feedAcc_.playingRacksMask = switcher_.playingRacksMask();
+    feedAcc_.sleepingRacksMask = sleepingRacks_;
+    {
+        std::uint8_t busSleep = 0;
+        if (mixer_.masterLifecycleState() == dsp::DspLifecycleState::Sleeping)
+            busSleep = static_cast<std::uint8_t>(busSleep | 1u);
+        if (mixer_.sendALifecycleState(hooks_.sendFx != nullptr) == dsp::DspLifecycleState::Sleeping)
+            busSleep = static_cast<std::uint8_t>(busSleep | 2u);
+        if (mixer_.sendBLifecycleState(hooks_.sendBFx != nullptr) == dsp::DspLifecycleState::Sleeping)
+            busSleep = static_cast<std::uint8_t>(busSleep | 4u);
+        feedAcc_.busSleepMask = busSleep;
+    }
     feedAcc_.activeVoices = static_cast<std::uint16_t>(voicePool_.activeCount());
     feedAcc_.voiceDroppedEvents = voicePool_.droppedVoiceEvents();     // SSOT-05: the real 48-lane pool
     feedAcc_.stretchLaneFallbacks = voicePool_.stretchLaneFallbacks(); // SSOT-05: lane pressure telemetry

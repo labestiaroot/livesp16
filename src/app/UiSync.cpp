@@ -224,6 +224,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     st.sceneTriggeredMask = feed != nullptr ? feed->sceneTriggeredMask : 0u;
     st.activeRacksMask = feed != nullptr ? feed->activeRacksMask : 0u;
     st.playingRacksMask = feed != nullptr ? feed->playingRacksMask : 0u;
+    st.sleepingRacksMask = feed != nullptr ? feed->sleepingRacksMask : 0u;
+    st.busSleepMask = feed != nullptr ? feed->busSleepMask : 0u;
     if (feed != nullptr)
     {
         // BAR : BEAT : STEP of the transport (4/4, 16th steps), 1-based.

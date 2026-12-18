@@ -254,11 +254,15 @@ TEST_CASE("SPEC-D2-14 & SPEC-D2-15: Modal owner bar shows modalTitle, tap-outsid
     CHECK(rig.shell->current().id == "track.menu");
 
     // 5. Tap strictly outside floating modal (`utility` panel {88, 64, 1104, 640}) on L::slotA (x=40, y=72)
-    //    closes utility back to home without clicking through to open "project".
+    //    closes utility back to the previous screen in Navigator history ("track.menu") without clicking through
+    //    to open "project"; a second BACK returns from "track.menu" to "home".
     REQUIRE(rig.shell->open("utility"));
     rig.frame();
     REQUIRE(rig.shell->current().id == "utility");
     rig.tap(L::slotA.x + 24.0f, L::slotA.y + 24.0f);
+    CHECK(rig.shell->current().id == "track.menu");
+    rig.shell->back();
+    rig.frame();
     CHECK(rig.shell->current().id == "home");
 }
 

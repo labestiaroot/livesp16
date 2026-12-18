@@ -349,6 +349,14 @@ public:
         else if (c_.settings != nullptr)
             c_.engine->setLoopPairs(static_cast<int>(std::lround(c_.settings->get("audio.out.afsSend", 0))),
                                     static_cast<int>(std::lround(c_.settings->get("audio.in.afsReturn", 0))));
+        const bool masterLimiter = c_.settings != nullptr
+                                       ? (c_.settings->get(domain::system::kMasterLimiterKey, 0) >= 0.5f)
+                                       : domain::system::kMasterLimiterDefault;
+        if (! lastMasterLimiter_ || *lastMasterLimiter_ != masterLimiter)
+        {
+            if (c_.engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, masterLimiter))
+                lastMasterLimiter_ = masterLimiter;
+        }
     }
 
 private:
@@ -364,6 +372,7 @@ private:
     std::map<std::string, float, std::less<>> memory_;
     bool loopSelected_ = false;
     std::optional<bool> lastLimiter_;
+    std::optional<bool> lastMasterLimiter_;
 };
 
 class XyFxCommand final : public edit::Command

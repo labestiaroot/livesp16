@@ -177,6 +177,8 @@ struct UiFeed
     std::uint16_t activeScenesMask = 0;
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
+    std::uint16_t sleepingRacksMask{0};
+    std::uint8_t busSleepMask{0}; // bit 0 = master Sleep, bit 1 = sendA Sleep, bit 2 = sendB Sleep
     std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeVoices = 0;
     float rackPeak[base::kRacks][2] {};

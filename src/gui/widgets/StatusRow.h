@@ -28,6 +28,7 @@ struct StatusRowModel
     bool dspHigh = false;   // drawn in `warn` (a high load, or an xrun in the last second)
     UiState::PadMuteView padMute = UiState::PadMuteView::None;
     std::string_view muteMode{}; // the MUTE badge's detail (the tracks' MUTE MODE), empty = none
+    bool idleSleep = false;      // passive DSP idle-sleep badge (hidden when false)
 };
 
 class StatusRow final : public Widget

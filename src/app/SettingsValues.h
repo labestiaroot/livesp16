@@ -45,6 +45,8 @@ public:
     void setSequenceFollow(bool on);
     bool developerMode() const noexcept;
     void setDeveloperMode(bool on);
+    bool masterLimiter() const noexcept;
+    void setMasterLimiter(bool on);
     void setDevModeLockedOff(bool locked) noexcept { devModeLockedOff_ = locked; }
     bool isDevModeLockedOff() const noexcept { return devModeLockedOff_; }
 

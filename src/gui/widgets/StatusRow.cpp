@@ -134,6 +134,17 @@ void StatusRow::build(DrawList& dl, const UiContext& ctx) const
             ix -= field + kDspGap + width("DSP") + tk::space[5];
         }
     }
+    if (model_.idleSleep)
+    {
+        constexpr std::string_view kSleepLabel = "SLP";
+        const float w = width(kSleepLabel) + 2.0f * static_cast<float>(tk::space[2]);
+        constexpr float h = 18.0f;
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+        dl.fill({ix - w, cy - h * 0.5f, w, h}, p.surface3, rad);
+        dl.stroke({ix - w, cy - h * 0.5f, w, h}, p.border, 1.0f, rad);
+        dl.text(ix - w * 0.5f, cy, Align::Centre, TextStyleId::Caption, p.text3, kSleepLabel);
+        ix -= w + static_cast<float>(tk::space[3]);
+    }
     // MUTE / SOLO: a filled badge, right-aligned before the indicators, the MUTE MODE detail after it.
     if (model_.padMute != UiState::PadMuteView::None)
     {

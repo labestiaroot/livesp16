@@ -45,6 +45,22 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
         }();
         return &kHwLimiter;
     }
+    if (key == domain::system::kMasterLimiterKey)
+    {
+        static const utility::Setting kMasterLimiter = []
+        {
+            utility::Setting s {};
+            s.key = domain::system::kMasterLimiterKey;
+            s.column.label = "MASTER LIMITER";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = domain::system::kMasterLimiterDefault ? 1.0f : 0.0f;
+            return s;
+        }();
+        return &kMasterLimiter;
+    }
     if (key == domain::system::kPdjlAllowAllPlayersKey)
     {
         static const utility::Setting kPdjlAllowAll = []
@@ -176,6 +192,8 @@ float SettingsValues::get(std::string_view key, std::uint16_t scope) const
 
 void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
 {
+    if (! std::isfinite(value))
+        return;
     const auto* s = resolveSetting(key);
     if (s == nullptr)
         return;
@@ -214,6 +232,16 @@ bool SettingsValues::developerMode() const noexcept
 void SettingsValues::setDeveloperMode(bool on)
 {
     set(domain::system::kDeveloperModeKey, 0, (! devModeLockedOff_ && on) ? 1.0f : 0.0f);
+}
+
+bool SettingsValues::masterLimiter() const noexcept
+{
+    return get(domain::system::kMasterLimiterKey, 0) >= 0.5f;
+}
+
+void SettingsValues::setMasterLimiter(bool on)
+{
+    set(domain::system::kMasterLimiterKey, 0, on ? 1.0f : 0.0f);
 }
 
 std::string SettingsValues::text(std::string_view key) const

@@ -67,9 +67,9 @@ TEST_CASE("snapshot.trackSetting: ContextBar v2 slots navigate cleanly and prese
         // Tap inside floating utility modal title bar (y=72, x=1024) is absorbed without click-through to SONG.
         tapRect(gui::layout::songBtn);
         CHECK(fx.shell->current().id == "utility");
-        // Tap strictly outside L::modalPanel ({88, 64, 1104, 640}) on L::slotA (x=56, y=72) closes utility back to parent "home" without clicking through to "project".
+        // Tap strictly outside L::modalPanel ({88, 64, 1104, 640}) on L::slotA (x=56, y=72) closes utility back to previous screen in Navigator history ("device.matrix") without clicking through to "project".
         tapRect(gui::layout::slotA);
-        CHECK(fx.shell->current().id == "home");
+        CHECK(fx.shell->current().id == "device.matrix");
         CHECK(fx.shell->state().selectedTrack == 5);
     }
 }

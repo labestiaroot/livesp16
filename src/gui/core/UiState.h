@@ -133,6 +133,8 @@ struct UiState
     std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
+    std::uint16_t sleepingRacksMask{0};
+    std::uint8_t busSleepMask{0};
     int focusedScene = -1;       // -1 = State 0 Global in SceneView; 0..15 = State 1 focused Scene 1..16
     int previewRack = -1;        // UI-only Global Selector cursor (0..15), zero audio commands; UiSync shows its
                                  // tracks when focusedScene < 0 so turning the knob refreshes TRACKS immediately.

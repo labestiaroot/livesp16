@@ -169,6 +169,7 @@ TEST_CASE("snapshot.utility: push on a › row opens its page, BACK returns thro
 {
     gui::screens::utility::forgetUtilityFocus();
     snapshot::ShellFixture fx;
+    REQUIRE(fx.shell->open("utility"));
     REQUIRE(fx.shell->open("utility.pads"));
     fx.settle();
     shiftTurn(fx, 1); // TOUCH STRIP: USER1 SETTING
@@ -183,6 +184,7 @@ TEST_CASE("snapshot.utility: push on a › row opens its page, BACK returns thro
     back(fx);
     CHECK(fx.shell->current().id == "utility");
 
+    REQUIRE(fx.shell->open("utility.midi"));
     REQUIRE(fx.shell->open("utility.channelMapIn"));
     fx.settle();
     back(fx);
@@ -200,7 +202,7 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     const std::pair<std::string_view, List> pages[] = {
         {"utility.playback",
          {"SEQUENCE FOLLOW", "PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SCENE BPM", "SONG END",
-          "RESTART FX LFOS ON PLAY", "MONITOR", "VOLUME", "COUNT IN"}},
+          "RESTART FX LFOS ON PLAY", "MASTER LIMITER", "MONITOR", "VOLUME", "COUNT IN"}},
         // PRO DJ LINK's and AUDIO IN OFFSET: only while it is the source; AUDIO IN SOURCE (AUDIO INPUT BPM too) always
         {"utility.sync", {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "LINK SETTING"}},
         {"utility.midi",

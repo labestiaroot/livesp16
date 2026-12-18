@@ -282,6 +282,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     touchRect(gui::layout::busesBtn);
     CHECK(gui.shell().current().id == "device.matrix");
     tap(Control::Back);
+    REQUIRE(gui.shell().current().id == "xyfx");
+    tap(Control::Back);
     REQUIRE(gui.shell().current().id == "home");
 
     REQUIRE(gui.router().command({"pattern.cycleScope"}));
@@ -1202,4 +1204,58 @@ TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation c
     CHECK(host.engine().xyFx().x() == Catch::Approx(40.0f / 127.0f));
     surf.performer().strip(40, false);
     runBlocksHost(2);
+}
+
+TEST_CASE("PR-1 E2E: InputRouter -> SurfaceHost -> Shell BACK unwinds popup -> Mixer Layer 1 -> Mixer Layer 0 -> previous screen -> home",
+          "[app][pr1][surface-back]")
+{
+    Rig r;
+    r.frame();
+    REQUIRE(r.screen() == "home");
+
+    // Navigate: home -> track.menu -> mixer (Layer 0) -> SelectorPush to Layer 1 -> open a popup.
+    REQUIRE(r.gui.shell().open("track.menu"));
+    r.frame();
+    REQUIRE(r.screen() == "track.menu");
+
+    REQUIRE(r.gui.shell().open("mixer"));
+    r.frame();
+    REQUIRE(r.screen() == "mixer");
+    REQUIRE(r.gui.shell().state().mixerLayer == 0);
+
+    // Physical SelectorPush drills down from Mixer Layer 0 (RACKS) to Layer 1 (TRACKS).
+    r.tap(Control::SelectorPush);
+    r.frame();
+    REQUIRE(r.screen() == "mixer");
+    REQUIRE(r.gui.shell().state().mixerLayer == 1);
+
+    // Push a popup on top of Mixer Layer 1.
+    REQUIRE(r.gui.shell().open("utility.confirm.massStorage"));
+    r.frame();
+    REQUIRE(r.gui.shell().popupDepth() == 1);
+    REQUIRE(r.screen() == "mixer");
+    REQUIRE(r.gui.shell().state().mixerLayer == 1);
+
+    // 1st physical BACK: closes the popup only; stays on mixer Layer 1.
+    r.tap(Control::Back);
+    r.frame();
+    CHECK(r.gui.shell().popupDepth() == 0);
+    CHECK(r.screen() == "mixer");
+    CHECK(r.gui.shell().state().mixerLayer == 1);
+
+    // 2nd physical BACK: drops Mixer Layer 1 -> Layer 0; stays on mixer.
+    r.tap(Control::Back);
+    r.frame();
+    CHECK(r.screen() == "mixer");
+    CHECK(r.gui.shell().state().mixerLayer == 0);
+
+    // 3rd physical BACK: pops Navigator history from mixer -> track.menu.
+    r.tap(Control::Back);
+    r.frame();
+    CHECK(r.screen() == "track.menu");
+
+    // 4th physical BACK: pops Navigator history from track.menu -> home.
+    r.tap(Control::Back);
+    r.frame();
+    CHECK(r.screen() == "home");
 }

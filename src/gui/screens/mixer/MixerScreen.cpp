@@ -346,7 +346,7 @@ public:
         }
     }
 
-    bool dirty(double) const override
+    bool dirty(double nowMs) const override
     {
         if (host_ == nullptr)
             return false;
@@ -358,8 +358,14 @@ public:
         if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_)
             return true;
         const auto& f = host_->feeds();
-        if (f.master().db[0] > -120.0f || f.master().db[1] > -120.0f || f.send().db[0] > -120.0f ||
-            f.send().db[1] > -120.0f || f.sendB().db[0] > -120.0f || f.sendB().db[1] > -120.0f)
+        const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
+        {
+            return lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f ||
+                   holdDb > -120.0f || (nowMs - lv.clipAtMs[0] < EngineFeeds::kClipLatchMs + 20.0) ||
+                   (nowMs - lv.clipAtMs[1] < EngineFeeds::kClipLatchMs + 20.0);
+        };
+        if (busDirty(f.master(), f.masterPeakHoldDb()) || busDirty(f.send(), f.sendPeakHoldDb()) ||
+            busDirty(f.sendB(), f.sendBPeakHoldDb()))
             return true;
         const bool live = f.live();
         if (isRackLayer())
@@ -423,6 +429,12 @@ public:
                 host_->state().previewRack = -1;
                 host_->command({"scene.focus", rack});
                 setLayer(1);
+            }
+            else
+            {
+                selectedBus_ = -1;
+                const auto& st = host_->state();
+                host_->open(st.shift && trackMode(*host_, st.selectedTrack) == 0 ? "track.browse" : "track.menu");
             }
             return true;
         }

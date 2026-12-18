@@ -191,17 +191,19 @@ MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const Ui
     static const EngineFeeds silent{};
     const auto& f = feeds != nullptr ? *feeds : silent;
     const bool send = binds == "send";
-    const auto& l = send ? f.send() : f.master();
+    const bool sendB = binds == "sendB";
+    const auto& l = send ? f.send() : (sendB ? f.sendB() : f.master());
+    const float holdDb = send ? f.sendPeakHoldDb() : (sendB ? f.sendBPeakHoldDb() : f.masterPeakHoldDb());
     MeterModel m;
-    m.caption = send ? std::string_view("SEND") : std::string_view("MASTER");
+    m.caption = send ? std::string_view("SEND") : (sendB ? std::string_view("SEND B") : std::string_view("MASTER"));
     for (int ch = 0; ch < 2; ++ch)
     {
         m.db[ch] = l.db[ch];
-        m.peakDb[ch] = l.peakDb[ch];
+        m.peakDb[ch] = std::max(l.peakDb[ch], holdDb);
         m.clip[ch] = nowMs - l.clipAtMs[ch] < kClipLatchMs;
     }
     m.faderDb = -120.0f; // no marker unless the state gives a real fader below (SEND has none: no fake 0 dB cap)
-    if (! send && state != nullptr)
+    if (! send && ! sendB && state != nullptr)
         m.faderDb = state->masterGain > 0 ? 20.0f * std::log10(state->masterGain) : -120.0f;
     return m;
 }
@@ -215,7 +217,7 @@ bool Meter::dirty(double nowMs) const
 {
     if (feeds_ == nullptr)
         return false;
-    const auto& l = binds_ == "send" ? feeds_->send() : feeds_->master();
+    const auto& l = binds_ == "send" ? feeds_->send() : (binds_ == "sendB" ? feeds_->sendB() : feeds_->master());
     return l.db[0] > -120.0f || l.db[1] > -120.0f ||
            (l.peakDb[0] > -120.0f && nowMs - l.peakAtMs[0] < tk::motionPeakHoldMs + 20) ||
            (l.peakDb[1] > -120.0f && nowMs - l.peakAtMs[1] < tk::motionPeakHoldMs + 20) ||
