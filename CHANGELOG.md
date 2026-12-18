@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Wave E — MIDI, PRO DJ LINK & Sequencer Timing Certification (`PR-E1`–`PR-E-QA`):**
+  - **`PR-E1` (`#111`):** Separated MIDI `Writer` lost-port drops vs backpressure retries (`lostPortDrops()` / `backpressureRetries()`) and clarified `PortManager::attach()` two-phase SPSC ownership.
+  - **`PR-E2` (`#112`):** Added `ProDjLink` `ignoredDevices()` 9th-device telemetry and `kMaxPacketsPerWake = 64` / `burstTruncations()` UDP storm starvation guard (passive IPv4-only, `ERR-05`).
+  - **`PR-E-QA`:** Certified Wave E with `10/10` (`100%`) L4 Mutation Testing and de-flaked `tests/unit/midi/test_ports.cpp` wall-clock jitter under sanitizers/CI.
 - **Block 2 (`Ola SSOT-Deep P1`, `PR-SSOT-1`–`PR-SSOT-QA`):**
   - **`PR-SSOT-1` (`#105`):** Monotonic `UiFeed::transportSeq`, effective-BPM `heardPpq` (`ppqPerFrame()`), shared `UiSync::heardPatternStep()` helper, and ARMv7 `FPSCR.FZ | FPSCR.DN` regression guard.
   - **`PR-SSOT-2` (`#106`):** Unified `dsp::GainLaw` semantic helpers (`masterGain`, `headphoneGain`, `sendGain`) and RED-01 signed ping correlation guard.
@@ -214,6 +218,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
 
 ### Fixed
+- **Wave E — MIDI, PRO DJ LINK, OutScheduler & Sequencer Hardening (`PR-E1`–`PR-E4`):**
+  - **`PR-E1` (`#111`):** Unblocked MIDI Realtime (`0xF8`/`0xFA..0xFF`) over stalled SysEx drain and hardened `Parser.h` `kSysexChunk = 256` boundary.
+  - **`PR-E2` (`#112`):** Hardened `PdjlPackets` size/offset/BPM bounds (passive IPv4-only, `ERR-05`).
+  - **`PR-E3` (`#113`):** Fixed `OutScheduler::removePendingOff()` to clear all overlapping `(port, ch, note)` pending offs, included ownerless (`owner == -1`) rack notes in `rackNotesOff()` while protecting global `rack < 0` notes, and enforced half-open `[blockStart_, blockStart_ + kBlockFrames)` + overdue frame-0 clamping.
+  - **`PR-E4` (`#114`):** Hardened `Sequencer` `gateFrames()`/`addSat` against non-finite `ppf_` and int64 overflow, bounded `offs_[1024]` heap eviction & `flushMutedRackOffs()`, and guarded `ScenePatternSwitcher::frameAt()` / `ChainPlayer` PPQ boundaries.
 - **XY FX Surface & Monitor/SSOT-3 Closure (`PR-CLOSURE-1`–`PR-CLOSURE-2`):**
   - **`PR-CLOSURE-1` (`#109`):** Implemented the full interactive `XyFxScreen` (`480x272` 2D X/Y pad, 22-effect picker, Hold/Latch/Wet/Output/Strip/Bypass + KnobStrip), separated `XyField::StripTouch` from `XyField::Strip` (fixing `pos = 0` disabling strip mode), and wired `xyfx.latch`/`xyfx.bypass` end-to-end into `Engine::xyFx()` and `EngineSync`.
   - **`PR-CLOSURE-2`:** Enabled and persisted `browse.previewMonitor` in the Browse settings popup (`makeBrowseSetting`), wired 3-mode `transport.metronomeMonitor` (`0: Master+Headphones`, `1: Master` via `BlockBuffers::masterAux`, `2: Headphones` via `phonesAux`), removed dead `readSocTempC()` from `Telemetry.h`, and closed the remaining `focusedScene`, `ProjectScreen` `dirty`, and `surface::PadLamp::effectiveMuted` SSOT-3 gaps.

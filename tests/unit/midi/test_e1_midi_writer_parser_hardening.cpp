@@ -205,6 +205,7 @@ TEST_CASE("parser: exact 256-byte SysEx payload + EOX emits no empty chunks and 
     midi::Parser p;
     const auto got = parse(p, in, 1234);
     REQUIRE_FALSE(got.empty());
+    CHECK(got[0].bytes.size() == midi::Parser::kSysexChunk);
 
     std::vector<std::uint8_t> total;
     for (std::size_t i = 0; i < got.size(); ++i)
@@ -237,6 +238,18 @@ TEST_CASE("parser: exact 256-byte SysEx payload + EOX emits no empty chunks and 
     CHECK(got2[0].last);
     CHECK_FALSE(got2[0].aborted);
     CHECK(got2[0].bytes == exact);
+
+    // Boundary: exact 257-byte SysEx (F0 + 255 data + F7) flushes full 256-byte chunk then 1-byte EOX chunk.
+    midi::Parser p3;
+    std::vector<std::uint8_t> edge257;
+    edge257.push_back(0xF0);
+    for (int i = 0; i < 255; ++i)
+        edge257.push_back(static_cast<std::uint8_t>(i & 0x7F));
+    edge257.push_back(0xF7);
+    const auto got3 = parse(p3, edge257, 88);
+    REQUIRE(got3.size() == 2);
+    CHECK(got3[0].bytes.size() == midi::Parser::kSysexChunk);
+    CHECK(got3[1].bytes == std::vector<std::uint8_t> {0xF7});
 }
 
 TEST_CASE("parser: undefined realtime 0xF9/0xFD mid-SysEx and mid-message are ignored without corrupting state",
