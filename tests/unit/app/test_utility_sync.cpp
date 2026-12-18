@@ -19,8 +19,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -284,7 +284,9 @@ TEST_CASE("PR-BL08: SettingsValues browse.* persistence round-trip, ephemeral ke
     const auto readRaw = [](const fs::path& p)
     {
         std::ifstream in(p, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        std::ostringstream oss;
+        oss << in.rdbuf();
+        return oss.str();
     };
     const auto countTmpFiles = [](const fs::path& d)
     {
