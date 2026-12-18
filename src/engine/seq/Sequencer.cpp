@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine::seq
 {
@@ -23,6 +24,29 @@ int wrapStep(int n, int len) noexcept
     return s < 0 ? s + len : s;
 }
 bool laterOff(const auto& a, const auto& b) noexcept { return a.at > b.at; } // min-heap on the frame
+// Saturating int64 addition: never overflows (used for clock_/blockStart_ arithmetic).
+std::int64_t addSat(std::int64_t a, std::int64_t b) noexcept
+{
+    if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b)
+        return std::numeric_limits<std::int64_t>::max();
+    if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b)
+        return std::numeric_limits<std::int64_t>::min();
+    return a + b;
+}
+// Clamp a positive double frame count to a safe bounded maximum before llround (no int64 overflow / UB).
+std::int64_t safeFrameCount(double x) noexcept
+{
+    if (std::isnan(x) || x <= 0.0)
+        return 1;
+    if (std::isinf(x) || x > static_cast<double>(1LL << 40))
+        return (1LL << 40);
+    const auto r = std::llround(x);
+    if (r < 1)
+        return 1;
+    if (r > (1LL << 40))
+        return (1LL << 40);
+    return r;
+}
 } // namespace
 
 Sequencer::Sequencer() noexcept = default;
@@ -103,7 +127,9 @@ float Sequencer::gateOf(float trackGate, const notes::LockSet* locks) noexcept
 
 std::int64_t Sequencer::gateFrames(const notes::NoteEvent& step) const noexcept
 {
-    if (! playing_ || ppf_ <= 0.0 || (step.kind != notes::NoteKind::On && step.kind != notes::NoteKind::Half))
+    if (! playing_ || (step.kind != notes::NoteKind::On && step.kind != notes::NoteKind::Half))
+        return 0;
+    if (! std::isfinite(ppf_) || ppf_ <= 0.0)
         return 0;
     // The pattern that emitted it: the old one before a switch boundary in this block.
     const int scene = (concurrentRacks_ || step.rack != 0)
@@ -112,10 +138,11 @@ std::int64_t Sequencer::gateFrames(const notes::NoteEvent& step) const noexcept
     const float gate =
         gateOf(gate_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(step.track & kTrackMask)],
                step.locks);
-    if (gate <= 0.0f)
+    if (! std::isfinite(gate) || gate <= 0.0f)
         return 0;
-    const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf_);
-    return frames < 1 ? 1 : frames;
+    const float clampedGate = gate > kMaxGateSteps ? kMaxGateSteps : (gate < kMinGateSteps ? kMinGateSteps : gate);
+    const double framesD = static_cast<double>(clampedGate) * kStepPpq / ppf_;
+    return safeFrameCount(framesD);
 }
 
 void Sequencer::clampOff(std::int32_t noteId, std::int64_t at) noexcept
@@ -127,8 +154,15 @@ void Sequencer::clampOff(std::int32_t noteId, std::int64_t at) noexcept
             continue;
         if (o.at > at)
         {
-            o.at = at < clock_ ? clock_ : at;
-            std::make_heap(offs_.begin(), offs_.begin() + numOffs_, laterOff<PendingOff, PendingOff>);
+            std::int64_t newAt = at;
+            if (newAt < clock_)
+                newAt = clock_;
+            // Guard against signed overflow: clamp to a safe range.
+            if (newAt < std::numeric_limits<std::int64_t>::min() + 1)
+                newAt = clock_;
+            o.at = newAt;
+            if (numOffs_ > 1)
+                std::make_heap(offs_.begin(), offs_.begin() + numOffs_, laterOff<PendingOff, PendingOff>);
         }
         return;
     }
@@ -171,12 +205,16 @@ void Sequencer::push(EngineEvent::Kind kind, int track, int step, int value, int
 
 void Sequencer::heapPush(const PendingOff& o) noexcept
 {
+    if (numOffs_ >= kMaxPendingOffs)
+        return; // never exceed the fixed heap capacity
     offs_[static_cast<std::size_t>(numOffs_++)] = o;
     std::push_heap(offs_.begin(), offs_.begin() + numOffs_, laterOff<PendingOff, PendingOff>);
 }
 
 Sequencer::PendingOff Sequencer::heapPop() noexcept
 {
+    if (numOffs_ <= 0)
+        return PendingOff {};
     std::pop_heap(offs_.begin(), offs_.begin() + numOffs_, laterOff<PendingOff, PendingOff>);
     return offs_[static_cast<std::size_t>(--numOffs_)];
 }
@@ -209,16 +247,36 @@ void Sequencer::scheduleOff(int rack, int track, std::int32_t noteId, std::int64
 {
     const int r = rack & kSceneMask;
     const int t = track & kTrackMask;
-    if (at < clock_ && pushOff(r, t, noteId, static_cast<int>(at - blockStart_), router))
-        return; // inside this block
+    if (at < clock_)
+    {
+        std::int64_t diff = 0;
+        if (at > blockStart_)
+        {
+            const std::int64_t d = at - blockStart_;
+            if (d < 0) // overflow guard
+                diff = kBlockFrames - 1;
+            else
+                diff = d > kBlockFrames - 1 ? kBlockFrames - 1 : d;
+        }
+        if (pushOff(r, t, noteId, static_cast<int>(diff), router))
+            return; // inside this block
+    }
     if (at < clock_)
         at = clock_; // refused: retried at the next block start
+    // Guard the stored absolute frame against overflow.
+    if (at < std::numeric_limits<std::int64_t>::min() + 1)
+        at = clock_;
     const int cap = pendingOffCap();
+    if (cap < 0)
+        return;
+    if (cap > kMaxPendingOffs)
+        return; // safety: never exceed the heap capacity
     if (numOffs_ >= cap)
     {
         const PendingOff first = heapPop(); // the earliest one goes now: never lose an Off
-        ++offsForced_;
-        if (! pushOff(first.rack, first.track, first.noteId, 0, router))
+        if (pushOff(first.rack, first.track, first.noteId, 0, router))
+            ++offsForced_;
+        else
             heapPush(first); // the router is full too: this one waits (the new one replaces nothing)
         if (numOffs_ >= cap)
         {
@@ -226,7 +284,8 @@ void Sequencer::scheduleOff(int rack, int track, std::int32_t noteId, std::int64
             return;
         }
     }
-    heapPush({at, noteId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t)});
+    if (numOffs_ < kMaxPendingOffs)
+        heapPush({at, noteId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t)});
 }
 
 void Sequencer::flushOffs(notes::NoteRouter& router, std::int64_t until, bool all) noexcept
@@ -234,7 +293,20 @@ void Sequencer::flushOffs(notes::NoteRouter& router, std::int64_t until, bool al
     while (numOffs_ > 0 && (all || offs_[0].at < until))
     {
         const PendingOff& o = offs_[0];
-        const int frame = all ? 0 : static_cast<int>(o.at > blockStart_ ? o.at - blockStart_ : 0);
+        int frame = 0;
+        if (! all)
+        {
+            std::int64_t diff = 0;
+            if (o.at > blockStart_)
+            {
+                const std::int64_t d = o.at - blockStart_;
+                if (d < 0)
+                    diff = 0;
+                else
+                    diff = d > kBlockFrames - 1 ? kBlockFrames - 1 : d;
+            }
+            frame = static_cast<int>(diff);
+        }
         if (! pushOff(o.rack, o.track, o.noteId, frame, router))
             return; // the router is full: the rest go at the next block start
         heapPop();
@@ -280,7 +352,7 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
     pushed_ = 0;
     const int frames = ctx.frames > 0 ? ctx.frames : kBlockFrames;
     blockStart_ = clock_;
-    clock_ += frames;
+    clock_ = addSat(clock_, frames);
     const double p0 = ctx.ppqStart, p1 = ctx.ppqEnd;
     const bool willPlay = ctx.playing && p1 > p0;
     if (! willPlay && ! playing_ && hasPrev_ && newlyMutedRacksMask_ == 0 && numOffs_ == 0 && ! ctx.playing &&
@@ -414,7 +486,7 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
     const int nMin = w.first ? 0 : -len; // nothing fires before the run's first pass; else the previous pass's tail
     if (nLo < nMin)
         nLo = nMin;
-    if (nHi - nLo > kMaxGridPerSegment)
+    if (static_cast<long long>(nHi) - static_cast<long long>(nLo) > kMaxGridPerSegment)
         nHi = nLo + kMaxGridPerSegment;
     if (current)
         advancePass(w.pass + floorDiv(static_cast<long long>(nLo), len)); // the oldest grid pass that can still fire
@@ -456,7 +528,7 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
                 }
             }
             const int frame = frameAt(at, p0, ppf); // the switcher's rounding (boundary contract)
-            if (frame >= frameEnd)
+            if (frame < 0 || frame >= frameEnd)
                 continue; // the old pattern's events stop before the boundary frame
             notes::NoteEvent e {};
             e.rack = static_cast<std::uint8_t>(w.scene & kSceneMask);
@@ -481,8 +553,8 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
             ++pushed_;
             if (gate > 0.0f)
             {
-                const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf);
-                scheduleOff(w.scene, t, e.noteId, blockStart_ + frame + (frames < 1 ? 1 : frames), router);
+                const auto gFrames = safeFrameCount(static_cast<double>(gate) * kStepPpq / ppf);
+                scheduleOff(w.scene, t, e.noteId, addSat(addSat(blockStart_, frame), gFrames), router);
             }
         }
     }
@@ -508,7 +580,7 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
     std::uint64_t noBits = 0;
     const double alignedSteps = w.start / kStepPpq;
     const bool startGridAligned = w.start >= 0.0 && std::fabs(alignedSteps - std::round(alignedSteps)) < 1e-6;
-    const int baseStep = startGridAligned ? static_cast<int>(std::llround(alignedSteps)) : 0;
+    const long long baseStep = startGridAligned ? static_cast<long long>(std::llround(alignedSteps)) : 0LL;
 
     for (int r = 0; r < kRacks; ++r)
     {
@@ -530,13 +602,16 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
             const int nMin = w.first ? 0 : -len;
             if (nLo < nMin)
                 nLo = nMin;
-            if (nHi - nLo > kMaxGridPerSegment)
+            if (static_cast<long long>(nHi) - static_cast<long long>(nLo) > kMaxGridPerSegment)
                 nHi = nLo + kMaxGridPerSegment;
-            const int gridBase = (r == w.scene && pat == w.pattern) ? 0 : baseStep;
+            const long long gridBase = (r == w.scene && pat == w.pattern) ? 0LL : baseStep;
 
             for (int n = nLo; n < nHi; ++n)
             {
-                const int s = wrapStep(gridBase + n, len);
+                long long idx = gridBase + n;
+                int s = static_cast<int>(idx % len);
+                if (s < 0)
+                    s += len;
                 if ((pd->triggerMask[ti] >> s & 1u) == 0)
                     continue;
                 const double grid = w.start + n * kStepPpq + ((s & 1) != 0 ? swing_ : 0.0);
@@ -563,7 +638,7 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                     }
                 }
                 const int frame = frameAt(at, p0, ppf);
-                if (frame >= frameEnd)
+                if (frame < 0 || frame >= frameEnd)
                     continue;
                 notes::NoteEvent e {};
                 e.rack = static_cast<std::uint8_t>(r);
@@ -586,8 +661,8 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                 ++pushed_;
                 if (gate > 0.0f)
                 {
-                    const auto frames = std::llround(static_cast<double>(gate) * kStepPpq / ppf);
-                    scheduleOff(r, t, e.noteId, blockStart_ + frame + (frames < 1 ? 1 : frames), router);
+                    const auto gFrames = safeFrameCount(static_cast<double>(gate) * kStepPpq / ppf);
+                    scheduleOff(r, t, e.noteId, addSat(addSat(blockStart_, frame), gFrames), router);
                 }
             }
         }

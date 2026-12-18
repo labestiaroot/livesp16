@@ -178,7 +178,11 @@ private:
         std::uint8_t track = 0;
     };
 
-    int pendingOffCap() const noexcept { return concurrentRacks_ ? kMaxPendingOffs : kSingleRackPendingOffs; }
+    int pendingOffCap() const noexcept
+{
+    const int c = concurrentRacks_ ? kMaxPendingOffs : kSingleRackPendingOffs;
+    return c > kMaxPendingOffs ? kMaxPendingOffs : (c < 0 ? 0 : c);
+}
     Where follow(const BlockContext& ctx, const BlockBuffers::Timing& timing) const noexcept;
     void emit(const Where& w, double a, double b, bool current, notes::NoteRouter& router, int frameEnd) noexcept;
     void emitConcurrent(const Where& w, double a, double b, bool current, notes::NoteRouter& router,
