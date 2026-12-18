@@ -39,6 +39,15 @@ struct TelemetrySnapshot
     std::uint64_t noteDropped = 0;
     std::uint64_t auxDrops = 0;    // PHONES / FILTER SEND periods the codec group dropped (hal::AudioStats, W6)
     std::uint64_t captureGaps = 0; // LINE IN / FILTER RETURN periods without fresh capture (W6)
+    // SSOT-03: DevicePool / EngineBridge / voice-pool drop & pressure telemetry (message-thread relaxed reads).
+    std::uint64_t devicePoolRetireFull = 0;
+    std::uint64_t devicePoolFullDrops = 0;
+    std::uint64_t devicePoolPooled = 0;
+    std::uint64_t bridgeCmdDropped = 0;
+    std::uint64_t bridgeInstallDropped = 0;
+    std::uint64_t bridgeNoteDropped = 0;
+    std::uint64_t voiceDroppedEvents = 0;
+    std::uint64_t stretchLaneFallbacks = 0;
 };
 
 inline std::uint64_t readRssKb() noexcept
@@ -95,7 +104,15 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         "  \"aux_drops\": %llu,\n"
         "  \"capture_gaps\": %llu,\n"
         "  \"sample_pool_bytes\": %llu,\n"
-        "  \"on_demand_fx_bytes\": %llu\n"
+        "  \"on_demand_fx_bytes\": %llu,\n"
+        "  \"device_pool_retire_full\": %llu,\n"
+        "  \"device_pool_full_drops\": %llu,\n"
+        "  \"device_pool_pooled\": %llu,\n"
+        "  \"bridge_cmd_dropped\": %llu,\n"
+        "  \"bridge_install_dropped\": %llu,\n"
+        "  \"bridge_note_dropped\": %llu,\n"
+        "  \"voice_dropped_events\": %llu,\n"
+        "  \"stretch_lane_fallbacks\": %llu\n"
         "}\n",
         s.cores[0], s.cores[1], s.cores[2], s.cores[3], s.cpuOverall, dspPct,
         static_cast<unsigned long long>(s.xruns), static_cast<unsigned long long>(s.periods), s.periodFrames,
@@ -103,7 +120,15 @@ inline bool writeTelemetryJson(const std::filesystem::path& path, const Telemetr
         static_cast<unsigned long long>(s.ampEnvelopeDropped), static_cast<unsigned long long>(s.cmdDropped),
         static_cast<unsigned long long>(s.installDropped), static_cast<unsigned long long>(s.noteDropped),
         static_cast<unsigned long long>(s.auxDrops), static_cast<unsigned long long>(s.captureGaps),
-        static_cast<unsigned long long>(s.samplePoolBytes), static_cast<unsigned long long>(s.onDemandFxBytes));
+        static_cast<unsigned long long>(s.samplePoolBytes), static_cast<unsigned long long>(s.onDemandFxBytes),
+        static_cast<unsigned long long>(s.devicePoolRetireFull),
+        static_cast<unsigned long long>(s.devicePoolFullDrops),
+        static_cast<unsigned long long>(s.devicePoolPooled),
+        static_cast<unsigned long long>(s.bridgeCmdDropped),
+        static_cast<unsigned long long>(s.bridgeInstallDropped),
+        static_cast<unsigned long long>(s.bridgeNoteDropped),
+        static_cast<unsigned long long>(s.voiceDroppedEvents),
+        static_cast<unsigned long long>(s.stretchLaneFallbacks));
     const bool ok = n > 0 && base::os::syncStdioFile(f);
     if (std::fclose(f) != 0 || ! ok)
     {

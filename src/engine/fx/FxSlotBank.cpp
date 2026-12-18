@@ -472,6 +472,7 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         attachPluginPhysical(p);
     }
     rebuildActiveMask();
+    recomputeOnDemandBytes(); // SSOT-02: build() dropped the previous instances; re-verify the live sum
 }
 
 ::fx::effects::Plugin* FxSlotBank::pluginEffectPhysical(int p) const noexcept
@@ -584,7 +585,12 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
 {
     if (! validSparseSlot(p))
         return e;
-    auto* rejected = physicalSlot(p).adopt(type, e);
+    auto& proc = physicalSlot(p);
+    if (proc.instances() == ::fx::Instances::OnDemand)
+        onDemandBytes_.fetch_add(e->footprintBytes(), std::memory_order_relaxed); // SSOT-02: counted from offer to retire
+    auto* rejected = proc.adopt(type, e);
+    if (rejected != nullptr && proc.instances() == ::fx::Instances::OnDemand)
+        onDemandBytes_.fetch_sub(rejected->footprintBytes(), std::memory_order_relaxed); // never entered the slot
     if (rejected == nullptr)
     {
         attachPluginPhysical(p); // a PLUGIN instance runs the slot's hosted effect
@@ -615,6 +621,9 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
             if (proc.hasReleased())
             {
                 const auto out = proc.takeReleasedWithDescriptor();
+                if (out.instance != nullptr && proc.instances() == ::fx::Instances::OnDemand)
+                    onDemandBytes_.fetch_sub(out.instance->footprintBytes(),
+                                             std::memory_order_relaxed); // SSOT-02: leaves the slot's books
                 if (! proc.hasReleased())
                     releaseCandidateMask_[static_cast<std::size_t>(w)] &= ~bitMask;
                 return out;
@@ -657,6 +666,9 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
                 if (! devicePool_.retire(rel.instance, rel.descriptor, blockIndex, proc.sampleRate(),
                                          base::kBlockFrames))
                     return; // ring full: never pop or drop the pointer
+                if (proc.instances() == ::fx::Instances::OnDemand)
+                    onDemandBytes_.fetch_sub(rel.instance->footprintBytes(),
+                                             std::memory_order_relaxed); // SSOT-02: pool-resident from here
                 (void) proc.takeReleasedWithDescriptor();
             }
             if (! proc.hasReleased())
@@ -668,6 +680,23 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
 std::span<const ::fx::EffectDescriptor* const> FxSlotBank::types(::fx::SlotKind k) const noexcept
 {
     return k == ::fx::SlotKind::Insert ? insertTypes_ : (k == ::fx::SlotKind::Send ? sendTypes_ : masterTypes_);
+}
+
+void FxSlotBank::recomputeOnDemandBytes() noexcept
+{
+    // Message thread (build/prepare): the exact slot-held sum, so a rebuild, a re-prepare at a new rate or a
+    // torn-down outbox re-bases the incrementally maintained counter (SSOT-02).
+    std::size_t total = 0;
+    for (int p = 0; p < kSparseFxSlots; ++p)
+    {
+        auto& proc = physicalSlot(p);
+        if (proc.instances() != ::fx::Instances::OnDemand)
+            continue;
+        for (int t = 0; t < proc.typeCount(); ++t)
+            if (const auto* e = proc.effect(t); e != nullptr)
+                total += e->footprintBytes();
+    }
+    onDemandBytes_.store(total, std::memory_order_relaxed);
 }
 
 bool FxSlotBank::prepare(double sampleRate, int maxBlock)
@@ -695,6 +724,7 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
     if (metered_ >= 0)
         physicalSlot(metered_).setMetered(true);
     rebuildActiveMask();
+    recomputeOnDemandBytes(); // SSOT-02: a re-prepare may re-size the held instances' buffers
     return true;
 }
 

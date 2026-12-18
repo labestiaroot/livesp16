@@ -24,6 +24,7 @@ void DevicePool::prepare(double sampleRate, int maxBlock, AllocationMode mode, i
     rePrepared_ = 0;
     acquireHits_ = 0;
     acquireMisses_ = 0;
+    residentBytes_.store(0, std::memory_order_relaxed); // clear() drained every resident entry
 }
 
 void DevicePool::setFormat(double sampleRate, int maxBlock) noexcept
@@ -38,15 +39,22 @@ void DevicePool::clear()
     RetiredEntry entry;
     while (retireQueue_.pop(entry))
     {
+        if (entry.instance != nullptr)
+            residentBytes_.fetch_sub(entry.instance->footprintBytes(), std::memory_order_relaxed);
         delete entry.instance; // rt-ok: message thread clear/destruction
         ++destroyed_;
     }
     for (auto& p : pending_)
     {
+        if (p.instance != nullptr)
+            residentBytes_.fetch_sub(p.instance->footprintBytes(), std::memory_order_relaxed);
         delete p.instance; // rt-ok: message thread clear/destruction
         ++destroyed_;
     }
     pending_.clear();
+    for (auto& p : pooled_)
+        if (p.instance != nullptr)
+            residentBytes_.fetch_sub(p.instance->footprintBytes(), std::memory_order_relaxed);
     pooled_.clear();
 }
 
@@ -70,6 +78,9 @@ std::unique_ptr<EffectBase> DevicePool::acquire(const EffectDescriptor* desc)
             auto entry = std::move(pooled_[i]);
             pooled_[i] = std::move(pooled_.back());
             pooled_.pop_back();
+            // Leaves the pool's books: the caller (the FX slot bank) counts it again at adopt. The footprint is
+            // read before a lazy re-prepare can re-size the instance's buffers.
+            residentBytes_.fetch_sub(entry.instance->footprintBytes(), std::memory_order_relaxed);
             if (entry.sampleRate != sampleRate_ || entry.maxBlock != maxBlock_)
             {
                 entry.instance->prepare(sampleRate_, maxBlock_);
@@ -87,6 +98,7 @@ std::unique_ptr<EffectBase> DevicePool::acquire(const EffectDescriptor* desc)
     inst->reset();
     ++created_;
     ++acquireMisses_;
+    // Created and handed out in one step: not pool-resident (the bank counts it at adopt).
     return inst;
 }
 
@@ -104,6 +116,7 @@ int DevicePool::prewarm(const EffectDescriptor* desc, int count)
         if (! inst)
             break;
         inst->prepare(sampleRate_, maxBlock_);
+        residentBytes_.fetch_add(inst->footprintBytes(), std::memory_order_relaxed);
         pooled_.push_back({desc, std::move(inst), sampleRate_, maxBlock_}); // rt-ok: message thread pool prewarm
         ++created_;
         ++added;
@@ -117,7 +130,9 @@ bool DevicePool::retire(EffectBase* instance, const EffectDescriptor* desc, std:
     if (instance == nullptr)
         return true;
     const bool pushed = retireQueue_.push(RetiredEntry {instance, desc, blockIndex, preparedRate, preparedMaxBlock});
-    if (! pushed)
+    if (pushed)
+        residentBytes_.fetch_add(instance->footprintBytes(), std::memory_order_relaxed); // pool-resident from here
+    else
         retireFull_.fetch_add(1, std::memory_order_relaxed);
     return pushed;
 }
@@ -145,9 +160,11 @@ std::size_t DevicePool::collect(std::uint64_t currentBlock, std::uint64_t graceB
                         const int blk = p.preparedMaxBlock >= base::kBlockFrames ? p.preparedMaxBlock : maxBlock_;
                         pooled_.push_back({p.desc, std::unique_ptr<EffectBase>(p.instance), rate, blk}); // rt-ok: message thread collect
                         ++recycled_;
+                        // Recycled into a pooled slab: still resident, the bytes stay counted.
                     }
                     else
                     {
+                        residentBytes_.fetch_sub(p.instance->footprintBytes(), std::memory_order_relaxed);
                         delete p.instance; // rt-ok: message thread collect
                         ++destroyed_;
                         ++poolFullDrops_;
@@ -155,6 +172,7 @@ std::size_t DevicePool::collect(std::uint64_t currentBlock, std::uint64_t graceB
                 }
                 else
                 {
+                    residentBytes_.fetch_sub(p.instance->footprintBytes(), std::memory_order_relaxed);
                     delete p.instance; // rt-ok: message thread collect
                     ++destroyed_;
                 }

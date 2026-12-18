@@ -827,6 +827,8 @@ void Engine::publishFeed() noexcept
     feedAcc_.activeRacksMask = b_->activeRacksMask;
     feedAcc_.playingRacksMask = switcher_.playingRacksMask();
     feedAcc_.activeVoices = static_cast<std::uint16_t>(voicePool_.activeCount());
+    feedAcc_.voiceDroppedEvents = voicePool_.droppedVoiceEvents();     // SSOT-05: the real 48-lane pool
+    feedAcc_.stretchLaneFallbacks = voicePool_.stretchLaneFallbacks(); // SSOT-05: lane pressure telemetry
     feedAcc_.focusedRack = static_cast<std::uint8_t>(focusedRack());
     feedAcc_.dspHigh = governor_.dspHigh();
     feedAcc_.dspLoad = governor_.load();
@@ -873,7 +875,9 @@ void Engine::updateDspGovernor(double measuredCycles) noexcept
 
     const bool xyActive = xyFx_.running() || xyFx_.engaged();
     const bool xyPair = xyFx_.pairActive();
-    const std::size_t onDemandBytes = xyFx_.onDemandBytes();
+    // SSOT-02: the true shared on-demand footprint — the FX slot bank's live OnDemand instances (slot-held +
+    // pool-resident) plus the XY FX hybrid ring/tank bytes — one number for the governor's 4 MiB cap and telemetry.
+    const std::size_t onDemandBytes = xyFx_.onDemandBytes() + fx_.onDemandBytes();
     if (blockFastIdle_)
     {
         const double pred = blockBusFxActive_ ? stretch_.decision().predictedCycles : 0.0;

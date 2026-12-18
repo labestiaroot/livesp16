@@ -84,6 +84,7 @@ public:
     double hiCutHz() const noexcept { return hiCut_.cutoff(); }
     int hiCutStep() const noexcept { return hiCut_.step(); }
     std::size_t bytes() const noexcept { return bytes_; }
+    std::size_t footprintBytes() const noexcept override { return bytes_; }
 
     // The parameter laws (insert_delay.py; also used by the tests and the panel's formatter checks).
     static float freeMs(float v) noexcept;

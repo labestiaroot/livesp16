@@ -30,6 +30,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -143,6 +144,14 @@ public:
     void retireReleased(std::uint64_t blockIndex) noexcept;
     ::fx::DevicePool& devicePool() noexcept { return devicePool_; }
     const ::fx::DevicePool& devicePool() const noexcept { return devicePool_; }
+    // SSOT-02 (ADR-DSP-LIFECYCLE §6.3): live OnDemand footprint of the bank, O(1) and RT-safe (relaxed atomics).
+    // Slot-held instances (live, fading, prefetched) plus the pool's resident slabs; exact for the buffer-heavy
+    // types (EffectBase::footprintBytes), 0 for self-contained ones. Instances in flight in a posted install are
+    // counted at their adopt. build()/prepare() re-verify the whole sum on the message thread.
+    std::size_t onDemandBytes() const noexcept
+    {
+        return onDemandBytes_.load(std::memory_order_relaxed) + devicePool_.residentBytes();
+    }
 
     // ---- PLUGIN slots (fx/effects/Plugin.h, engine/fx/FxPlugin.h) ----
     void setPlugin(int s, ::fx::HostedEffect* node) noexcept;
@@ -248,6 +257,7 @@ private:
     void markReleaseCandidate(int p) noexcept;
     void updateActiveBitPhysicalNoProject(int p) noexcept;
     void updateActiveBitPhysical(int p) noexcept;
+    void recomputeOnDemandBytes() noexcept; // message thread (build/prepare): exact sum over the OnDemand slots
     void projectFocusedActiveMask() const noexcept;
     void rebuildActiveMask() noexcept;
     void processSlotUnit(int p, float* l, float* r, bool isSend) noexcept;
@@ -320,6 +330,7 @@ private:
     int meteredRack_ = -1;
     bool restartLfos_ = true;
     bool parallelProcessing_ = false;
+    std::atomic<std::size_t> onDemandBytes_ {0}; // SSOT-02: slot-held OnDemand instance footprints
     alignas(64) std::atomic<bool> hasParallelUpdates_ {false};
     std::atomic<bool> hasParallelChainReleases_ {false};
     std::array<std::atomic<std::uint64_t>, kSparseMaskWords> parallelTouchedMask_ {};

@@ -81,6 +81,11 @@ public:
     std::uint64_t rePreparedCount() const noexcept { return rePrepared_; }
     std::uint64_t acquireHits() const noexcept { return acquireHits_; }
     std::uint64_t acquireMisses() const noexcept { return acquireMisses_; }
+    // Any thread (relaxed): prepared-buffer bytes of the pool-resident instances (pooled slabs, pending retire
+    // entries, the retire ring in flight). Instances handed out to the caller are the caller's books (the FX slot
+    // bank counts them at adopt); exact for the buffer-heavy types (EffectBase::footprintBytes), 0 for
+    // self-contained ones. Single-owner seams: retire() on the audio thread, everything else on the message thread.
+    std::size_t residentBytes() const noexcept { return residentBytes_.load(std::memory_order_relaxed); }
 
 private:
     struct PooledEntry
@@ -118,5 +123,6 @@ private:
     std::uint64_t rePrepared_ = 0;
     std::uint64_t acquireHits_ = 0;
     std::uint64_t acquireMisses_ = 0;
+    std::atomic<std::size_t> residentBytes_ {0};
 };
 } // namespace fx

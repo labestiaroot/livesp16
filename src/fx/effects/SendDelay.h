@@ -65,6 +65,7 @@ public:
     double hiCutHz() const noexcept { return hiCut_.cutoff(); }
     double loCutHz() const noexcept { return loCut_.cutoff(); }
     std::size_t bytes() const noexcept { return bytes_; }
+    std::size_t footprintBytes() const noexcept override { return bytes_; }
 
     static float freeMs(float v) noexcept;
     static float syncMs(float v, float bpm) noexcept;

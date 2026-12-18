@@ -1652,6 +1652,11 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     if (h.sendBFx == nullptr || (! sendBUsed_ && sendBSleeping_))
     {
         returnBRamp_.fill(nullptr, kN);
+        if (returnBActive_ || h.sendBFx == nullptr)
+        {
+            storeMeter(meters_, kMeterSendB, {});
+            metersDirty_ = true;
+        }
         returnBActive_ = false;
         b.sendBActive = false;
         if (scSubB)
@@ -1678,6 +1683,7 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
     if (scSubB)
         sidechain_->publishSendTap(1, model::SidechainTap::PostInsert, b.sendBusB.l, b.sendBusB.r);
     const bool silentB = dsp::isPairSilentBelow(b.sendBusB.l, b.sendBusB.r, kN, base::kIdleSleepThreshold);
+    bool sendBSleptNow = false;
     if (silentB)
     {
         if (sendBIdleBlocks_ < base::kIdleSleepHoldBlocks)
@@ -1688,16 +1694,18 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
             assert(! sendBSleeping_ && "Send B sleep-edge cleanup invoked twice without wake");
 #endif
             sendBSleeping_ = true;
+            sendBSleptNow = true;
             returnBRamp_.fill(nullptr, kN);
             returnBActive_ = false;
             b.sendBActive = false;
+            storeMeter(meters_, kMeterSendB, {});
+            metersDirty_ = true;
             if (scSubB)
             {
                 sidechain_->publishSendTap(1, model::SidechainTap::PreFader, nullptr, nullptr);
                 sidechain_->publishSendTap(1, model::SidechainTap::PostInsert, nullptr, nullptr);
                 sidechain_->publishSendTap(1, model::SidechainTap::PostFader, nullptr, nullptr);
             }
-            return;
         }
     }
     else
@@ -1705,11 +1713,16 @@ void Mixer::processSend(BlockBuffers& b, const Hooks& h) noexcept
         sendBIdleBlocks_ = 0;
         sendBSleeping_ = false;
     }
-    applyGain(returnBRamp_, busGain_, returnB_.l, returnB_.r, b.sendBusB.l, b.sendBusB.r);
-    if (scSubB)
-        sidechain_->publishSendTap(1, model::SidechainTap::PostFader, returnB_.l, returnB_.r);
-    returnBActive_ = true;
-    b.sendBActive = true;
+    if (! sendBSleptNow)
+    {
+        applyGain(returnBRamp_, busGain_, returnB_.l, returnB_.r, b.sendBusB.l, b.sendBusB.r);
+        if (scSubB)
+            sidechain_->publishSendTap(1, model::SidechainTap::PostFader, returnB_.l, returnB_.r);
+        returnBActive_ = true;
+        b.sendBActive = true;
+        storeMeter(meters_, kMeterSendB, kernels::meter(returnB_.l, returnB_.r, kN));
+        metersDirty_ = true;
+    }
 }
 
 void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept

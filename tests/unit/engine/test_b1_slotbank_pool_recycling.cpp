@@ -228,3 +228,66 @@ TEST_CASE("b1.slotbank: full retire ring retains outbox and drains cleanly after
     CHECK(base::rt::violationCount() == 0);
 #endif
 }
+
+TEST_CASE("b1.pool/slotbank: residentBytes tracks pooled Reverb/SendDelay footprint and clears to 0; onDemandBytes tracks live slots",
+          "[b1][pool]")
+{
+    const auto& builtins = fx::EffectRegistry::builtin();
+    const fx::EffectDescriptor* rev = builtins.find("reverb");
+    const fx::EffectDescriptor* dly = builtins.find("delayBus");
+    REQUIRE(rev != nullptr);
+    REQUIRE(dly != nullptr);
+
+    fx::EffectRegistry reg;
+    REQUIRE(reg.add(*rev));
+    REQUIRE(reg.add(*dly));
+
+    // DevicePool: residentBytes increases when real FX (Reverb / SendDelay) are pooled, and returns to 0 on clear().
+    fx::DevicePool pool;
+    pool.prepare(44100.0, kN, fx::AllocationMode::OnDemand);
+    CHECK(pool.residentBytes() == 0);
+
+    auto revInst = pool.acquire(rev);
+    REQUIRE(revInst != nullptr);
+    const std::size_t revFootprint = revInst->footprintBytes();
+    REQUIRE(revFootprint > 0);
+    CHECK(pool.residentBytes() == 0); // handed out: caller's books
+
+    REQUIRE(pool.retire(revInst.release(), rev, 10, 44100.0, kN));
+    CHECK(pool.collect(10 + fx::DevicePool::kGraceBlocks) == 1);
+    CHECK(pool.pooledCount() == 1);
+    CHECK(pool.residentBytes() == revFootprint);
+
+    auto dlyInst = pool.acquire(dly);
+    REQUIRE(dlyInst != nullptr);
+    const std::size_t dlyFootprint = dlyInst->footprintBytes();
+    REQUIRE(dlyFootprint > 0);
+    REQUIRE(pool.retire(dlyInst.release(), dly, 20, 44100.0, kN));
+    CHECK(pool.collect(20 + fx::DevicePool::kGraceBlocks) == 1);
+    CHECK(pool.pooledCount() == 2);
+    CHECK(pool.residentBytes() == revFootprint + dlyFootprint);
+
+    pool.clear();
+    CHECK(pool.pooledCount() == 0);
+    CHECK(pool.residentBytes() == 0);
+
+    // FxSlotBank: onDemandBytes reflects live allocated FX slot bytes (slot-held instance).
+    engine::fxbank::FxSlotBank bank;
+    bank.build(reg, {}, fx::Instances::OnDemand);
+    REQUIRE(bank.prepare(44100.0, kN));
+    CHECK(bank.onDemandBytes() == 0);
+
+    const auto types = bank.types(fx::SlotKind::Insert);
+    const int tRev = typeIndex(types, "reverb");
+    REQUIRE(tRev >= 0);
+
+    auto live = bank.acquireInstancePhysical(0, tRev);
+    REQUIRE(live != nullptr);
+    const std::size_t liveFootprint = live->footprintBytes();
+    REQUIRE(liveFootprint > 0);
+    {
+        base::rt::ScopedRealtimeThread rt;
+        CHECK(bank.adoptPhysical(0, tRev, live.release()) == nullptr);
+    }
+    CHECK(bank.onDemandBytes() >= liveFootprint);
+}
