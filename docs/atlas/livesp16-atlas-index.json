@@ -233,32 +233,71 @@
         "RelSan"
       ]
     },
-      {
-        "id": "05-ssot-state-machines-and-anti-patch-contract",
-        "path": "05-ssot-state-machines-and-anti-patch-contract.md",
-        "title": "SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract",
-        "topics": [
-          "SSOT",
-          "state-machine",
-          "anti-patch",
-          "DevicePool",
-          "GlobalVoicePool",
-          "FxSlotBank",
-          "PreviewVoice",
-          "RackFocus",
-          "SOLO",
-          "idle-sleep",
-          "UiFeed",
-          "SystemMonitor",
-          "CodecGroup",
-          "EngineBridge",
-          "MasterLimiter",
-          "TDM32"
-        ]
-      }
+    {
+      "id": "05-ssot-state-machines-and-anti-patch-contract",
+      "path": "05-ssot-state-machines-and-anti-patch-contract.md",
+      "title": "SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract",
+      "topics": [
+        "SSOT",
+        "state-machine",
+        "anti-patch",
+        "DevicePool",
+        "GlobalVoicePool",
+        "FxSlotBank",
+        "PreviewVoice",
+        "RackFocus",
+        "SOLO",
+        "idle-sleep",
+        "UiFeed",
+        "SystemMonitor",
+        "CodecGroup",
+        "EngineBridge",
+        "MasterLimiter",
+        "TDM32",
+        "SSOT-01..SSOT-10",
+        "CLOSED",
+        "PR-117..PR-122",
+        "ECO-Go-Re-Audit",
+        "lateral-bug-backlog",
+        "BL-01..BL-11",
+        "MovableAtomicU64",
+        "ParamSnapshot",
+        "isGlobalRackView"
+      ]
+    },
+    {
+      "id": "developer-ssot-guide",
+      "path": "../DEVELOPER-SSOT-GUIDE.md",
+      "title": "SP16:LIVE Developer SSOT Guide — Maintaining the Engine Without Shadow States or Patches",
+      "topics": [
+        "SSOT",
+        "anti-patch",
+        "4-canonical-owners",
+        "CommandBus",
+        "UiFeed",
+        "MovableAtomicU64",
+        "footprintBytes",
+        "onDemandBytes",
+        "bus.generation()",
+        "isGlobalRackView",
+        "ParamSnapshot",
+        "ScopedAudioCall",
+        "pendingWake",
+        "sleep-FSM",
+        "PR-checklist",
+        "WSL2",
+        "ulimit-core-0",
+        "16/16-CI",
+        "ATLAS-SYNC"
+      ]
+    }
   ],
   "ssot_state_machines": {
     "auditCommit": "e3bbd3a9",
+    "closureCommit": "ee33cb0a",
+    "closureDate": "2026-12-18",
+    "closureStatus": "CLOSED",
+    "p0GapsOpen": 0,
     "methodology": "Hybrid 9-scope + 3x consensus on W1/W2/W3 + 2x on W7 + live-code tie-breaks",
     "owners": [
       "Owner 1: model::Project via CommandBus",
@@ -267,16 +306,16 @@
       "Owner 4: App/Surface/GUI focusedRack UI focus"
     ],
     "p0Gaps": [
-      { "id": "SSOT-01", "title": "DevicePool/EngineBridge/CLAP Slot-Instance states have zero UiFeed/telemetry exposure", "consensus": "3/3" },
-      { "id": "SSOT-02", "title": "Engine.cpp:876 onDemandBytes omits FxSlotBank/DevicePool memory", "consensus": "1/3 confirmed in code" },
-      { "id": "SSOT-03", "title": "Instance::refreshParams() UB: main-thread rebuild vs audio-thread read without quiesce", "consensus": "1/3 confirmed UB" },
-      { "id": "SSOT-04", "title": "PluginEffect::installInto() non-atomic bus_/busSlot_ + premature busSceneMask_", "consensus": "2/3 confirmed" },
-      { "id": "SSOT-05", "title": "Preview/envelope lane accounting reads wrong pool (16-lane fallback vs 48-lane real pool)", "consensus": "3/3" },
-      { "id": "SSOT-06", "title": "Mixer xyFxAwake ignores XyFx::sleeping(); setBusSleeping one block late", "consensus": "1/3 confirmed" },
-      { "id": "SSOT-07", "title": "Duplicate idle-sleep FSMs + missing Send B meter", "consensus": "3/3" },
-      { "id": "SSOT-08", "title": "Rack-Focus & SOLO split-brain", "consensus": "2/2 + code confirmed" },
-      { "id": "SSOT-09", "title": "Browse Preview regression", "consensus": "2/2 + code confirmed" },
-      { "id": "SSOT-10", "title": "Multi-rack gain staging (MasterLimiter OFF + 0 dB summing) & 16-bit TDM packing", "consensus": "code-confirmed" }
+      { "id": "SSOT-01", "title": "DevicePool/EngineBridge/CLAP Slot-Instance states have zero UiFeed/telemetry exposure", "consensus": "3/3", "status": "CLOSED", "closedBy": "PR #118 (a6e58fbb, PR-SSOT-POOLS)" },
+      { "id": "SSOT-02", "title": "Engine.cpp:876 onDemandBytes omits FxSlotBank/DevicePool memory", "consensus": "1/3 confirmed in code", "status": "CLOSED", "closedBy": "PR #118 (a6e58fbb, PR-SSOT-POOLS)" },
+      { "id": "SSOT-03", "title": "Instance::refreshParams() UB: main-thread rebuild vs audio-thread read without quiesce", "consensus": "1/3 confirmed UB", "status": "CLOSED", "closedBy": "PR #119 (afca7dd8, PR-SSOT-SLEEP-RT)" },
+      { "id": "SSOT-04", "title": "PluginEffect::installInto() non-atomic bus_/busSlot_ + premature busSceneMask_", "consensus": "2/3 confirmed", "status": "CLOSED", "closedBy": "PR #119 (afca7dd8, PR-SSOT-SLEEP-RT)" },
+      { "id": "SSOT-05", "title": "Preview/envelope lane accounting reads wrong pool (16-lane fallback vs 48-lane real pool)", "consensus": "3/3", "status": "CLOSED", "closedBy": "PR #118 (a6e58fbb, PR-SSOT-POOLS)" },
+      { "id": "SSOT-06", "title": "Mixer xyFxAwake ignores XyFx::sleeping(); setBusSleeping one block late", "consensus": "1/3 confirmed", "status": "CLOSED", "closedBy": "PR #119 (afca7dd8, PR-SSOT-SLEEP-RT)" },
+      { "id": "SSOT-07", "title": "Duplicate idle-sleep FSMs + missing Send B meter", "consensus": "3/3", "status": "CLOSED", "closedBy": "PR #119 (afca7dd8, PR-SSOT-SLEEP-RT) + PR #118 (a6e58fbb, Send B meter)" },
+      { "id": "SSOT-08", "title": "Rack-Focus & SOLO split-brain", "consensus": "2/2 + code confirmed", "status": "CLOSED", "closedBy": "PR #121 (3ac61d38, PR-SSOT-RACK)" },
+      { "id": "SSOT-09", "title": "Browse Preview regression", "consensus": "2/2 + code confirmed", "status": "CLOSED", "closedBy": "PR #120 (22fd5fd7, PR-SSOT-PREVIEW)" },
+      { "id": "SSOT-10", "title": "Multi-rack gain staging (MasterLimiter OFF + 0 dB summing) & 16-bit TDM packing", "consensus": "code-confirmed", "status": "CLOSED", "closedBy": "PR #117 (5c6dca44, PR-SSOT-AUDIO)" }
     ],
     "antiPatchRules": [
       "Single-Owner Rule (SOR)",
@@ -286,13 +325,44 @@
       "Idle-Sleep Single FSM (ISS)"
     ],
     "roadmapPrs": [
-      "PR-SSOT-AUDIO",
-      "PR-SSOT-POOLS",
-      "PR-SSOT-SLEEP-RT",
-      "PR-SSOT-PREVIEW",
-      "PR-SSOT-RACK",
-      "PR-UX-MIXER-NAV"
-    ]
+      "PR-SSOT-AUDIO (#117, 5c6dca44)",
+      "PR-SSOT-POOLS (#118, a6e58fbb)",
+      "PR-SSOT-SLEEP-RT (#119, afca7dd8)",
+      "PR-SSOT-PREVIEW (#120, 22fd5fd7)",
+      "PR-SSOT-RACK (#121, 3ac61d38)",
+      "PR-SSOT-LOOP-1 (#122, ee33cb0a)"
+    ],
+    "closurePrs": [
+      { "pr": "#117", "commit": "5c6dca44", "name": "PR-SSOT-AUDIO", "closes": ["SSOT-10", "P1-09"] },
+      { "pr": "#118", "commit": "a6e58fbb", "name": "PR-SSOT-POOLS", "closes": ["SSOT-01", "SSOT-02", "SSOT-05", "P1-01", "P1-02", "P1-11"] },
+      { "pr": "#119", "commit": "afca7dd8", "name": "PR-SSOT-SLEEP-RT", "closes": ["SSOT-03", "SSOT-04", "SSOT-06", "SSOT-07", "P1-13"] },
+      { "pr": "#120", "commit": "22fd5fd7", "name": "PR-SSOT-PREVIEW", "closes": ["SSOT-09"] },
+      { "pr": "#121", "commit": "3ac61d38", "name": "PR-SSOT-RACK", "closes": ["SSOT-08", "P1-04", "P1-08", "P1-12"] },
+      { "pr": "#122", "commit": "ee33cb0a", "name": "PR-SSOT-LOOP-1", "closes": ["W1..W9 convergence hardening"] }
+    ],
+    "roadmapDeferred": ["PR-UX-MIXER-NAV"],
+    "postCampaignReAudit": {
+      "name": "ECO-Go Exploratory Re-Audit",
+      "commit": "ee33cb0a",
+      "partitions": ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9"],
+      "p0GapsRemaining": 0,
+      "verdict": "ECO-Go: 0 P0 SSOT gaps remaining across all 9 partitions",
+      "lateralBugBacklog": [
+        "BL-01 (W4) Arranger::afterSwitch() timing — src/engine/seq/Arranger.h:87, probe tests/unit/domain/test_render.cpp:434",
+        "BL-02 (W3) Scanner.cpp probe .log leak — src/plugin/scan/Scanner.cpp:268",
+        "BL-03 (W3) Events.cpp:236 NoteOff velocity semantics — src/plugin/clap/Events.cpp:233-236",
+        "BL-04 (W3) ~DeviceManager retire-grace bypass — src/audio/DeviceManager.cpp:14,300-306",
+        "BL-05 (W5) swing unit semantics 0..75 vs 50..75 — src/model/Project.h:26, src/services/store/Bundle.cpp:576-577",
+        "BL-06 (W5) sanitizeProject afs.sendMode normalization — src/services/store/ModelCodec.h:366",
+        "BL-07 (W6) MidiStage nudge rate double-count — src/engine/midi_rt/MidiStage.cpp:160-163 vs src/engine/transport/Transport.h:83",
+        "BL-08 (W7) browse.* persistence split — src/app/views/track/Browse.cpp:361",
+        "BL-09 (W8) MixerScreen [this] popup lambdas — src/gui/screens/mixer/MixerScreen.cpp:466,500",
+        "BL-10 (W8) LfoGraph::bpm_ shadow — src/gui/widgets/LfoGraph.cpp:93",
+        "BL-11 (W9) stuck sceneHeld_/patternHeld_ watchdog — src/surface/InputRouter.cpp:396-460",
+        "(deferred, W9) PR-UX-MIXER-NAV deferred UX follow-up (not a bug)"
+      ],
+      "developerGuide": "../DEVELOPER-SSOT-GUIDE.md"
+    }
   },
   "layers": [
     {
