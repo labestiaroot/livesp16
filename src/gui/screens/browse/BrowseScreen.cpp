@@ -361,10 +361,11 @@ private:
     }
     void setSetting(int k, float v)
     {
-        settings_[static_cast<std::size_t>(k)] = v;
         const auto key = kSettingKeys[static_cast<std::size_t>(k)];
         if (host_->values().spec(key) != nullptr)
             host_->values().set(key, 0, v);
+        else
+            settings_[static_cast<std::size_t>(k)] = v;
         host_->command({"browse.setting", k, static_cast<int>(std::lround(v)), 0});
         if (k == kPreview)
             previewNow();
