@@ -145,13 +145,32 @@ TEST_CASE("lib.preview: PREVIEW off is silent, switching it on plays at once; po
     CHECK_FALSE(error.empty());
     CHECK(f.engine.installed == nullptr);
 
-    // A refused hand-over (the engine's queue full) leaves nothing playing; the buffer is freed on the next tick.
+    // A refused hand-over (the engine's queue full) is retried on tick() with a bounded budget (SSOT-09):
+    // while accept stays false, kMaxPublishRetries+1 ticks exhaust the budget and reclaim with zero leak.
     f.engine.accept = false;
     f.preview.focus(a);
     f.now = 4000;
     f.preview.tick();
     f.workers.drain();
     CHECK(f.preview.playing().empty());
+    for (int i = 0; i < PreviewService::kMaxPublishRetries + 1; ++i)
+        f.preview.tick();
+    CHECK(f.preview.ownedBuffers() == 0);
+
+    // If the sink becomes ready before exhaustion, the held preview publishes cleanly on the next tick.
+    f.engine.accept = false;
+    f.preview.stop();
+    f.preview.focus(a);
+    f.now = 5000;
+    f.preview.tick();
+    f.workers.drain();
+    CHECK(f.preview.playing().empty());
+    f.preview.tick(); // fails once (retry 1) while still refused
+    CHECK(f.preview.playing().empty());
+    f.engine.accept = true;
+    f.preview.tick(); // next tick succeeds
+    CHECK_FALSE(f.preview.playing().empty());
+    f.preview.stop();
     f.preview.tick();
     CHECK(f.preview.ownedBuffers() == 0);
 }

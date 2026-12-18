@@ -147,12 +147,14 @@ TEST_CASE("voice.preview: plays once into aux, mono to both sides, with its gain
     TestBuffer b(std::vector<float>(1000, 0.8f));
     engine::voice::PreviewVoice pv;
     pv.prepare(kRate);
+    CHECK(pv.forcedSteals() == 0); // prepare() resets the forced-steal counter (SSOT-09).
     pv.setGain(0.5f);
     std::vector<float> l(64 * 20, 0.25f), r(64 * 20, 0.25f);
     for (int block = 0; block < 20; ++block)
     {
         base::rt::ScopedRealtimeThread realtime;
-        pv.install(b.get()); // the slot content every block: the same pointer does not restart
+        if (block == 0 || block == 1)
+            pv.install(b.get()); // idempotent while playing: same pointer must not restart
         pv.render(&l[static_cast<std::size_t>(block * 64)], &r[static_cast<std::size_t>(block * 64)]);
     }
     // Block 0 ramps the gain from 1 to 0.5, then 0.8 × 0.5 is added to the 0.25 already there.
@@ -160,7 +162,28 @@ TEST_CASE("voice.preview: plays once into aux, mono to both sides, with its gain
     CHECK_THAT(static_cast<double>(r[999]), WithinAbs(0.25 + 0.4, 1e-6));
     CHECK(l[1000] == 0.25f); // played once
     CHECK_FALSE(pv.active());
+
+    // SSOT-09: after the one-shot finishes (head inactive, installed_ cleared in render()),
+    // re-installing the same cached buffer RE-TRIGGERS playback from frame 0.
+    pv.install(b.get());
+    CHECK(pv.active());
+    {
+        std::vector<float> l2(64 * 20, 0.0f), r2(64 * 20, 0.0f);
+        for (int block = 0; block < 20; ++block)
+        {
+            base::rt::ScopedRealtimeThread realtime;
+            pv.render(&l2[static_cast<std::size_t>(block * 64)], &r2[static_cast<std::size_t>(block * 64)]);
+        }
+        // Gain already settled at 0.5, so the re-triggered one-shot renders cleanly at 0.8 * 0.5.
+        CHECK_THAT(static_cast<double>(l2[10]), WithinAbs(0.4, 1e-6));
+        CHECK_THAT(static_cast<double>(r2[10]), WithinAbs(0.4, 1e-6));
+        CHECK(l2[1000] == 0.0f); // played once again, then silent
+    }
+    CHECK_FALSE(pv.active());
     CHECK(b.refs() == 0);
+
+    pv.prepare(44100.0);
+    CHECK(pv.forcedSteals() == 0); // prepare() resets the forced-steal counter (SSOT-09).
 }
 
 TEST_CASE("voice.preview: a new preview fades the old one out over 2 ms", "[voice][preview]")
