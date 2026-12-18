@@ -232,8 +232,68 @@
         "clang-tidy",
         "RelSan"
       ]
-    }
+    },
+      {
+        "id": "05-ssot-state-machines-and-anti-patch-contract",
+        "path": "05-ssot-state-machines-and-anti-patch-contract.md",
+        "title": "SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract",
+        "topics": [
+          "SSOT",
+          "state-machine",
+          "anti-patch",
+          "DevicePool",
+          "GlobalVoicePool",
+          "FxSlotBank",
+          "PreviewVoice",
+          "RackFocus",
+          "SOLO",
+          "idle-sleep",
+          "UiFeed",
+          "SystemMonitor",
+          "CodecGroup",
+          "EngineBridge",
+          "MasterLimiter",
+          "TDM32"
+        ]
+      }
   ],
+  "ssot_state_machines": {
+    "auditCommit": "e3bbd3a9",
+    "methodology": "Hybrid 9-scope + 3x consensus on W1/W2/W3 + 2x on W7 + live-code tie-breaks",
+    "owners": [
+      "Owner 1: model::Project via CommandBus",
+      "Owner 2: Engine RT -> UiFeed SeqLock",
+      "Owner 3: SystemMonitor OS/HW + Services",
+      "Owner 4: App/Surface/GUI focusedRack UI focus"
+    ],
+    "p0Gaps": [
+      { "id": "SSOT-01", "title": "DevicePool/EngineBridge/CLAP Slot-Instance states have zero UiFeed/telemetry exposure", "consensus": "3/3" },
+      { "id": "SSOT-02", "title": "Engine.cpp:876 onDemandBytes omits FxSlotBank/DevicePool memory", "consensus": "1/3 confirmed in code" },
+      { "id": "SSOT-03", "title": "Instance::refreshParams() UB: main-thread rebuild vs audio-thread read without quiesce", "consensus": "1/3 confirmed UB" },
+      { "id": "SSOT-04", "title": "PluginEffect::installInto() non-atomic bus_/busSlot_ + premature busSceneMask_", "consensus": "2/3 confirmed" },
+      { "id": "SSOT-05", "title": "Preview/envelope lane accounting reads wrong pool (16-lane fallback vs 48-lane real pool)", "consensus": "3/3" },
+      { "id": "SSOT-06", "title": "Mixer xyFxAwake ignores XyFx::sleeping(); setBusSleeping one block late", "consensus": "1/3 confirmed" },
+      { "id": "SSOT-07", "title": "Duplicate idle-sleep FSMs + missing Send B meter", "consensus": "3/3" },
+      { "id": "SSOT-08", "title": "Rack-Focus & SOLO split-brain", "consensus": "2/2 + code confirmed" },
+      { "id": "SSOT-09", "title": "Browse Preview regression", "consensus": "2/2 + code confirmed" },
+      { "id": "SSOT-10", "title": "Multi-rack gain staging (MasterLimiter OFF + 0 dB summing) & 16-bit TDM packing", "consensus": "code-confirmed" }
+    ],
+    "antiPatchRules": [
+      "Single-Owner Rule (SOR)",
+      "Channel-Only Cross-Owner Mutation (COCM)",
+      "Atomic Publication Rule (APR)",
+      "Telemetry Parity Rule (TPR)",
+      "Idle-Sleep Single FSM (ISS)"
+    ],
+    "roadmapPrs": [
+      "PR-SSOT-AUDIO",
+      "PR-SSOT-POOLS",
+      "PR-SSOT-SLEEP-RT",
+      "PR-SSOT-PREVIEW",
+      "PR-SSOT-RACK",
+      "PR-UX-MIXER-NAV"
+    ]
+  },
   "layers": [
     {
       "name": "base",
