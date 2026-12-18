@@ -430,3 +430,114 @@ TEST_CASE("utility popups: BROWSE SETTING row 0 Preview Monitor is enabled, read
     CHECK(last.a == 4);
     CHECK(last.b == 1);
 }
+
+TEST_CASE("PR-BL08: browse.setting popup commits previewVolume clamped via spec and BrowseScreen respects ParamSource without shadowing",
+          "[gui][popup][browse][pr-bl08]")
+{
+    class BrowseValues final : public gui::ParamSource
+    {
+    public:
+        bool exposeSpecs = true;
+        const gui::ColumnSpec* spec(std::string_view key) const override
+        {
+            if (! exposeSpecs)
+                return nullptr;
+            if (key == "browse.preview")
+            {
+                static constexpr gui::ColumnSpec kPrev {"PREVIEW", gui::ColumnSpec::Kind::Bool, 0.0f, 1.0f};
+                return &kPrev;
+            }
+            if (key == "browse.previewVolume")
+            {
+                static constexpr gui::ColumnSpec kVol {"PREVIEW VOLUME", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f};
+                return &kVol;
+            }
+            if (key == "browse.previewMonitor")
+            {
+                static constexpr gui::ColumnSpec kMon {"PREVIEW MONITOR", gui::ColumnSpec::Kind::Enum, 0.0f, 1.0f};
+                return &kMon;
+            }
+            return nullptr;
+        }
+        float get(std::string_view key, std::uint16_t) const override
+        {
+            const auto it = vals.find(std::string(key));
+            return it == vals.end() ? 0.0f : it->second;
+        }
+        void set(std::string_view key, std::uint16_t, float v) override
+        {
+            const auto* sp = spec(key);
+            vals[std::string(key)] = sp != nullptr ? sp->clamp(v) : v;
+        }
+        std::map<std::string, float> vals;
+    };
+
+    gui::ScreenRegistry screens;
+    gui::BodyRegistry bodies;
+    gui::PopupRegistry popups;
+    BrowseValues values;
+    values.vals["browse.preview"] = 1.0f;
+    values.vals["browse.previewVolume"] = 126.0f;
+    values.vals["browse.previewMonitor"] = 0.0f;
+    gui::screens::registerAll(screens, bodies);
+    gui::screens::registerPopups(popups);
+
+    std::vector<gui::UiCommand> commands;
+    gui::ShellConfig cfg;
+    cfg.screens = &screens;
+    cfg.bodies = &bodies;
+    cfg.popups = &popups;
+    cfg.values = &values;
+    cfg.commands = [&](const gui::UiCommand& c) {
+        commands.push_back(c);
+        return true;
+    };
+    gui::Shell shell(std::move(cfg));
+
+    // Row 1 (PREVIEW VOLUME): stepping past 127 clamps cleanly to 127 in both ParamSource and browse.setting command.
+    REQUIRE(shell.open("browse.setting"));
+    auto* sp = dynamic_cast<gui::SettingPopup*>(shell.topPopup());
+    REQUIRE(sp != nullptr);
+    REQUIRE(sp->row(1).label == "PREVIEW VOLUME");
+    CHECK_FALSE(sp->row(1).disabled);
+
+    double now = 1000.0;
+    shell.dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 1}, now += 50);
+    REQUIRE(sp->focusedRow() == 1);
+    shell.dispatch({hal::ControlEvent::Kind::Press, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Release, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Turn, hal::Control::Selector, 10}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Press, hal::Control::SelectorPush}, now += 50);
+    shell.dispatch({hal::ControlEvent::Kind::Release, hal::Control::SelectorPush}, now += 50);
+
+    CHECK(values.get("browse.previewVolume", 0) == 127.0f);
+    REQUIRE_FALSE(commands.empty());
+    CHECK(commands.back().id == "browse.setting");
+    CHECK(commands.back().a == 3);
+    CHECK(commands.back().b == 127);
+
+    // BrowseScreen reads browse.preview directly from ParamSource (no stale local shadowing).
+    commands.clear();
+    REQUIRE(shell.open("track.browse"));
+    gui::DrawList dl;
+    shell.frame(dl, now += 50);
+    values.vals["browse.preview"] = 0.0f;
+    // Rail item 1 is PREVIEW toggle ({104, 188 + 76, 160, 68}).
+    const float px = 104.0f + 80.0f;
+    const float py = 188.0f + 76.0f + 34.0f;
+    for (const auto phase : {gui::touch::kDown, gui::touch::kUp})
+    {
+        hal::ControlEvent e;
+        e.control = hal::Control::Screen;
+        e.kind = hal::ControlEvent::Kind::Touch;
+        e.value = phase;
+        e.x = static_cast<std::int16_t>(px / gui::touch::kToCanvas);
+        e.y = static_cast<std::int16_t>(py / gui::touch::kToCanvas);
+        shell.dispatch(e, now += 50);
+    }
+    CHECK(values.get("browse.preview", 0) == 1.0f);
+    REQUIRE_FALSE(commands.empty());
+    CHECK(commands.back().id == "browse.setting");
+    CHECK(commands.back().a == 2);
+    CHECK(commands.back().b == 1);
+}

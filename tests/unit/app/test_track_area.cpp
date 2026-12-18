@@ -4,12 +4,14 @@
 // No shell (AppContext::host null): questions are answered with their affirmative button.
 #include "app/EngineHost.h"
 #include "app/SampleHost.h"
+#include "app/SettingsValues.h"
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
 
 #include "base/threads/ThreadMap.h"
 #include "domain/FxEdits.h"
 #include "domain/ModelSlots.h"
+#include "dsp/SampleBuffer.h"
 #include "edit/CommandBus.h"
 #include "edit/SetValue.h"
 #include "gui/core/Feeds.h"
@@ -31,9 +33,12 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <cfloat>
+#include <climits>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1167,4 +1172,468 @@ TEST_CASE("track area: BROWSE preview monitor dispatches PreviewPhonesOnly", "[a
     engine.engine().processBlock();
     CHECK_FALSE(engine.engine().previewPhonesOnly());
     CHECK_FALSE(engine.engine().preview().active());
+}
+
+TEST_CASE("PR-BL08: BrowseKeys, BrowsePart, SettingsValues sync without desync, PreviewService/Engine propagation and recreation",
+          "[app][track][browse][ssot][pr-bl08]")
+{
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "pr-bl08-browse-sync";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const auto lib = dir / "lib";
+    const auto settingsFile = dir / "settings.txt";
+    fs::create_directories(lib / "Samples");
+    writeWav(lib / "Samples" / "alpha.wav", 441);
+    writeWav(lib / "Samples" / "zeta.wav", 441);
+
+    // Helper: probe rendered PreviewVoice gain and output routing (aux vs phonesAux) using a constant 1.0f buffer.
+    auto probePreviewOutput = [](app::EngineHost& eng, bool& auxActive, bool& phonesAuxActive, float& sample)
+    {
+        constexpr std::int64_t kFrames = 1024;
+        auto* buf = dsp::allocateSampleBuffer(kFrames, 1, 44100.0);
+        REQUIRE(buf != nullptr);
+        float* ch = dsp::writableChannel(buf, 0);
+        for (std::int64_t i = 0; i < kFrames; ++i)
+            ch[i] = 1.0f;
+
+        REQUIRE(eng.bridge().installPreview(buf));
+        eng.engine().processBlock();
+        eng.engine().processBlock();
+        const auto& b = eng.engine().buffers();
+        auxActive = b.auxActive;
+        phonesAuxActive = b.phonesAuxActive;
+        sample = phonesAuxActive ? b.phonesAux.l[engine::kBlockFrames - 1]
+                                 : (auxActive ? b.aux.l[engine::kBlockFrames - 1] : 0.0f);
+
+        REQUIRE(eng.bridge().installPreview(nullptr));
+        for (int i = 0; i < 6; ++i)
+            eng.engine().processBlock();
+        eng.collect();
+        CHECK(buf->refs.load(std::memory_order_acquire) == 0);
+        dsp::freeSampleBuffer(buf);
+    };
+
+    auto rowOf = [](const gui::screens::BrowseView* b, std::string_view name)
+    {
+        if (b == nullptr)
+            return -1;
+        for (std::size_t i = 0; i < b->rows.size(); ++i)
+            if (b->rows[i].name == name)
+                return static_cast<int>(i);
+        return -1;
+    };
+
+    // Part A: BrowseKeys::set() with host() == nullptr writes straight through to SettingsValues and EngineHost.
+    {
+        app::EngineHost engine(12, 4, 44100.0, app::EngineHost::ChannelMap::UnitCodecs);
+        app::SettingsValues settings(settingsFile);
+        Area aNoHost(nullptr);
+        aNoHost.ctx.settings = &settings;
+        aNoHost.ctx.engine = &engine;
+
+        auto& values = aNoHost.router.values();
+        values.set("browse.sort", 0, 1.0f);
+        values.set("browse.preview", 0, 0.0f);
+        values.set("browse.previewVolume", 0, 88.0f);
+        values.set("browse.previewMonitor", 0, 1.0f);
+        values.set("browse.loadTo", 0, 2.0f);
+        values.set("browse.filterType", 0, 1.0f);
+        values.set("browse.info", 0, 42.0f);
+
+        CHECK(values.get("browse.sort", 0) == 1.0f);
+        CHECK(values.get("browse.preview", 0) == 0.0f);
+        CHECK(values.get("browse.previewVolume", 0) == 88.0f);
+        CHECK(values.get("browse.previewMonitor", 0) == 1.0f);
+        CHECK(values.get("browse.loadTo", 0) == 2.0f);
+        CHECK(values.get("browse.filterType", 0) == 1.0f);
+        CHECK(values.get("browse.info", 0) == 0.0f);
+
+        CHECK(settings.get("browse.sort", 0) == 1.0f);
+        CHECK(settings.get("browse.preview", 0) == 0.0f);
+        CHECK(settings.get("browse.previewVolume", 0) == 88.0f);
+        CHECK(settings.get("browse.previewMonitor", 0) == 1.0f);
+        CHECK(settings.get("browse.loadTo", 0) == 2.0f);
+        CHECK(settings.get("browse.filterType", 0) == 0.0f);
+        CHECK(settings.get("browse.info", 0) == 0.0f);
+        CHECK(settings.size() == 5);
+
+        bool auxActive = false;
+        bool phonesAuxActive = false;
+        float sample = 0.0f;
+        probePreviewOutput(engine, auxActive, phonesAuxActive, sample);
+        CHECK(engine.engine().previewPhonesOnly());
+        CHECK(phonesAuxActive);
+        CHECK_FALSE(auxActive);
+        CHECK(sample == Catch::Approx(88.0f / 127.0f).margin(1e-4f));
+
+        // Switching ephemeral filterType back to FOLDER with host() == nullptr does not crash or touch settings.
+        values.set("browse.filterType", 0, 0.0f);
+        CHECK(values.get("browse.filterType", 0) == 0.0f);
+        CHECK(settings.size() == 5);
+        REQUIRE(settings.save());
+    }
+
+    // Part B: Recreate BrowsePart against reloaded SettingsValues; open() & resume() restore PreviewService,
+    // Engine routing/gain, and sort order; ephemeral filterType starts at 0 (FOLDER).
+    {
+        app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+        app::EngineHost engine(12, 4, 44100.0, app::EngineHost::ChannelMap::UnitCodecs);
+        samples.attach(engine);
+        app::SettingsValues reloaded(settingsFile);
+
+        // Deliberately perturb service/engine away from persisted values to verify open() pushes SSOT.
+        samples.preview().setEnabled(true);
+        engine.engine().setPreviewPhonesOnly(false);
+        engine.bridge().control(engine::bridge::ControlId::PreviewGain, 0.1f);
+        engine.engine().processBlock();
+
+        {
+            Area a2(&samples);
+            a2.ctx.settings = &reloaded;
+            a2.ctx.engine = &engine;
+            auto& values = a2.router.values();
+
+            CHECK(values.get("browse.sort", 0) == 1.0f);
+            CHECK(values.get("browse.preview", 0) == 0.0f);
+            CHECK(values.get("browse.previewVolume", 0) == 88.0f);
+            CHECK(values.get("browse.previewMonitor", 0) == 1.0f);
+            CHECK(values.get("browse.loadTo", 0) == 2.0f);
+            CHECK(values.get("browse.filterType", 0) == 0.0f);
+            CHECK(values.get("browse.info", 0) == 0.0f);
+
+            REQUIRE(a2.cmd("browse.open", 0));
+            CHECK_FALSE(samples.preview().enabled());
+            bool auxActive = false;
+            bool phonesAuxActive = false;
+            float sample = 0.0f;
+            probePreviewOutput(engine, auxActive, phonesAuxActive, sample);
+            CHECK(engine.engine().previewPhonesOnly());
+            CHECK(phonesAuxActive);
+            CHECK_FALSE(auxActive);
+            CHECK(sample == Catch::Approx(88.0f / 127.0f).margin(1e-4f));
+
+            // Sort Z->A persisted across recreation lists zeta.wav before alpha.wav.
+            REQUIRE(a2.cmd("browse.toggle", 0, 1));
+            const int samplesIdx = rowOf(a2.view<gui::screens::BrowseView>("browse"), "Samples");
+            REQUIRE(samplesIdx > 0);
+            REQUIRE(a2.cmd("browse.toggle", samplesIdx, 1));
+            const auto* v = a2.view<gui::screens::BrowseView>("browse");
+            const int alphaIdx = rowOf(v, "alpha.wav");
+            const int zetaIdx = rowOf(v, "zeta.wav");
+            REQUIRE(alphaIdx > 0);
+            REQUIRE(zetaIdx > 0);
+            CHECK(zetaIdx < alphaIdx);
+
+            // External SettingsValues updates take effect on browse.resume().
+            reloaded.set("browse.sort", 0, 0.0f);
+            reloaded.set("browse.preview", 0, 1.0f);
+            reloaded.set("browse.previewVolume", 0, 100.0f);
+            reloaded.set("browse.previewMonitor", 0, 0.0f);
+            reloaded.set("browse.loadTo", 0, 1.0f);
+            REQUIRE(a2.cmd("browse.resume", 0));
+            CHECK(samples.preview().enabled());
+            CHECK(values.get("browse.loadTo", 0) == 1.0f);
+            CHECK(values.get("browse.sort", 0) == 0.0f);
+            probePreviewOutput(engine, auxActive, phonesAuxActive, sample);
+            CHECK_FALSE(engine.engine().previewPhonesOnly());
+            CHECK(auxActive);
+            CHECK_FALSE(phonesAuxActive);
+            CHECK(sample == Catch::Approx(100.0f / 127.0f).margin(1e-4f));
+
+            v = a2.view<gui::screens::BrowseView>("browse");
+            CHECK(rowOf(v, "alpha.wav") < rowOf(v, "zeta.wav"));
+
+            // Part C: browse.setting(), browse.toggle(), and browse.search.* keep SettingsValues in sync.
+            REQUIRE(a2.cmd("browse.setting", 1, 1));   // sort = Z->A
+            REQUIRE(a2.cmd("browse.setting", 2, 0));   // preview = OFF
+            REQUIRE(a2.cmd("browse.setting", 3, 127)); // previewVolume = 127
+            REQUIRE(a2.cmd("browse.setting", 4, 1));   // previewMonitor = Headphones
+            REQUIRE(a2.cmd("browse.setting", 5, 2));   // loadTo = FOLDER -> TRACKS
+            CHECK(reloaded.get("browse.sort", 0) == 1.0f);
+            CHECK(reloaded.get("browse.preview", 0) == 0.0f);
+            CHECK(reloaded.get("browse.previewVolume", 0) == 127.0f);
+            CHECK(reloaded.get("browse.previewMonitor", 0) == 1.0f);
+            CHECK(reloaded.get("browse.loadTo", 0) == 2.0f);
+            CHECK_FALSE(samples.preview().enabled());
+            probePreviewOutput(engine, auxActive, phonesAuxActive, sample);
+            CHECK(phonesAuxActive);
+            CHECK(sample == Catch::Approx(1.0f).margin(1e-4f));
+
+            REQUIRE(a2.cmd("browse.setting", 3, 0)); // previewVolume = 0
+            probePreviewOutput(engine, auxActive, phonesAuxActive, sample);
+            CHECK(sample == Catch::Approx(0.0f).margin(1e-4f));
+
+            // browse.toggle updates browse.sort in SettingsValues and re-orders newly expanded folder.
+            const int sIdx = rowOf(a2.view<gui::screens::BrowseView>("browse"), "Samples");
+            REQUIRE(sIdx > 0);
+            REQUIRE(a2.cmd("browse.toggle", sIdx, 0)); // collapse + sort = A->Z
+            CHECK(reloaded.get("browse.sort", 0) == 0.0f);
+            CHECK(values.get("browse.sort", 0) == 0.0f);
+            REQUIRE(a2.cmd("browse.toggle", sIdx, 1)); // expand + sort = Z->A
+            CHECK(reloaded.get("browse.sort", 0) == 1.0f);
+            v = a2.view<gui::screens::BrowseView>("browse");
+            CHECK(rowOf(v, "zeta.wav") < rowOf(v, "alpha.wav"));
+
+            // browse.search.* flips ephemeral filterType to 1 without polluting SettingsValues.
+            REQUIRE(a2.cmd("browse.search.alpha"));
+            CHECK(values.get("browse.filterType", 0) == 1.0f);
+            CHECK(reloaded.get("browse.filterType", 0) == 0.0f);
+            CHECK(reloaded.size() == 5);
+            REQUIRE(reloaded.save());
+        }
+
+        // Fresh BrowsePart after reload always starts with filterType = 0 (FOLDER).
+        app::SettingsValues reloaded3(settingsFile);
+        Area a3(&samples);
+        a3.ctx.settings = &reloaded3;
+        a3.ctx.engine = &engine;
+        CHECK(a3.router.values().get("browse.filterType", 0) == 0.0f);
+        CHECK(a3.router.values().get("browse.sort", 0) == 1.0f);
+        CHECK(a3.router.values().get("browse.preview", 0) == 0.0f);
+        CHECK(a3.router.values().get("browse.previewVolume", 0) == 0.0f);
+        CHECK(a3.router.values().get("browse.previewMonitor", 0) == 1.0f);
+        CHECK(a3.router.values().get("browse.loadTo", 0) == 2.0f);
+        samples.detach();
+    }
+
+    int tmpCount = 0;
+    for (const auto& entry : fs::directory_iterator(dir, ec))
+        if (entry.path().extension() == ".tmp")
+            ++tmpCount;
+    CHECK(tmpCount == 0);
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("PR-BL08: BrowseKeys boundary fuzzing and browse.setting/toggle hostile values",
+          "[app][track][browse][fuzz][pr-bl08]")
+{
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "pr-bl08-browse-fuzz";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const auto lib = dir / "lib";
+    fs::create_directories(lib / "Samples");
+    writeWav(lib / "Samples" / "a.wav", 441);
+
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    app::EngineHost engine(2, 0, 44100.0);
+    samples.attach(engine);
+    app::SettingsValues settings(dir / "settings.txt");
+    Area a(&samples);
+    a.ctx.settings = &settings;
+    a.ctx.engine = &engine;
+    auto& values = a.router.values();
+
+    REQUIRE(a.cmd("browse.open", 0));
+
+    struct KeyRange
+    {
+        std::string_view key;
+        int idx;
+        float maxVal;
+        bool persistent;
+    };
+    constexpr std::array<KeyRange, 6> kWritable {{
+        {"browse.filterType", 0, 1.0f, false},
+        {"browse.sort", 1, 1.0f, true},
+        {"browse.preview", 2, 1.0f, true},
+        {"browse.previewVolume", 3, 127.0f, true},
+        {"browse.previewMonitor", 4, 1.0f, true},
+        {"browse.loadTo", 5, 2.0f, true},
+    }};
+
+    // Seed non-default baseline values so rejected non-finite writes prove preservation.
+    values.set("browse.filterType", 0, 1.0f);
+    values.set("browse.sort", 0, 1.0f);
+    values.set("browse.preview", 0, 0.0f);
+    values.set("browse.previewVolume", 0, 73.0f);
+    values.set("browse.previewMonitor", 0, 1.0f);
+    values.set("browse.loadTo", 0, 1.0f);
+
+    const std::array<float, 4> nonFinite {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::signaling_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity(),
+    };
+    for (const auto& k : kWritable)
+    {
+        const float before = values.get(k.key, 0);
+        for (const float bad : nonFinite)
+        {
+            INFO(k.key);
+            values.set(k.key, 0, bad);
+            CHECK(std::isfinite(values.get(k.key, 0)));
+            CHECK(values.get(k.key, 0) == before);
+            if (k.persistent)
+                CHECK(settings.get(k.key, 0) == before);
+        }
+    }
+
+    // Out-of-range and exact boundary clamping through BrowseKeys::set().
+    for (const auto& k : kWritable)
+    {
+        INFO(k.key);
+        for (const float low : {-FLT_MAX, -1e9f, -1.0f, 0.0f})
+        {
+            values.set(k.key, 0, low);
+            CHECK(values.get(k.key, 0) == 0.0f);
+            if (k.persistent)
+                CHECK(settings.get(k.key, 0) == 0.0f);
+        }
+        for (const float high : {k.maxVal, k.maxVal + 1.0f, 1e9f, FLT_MAX})
+        {
+            values.set(k.key, 0, high);
+            CHECK(values.get(k.key, 0) == k.maxVal);
+            if (k.persistent)
+                CHECK(settings.get(k.key, 0) == k.maxVal);
+        }
+    }
+
+    // Rounding on integer/enum keys through BrowseKeys::set().
+    values.set("browse.previewVolume", 0, 50.4f);
+    CHECK(values.get("browse.previewVolume", 0) == 50.0f);
+    CHECK(settings.get("browse.previewVolume", 0) == 50.0f);
+    values.set("browse.previewVolume", 0, 50.6f);
+    CHECK(values.get("browse.previewVolume", 0) == 51.0f);
+    CHECK(settings.get("browse.previewVolume", 0) == 51.0f);
+    values.set("browse.loadTo", 0, 1.4f);
+    CHECK(values.get("browse.loadTo", 0) == 1.0f);
+    values.set("browse.loadTo", 0, 1.6f);
+    CHECK(values.get("browse.loadTo", 0) == 2.0f);
+
+    // Read-only browse.info ignores writes via BrowseKeys and browse.setting.
+    values.set("browse.info", 0, 42.0f);
+    CHECK(values.get("browse.info", 0) == 0.0f);
+    CHECK(a.cmd("browse.setting", 6, 42));
+    CHECK(values.get("browse.info", 0) == 0.0f);
+    CHECK(settings.get("browse.info", 0) == 0.0f);
+
+    // Invalid setting indices are safe no-ops; extreme integer values clamp safely.
+    CHECK(a.cmd("browse.setting", -1, 1));
+    CHECK(a.cmd("browse.setting", 7, 1));
+    CHECK(a.cmd("browse.setting", 99, 1));
+    for (const auto& k : kWritable)
+    {
+        CHECK(a.cmd("browse.setting", k.idx, INT_MIN));
+        CHECK(values.get(k.key, 0) == 0.0f);
+        CHECK(a.cmd("browse.setting", k.idx, -1));
+        CHECK(values.get(k.key, 0) == 0.0f);
+        CHECK(a.cmd("browse.setting", k.idx, static_cast<int>(k.maxVal) + 1));
+        CHECK(values.get(k.key, 0) == k.maxVal);
+        CHECK(a.cmd("browse.setting", k.idx, INT_MAX));
+        CHECK(values.get(k.key, 0) == k.maxVal);
+        if (k.persistent)
+            CHECK(settings.get(k.key, 0) == k.maxVal);
+    }
+
+    // browse.toggle clamps extreme sort values into [0, 1].
+    REQUIRE(a.cmd("browse.toggle", 0, INT_MIN));
+    CHECK(values.get("browse.sort", 0) == 0.0f);
+    CHECK(settings.get("browse.sort", 0) == 0.0f);
+    REQUIRE(a.cmd("browse.toggle", 0, INT_MAX));
+    CHECK(values.get("browse.sort", 0) == 1.0f);
+    CHECK(settings.get("browse.sort", 0) == 1.0f);
+    REQUIRE(a.cmd("browse.toggle", 0, -1));
+    CHECK(values.get("browse.sort", 0) == 0.0f);
+    REQUIRE(a.cmd("browse.toggle", 0, 99));
+    CHECK(values.get("browse.sort", 0) == 1.0f);
+
+    samples.detach();
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("PR-BL08: Area fallback with settings == nullptr preserves browse values[] behavior",
+          "[app][track][browse][fallback][pr-bl08]")
+{
+    // 1. Neither samples nor settings attached: BrowseKeys reads/writes/clamps values[] with zero null-deref.
+    {
+        Area aBare;
+        REQUIRE(aBare.ctx.samples == nullptr);
+        REQUIRE(aBare.ctx.settings == nullptr);
+        auto& values = aBare.router.values();
+        CHECK(values.get("browse.filterType", 0) == 0.0f);
+        CHECK(values.get("browse.sort", 0) == 0.0f);
+        CHECK(values.get("browse.preview", 0) == 1.0f);
+        CHECK(values.get("browse.previewVolume", 0) == 50.0f);
+        CHECK(values.get("browse.previewMonitor", 0) == 0.0f);
+        CHECK(values.get("browse.loadTo", 0) == 0.0f);
+        CHECK(values.get("browse.info", 0) == 0.0f);
+
+        values.set("browse.sort", 0, 1.0f);
+        values.set("browse.previewVolume", 0, 200.0f);
+        values.set("browse.previewVolume", 0, std::numeric_limits<float>::quiet_NaN());
+        values.set("browse.loadTo", 0, 2.0f);
+        values.set("browse.info", 0, 9.0f);
+        CHECK(values.get("browse.sort", 0) == 1.0f);
+        CHECK(values.get("browse.previewVolume", 0) == 127.0f);
+        CHECK(values.get("browse.loadTo", 0) == 2.0f);
+        CHECK(values.get("browse.info", 0) == 0.0f);
+    }
+
+    // 2. Real SampleHost + EngineHost with settings == nullptr: values[] drives preview, routing, and sort order.
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "pr-bl08-browse-fallback";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const auto lib = dir / "lib";
+    fs::create_directories(lib / "Samples");
+    writeWav(lib / "Samples" / "alpha.wav", 441);
+    writeWav(lib / "Samples" / "zeta.wav", 441);
+
+    app::SampleHost samples(base::threads::ThreadMap {}, lib, [] { return fs::path {}; });
+    app::EngineHost engine(12, 4, 44100.0, app::EngineHost::ChannelMap::UnitCodecs);
+    samples.attach(engine);
+    {
+        Area a(&samples);
+        REQUIRE(a.ctx.settings == nullptr);
+        a.ctx.engine = &engine;
+        auto& values = a.router.values();
+
+        REQUIRE(a.cmd("browse.open", 0));
+        CHECK(samples.preview().enabled());
+
+        values.set("browse.sort", 0, 1.0f);
+        values.set("browse.preview", 0, 0.0f);
+        values.set("browse.previewVolume", 0, 90.0f);
+        values.set("browse.previewMonitor", 0, 1.0f);
+        values.set("browse.loadTo", 0, 2.0f);
+        values.set("browse.previewMonitor", 0, std::numeric_limits<float>::infinity());
+        values.set("browse.previewVolume", 0, -5.0f);
+
+        CHECK(values.get("browse.sort", 0) == 1.0f);
+        CHECK(values.get("browse.preview", 0) == 0.0f);
+        CHECK(values.get("browse.previewVolume", 0) == 0.0f);
+        CHECK(values.get("browse.previewMonitor", 0) == 1.0f);
+        CHECK(values.get("browse.loadTo", 0) == 2.0f);
+        CHECK_FALSE(samples.preview().enabled());
+        engine.engine().processBlock();
+        CHECK(engine.engine().previewPhonesOnly());
+
+        // resume() keeps values[] fallback intact and expands in Z->A order.
+        REQUIRE(a.cmd("browse.resume", 0));
+        CHECK_FALSE(samples.preview().enabled());
+        CHECK(engine.engine().previewPhonesOnly());
+        REQUIRE(a.cmd("browse.toggle", 0, 1));
+        auto rowOf = [&](std::string_view name)
+        {
+            const auto* b = a.view<gui::screens::BrowseView>("browse");
+            for (std::size_t i = 0; i < b->rows.size(); ++i)
+                if (b->rows[i].name == name)
+                    return static_cast<int>(i);
+            return -1;
+        };
+        const int sIdx = rowOf("Samples");
+        REQUIRE(sIdx > 0);
+        REQUIRE(a.cmd("browse.toggle", sIdx, 1));
+        CHECK(rowOf("zeta.wav") < rowOf("alpha.wav"));
+
+        REQUIRE(a.cmd("browse.setting", 1, 0));
+        REQUIRE(a.cmd("browse.setting", 2, 1));
+        REQUIRE(a.cmd("browse.setting", 4, 0));
+        CHECK(values.get("browse.sort", 0) == 0.0f);
+        CHECK(samples.preview().enabled());
+        engine.engine().processBlock();
+        CHECK_FALSE(engine.engine().previewPhonesOnly());
+    }
+    samples.detach();
+    fs::remove_all(dir, ec);
 }
