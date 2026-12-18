@@ -123,3 +123,47 @@ TEST_CASE("SPEC-D2-18 & SPEC-D2-19: device.matrix.* bounds validation, useDevice
     REQUIRE(gui.router().command({"device.matrix.setOutput", 0, 2, 2}));
     CHECK(bus.project().scenes[2].bus.output == model::OutputAssign::Out34);
 }
+
+// PR-SSOT-LOOP-1 (single owner): UiState::deviceMatrixRack is the ONE pinned-rack state behind the device matrix
+// (device.matrix.setRack pins it, effectiveMatrixRack reads it). scene.delete on the pinned rack clears the pin
+// (FrameArea), so Effects follows the active scene again — the part-local matrixRack shadow this replaced went
+// stale exactly here: the deleted rack kept steering the matrix.
+TEST_CASE("PR-SSOT-LOOP-1: scene.delete on the pinned rack clears deviceMatrixRack so the matrix follows the scene",
+          "[app][prd2][ssot-loop-1]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+    app::GuiHost gui(bus, &engine, "");
+    double now = 1000.0;
+    auto frame = [&] {
+        gui::DrawList dl;
+        gui.shell().frame(dl, now += 20.0);
+    };
+    frame();
+    REQUIRE(gui.shell().open("device.matrix"));
+    frame();
+    auto matrixRack = [&] {
+        const auto* mv = static_cast<const gui::screens::DeviceMatrixView*>(gui.router().view("device.matrix"));
+        REQUIRE(mv != nullptr);
+        return mv->selectedRack;
+    };
+
+    // Pin rack 3: the matrix shows it.
+    REQUIRE(gui.router().command({"device.matrix.setRack", 3, 0, 0}));
+    CHECK(gui.shell().state().deviceMatrixRack == 3);
+    CHECK(matrixRack() == 3);
+
+    // Deleting a different rack keeps the pin (only the pinned rack's own delete clears it).
+    REQUIRE(gui.router().command({"rack.toggleMute", 5})); // rack 5 gets content so its delete is a real reset
+    REQUIRE(gui.router().command({"scene.delete", 5}));
+    CHECK(gui.shell().state().deviceMatrixRack == 3);
+    CHECK(matrixRack() == 3);
+
+    // Deleting the pinned rack clears the pin: the matrix follows the active scene (rack 0) again — no stale
+    // matrixRack shadow keeps the deleted rack on screen.
+    REQUIRE(gui.router().command({"rack.toggleMute", 3})); // the pinned rack gets content so its delete is real
+    REQUIRE(gui.router().command({"scene.delete", 3}));
+    CHECK(gui.shell().state().deviceMatrixRack == -1);
+    CHECK(matrixRack() == 0);
+}

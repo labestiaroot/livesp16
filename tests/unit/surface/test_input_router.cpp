@@ -278,9 +278,12 @@ TEST_CASE("TRACK mode selects and plays; MUTE mode toggles mutes; the lit key tu
     runBlocks(*r.engine, 1);
     CHECK(r.engine->router().padState().mode == engine::notes::PadMode::Play);
 
-    // Global (State 0, focusSceneIdx == -1): MUTE + pad toggles RackBus mute; SHIFT + pad mutes other Racks.
+    // Global Rack View (State 0: focusSceneIdx == -1 AND a Global surface — SSOT-08 isGlobalRackView, the Home
+    // scene grid here): MUTE + pad toggles RackBus mute; SHIFT + pad mutes other Racks.
     Rig g;
     REQUIRE(g.shell.focusSceneIdx == -1);
+    g.shell.inScene = true;
+    REQUIRE(surface::isGlobalRackView(g.shell));
     g.tap(Control::PadModeMute);
     CHECK(g.router.pads().mode() == PadMode::Mute);
     g.tap(Control::Pad7);
@@ -316,9 +319,12 @@ TEST_CASE("MUTE held: the pads toggle solos and the release restores the mode th
     r.tap(Control::PadModeMute);
     CHECK(r.router.pads().mode() == PadMode::Mute);
 
-    // Global (State 0, focusSceneIdx == -1): Hold MUTE + pad toggles RackBus solo.
+    // Global Rack View (State 0: focusSceneIdx == -1 AND a Global surface — SSOT-08 isGlobalRackView, the Home
+    // scene grid here): Hold MUTE + pad toggles RackBus solo.
     Rig g;
     REQUIRE(g.shell.focusSceneIdx == -1);
+    g.shell.inScene = true;
+    REQUIRE(surface::isGlobalRackView(g.shell));
     g.tap(Control::PadModeTrack);
     g.press(Control::PadModeMute);
     CHECK(g.router.pads().muteHeld());
@@ -1495,13 +1501,17 @@ TEST_CASE("SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/T
 TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to editScene while P != F",
           "[surface][pr-b][pad-routing]")
 {
-    // Global View (focusedScene < 0): explicit Rack = pad, independent of a diverged focusedRack.
+    // Global Rack View (focusedScene < 0 AND a Global surface — SSOT-08 isGlobalRackView): explicit Rack = pad,
+    // independent of a diverged focusedRack. The Mixer's Global layer is the surface here: its plain pads stay
+    // Play pads (the Home grid intercepts them as the silent scene-grid select). A bare focused < 0 with no
+    // Global surface is NOT Global — the pads stay on the editScene's tracks (the non-Global test case below).
     {
         Rig g;
         REQUIRE(g.shell.focusSceneIdx == -1);
         g.shell.inScene = false;
         g.shell.inTrack = false;
-        g.shell.inMix = false;
+        g.shell.inMix = true; // the Mixer's Global layer: Global View explicitly active
+        REQUIRE(surface::isGlobalRackView(g.shell));
         g.engine->router().setScene(0);
         g.engine->router().setFocusedRack(7); // diverged focus must not steer Global pads
         REQUIRE(g.engine->router().focusedRack() == 7);
@@ -1572,4 +1582,55 @@ TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to 
         CHECK(r.shell.openedTrackViews[0] == std::pair<int, int> {1, 7});
         CHECK(r.playedTracks().empty());
     }
+}
+
+// W9 P0 (PR-SSOT-LOOP-1 / SSOT-08): a bare focusedScene < 0 on a NON-Global screen (inSceneView == false and
+// inMixer == false) is not Global Rack View: MUTE / held-MUTE (SOLO) / Play pads stay 1:1 on the editScene's
+// tracks — the same edit scene (the playing scene fallback) LampModel.cpp paints its track lamps on. The
+// rackBus(s, s) diagonal stays reserved for an actual Global surface (the Home grid, the Mixer's Global layer).
+TEST_CASE("Non-Global focusedScene < 0: MUTE/SOLO/Play pads stay on the editScene tracks (LampModel 1:1)",
+          "[surface][ssot08][pad-routing]")
+{
+    Rig g;
+    REQUIRE(g.shell.focusSceneIdx == -1);
+    REQUIRE_FALSE(g.shell.inSceneView());
+    REQUIRE_FALSE(g.shell.inMixer());
+    REQUIRE_FALSE(surface::isGlobalRackView(g.shell));
+
+    // MUTE + Pad7 toggles the edit scene's Track 7 mute; Rack 7's bus stays untouched.
+    g.tap(Control::PadModeMute);
+    REQUIRE(g.router.pads().mode() == PadMode::Mute);
+    g.tap(Control::Pad7);
+    CHECK(g.track(6).mute);
+    CHECK_FALSE(g.rackBus(6).mute);
+    g.tap(Control::Pad7);
+    CHECK_FALSE(g.track(6).mute);
+
+    // SOLO (hold MUTE) + Pad4 toggles the edit scene's Track 4 solo; Rack 4's bus stays untouched.
+    g.press(Control::PadModeMute);
+    REQUIRE(g.router.pads().muteHeld());
+    g.tap(Control::Pad4);
+    CHECK(g.track(3).solo);
+    CHECK_FALSE(g.rackBus(3).solo);
+    g.release(Control::PadModeMute);
+    CHECK(g.router.pads().mode() == PadMode::Mute); // a pad was used: the release restores the mode the press found
+    g.tap(Control::PadModeMute); // the lit key turns its mode off
+    REQUIRE(g.router.pads().mode() == PadMode::Play);
+
+    // Play Pad5 sounds the edit scene's Track 5: the engine's focused rack (the playing scene 0), never Rack =
+    // pad — the Global rackBus diagonal does not steal a non-Global screen's pads.
+    g.press(Control::Pad5);
+    runBlocks(*g.engine, 1);
+    bool sawEditScene = false;
+    for (const auto& n : g.engine->router().blockEvents())
+        if (n.kind == engine::notes::NoteKind::On && n.source == engine::notes::NoteSource::Pad)
+        {
+            CHECK(n.track == 4);
+            CHECK(n.rack == 0);
+            sawEditScene = true;
+        }
+    CHECK(sawEditScene);
+    g.release(Control::Pad5);
+    runBlocks(*g.engine, 1);
+    CHECK(g.bridge.dropped() == 0);
 }
