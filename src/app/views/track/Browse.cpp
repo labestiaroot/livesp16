@@ -49,6 +49,10 @@ enum Setting : int
     kLoadTo
 };
 constexpr int kSettings = 7; // … LOAD TO, INFO (read-only)
+constexpr bool isPersistent(int k) noexcept
+{
+    return k == kSort || k == kPreview || k == kPreviewVolume || k == kPreviewMonitor || k == kLoadTo;
+}
 constexpr std::array<std::string_view, kSettings> kKeys = {
     {"browse.filterType", "browse.sort", "browse.preview", "browse.previewVolume", "browse.previewMonitor", "browse.loadTo",
      "browse.info"}};
@@ -125,8 +129,6 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     gui::screens::BrowseView view;
     std::string freeSpace;
     int focus = -1;
-    lib::SortOrder sort = lib::SortOrder::AToZ;
-    int loadTo = kToTrack;
     // The load in flight: its row, scene and track (−1 = none).
     int loadingRow = -1, loadingScene = -1, loadingTrack = -1;
     int pendingLoads = 0;
@@ -144,6 +146,20 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     SampleHost* host() const noexcept { return sh.ctx.samples; }
     lib::SampleLibrary& library() const noexcept { return host()->library(); }
     bool validRow(int i) const noexcept { return i >= 0 && i < static_cast<int>(nodes.size()); }
+
+    float getSetting(int k) const
+    {
+        if (k < 0 || k >= kSettings)
+            return 0.0f;
+        if (isPersistent(k) && sh.ctx.settings != nullptr)
+            return sh.ctx.settings->get(kKeys[static_cast<std::size_t>(k)], 0);
+        return values[static_cast<std::size_t>(k)];
+    }
+
+    lib::SortOrder sortOrder() const
+    {
+        return getSetting(kSort) >= 0.5f ? lib::SortOrder::ZToA : lib::SortOrder::AToZ;
+    }
 
     Node nodeOf(const lib::Entry& e, int level) const
     {
@@ -187,7 +203,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     void roots()
     {
         nodes.clear();
-        for (const auto& e : library().listNow("", sort))
+        for (const auto& e : library().listNow("", sortOrder()))
             nodes.push_back(nodeOf(e, 0));
         focus = -1;
     }
@@ -199,7 +215,7 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         auto& n = nodes[static_cast<std::size_t>(i)];
         n.open = true;
         std::vector<Node> children;
-        for (const auto& e : library().listNow(n.alias, sort))
+        for (const auto& e : library().listNow(n.alias, sortOrder()))
             children.push_back(nodeOf(e, n.level + 1));
         if (children.empty())
         {
@@ -255,11 +271,9 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // browse.resume: the tree as it was left (the first entry opens down to the track's file, as browse.open).
     void resume(int track)
     {
-        if (sh.ctx.settings != nullptr)
-            values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
         if (! visited)
         {
-            open(track); // open() reads the monitor setting and syncs the preview state itself
+            open(track); // open() syncs the persisted preview state itself
             return;
         }
         syncPreviewState(); // SSOT-09 (B2): the engine and the preview service follow the settings from frame 0
@@ -295,8 +309,6 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     void open(int track)
     {
         visited = true;
-        if (sh.ctx.settings != nullptr)
-            values[kPreviewMonitor] = sh.ctx.settings->get("browse.previewMonitor", 0) >= 0.5f ? 1.0f : 0.0f;
         syncPreviewState(); // SSOT-09 (B2): the engine and the preview service follow the settings from frame 0
         roots();
         const std::string path = assignedPath(sh.scene(), track & (base::kTracks - 1));
@@ -360,24 +372,35 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
     // (50) and PREVIEW ON must hold on the engine from frame 0, and PREVIEW MONITOR must reach the phones router.
     void syncPreviewState()
     {
-        host()->preview().setEnabled(values[kPreview] != 0.0f);
+        const bool previewOn = getSetting(kPreview) >= 0.5f;
+        const int vol = std::clamp(static_cast<int>(std::lround(getSetting(kPreviewVolume))), 0, 127);
+        const bool phonesOnly = getSetting(kPreviewMonitor) >= 0.5f;
+        if (host() != nullptr)
+            host()->preview().setEnabled(previewOn);
         if (sh.ctx.engine == nullptr)
             return;
-        const int vol = std::clamp(static_cast<int>(std::lround(values[kPreviewVolume])), 0, 127);
         sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewGain,
                                         static_cast<float>(vol) / 127.0f);
-        sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f,
-                                        values[kPreviewMonitor] != 0.0f);
+        sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, phonesOnly);
     }
 
     void setting(int k, int v)
     {
-        if (k >= 0 && k < kSettings)
-            values[static_cast<std::size_t>(k)] = static_cast<float>(v);
+        if (k < 0 || k >= kSettings || k == kSettings - 1)
+            return;
+        const float clamped = kColumns[static_cast<std::size_t>(k)].clamp(static_cast<float>(v));
+        const int iv = static_cast<int>(std::lround(clamped));
+        values[static_cast<std::size_t>(k)] = clamped;
+        if (isPersistent(k) && sh.ctx.settings != nullptr)
+        {
+            const auto key = kKeys[static_cast<std::size_t>(k)];
+            if (sh.ctx.settings->get(key, 0) != clamped)
+                sh.ctx.settings->set(key, 0, clamped);
+        }
         switch (k)
         {
         case kFilterType:
-            if (v == 0 && ! query.empty()) // back to FOLDER: the tree it left
+            if (iv == 0 && ! query.empty() && host() != nullptr) // back to FOLDER: the tree it left
             {
                 query.clear();
                 title.clear();
@@ -385,24 +408,21 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
             }
             break;
         case kSort:
-            sort = v == 1 ? lib::SortOrder::ZToA : lib::SortOrder::AToZ;
             break;
         case kPreview:
-            host()->preview().setEnabled(v != 0);
+            if (host() != nullptr)
+                host()->preview().setEnabled(iv != 0);
             break;
         case kPreviewVolume:
             if (sh.ctx.engine != nullptr)
                 sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewGain,
-                                                static_cast<float>(std::clamp(v, 0, 127)) / 127.0f);
+                                                static_cast<float>(std::clamp(iv, 0, 127)) / 127.0f);
             break;
         case kPreviewMonitor:
-            if (sh.ctx.settings != nullptr)
-                sh.ctx.settings->set("browse.previewMonitor", 0, v != 0.0f ? 1.0f : 0.0f);
             if (sh.ctx.engine != nullptr)
-                sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, v != 0.0f);
+                sh.ctx.engine->bridge().control(engine::bridge::ControlId::PreviewPhonesOnly, 0.0f, iv != 0);
             break;
         case kLoadTo:
-            loadTo = std::clamp(v, 0, 2);
             break;
         default:
             break;
@@ -629,12 +649,14 @@ public:
     float get(std::string_view key, std::uint16_t) const override
     {
         const int k = index(key);
-        return k < 0 ? 0.0f : part_.values[static_cast<std::size_t>(k)];
+        return k < 0 ? 0.0f : part_.getSetting(k);
     }
     void set(std::string_view key, std::uint16_t, float value) override
     {
+        if (! std::isfinite(value))
+            return;
         const int k = index(key);
-        if (k >= 0 && k != kSettings - 1 && part_.host() != nullptr)
+        if (k >= 0 && k != kSettings - 1)
             part_.setting(k, static_cast<int>(std::lround(kColumns[static_cast<std::size_t>(k)].clamp(value))));
     }
 
@@ -691,7 +713,7 @@ void registerBrowse(UiRouter& r, Shared& sh)
     on("browse.toggle", [](BrowsePart& p, const gui::UiCommand& c) {
         if (! p.validRow(c.a))
             return false;
-        p.sort = c.b == 1 ? lib::SortOrder::ZToA : lib::SortOrder::AToZ;
+        p.setting(kSort, c.b);
         if (p.nodes[static_cast<std::size_t>(c.a)].open)
             p.collapse(c.a);
         else

@@ -5,6 +5,7 @@
 #include "edit/CommandBus.h"
 #include "gui/screens/utility/SettingsColumns.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -24,6 +25,32 @@ int formatOffOn(const void*, float v, char* buf, int n) noexcept
         return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", i);
     const char* s = i == 0 ? "OFF" : "ON";
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+}
+
+int formatBrowseSort(const void*, float v, char* buf, int n) noexcept
+{
+    const long i = std::clamp(std::lround(v), 0L, 1L);
+    const char* s = i == 0 ? "A\xE2\x86\x92Z" : "Z\xE2\x86\x92" "A";
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+}
+
+int formatBrowseInt(const void*, float v, char* buf, int n) noexcept
+{
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", std::lround(v));
+}
+
+int formatBrowsePreviewMonitor(const void*, float v, char* buf, int n) noexcept
+{
+    const long i = std::clamp(std::lround(v), 0L, 1L);
+    const char* s = i == 0 ? "Master + Headphones" : "Headphones";
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+}
+
+int formatBrowseLoadTo(const void*, float v, char* buf, int n) noexcept
+{
+    static constexpr const char* kLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
+    const auto i = static_cast<std::size_t>(std::clamp(std::lround(v), 0L, 2L));
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", kLabels[i]);
 }
 
 // Fallback spec for backend-owned machine preferences not yet bound in SettingsColumns.cpp.
@@ -109,6 +136,54 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
         }();
         return &kDevMode;
     }
+    if (key == "browse.sort")
+    {
+        static const utility::Setting kBrowseSort = []
+        {
+            utility::Setting s {};
+            s.key = "browse.sort";
+            s.column.label = "SORT";
+            s.column.kind = gui::ColumnSpec::Kind::Enum;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatBrowseSort;
+            s.defaultValue = 0.0f;
+            return s;
+        }();
+        return &kBrowseSort;
+    }
+    if (key == "browse.preview")
+    {
+        static const utility::Setting kBrowsePreview = []
+        {
+            utility::Setting s {};
+            s.key = "browse.preview";
+            s.column.label = "PREVIEW";
+            s.column.kind = gui::ColumnSpec::Kind::Bool;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatOffOn;
+            s.defaultValue = 1.0f;
+            return s;
+        }();
+        return &kBrowsePreview;
+    }
+    if (key == "browse.previewVolume")
+    {
+        static const utility::Setting kBrowsePreviewVolume = []
+        {
+            utility::Setting s {};
+            s.key = "browse.previewVolume";
+            s.column.label = "PREVIEW VOLUME";
+            s.column.kind = gui::ColumnSpec::Kind::Integer;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 127.0f;
+            s.column.format = &formatBrowseInt;
+            s.defaultValue = 50.0f;
+            return s;
+        }();
+        return &kBrowsePreviewVolume;
+    }
     if (key == "browse.previewMonitor")
     {
         static const utility::Setting kBrowsePreviewMonitor = []
@@ -119,11 +194,27 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
             s.column.kind = gui::ColumnSpec::Kind::Enum;
             s.column.minValue = 0.0f;
             s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn; // 0/1 enum rendered as simple label; clamped to 0..1
+            s.column.format = &formatBrowsePreviewMonitor;
             s.defaultValue = 0.0f;
             return s;
         }();
         return &kBrowsePreviewMonitor;
+    }
+    if (key == "browse.loadTo")
+    {
+        static const utility::Setting kBrowseLoadTo = []
+        {
+            utility::Setting s {};
+            s.key = "browse.loadTo";
+            s.column.label = "LOAD TO";
+            s.column.kind = gui::ColumnSpec::Kind::Enum;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 2.0f;
+            s.column.format = &formatBrowseLoadTo;
+            s.defaultValue = 0.0f;
+            return s;
+        }();
+        return &kBrowseLoadTo;
     }
     return nullptr;
 }

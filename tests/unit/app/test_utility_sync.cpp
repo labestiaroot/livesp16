@@ -14,8 +14,13 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -261,6 +266,243 @@ TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/
         router.frame(1200.0);
         engine.engine().processBlock();
         CHECK(engine.engine().mixer().global(engine::mix::GlobalParam::MasterLimiter) == 0);
+    }
+
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("PR-BL08: SettingsValues browse.* persistence round-trip, ephemeral keys, and boundary fuzzing",
+          "[app][browse][ssot][pr-bl08]")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "pr-bl08-settings";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const auto file = dir / "settings.txt";
+
+    const auto readRaw = [](const fs::path& p)
+    {
+        std::ifstream in(p, std::ios::binary);
+        std::ostringstream oss;
+        oss << in.rdbuf();
+        return oss.str();
+    };
+    const auto countTmpFiles = [](const fs::path& d)
+    {
+        int count = 0;
+        std::error_code iterEc;
+        for (const auto& entry : fs::directory_iterator(d, iterEc))
+            if (entry.path().extension() == ".tmp")
+                ++count;
+        return count;
+    };
+
+    struct KeyContract
+    {
+        std::string_view key;
+        std::string_view label;
+        gui::ColumnSpec::Kind kind;
+        float minValue;
+        float maxValue;
+        float defaultValue;
+        float cycle1;
+        float cycle2;
+    };
+    constexpr std::array<KeyContract, 5> kPersistent {{
+        {"browse.sort", "SORT", gui::ColumnSpec::Kind::Enum, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f},
+        {"browse.preview", "PREVIEW", gui::ColumnSpec::Kind::Bool, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f},
+        {"browse.previewVolume", "PREVIEW VOLUME", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f, 50.0f, 87.0f, 127.0f},
+        {"browse.previewMonitor", "PREVIEW MONITOR", gui::ColumnSpec::Kind::Enum, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f},
+        {"browse.loadTo", "LOAD TO", gui::ColumnSpec::Kind::Enum, 0.0f, 2.0f, 0.0f, 2.0f, 1.0f},
+    }};
+
+    // 1. Defaults, spec metadata, formatters, ephemeral key rejection, and save/load round-trip.
+    {
+        app::SettingsValues sv(file);
+        for (const auto& k : kPersistent)
+        {
+            INFO(k.key);
+            const auto* sp = sv.spec(k.key);
+            REQUIRE(sp != nullptr);
+            CHECK(sp->label == k.label);
+            CHECK(sp->kind == k.kind);
+            CHECK(sp->minValue == k.minValue);
+            CHECK(sp->maxValue == k.maxValue);
+            CHECK(sv.get(k.key, 0) == k.defaultValue);
+        }
+
+        // Formatter labels match the browse contract.
+        {
+            char buf[48] {};
+            CHECK(sv.spec("browse.sort")->formatValue(0.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "A\xE2\x86\x92Z");
+            CHECK(sv.spec("browse.sort")->formatValue(1.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "Z\xE2\x86\x92" "A");
+            CHECK(sv.spec("browse.preview")->formatValue(0.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "OFF");
+            CHECK(sv.spec("browse.preview")->formatValue(1.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "ON");
+            CHECK(sv.spec("browse.previewVolume")->formatValue(50.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "50");
+            CHECK(sv.spec("browse.previewMonitor")->formatValue(0.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "Master + Headphones");
+            CHECK(sv.spec("browse.previewMonitor")->formatValue(1.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "Headphones");
+            CHECK(sv.spec("browse.loadTo")->formatValue(0.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "TRACK");
+            CHECK(sv.spec("browse.loadTo")->formatValue(1.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "SLICES");
+            CHECK(sv.spec("browse.loadTo")->formatValue(2.0f, buf, sizeof buf) > 0);
+            CHECK(std::string(buf) == "FOLDER \xE2\x86\x92 TRACKS");
+        }
+
+        // Ephemeral keys are not owned or persisted by SettingsValues.
+        const auto revBeforeEphemeral = sv.revision();
+        CHECK(sv.spec("browse.filterType") == nullptr);
+        CHECK(sv.spec("browse.info") == nullptr);
+        sv.set("browse.filterType", 0, 1.0f);
+        sv.set("browse.info", 0, 3.5f);
+        CHECK(sv.get("browse.filterType", 0) == 0.0f);
+        CHECK(sv.get("browse.info", 0) == 0.0f);
+        CHECK(sv.size() == 0);
+        CHECK(sv.revision() == revBeforeEphemeral);
+
+        for (const auto& k : kPersistent)
+            sv.set(k.key, 0, k.cycle1);
+        REQUIRE(sv.save());
+        CHECK(sv.size() == kPersistent.size());
+        CHECK(countTmpFiles(dir) == 0);
+    }
+
+    // 2. Reload into a clean SettingsValues recovers all 5 keys exactly; hostile non-finite writes leave disk intact.
+    {
+        app::SettingsValues reloaded(file);
+        for (const auto& k : kPersistent)
+        {
+            INFO(k.key);
+            CHECK(reloaded.get(k.key, 0) == k.cycle1);
+        }
+        CHECK(reloaded.get("browse.filterType", 0) == 0.0f);
+        CHECK(reloaded.get("browse.info", 0) == 0.0f);
+
+        const std::string rawBefore = readRaw(file);
+        const auto revBefore = reloaded.revision();
+        const std::array<float, 4> nonFinite {
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::signaling_NaN(),
+            std::numeric_limits<float>::infinity(),
+            -std::numeric_limits<float>::infinity(),
+        };
+        for (const auto& k : kPersistent)
+        {
+            for (const float bad : nonFinite)
+            {
+                reloaded.set(k.key, 0, bad);
+                CHECK(std::isfinite(reloaded.get(k.key, 0)));
+                CHECK(reloaded.get(k.key, 0) == k.cycle1);
+            }
+        }
+        CHECK(reloaded.revision() == revBefore);
+        CHECK(readRaw(file) == rawBefore);
+        CHECK(countTmpFiles(dir) == 0);
+
+        // 3. Out-of-range and exact boundary fuzzing clamps strictly into [min, max].
+        for (const auto& k : kPersistent)
+        {
+            INFO(k.key);
+            reloaded.set(k.key, 0, -FLT_MAX);
+            CHECK(reloaded.get(k.key, 0) == k.minValue);
+            reloaded.set(k.key, 0, -1e9f);
+            CHECK(reloaded.get(k.key, 0) == k.minValue);
+            reloaded.set(k.key, 0, -1.0f);
+            CHECK(reloaded.get(k.key, 0) == k.minValue);
+            reloaded.set(k.key, 0, k.minValue);
+            CHECK(reloaded.get(k.key, 0) == k.minValue);
+            reloaded.set(k.key, 0, k.maxValue);
+            CHECK(reloaded.get(k.key, 0) == k.maxValue);
+            reloaded.set(k.key, 0, k.maxValue + 1.0f);
+            CHECK(reloaded.get(k.key, 0) == k.maxValue);
+            reloaded.set(k.key, 0, 1e9f);
+            CHECK(reloaded.get(k.key, 0) == k.maxValue);
+            reloaded.set(k.key, 0, FLT_MAX);
+            CHECK(reloaded.get(k.key, 0) == k.maxValue);
+            reloaded.set(k.key, 0, k.maxValue + 0.5f);
+            CHECK(reloaded.get(k.key, 0) == k.maxValue);
+            reloaded.set(k.key, 0, k.minValue - 0.5f);
+            CHECK(reloaded.get(k.key, 0) == k.minValue);
+            reloaded.set(k.key, 0, k.cycle2);
+        }
+        REQUIRE(reloaded.save());
+        CHECK(countTmpFiles(dir) == 0);
+    }
+
+    // 4. Second reload verifies updated values (including volume 0 and 127 boundaries).
+    {
+        app::SettingsValues reloaded2(file);
+        for (const auto& k : kPersistent)
+        {
+            INFO(k.key);
+            CHECK(reloaded2.get(k.key, 0) == k.cycle2);
+        }
+        reloaded2.set("browse.previewVolume", 0, 0.0f);
+        REQUIRE(reloaded2.save());
+    }
+    {
+        app::SettingsValues reloadedZero(file);
+        CHECK(reloadedZero.get("browse.previewVolume", 0) == 0.0f);
+    }
+
+    // 5. Corrupt load() lines: non-finite, malformed, scope overflow and ephemeral lines are skipped;
+    //    out-of-range finite lines are clamped strictly inside [min, max].
+    {
+        const auto corruptFile = dir / "corrupt-with-defaults.txt";
+        {
+            std::ofstream out(corruptFile, std::ios::trunc);
+            out << "browse.sort 0 nan\n"
+                << "browse.preview 0 inf\n"
+                << "browse.previewVolume 0 -inf\n"
+                << "browse.previewMonitor 0 +inf\n"
+                << "browse.loadTo 0 not_a_number\n"
+                << "browse.sort 70000 1\n"
+                << "browse.filterType 0 1\n"
+                << "browse.info 0 9.5\n";
+        }
+        app::SettingsValues loaded(corruptFile);
+        for (const auto& k : kPersistent)
+        {
+            INFO(k.key);
+            CHECK(std::isfinite(loaded.get(k.key, 0)));
+            CHECK(loaded.get(k.key, 0) == k.defaultValue);
+        }
+        CHECK(loaded.get("browse.filterType", 0) == 0.0f);
+        CHECK(loaded.get("browse.info", 0) == 0.0f);
+        CHECK(loaded.size() == 0);
+    }
+    {
+        const auto clampedFile = dir / "corrupt-clamped.txt";
+        {
+            std::ofstream out(clampedFile, std::ios::trunc);
+            out << "browse.sort 0 -5\n"
+                << "browse.sort 0 nan\n"
+                << "browse.preview 0 99\n"
+                << "browse.preview 0 inf\n"
+                << "browse.previewVolume 0 999\n"
+                << "browse.previewVolume 0 -inf\n"
+                << "browse.previewMonitor 0 -1\n"
+                << "browse.loadTo 0 42\n"
+                << "browse.filterType 0 1\n"
+                << "browse.info 0 12\n";
+        }
+        app::SettingsValues loaded(clampedFile);
+        CHECK(loaded.get("browse.sort", 0) == 0.0f);
+        CHECK(loaded.get("browse.preview", 0) == 1.0f);
+        CHECK(loaded.get("browse.previewVolume", 0) == 127.0f);
+        CHECK(loaded.get("browse.previewMonitor", 0) == 0.0f);
+        CHECK(loaded.get("browse.loadTo", 0) == 2.0f);
+        CHECK(loaded.get("browse.filterType", 0) == 0.0f);
+        CHECK(loaded.get("browse.info", 0) == 0.0f);
+        CHECK(loaded.size() == kPersistent.size());
     }
 
     fs::remove_all(dir, ec);
