@@ -2,16 +2,19 @@
 id: 05-ssot-state-machines-and-anti-patch-contract
 title: 'SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract'
 version: '0.0.1'
-git_commit: 'e3bbd3a9'
+git_commit: 'ee33cb0a'
 parent: "./INDEX.md"
 status: active
 date: '2026-12-18'
+ssot_campaign: 'SSOT-01..SSOT-10 CLOSED — PR #117..#122 (5c6dca44..ee33cb0a)'
 clean_room_policy: 'INV-FW-03'
 ---
 
 # 05 — SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract
 
-> **Parent Atlas:** [`INDEX.md`](./INDEX.md) · **Previous:** [`04-hal-storage-network-and-formats.md`](./04-hal-storage-network-and-formats.md) · **Machine Index:** [`livesp16-atlas-index.json`](./livesp16-atlas-index.json)
+> **Parent Atlas:** [`INDEX.md`](./INDEX.md) · **Previous:** [`04-hal-storage-network-and-formats.md`](./04-hal-storage-network-and-formats.md) · **Machine Index:** [`livesp16-atlas-index.json`](./livesp16-atlas-index.json) · **Practical Handbook:** [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md)
+
+> **CAMPAIGN STATUS (2026-12-18): CLOSED.** All **10 P0 SSOT gaps (`SSOT-01..SSOT-10`)** are remediated by **PR #117–#122** (merge commits `5c6dca44`, `a6e58fbb`, `afca7dd8`, `22fd5fd7`, `3ac61d38`, `ee33cb0a`). The post-campaign **ECO-Go exploratory re-audit (W1..W9, Section 7)** confirms **0 P0 SSOT gaps remaining** across all 9 partitions, with the residual lateral findings recorded as the structured backlog in Section 7.2.
 
 ---
 
@@ -27,6 +30,8 @@ This chapter codifies the **single source of truth (SSOT) state-machine contract
 | **Tie-break rule** | All `1/3` findings | **Direct live-code verification** | Reviewer opened the cited source, confirmed the exact line, and either upgraded to `confirmed` or downgraded to `false positive` (see SSOT-04 `swapHeld()` resolution) |
 
 **Aggregate result:** **10 P0 SSOT gaps (SSOT-01..SSOT-10)**, **~14 P1 findings**, and **1 resolved false positive** (EngineBridge `swapHeld()` guard). All findings below cite exact `file:line` locations verified against commit `e3bbd3a9`. No `src/` or `tests/` files were modified by this audit; this chapter is documentation-only.
+
+**Campaign closure result (2026-12-18):** the remediation campaign executed as **PR #117 (`5c6dca44`, `PR-SSOT-AUDIO`)**, **PR #118 (`a6e58fbb`, `PR-SSOT-POOLS`)**, **PR #119 (`afca7dd8`, `PR-SSOT-SLEEP-RT`)**, **PR #120 (`22fd5fd7`, `PR-SSOT-PREVIEW`)**, **PR #121 (`3ac61d38`, `PR-SSOT-RACK`)**, and **PR #122 (`ee33cb0a`, `PR-SSOT-LOOP-1` W1..W9 Convergence)**, closing **all 10 P0 gaps**. Every `Closure` block in Section 4 cites the remediation PR, its merge commit, and post-fix `file:line` evidence verified against campaign HEAD `ee33cb0a`; Section 6.1 records the executed PR map, and Section 7 records the post-campaign W1..W9 ECO-Go re-audit (**0 P0 remaining**) plus the backlog of discovered lateral bugs. Practical day-to-day maintenance guidance now lives in [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md).
 
 **Consensus legend used throughout:** `3/3` = unanimous (3 reviewers), `2/3` = majority (2 of 3), `2/2` = both W7 reviewers, `1/3` = single reviewer confirmed by tie-break, `code-confirmed` = verified directly against live source.
 
@@ -83,88 +88,113 @@ Each scope below documents what it **OWNS**, **READS**, **WRITES**, and **NEEDS*
 
 ---
 
-## 4. Verified SSOT Gap Registry (SSOT-01..SSOT-10 + P1 + Resolved False Positive)
+## 4. Verified SSOT Gap Registry — ALL 10 P0 Gaps CLOSED (SSOT-01..SSOT-10 + P1 + Resolved False Positive)
 
-Each entry states **consensus strength**, **cited location**, **observed defect**, and **impact**. Locations are `file:line` verified against commit `e3bbd3a9`.
+Each entry states **consensus strength**, **cited location**, **observed defect**, **impact**, and — new in this closure revision — a **`Status` / `Closure` block**. Audit locations are `file:line` verified against commit `e3bbd3a9`; closure evidence is `file:line` verified against campaign HEAD `ee33cb0a`.
 
 ### SSOT-01 — DevicePool / EngineBridge drops / CLAP Slot-Instance states have zero UiFeed/telemetry exposure
 - **Consensus:** `3/3`
 - **Locations:** `src/fx/DevicePool.h:71-83` (no telemetry export of `pooledCount`/`pendingCount`/`retireFullCount`/`poolFullDrops` into UiFeed), `src/engine/bridge/EngineBridge.h:108-111` (drop counters not surfaced), `src/plugin/clap/PluginFxSlots.h:133-150` (slot/instance state not exposed)
 - **Defect:** `DevicePool` (recycle/retire pressure), `EngineBridge` (queue drop stats), and CLAP slot/instance states are tracked internally but never published to `UiFeed` or `SystemMonitor`. Operators cannot observe pool pressure, bridge saturation, or plugin slot health at runtime.
 - **Impact:** Silent resource exhaustion; no diagnostic surface for device-pool recycling or bridge drops.
+- **Status: OPEN → CLOSED — PR #118 (`a6e58fbb`, `PR-SSOT-POOLS`)**
+- **Closure evidence:** `src/engine/mod/AmpEnvelopeBank.h:177-188` (`MovableAtomicU64` lane counters), `src/engine/voice/GlobalVoicePool.h:126,131` (48-lane pool counter aggregation incl. `droppedEvents()`), `src/fx/DevicePool.h:88,126` (`residentBytes()` + pool-pressure counters), `src/app/Bootstrap.cpp:944-958` (1 Hz snapshot: `devicePoolRetireFull` / `devicePoolFullDrops` / `devicePoolPooled` / `voiceDroppedEvents` / `stretchLaneFallbacks`), `src/app/Telemetry.h:108-115` (`device_pool_*`, `bridge_cmd_dropped`, `bridge_install_dropped`, `voice_dropped_events`, `stretch_lane_fallbacks` JSON keys), `src/audio/DeviceManager.cpp:300-306` (`poll()` drains `SecondaryBridge::collectRetired()` so retired routes never leak). Zero silent counters remain (TPR satisfied).
 
 ### SSOT-02 — `Engine.cpp:876` onDemandBytes omits FxSlotBank/DevicePool memory
 - **Consensus:** `1/3` confirmed in code
 - **Locations:** `src/engine/Engine.cpp:876` (`const std::size_t onDemandBytes = xyFx_.onDemandBytes();`), `src/engine/Engine.h:188` (doc comment claims "shared FxSlotBank OnDemand + XyFx hybrid bytes")
 - **Defect:** `Engine::stepTransport`/governor feed computes `onDemandBytes` from `xyFx_` only, despite the `UiFeed::onDemandBytes` contract (Engine.h:188) promising shared FxSlotBank OnDemand + XyFx hybrid bytes. `FxSlotBank` OnDemand device memory is omitted, so `DspBudgetGovernor` under-estimates on-demand FX byte cost.
 - **Impact:** Governor budget skew; on-demand device memory invisible to DSP budget and telemetry.
+- **Status: OPEN → CLOSED — PR #118 (`a6e58fbb`, `PR-SSOT-POOLS`)**
+- **Closure evidence:** `src/engine/Engine.cpp:887-895` (`governorInput` now computes `onDemandBytes = xyFx_.onDemandBytes() + fx_.onDemandBytes()`) and `src/engine/Engine.cpp:842` (`feedAcc_.onDemandBytes` published to UiFeed), `src/engine/fx/FxSlotBank.h:151-153,333` (`onDemandBytes()` includes `devicePool_.residentBytes()`; slot-held footprints counted from offer to retire in `src/engine/fx/FxSlotBank.cpp:590-699`), `src/fx/DevicePool.h:88` + `src/fx/DevicePool.cpp:119,134` (`residentBytes_` maintained via `footprintBytes()`), `src/engine/DspBudgetGovernor.h:36,59-62` (governor consumes the shared hybrid byte figure). The `src/engine/Engine.h:188` "shared FxSlotBank OnDemand + XyFx hybrid bytes" contract is now literal.
 
 ### SSOT-03 — `Instance::refreshParams()` UB: main-thread rebuild vs audio-thread read without quiesce
 - **Consensus:** `1/3` confirmed UB
 - **Locations:** `src/plugin/clap/Instance.cpp:341-375` (`params_.clear()` / `values_.clear()` / `paramIndex_.clear()` then rebuild), `src/plugin/clap/InstanceProcess.cpp:133,146` (`param(id)` reads on audio thread)
 - **Defect:** `refreshParams()` clears and rebuilds `params_`/`values_`/`paramIndex_` on the main thread while the audio thread reads them via `param(id)` in `InstanceProcess::automate`/`modulate` with no quiesce, fence, or version gate. Data race / use-after-free under concurrent refresh.
 - **Impact:** UB on CLAP param refresh during playback; potential crash or stale param reads.
+- **Status: OPEN → CLOSED — PR #119 (`afca7dd8`, `PR-SSOT-SLEEP-RT`)**
+- **Closure evidence:** `src/plugin/clap/Instance.h:353-372` (immutable `ParamSnapshot` — `std::vector<Entry> entries` + `std::unique_ptr<std::atomic<double>[]> values` — published via `std::atomic<const ParamSnapshot*> snapshotPub_` and retired into `retiredSnapshots_` until the audio side is observed out of every read), `src/plugin/clap/Instance.cpp:385` (`std::make_unique<ParamSnapshot>` rebuild on the main thread), `src/plugin/clap/InstanceProcess.cpp:54-63,157-176` (audio thread reads the published snapshot under `ScopedAudioCall` with `memory_order_acquire`; binary search over `order` by id). Nothing the audio thread touches is cleared or freed under it (APR satisfied).
 
 ### SSOT-04 — `PluginEffect::installInto()` non-atomic bus/busSlot_ + premature busSceneMask_
 - **Consensus:** `2/3` confirmed
 - **Locations:** `src/plugin/adapters/PluginEffect.cpp:43-78` (`bus_`/`busSlot_` writes, `busSceneMask_.fetch_or`), `src/plugin/adapters/PluginEffect.cpp:121-135` (`drainStripMods` reads `bus_`/`busSlot_`/`busSceneMask_`)
 - **Defect:** `installInto()` writes non-atomic `bus_`/`busSlot_` and sets `busSceneMask_` before confirming `EngineBridge::installRaw` acceptance. A failed/queued install leaves a dangling scene mask and inconsistent bus pointer.
 - **Impact:** Strip-mod routing corruption on failed CLAP FX installs; stale scene mask.
+- **Status: OPEN → CLOSED — PR #119 (`afca7dd8`, `PR-SSOT-SLEEP-RT`)**
+- **Closure evidence:** `src/plugin/adapters/PluginEffect.h:108-109` (`std::atomic<int> busSlot_`, `std::atomic<std::uint16_t> busSceneMask_`), `src/plugin/adapters/PluginEffect.cpp:47,64-66` (release-ordered publication after bridge acceptance, with first-install detection), `:120-124,271-275` (acquire-ordered `drainStripMods()` / `pendingWake()` reads). No dangling scene mask or inconsistent bus pointer survives a failed or queued install.
 
 ### SSOT-05 — Preview/envelope lane accounting reads wrong pool (16-lane fallback vs 48-lane real pool)
 - **Consensus:** `3/3`
 - **Locations:** `src/app/Bootstrap.cpp:L915,L1042` (reads `sources().envelopes().droppedEvents()` — 16-lane fallback), `src/engine/mod/LfoStage.cpp:288-307` (writes both banks), `src/engine/voice/GlobalVoicePool` (steal/fallback/drop counters unexported)
 - **Defect:** Bootstrap telemetry reads the `SourceBank` 16-lane envelope fallback counters instead of the real `GlobalVoicePool` 48-lane pool counters; `LfoStage` writes both banks creating split-brain accounting. GlobalVoicePool steal/fallback/drop counters are not exported to telemetry.
 - **Impact:** Envelope drop telemetry undercounts by ~3x; misleading DSP budget and voice-pool diagnostics.
+- **Status: OPEN → CLOSED — PR #118 (`a6e58fbb`, `PR-SSOT-POOLS`)**
+- **Closure evidence:** `src/app/Bootstrap.cpp:944` (telemetry now reads the real 48-lane `engine->engine().voicePool().envelopes().droppedEvents()`), `src/app/Bootstrap.cpp:957-958` (`voicePool().droppedVoiceEvents()` / `voicePool().stretchLaneFallbacks()`), `src/engine/voice/GlobalVoicePool.h:126,131` (pool-level export), `src/engine/mod/AmpEnvelopeBank.h:177-188` (move-safe `MovableAtomicU64` lane counters — copy/move-preserving relaxed atomics, no split-brain accounting). The 16-lane `SourceBank` fallback counters remain internal to the fallback bank only.
 
 ### SSOT-06 — Mixer xyFxAwake ignores `XyFx::sleeping()`; setBusSleeping one block late
 - **Consensus:** `1/3` confirmed
 - **Locations:** `src/engine/mix/Mixer.cpp:1727` (`const bool xyFxAwake = (h.xyFx != nullptr);`), `src/engine/Engine.cpp:1660` (`mixer_.processMaster(b, hooks_);`), `src/engine/Engine.cpp:1662` (`xyFx_.setBusSleeping(...)` called after processMaster)
 - **Defect:** `xyFxAwake` considers only whether `h.xyFx != nullptr`, ignoring `XyFx::sleeping()`, so master idle-sleep is blocked permanently while an XY FX object is installed even when it is asleep. Additionally `xyFx_.setBusSleeping()` is invoked one block after `processMaster` at :1660, so the sleep flag lags by one block.
 - **Impact:** Master never reaches idle-sleep with XY FX installed; wasted DSP budget and delayed sleep transitions.
+- **Status: OPEN → CLOSED — PR #119 (`afca7dd8`, `PR-SSOT-SLEEP-RT`)**
+- **Closure evidence:** `src/engine/Engine.cpp:1671-1673` (`hooks_.xyFxAwake = !xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged()` — a sleeping, non-running, disengaged XY FX no longer pins the master awake), `src/engine/Engine.cpp:1676-1680` (`xyFx_.setBusSleeping(mixer_.masterIdleForXy() && ...)` — the bus-sleep flag is derived from the master's own idle state in the same block, never from the XY-induced awakeness, so it no longer lags), `src/engine/mix/Mixer.cpp:1740,1748,1808` (single engine-owned awake verdict consumed by `processMaster`), `src/engine/mix/Mixer.h:67-69` (documented default).
 
 ### SSOT-07 — Duplicate idle-sleep FSMs + missing Send B meter
 - **Consensus:** `3/3`
 - **Locations:** `src/engine/mix/HeadphoneRouter.h:98,136` (`idleBlocks_`), `src/engine/mix/OutputRouterStage.h:111` (`phonesIdleBlocks_`), `src/engine/mix/Mixer.cpp` (`send*Sleeping_`/`masterFxSleeping_` vs `FxSlotBank::sendIdle()`/`masterIdle()`), `src/engine/fx/FxSlotBank.cpp:240-260` (`sparseActiveSlotsMask_` ignoring `FxProcessor::tailSleeping_`), `src/engine/BlockBuffers.h` (no Send B meter in `MeterBlock`)
 - **Defect:** Idle-sleep is governed by at least four independent FSMs (HeadphoneRouter, OutputRouterStage, Mixer send/master FX, FxSlotBank sparse mask) with no single owner; `sparseActiveSlotsMask_` ignores `FxProcessor::tailSleeping_`. `MeterBlock` has no Send B meter.
 - **Impact:** Sleep state divergence between routers/FX; phantom wakeups; missing Send B metering.
+- **Status: OPEN → CLOSED — PR #119 (`afca7dd8`, `PR-SSOT-SLEEP-RT`) for the sleep-FSM consolidation + PR #118 (`a6e58fbb`, `PR-SSOT-POOLS`) for the Send B meter**
+- **Closure evidence (single sleep FSM):** `src/engine/mix/OutputRouterStage.cpp:211-215,249` (unified onto `phones_.sleeping()` — the duplicate `phonesIdleBlocks_` timer is removed), `src/fx/FxProcessor.cpp:348,457,470-472,595-601` + `src/fx/effects/Plugin.h:34` + `src/plugin/adapters/PluginEffect.cpp:265` (`HostedEffect::pendingWake()` wakes `tailSleeping_` CLAP slots; `FxSlotBank` consumes the single pending-wake verdict instead of re-deriving its own mask), `src/engine/parallel/ForkJoin.h:50-57` and `src/base/Log.h:100` (atomic counters — `forks_`/`sleeps_`/`skipped_`, `level_`).
+- **Closure evidence (Send B meter):** `src/engine/mix/Mixer.h:45` (`kMeterSendB`), `src/engine/mix/Mixer.cpp:1657,1701,1723` (`storeMeter(meters_, kMeterSendB, ...)`), `src/app/UiSync.cpp:298` (`sendBPeak` SeqLock publication), `src/gui/core/Feeds.cpp:110-116` + `src/gui/core/Feeds.h:96` (`sendBPeakHoldDb()`), surfaced in `src/gui/screens/effects/DeviceMatrixScreen.cpp:712` and `src/gui/screens/mixer/MixerScreen.cpp:252`.
 
 ### SSOT-08 — Rack-Focus & SOLO split-brain
 - **Consensus:** `2/2` (W7 reviewers) + code-confirmed
 - **Locations:** `src/surface/LampModel.cpp:181-182` (`lampScene = muteView ? scene : edit` forces playing scene in mute view), `src/surface/PadModes.cpp:286,339` (`toggleMute`/`toggleSolo` on `editScene()`), `src/engine/Engine.cpp:358-367` (`setFocusedRack()` skips `outputs_`/`slots_.setScene()`/`slicePads_`), boot wiring (`focusedRack=0` in Engine vs `UiState=-1`), `src/gui/screens/trackmenu/TrackGrid` (`globalSceneCursor_` + 10 direct `previewRack` writes), global MUTE/SOLO hardcodes scene 0 (`toggleRackSolo(0, pad)`) while `LampModel` reads diagonal `rackBus(s,s)`
 - **Defect:** Rack focus is owned by both Engine (`focusedRack_`) and UI (`UiState`/`ShellPort`) with no reconciliation; `setFocusedRack()` does not propagate to `outputs_`/`slots_.setScene()`/`slicePads_`; Engine boots `focusedRack=0` while UiState boots `-1`; MUTE/SOLO global path hardcodes scene 0 while LampModel reads diagonal rack bus; PadModes mutates `editScene()` while LampModel forces `lampScene=playingScene` in mute view.
 - **Impact:** Mute/solo lamps and audio disagree; rack focus lost on scene switch; preview rack writes desync.
+- **Status: OPEN → CLOSED — PR #121 (`3ac61d38`, `PR-SSOT-RACK`)**
+- **Closure evidence:** `src/surface/ShellPort.h:102` (`isGlobalRackView(const ShellPort&)` — the one Global-vs-Focused predicate), `src/surface/PadModes.cpp:273,283,290,317,337,355,365,376` (all eight pad-mode mutation sites gated on it; no bare `focusedScene() < 0` remains), `src/surface/LampModel.cpp:158-176` (Global Rack `(pad,pad)` diagonal paints rack/scene pads only in actual Global View) + `:180-183` (`lampScene = edit` — MUTE/SOLO lamps answer the exact scene the pads act on while playing `P != F`), `src/app/SurfaceHost.cpp:318` (`sequenceFollow`/`developerMode`/`dark` have ONE writer — `GuiHost::frame()` reads the settings), `src/gui/screens/home/HomeScreen.cpp:457-474,629-653` (`globalSceneCursor_` synced to `state.previewRack`), `src/gui/core/Shell.cpp:274` (fallback clears `previewRack = -1`), `src/engine/Engine.cpp:358-373` (`setFocusedRack()` propagates parity to `sources_`, `ribbon_`, `router_`, `fx_`, `slots_` and restores `slicePads_` from `sliceMaps_`), `src/engine/seq/ScenePatternSwitcher.cpp:245,256` (`patternVersion_` bumped on pattern length/mask edits), `src/domain/FrameOps.cpp:20` + `src/domain/FrameOps.h:17-23` (`afsOf` reads the project's single-owner AFS store — no second per-scene store).
 
 ### SSOT-09 — Browse Preview regression
 - **Consensus:** `2/2` + code-confirmed
 - **Locations:** `src/engine/voice/PreviewVoice.cpp:58-59` (early-return on `buffer == installed_` even after one-shot ends), `src/gui/screens/browse/BrowseScreen.cpp:254-320,375-386` (never pushes initial `PreviewGain` or `PreviewService.setEnabled()`), `src/engine/mix/HeadphoneRouter.cpp` (sleeps phonesAux after 4 blocks), `src/app/PreviewService` (silently drops on full bridge queue)
 - **Defect:** Preview voice early-returns when the new buffer equals the installed pointer, even after the one-shot has finished, so re-triggering the same sample does nothing. Browse screen never pushes initial `PreviewGain` or enables `PreviewService`. HeadphoneRouter sleeps the phonesAux path after 4 idle blocks, cutting preview tails. `PreviewService` silently drops requests on a full bridge queue.
 - **Impact:** Browse preview unreliable/stuck; missing gain init; preview tails cut; silent drop on saturation.
+- **Status: OPEN → CLOSED — PR #120 (`22fd5fd7`, `PR-SSOT-PREVIEW`)**
+- **Closure evidence:** `src/engine/voice/PreviewVoice.cpp:134-135` (`render()` clears `installed_` when the one-shot has ended — re-posting the same buffer restarts from frame 0) + `:59-64` (idempotent-stop / re-trigger contract) + `:27` (`forcedSteals_ = 0` in `prepare()` — the counter measures one engine lifetime), `src/app/views/track/Browse.cpp:265,300` (`syncPreviewState()` in `open()` and `resume()` — the engine and the preview service follow the settings from frame 0; definition at `:361`), `src/services/library/PreviewService.h:35` (`kMaxPublishRetries = 4` bounded retry budget) + `src/services/library/PreviewService.cpp:99-131` (queue-refused publishes are held and retried on `tick()`; `playing_ = file` is set before `clearPendingPlay()` at `:129-130` so a successful publish always supersedes a held retry; exhaustion or a disabled sink reclaims the hold — no silent drops).
 
 ### SSOT-10 — Multi-rack gain staging (MasterLimiter OFF + 0 dB summing) & 16-bit TDM packing (CodecMap)
 - **Consensus:** `code-confirmed` vs DriftOS & Ember16
 - **Locations:** `src/engine/mix/Mixer.h:111` (`MasterLimiter` default off), `src/engine/mix/Mixer.h:463` (`globals_` 0 dB summing), `src/platform/imx6/io/CodecMap.cpp:171-265` (16-bit TDM packing without -sample inversion)
 - **Defect:** With `MasterLimiter` OFF by default and 0 dB summing across 16 racks, summed output hard-clips. `CodecMap` packs 16-bit TDM without the -sample inversion and 32-bit hi/lo split + 64-frame PHONES delay used by DriftOS & Ember16, risking DC offset and phones latency mismatch.
 - **Impact:** Hard-clip on multi-rack sums; phones latency/DC mismatch vs reference platforms.
+- **Status: OPEN → CLOSED — PR #117 (`5c6dca44`, `PR-SSOT-AUDIO`)**
+- **Closure evidence (TDM packing & phones parity):** `src/platform/imx6/io/CodecMap.h:75-84` (`packTdm` quantizes each logical channel to one 32-bit signed word — `0x1p31f` scale, round-half-away, clamp, NaN → 0 — stored as hi/lo across two consecutive 16-bit TDM frame slots: high half in `out[slot]`, low half in `out[slot+1]`), `src/platform/imx6/io/CodecMap.cpp:106-124` (NEON/scalar bit-exact `softClip` parity over four lanes), `src/platform/imx6/io/CodecMap.h:94-113` + `src/platform/imx6/io/CodecMap.cpp:400-460` (`PhonesOutput`: fixed 64-frame stereo `S24_LE` delay ring, `kDelayFrames = 64`, period-thread only) + `src/platform/imx6/audio/CodecGroup.h:113` (`phonesOut_` lags MAIN by exactly one period — stock phones latency parity).
+- **Closure evidence (gain staging & DAC shaper):** `src/platform/imx6/audio/CodecGroup.h:13-14,50` (`-mainGain`/`-phonesGain`: the AK4458/AK4452 DACs invert phase, so packing applies the negated stock `-6.02 dB` gain while FILTER SEND keeps its positive `sendGain`), `src/platform/imx6/audio/CodecGroup.cpp:549-553,581,615,917-919`, `src/platform/imx6/io/CodecMap.h:57-73` (`softClipDacUnit`: C1-transparent identity — bit-exact — up to the `0.95f` knee (`-0.45 dBFS` DAC = `1.90f` float master), then `0.95f + 0.049f·tanh((|v| − 0.95f)/0.049f)` with asymptote `0.999f` (`-0.01 dBFS`), NaN/±Inf → 0) applied on the DAC domain at `src/platform/imx6/io/CodecMap.cpp:293,326,429,459-460` — the Mixer stays 100% linear while multi-rack sums past `2.0f` float (`0 dBFS` DAC) are shaped instead of raw-clamped (parity verified against DriftOS & Ember16).
+- **Closure evidence (codec telemetry):** `src/platform/imx6/audio/CodecGroup.cpp:678,713,729,746,764,831` (`auxDrops_` / `captureGaps_` relaxed-atomic counters) + `:956-957` (`stats()` export), `src/hal/Audio.h:113-114` (`hal::AudioStats`), `src/app/Telemetry.h:40-41,122` (JSON keys), `src/app/Bootstrap.cpp:516-517,913-938,1076` (1 Hz snapshot + shutdown log).
 
-### P1 Findings (non-blocking, scheduled)
+### P1 Findings (non-blocking, scheduled) — Post-Campaign Status
 
-| ID | Location | Finding |
-| :--- | :--- | :--- |
-| P1-01 | `src/engine/parallel/ForkJoin`, `src/engine/voice/StretcherBank`, `src/engine/voice/TrackVoice` | `ForkJoin`/`StretcherBank`/`TrackVoice::droppedEvents_` and `Log::level_` are non-atomic races under multi-threaded access |
-| P1-02 | `src/audio/bridge/SecondaryBridge.cpp` | `collectRetired()` has zero callers — retired secondary-bridge objects never reclaimed |
-| P1-03 | `src/engine/Engine.cpp:1012-1015` | Never calls `Arranger::afterSwitch()` after scene/pattern switch |
-| P1-04 | `src/engine/seq/ScenePatternSwitcher` | `setPatternLength`/`setPatternMuteSolo` missing `patternVersion_` bump |
-| P1-05 | `src/engine/.../UiFeed` | `UiFeed.bpm` vs `syncBpm` divergence |
-| P1-06 | `src/sync/ProDjLink.h` | `beatNs` latency mismatch in ProDjLink follower |
-| P1-07 | `src/engine/seq/` | `Pattern.trackMutes` shadow state duplicates mixer mutes |
-| P1-08 | `src/engine/.../FrameOps` | `FrameOps::afsOf` ignores scene index |
-| P1-09 | `src/platform/imx6/audio/CodecGroup.cpp` | `CodecGroup::stats()` omits `auxDrops_`/`captureGaps_` |
-| P1-10 | `src/gui/screens/trackmenu/TrackPanel`, `src/gui/screens/effects/EffectPanel` | Static process-globals in TrackPanel/EffectPanel |
-| P1-11 | `src/engine/bridge/EngineBridge.cpp` (drops) | Per-queue drop stats not exported to UiFeed/telemetry |
-| P1-12 | `src/domain/...` | Dual writers on `sequenceFollow`/`developerMode`/`dark` and `analogLoop->setLimiter` |
-| P1-13 | `src/engine/fx/FxProcessor.cpp` | `FxProcessor::refreshIdle()` ownership vs `FxSlotBank` (partially resolved PR #96) |
-| P1-14 | `src/app/UiSync.cpp` | Single `UiSync` 80% badge owner (partially resolved PR #96) |
+Closure evidence for the P1 rows below is cited inline in the corresponding PR rows of Section 6.1; the remaining non-P0 items are scheduled hygiene — none is a P0 SSOT violation, and the lateral findings discovered by the re-audit live in Section 7.2.
+
+| ID | Location | Finding | Post-Campaign Status |
+| :--- | :--- | :--- | :--- |
+| P1-01 | `src/engine/parallel/ForkJoin`, `src/engine/voice/StretcherBank`, `src/engine/voice/TrackVoice` | `ForkJoin`/`StretcherBank`/`TrackVoice::droppedEvents_` and `Log::level_` are non-atomic races under multi-threaded access | **CLOSED — PR #118/#119:** `TrackVoice.h:115,149` + `AmpEnvelopeBank.h:177-188` (`MovableAtomicU64`), `StretcherBank.h:117-129`, `ForkJoin.h:50-57`, `Log.h:100` (all atomics) |
+| P1-02 | `src/audio/bridge/SecondaryBridge.cpp` | `collectRetired()` has zero callers — retired secondary-bridge objects never reclaimed | **CLOSED — PR #118:** `DeviceManager.cpp:300-306` (`poll()` drains every managed bridge's retire ring) |
+| P1-03 | `src/engine/Engine.cpp:1012-1015` | Never calls `Arranger::afterSwitch()` after scene/pattern switch | **OPEN (non-P0) — tracked as BL-01** (Section 7.2): the hook is declared (`Arranger.h:87`) but remains unwired; probe `tests/unit/domain/test_render.cpp:434` |
+| P1-04 | `src/engine/seq/ScenePatternSwitcher` | `setPatternLength`/`setPatternMuteSolo` missing `patternVersion_` bump | **CLOSED — PR #121:** `ScenePatternSwitcher.cpp:245,256` |
+| P1-05 | `src/engine/.../UiFeed` | `UiFeed.bpm` vs `syncBpm` divergence | **OPEN (non-P0, display-only):** `UiSync.cpp:220-221` prefers `feed->syncBpm` under an active sync badge vs `FrameArea.cpp:641` mirror |
+| P1-06 | `src/sync/ProDjLink.h` | `beatNs` latency mismatch in ProDjLink follower | **OPEN (non-P0)** |
+| P1-07 | `src/engine/seq/` | `Pattern.trackMutes` shadow state duplicates mixer mutes | **OPEN (non-P0)** |
+| P1-08 | `src/engine/.../FrameOps` | `FrameOps::afsOf` ignores scene index | **CLOSED — PR #121:** `FrameOps.cpp:20` + `FrameOps.h:17-23` (project single-owner AFS store contract) |
+| P1-09 | `src/platform/imx6/audio/CodecGroup.cpp` | `CodecGroup::stats()` omits `auxDrops_`/`captureGaps_` | **CLOSED — PR #117:** `CodecGroup.cpp:956-957`, `Audio.h:113-114`, `Telemetry.h:40-41,122`, `Bootstrap.cpp:913-938` |
+| P1-10 | `src/gui/screens/trackmenu/TrackPanel`, `src/gui/screens/effects/EffectPanel` | Static process-globals in TrackPanel/EffectPanel | **OPEN (non-P0, scheduled hygiene)** |
+| P1-11 | `src/engine/bridge/EngineBridge.cpp` (drops) | Per-queue drop stats not exported to UiFeed/telemetry | **CLOSED — PR #118:** `Telemetry.h:111-112` (`bridge_cmd_dropped`/`bridge_install_dropped`) + `Bootstrap.cpp:944-958` |
+| P1-12 | `src/domain/...` | Dual writers on `sequenceFollow`/`developerMode`/`dark` and `analogLoop->setLimiter` | **CLOSED — PR #121/#122:** `SurfaceHost.cpp:318` (single writer), `SurfaceHost.cpp:219-223` (`mixer.toggleLayer` command owns `mixerLayer`) |
+| P1-13 | `src/engine/fx/FxProcessor.cpp` | `FxProcessor::refreshIdle()` ownership vs `FxSlotBank` (partially resolved PR #96) | **CLOSED — PR #119:** single pending-wake verdict (`FxProcessor.cpp:457`) consumed by `FxSlotBank` |
+| P1-14 | `src/app/UiSync.cpp` | Single `UiSync` 80% badge owner (partially resolved PR #96) | **PARTIAL (non-P0):** no P0 impact; tracked with W9 UX follow-up |
 
 ### Resolved False Positive
 
@@ -195,11 +225,13 @@ Every PR touching state must include this checklist in its description, all boxe
 - [ ] `npm test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass
 - [ ] ATLAS-SYNC line included in closing report
 
+> **Practical companion:** step-by-step recipes for satisfying each of these five rules (with campaign-verified `file:line` exemplars) are codified in [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md).
+
 ---
 
-## 6. Sequential SSOT Wiring Roadmap
+## 6. SSOT Wiring Roadmap — Planned and Executed
 
-Six PRs, in order, each closing a cluster of SSOT gaps. Each PR must pass the Pre-PR SSOT Checklist (Section 5) and the ATLAS-SYNC gate (AGENTS.md §5.3).
+The original roadmap planned six sequential PRs, each closing a cluster of SSOT gaps and passing the Pre-PR SSOT Checklist (Section 5) plus the ATLAS-SYNC gate (AGENTS.md §5.3).
 
 | PR | Name | Closes | Scope |
 | :--- | :--- | :--- | :--- |
@@ -210,7 +242,49 @@ Six PRs, in order, each closing a cluster of SSOT gaps. Each PR must pass the Pr
 | **PR-SSOT-RACK** | Rack focus & SOLO SSOT | SSOT-08, P1-03, P1-04, P1-07, P1-10, P1-12 | Reconcile Engine focusedRack_ vs UiState; setFocusedRack propagation to outputs_/slots_/slicePads_; boot default alignment; MUTE/SOLO scene-0 hardcode removal; Arranger afterSwitch call; patternVersion bump; remove static process-globals and dual writers |
 | **PR-UX-MIXER-NAV** | Mixer navigation UX | (UX layer over SSOT-07/SSOT-10) | MixerScreen VU/meter, Send B meter exposure, master limiter toggle UX, idle-sleep status surface |
 
-**Exit criteria for the roadmap:** all SSOT-01..SSOT-10 closed, P1 backlog reduced to <= 3, and `ATLAS-SYNC: PASS` on commit.
+### 6.1 Executed Closure (PR #117–#122, HEAD `ee33cb0a`) — ALL P0 GAPS CLOSED
+
+The executed campaign redistributed the planned clusters across six merged PRs (plus the W1..W9 convergence hardening pass) and closed every P0 gap. Each row's evidence is cited per-entry in Section 4.
+
+| Merged PR | Commit | Name | Closed | Verified Highlights |
+| :--- | :--- | :--- | :--- | :--- |
+| **PR #117** | `5c6dca44` | `PR-SSOT-AUDIO` | **SSOT-10** (+P1-09) | `CodecMap.cpp` 32-bit hi/lo TDM packing + NEON parity; `PhonesOutput` 64-frame `S24_LE` ring; `softClipDacUnit` C1 transparent DAC shaper (`>0.95f` DAC → `tanh` asymptote `0.999f`, NaN → `0`); `CodecGroup` `-mainGain`/`-phonesGain` + `auxDrops`/`captureGaps` → `Audio.h`/`Telemetry.h`/`Bootstrap.cpp` |
+| **PR #118** | `a6e58fbb` | `PR-SSOT-POOLS` | **SSOT-01, SSOT-02, SSOT-05** (+P1-01, P1-02, P1-11; Send B meter half of SSOT-07) | `AmpEnvelopeBank.h` `MovableAtomicU64` + `GlobalVoicePool::envelopes().droppedEvents()`; `Bootstrap.cpp`/`Telemetry.h` `device_pool_*`, `bridge_*_dropped`, `voice_dropped_events`, `stretch_lane_fallbacks`; `DevicePool::residentBytes()` + `FxSlotBank::onDemandBytes()` + `xyFx_.onDemandBytes()` in `Engine::governorInput`; `Mixer.h/cpp` `kMeterSendB` + `UiSync.cpp` `sendBPeak`; `DeviceManager.cpp::poll()` draining `SecondaryBridge::collectRetired()` |
+| **PR #119** | `afca7dd8` | `PR-SSOT-SLEEP-RT` | **SSOT-03, SSOT-04, SSOT-06, SSOT-07** (+P1-13) | `Mixer::Hooks::xyFxAwake` from `!xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged()`; `OutputRouterStage` unified onto `HeadphoneRouter::sleeping()` (duplicate `phonesIdleBlocks_` removed); `HostedEffect::pendingWake()` waking `tailSleeping_` CLAP slots in `FxProcessor`; lock-free immutable `ParamSnapshot` (`std::make_unique<std::atomic<double>[]>`) in `clap/Instance`; atomic `bus_`/`busSlot_` & `busSceneMask_` ordering in `PluginEffect`; atomic counters in `ForkJoin` and `Log` |
+| **PR #120** | `22fd5fd7` | `PR-SSOT-PREVIEW` | **SSOT-09** | `PreviewVoice` one-shot re-trigger (`installed_ = nullptr` in `render()`) + `forcedSteals_ = 0` in `prepare()`; `Browse.cpp` `syncPreviewState()` in `open()` and `resume()`; `PreviewService` bounded retry (`kMaxPublishRetries = 4`) + `playing_ = file` before `clearPendingPlay()` |
+| **PR #121** | `3ac61d38` | `PR-SSOT-RACK` | **SSOT-08** (+P1-04, P1-08, P1-12) | `ShellPort::isGlobalRackView()`; `LampModel`/`PadModes` Global Rack `(pad,pad)` diagonal & focused `lampScene = edit` MUTE/SOLO parity; `SurfaceHost` single-owner `sequenceFollow`/`developerMode`/`dark`; `HomeScreen` `globalSceneCursor_` synced to `previewRack`; `Shell` fallback clearing `previewRack = -1`; `Engine::setFocusedRack()` parity (`outputs_`, `slots_`, `slicePads_`); `ScenePatternSwitcher` `patternVersion_` bump; `FrameOps::afsOf` global-AFS alignment |
+| **PR #122** | `ee33cb0a` | `PR-SSOT-LOOP-1` (W1..W9 Convergence) | Convergence hardening (no P0 left to close — locks the invariants) | `PadModes.cpp` all 8 bare `focusedScene() < 0` sites unified onto `isGlobalRackView(shell_)`; `SurfaceHost.cpp` `mixerLayer` delegated to `mixer.toggleLayer`; `Effects.cpp` stale `matrixRack` shadow removed (reads `UiState::deviceMatrixRack` directly); `Browse.cpp` `bus.generation()` guard on async load completions; `Document.cpp` `APP_LOG_WARN` on periodic autosave failure; `Bootstrap.cpp` refuses USB mass storage if `document->save()` fails |
+
+**Exit criteria outcome:** `SSOT-01..SSOT-10` all **CLOSED** at `ee33cb0a` (P0 = 0, confirmed by the Section 7 re-audit); the remaining P1 residuals are non-blocking hygiene (Section 4 table); **`PR-UX-MIXER-NAV` is deferred** as a UX-layer follow-up over the already-closed SSOT-07/SSOT-10 state machines (Section 7.2, W9).
+
+---
+
+## 7. Post-Campaign ECO-Go Exploratory Re-Audit (W1..W9)
+
+### 7.1 Method & Result
+
+After the six campaign PRs merged (HEAD `ee33cb0a`), an **exploratory re-audit** re-walked all **9 audit partitions (W1..W9)** of Section 3 against live code — re-verifying every closure citation in Section 4 and hunting for state-machine regressions or new shadow states introduced by the campaign itself.
+
+**Result: `0` P0 SSOT gaps remaining across all 9 partitions — ECO-Go.** Every `Status: CLOSED` citation in Section 4 was re-confirmed at `ee33cb0a`. The sweep surfaced no new owner violations, no dual writers, and no un-quiesced audio-thread state. The findings it did surface are **lateral bugs** — defects that never cross an owner boundary and therefore were never P0 SSOT gaps — recorded below as the engineering backlog, plus one deliberately deferred UX item.
+
+### 7.2 Backlog of Discovered Lateral Bugs
+
+| ID | Partition | Location(s) | Finding |
+| :--- | :--- | :--- | :--- |
+| **BL-01** | W4 | `src/engine/seq/Arranger.h:87` · `tests/unit/domain/test_render.cpp:434` | `Arranger::afterSwitch()` pass-start/tempo adoption remains fragile: the hook is declared (contracted to run after `ScenePatternSwitcher::process`) but still has no production call site, so cued-row tempo/pass-start adoption is unverified; the strict scene-15 onset assertion in `test_render.cpp:434` is the timing probe that will catch it once wired |
+| **BL-02** | W3 | `src/plugin/scan/Scanner.cpp:268` | The probe path writes a `stem + ".log"` artifact beside the `.txt` result; the `.log` escapes the `maxFailureLogs = 16` FIFO pruning, so probe logs can accumulate unbounded on the stick |
+| **BL-03** | W3 | `src/plugin/clap/Events.cpp:233-236` | MIDI `NoteOff` writes the raw `e.velocity` on `0x80` (line 236) while `NoteOn` clamps `1..127` (lines 230-232) and the CLAP dialect scales `/127.0` — off-velocity semantics differ per dialect |
+| **BL-04** | W3 | `src/audio/DeviceManager.cpp:14,300-306` | The retire-drain runs only in `poll()`; the `~DeviceManager` teardown path can bypass the two-period grace, freeing retired routes too early (or leaking them) depending on shutdown timing |
+| **BL-05** | W5 | `src/model/Project.h:26` · `src/services/store/Bundle.cpp:576-577` · `src/services/interop/sp16/Importer.cpp:918-929` / `Exporter.cpp:697` | Swing unit semantics: the model/params catalogue treats `project.swing` as the stock-shown `0..75`, but the legacy `schema < 2` migration (`2·(swing − 50)`) and the `.prj` interop conversion disagree with the older `50..75`-centered scale — a legacy/stock round-trip can shift a project's swing |
+| **BL-06** | W5 | `src/services/store/ModelCodec.h:366` (`sanitizeProject`) · `src/edit/Commands.cpp:161` | `sanitizeProject` clamps ranges but does not normalize `afs.sendMode` against the project's AFS ownership (editors clamp `0..1`, the `.prj` importer maps `DaveSmithSendMode_`), so a loaded/pasted project can carry a send mode its scene AFS route does not satisfy |
+| **BL-07** | W6 | `src/engine/transport/Transport.h:83` · `src/engine/midi_rt/MidiStage.cpp:160-163` | Nudge rate double-count: `Transport::effectiveBpm()` already folds `1.0 + nudgeDir_·nudgeAmount_` into the effective tempo while `MidiStage` also accumulates `tr.nudge()·tr.nudgeAmount()·qpfNow·kBlockFrames` into `nudgeOffset_` — a held nudge drifts at roughly 2x the intended rate |
+| **BL-08** | W7 | `src/app/views/track/Browse.cpp:361` · `src/gui/popups/TrackScreenPopups.cpp:434` (`browse.setting`) | `browse.*` persistence split: preview settings are owned partly by the utility preferences and partly by per-screen popup state, so the Browse part and the BrowseScreen popup can desync after a settings change |
+| **BL-09** | W8 | `src/gui/screens/mixer/MixerScreen.cpp:466,500` | Popup request lambdas capture `[this]` (`req.onChoose` / `req.onCommit`) — a popup outliving its screen risks a dangling capture |
+| **BL-10** | W8 | `src/gui/widgets/LfoGraph.cpp:93` | `LfoGraph` caches its own `bpm_` (a shadow of the UiFeed transport tempo) instead of reading the feed each frame |
+| **BL-11** | W9 | `src/surface/InputRouter.cpp:396-460` · `src/surface/InputRouter.h:116,120` | `sceneHeld_`/`patternHeld_` have no watchdog: a lost key-release event (e.g. a dropped SPI panel frame) leaves the surface stuck in a held modifier mode until the next press |
+| *(deferred)* | W9 | — | **`PR-UX-MIXER-NAV` deferred UX** (not a bug): MixerScreen VU/`Send B` exposure, master-limiter toggle, and idle-sleep status surface remain a UX-layer follow-up over the already-closed SSOT-07/SSOT-10 state machines |
+
+None of the backlog items above is a P0 SSOT violation: each stays inside a single owner's boundary or is a robustness/UX defect. They are scheduled engineering work, ordered by partition owner (W3 `plugin`/`audio`, W4 `engine/seq`, W5 `model`/`services`, W6 `engine/{transport,midi_rt}`, W7 `app`/`gui`, W8 `gui`, W9 `surface`).
 
 ---
 
@@ -218,6 +292,7 @@ Six PRs, in order, each closing a cluster of SSOT gaps. Each PR must pass the Pr
 
 - Layer 1 (hardware truth): unaffected (this chapter documents software SSOT only).
 - Layer 2 (HAL): unaffected.
-- Layer 3B (livesp16): docs/atlas/ updated (this file, INDEX.md row, livesp16-atlas-index.json entry + ssot_state_machines object).
-- Corpus freshness: unchanged (no src/ or tests/ edits).
-- Verification: `npm test` (sp16-atlas-mcp + unified-atlas-and-hal) + JSON validation via `node` parse at closure.
+- Layer 3B (livesp16): `docs/atlas/` updated — this file (SSOT-01..SSOT-10 closure evidence, executed roadmap §6.1, post-campaign W1..W9 re-audit §7), `INDEX.md` (05 row + `DEVELOPER-SSOT-GUIDE.md` link), `livesp16-atlas-index.json` (docs entry + `ssot_state_machines` closure metadata), `docs/DEVELOPER-SSOT-GUIDE.md` (new), `CHANGELOG.md` (`#117`–`#122` + guide entries).
+- Corpus freshness: unchanged by this revision (docs-only closure; no `src/` or `tests/` edits). The orchestrator's corpus rebuild re-verifies `FRESH` at merge.
+- Verification: `npm test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass and `livesp16-atlas-index.json` validated via `node` parse at closure.
+- **ATLAS-SYNC: PASS (docs-only closure revision @ `ee33cb0a`).**
