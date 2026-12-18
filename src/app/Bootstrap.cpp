@@ -549,7 +549,7 @@ int run(hal::PlatformSettings settings)
         gui = std::make_unique<GuiHost>(bus, engine.get(), atlasDirectory(settings), settingsFile, context);
         gui->router().addCommand(
             "system.massStorage",
-            [&platform, &utility, &document, &gui, &log](const gui::UiCommand&)
+            [&platform, &utility, &document, &gui, &log, &settingsFile](const gui::UiCommand&)
             {
                 if (const auto stick = base::os::environment("BOOTMENU_STICK"); stick && ! stick->empty())
                 {
@@ -568,13 +568,25 @@ int run(hal::PlatformSettings settings)
                 }
                 const auto next = cur == hal::UsbDeviceMode::MassStorage ? hal::UsbDeviceMode::Midi
                                                                          : hal::UsbDeviceMode::MassStorage;
-                (void) utility.save();
+                if (! utility.save())
+                    APP_LOG_WARN("app", "USB MASS STORAGE MODE: could not write the preferences: %s",
+                                 settingsFile.string().c_str());
                 if (next == hal::UsbDeviceMode::MassStorage)
                 {
                     if (document)
                     {
                         document->waitForSave();
-                        (void) document->save();
+                        // PR-SSOT-LOOP-1: never hand the stick an unsaved or stale bundle — a failed save
+                        // refuses the switch instead.
+                        const auto saved = document->save();
+                        if (! saved)
+                        {
+                            APP_LOG_WARN("app", "USB MASS STORAGE MODE: %s (%s), not entering",
+                                         saved.error().message.c_str(), saved.error().detail.c_str());
+                            if (gui)
+                                gui->shell().showToast("Save failed: " + saved.error().message);
+                            return false;
+                        }
                     }
                     log.drainRealtime();
                     log.sync();

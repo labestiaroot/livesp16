@@ -49,6 +49,8 @@ Document::Document(Config config)
     {
         if (r)
             APP_LOG_DEBUG("doc", "autosaved");
+        else
+            APP_LOG_WARN("doc", "autosave failed: %s", r.error().message.c_str());
     };
 }
 

@@ -14,6 +14,7 @@
 #include "app/SampleHost.h"
 #include "app/SettingsValues.h"
 #include "domain/SampleEdits.h"
+#include "edit/CommandBus.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/screens/browse/BrowseView.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -427,9 +429,12 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         roots.bundle = tracks.roots().bundle;
         tracks.setRoots(std::move(roots));
         ++pendingLoads;
+        // PR-SSOT-LOOP-1: which document this load belongs to. A completion landing after replaceProject() (OPEN,
+        // CREATE NEW, import) is stale: dropped below instead of writing into the new document.
+        const std::uint64_t loadGen = sh.bus().generation();
         std::weak_ptr<BrowsePart> self = weak_from_this();
         tracks.loadFile(base::SceneIndex {scene}, base::TrackIndex {track}, file, base::kEngineRate,
-                        [self, slices, name = file.filename().string()](base::SceneIndex s, base::TrackIndex t,
+                        [self, slices, loadGen, name = file.filename().string()](base::SceneIndex s, base::TrackIndex t,
                                                                          base::Result<lib::SampleHandle> r,
                                                                          const lib::LoadInfo& loaded) {
                             auto part = self.lock();
@@ -438,6 +443,8 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
                             part->pendingLoads = std::max(0, part->pendingLoads - 1);
                             if (part->pendingLoads == 0)
                                 part->loadingRow = part->loadingScene = part->loadingTrack = -1;
+                            if (part->sh.bus().generation() != loadGen)
+                                return; // the document was replaced while decoding: a stale completion, dropped
                             if (! r)
                             {
                                 part->fail(name, r.error().message);
