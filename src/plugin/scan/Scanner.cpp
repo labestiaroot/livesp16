@@ -154,6 +154,8 @@ const ScannedPlugin* Scanner::plugin(const std::string& pluginId, std::string* b
 
 const ScannedFile& Scanner::scan(const std::string& path)
 {
+    if (! failureLogsHydrated_)
+        prunePersistedFailureLogs();
     std::uint64_t size = 0;
     std::int64_t mtime = 0;
     ScannedFile& s = slot(path);
@@ -219,6 +221,47 @@ void Scanner::unblock(const std::string& path)
 {
     files_.erase(std::remove_if(files_.begin(), files_.end(), [&](const ScannedFile& f) { return f.path == path; }),
                  files_.end());
+}
+
+void Scanner::prunePersistedFailureLogs()
+{
+    failureLogsHydrated_ = true;
+    failureLogs_.clear();
+    if (opt_.workDir.empty())
+        return;
+    std::error_code ec;
+    if (! fs::is_directory(opt_.workDir, ec))
+        return;
+    struct LogEntry
+    {
+        fs::file_time_type mtime;
+        std::string path;
+    };
+    std::vector<LogEntry> found;
+    for (fs::directory_iterator it(opt_.workDir, fs::directory_options::skip_permission_denied, ec), end;
+         ! ec && it != end; it.increment(ec))
+    {
+        std::error_code entryEc;
+        if (! it->is_regular_file(entryEc))
+            continue;
+        const std::string name = it->path().filename().string();
+        if (! name.starts_with("clap-probe-") || ! name.ends_with(".log"))
+            continue;
+        const auto mtime = it->last_write_time(entryEc);
+        found.push_back({entryEc ? fs::file_time_type::min() : mtime, it->path().string()});
+    }
+    std::sort(found.begin(), found.end(), [](const LogEntry& a, const LogEntry& b) {
+        return a.mtime != b.mtime ? a.mtime < b.mtime : a.path < b.path;
+    });
+    const std::size_t keep = opt_.maxFailureLogs;
+    const std::size_t dropCount = found.size() > keep ? found.size() - keep : 0;
+    for (std::size_t i = 0; i < dropCount; ++i)
+    {
+        std::error_code rmEc;
+        fs::remove(found[i].path, rmEc);
+    }
+    for (std::size_t i = dropCount; i < found.size(); ++i)
+        failureLogs_.push_back(std::move(found[i].path));
 }
 
 void Scanner::retainFailureLog(const std::string& logPath)
@@ -346,6 +389,7 @@ base::Result<void> Scanner::saveCache() const
 
 base::Result<void> Scanner::loadCache()
 {
+    prunePersistedFailureLogs();
     if (opt_.cacheFile.empty())
         return {};
     std::error_code ec;

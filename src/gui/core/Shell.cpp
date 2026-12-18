@@ -46,6 +46,11 @@ bool stripHasColumns(const StripSpec& strip) noexcept
             return true;
     return false;
 }
+bool idleSleepActive(const UiState& state) noexcept
+{
+    return (state.busSleepMask & 1u) != 0 ||
+           (state.activeRacksMask != 0 && (state.sleepingRacksMask & state.activeRacksMask) == state.activeRacksMask);
+}
 constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
 constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
 constexpr float kDspHigh = 0.8f;        // the readout turns `warn` at or above 80 % (a lasting 100 % cracks)
@@ -582,12 +587,11 @@ void Shell::updateFrameModels(double nowMs)
         dspShown_ = false;
     drawnCpu_ = state_.cpu;
     drawnCpuHigh_ = state_.cpuHigh;
-    const bool idleSleep =
-        (state_.busSleepMask & 1u) != 0 ||
-        (state_.activeRacksMask != 0 && (state_.sleepingRacksMask & state_.activeRacksMask) == state_.activeRacksMask);
+    const bool idleSleepNow = idleSleepActive(state_);
+    drawnIdleSleep_ = idleSleepNow;
     statusRow_.set({nav_.breadcrumb(), state_.playing, state_.recArmed || state_.samplerRec, state_.midiInAtMs,
                     state_.midiOutAtMs, state_.syncBadge, state_.syncLost, cpuText, cpuHigh, state_.padMuteView,
-                    muteModeSummary(), idleSleep});
+                    muteModeSummary(), idleSleepNow});
     drawnPadMuteView_ = state_.padMuteView;
     ContextBarModel cb = contextBar_.model();
     cb.kind = s.contextBar;
@@ -829,9 +833,10 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
 
 bool Shell::dirty(double nowMs) const
 {
+    const bool idleSleepNow = idleSleepActive(state_);
     if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
         strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
-        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_)
+        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_)
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))

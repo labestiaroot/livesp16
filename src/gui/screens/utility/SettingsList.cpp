@@ -115,6 +115,8 @@ constexpr RowSpec kSequence[] = {
     {kValue, "SCENE BPM", "scene.bpmPolicy"},
     {kValue, "SONG END", "arrangement.loop"},
     {kValue, "RESTART FX LFOS ON PLAY", "fx.restartLfoOnPlay"},
+};
+constexpr RowSpec kPlaybackOutput[] = {
     {kValue, "MASTER LIMITER", "audio.masterLimiter"},
 };
 constexpr RowSpec kMetronome[] = {
@@ -122,7 +124,11 @@ constexpr RowSpec kMetronome[] = {
     {kValue, "VOLUME", "transport.metronomeVolume"},
     {kValue, "COUNT IN", "transport.preCount"},
 };
-constexpr SectionSpec kPlayback[] = {{"SEQUENCE", kSequence}, {"METRONOME", kMetronome}};
+constexpr SectionSpec kPlayback[] = {
+    {"SEQUENCE", kSequence},
+    {"OUTPUT", kPlaybackOutput},
+    {"METRONOME", kMetronome},
+};
 
 constexpr RowSpec kSyncRows[] = {
     {kValue, "SYNC SOURCE SELECT", "settings.syncSource"},

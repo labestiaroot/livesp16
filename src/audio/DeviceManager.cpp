@@ -44,13 +44,10 @@ DeviceManager::~DeviceManager()
         const std::uint64_t target = maxDetachedAt + 2;
         if (master_set_.masterPeriods() < target && master_set_.isMasterActive())
         {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
             int spins = 0;
             while (master_set_.masterPeriods() < target)
             {
-                if (! master_set_.isMasterActive() && master_set_.masterPeriods() > maxDetachedAt)
-                    break;
-                if (std::chrono::steady_clock::now() >= deadline)
+                if (! master_set_.isMasterActive())
                     break;
                 if (++spins < 64)
                     std::this_thread::yield();

@@ -187,7 +187,10 @@ public:
     // Lifecycle & Hybrid On-Demand inspection (ADR-DSP-LIFECYCLE §6.2, §6.3).
     bool needsHistoryRing() const noexcept { return xyUsesHistoryRing(effect_) && ring_ == nullptr; }
     bool needsEchoTank() const noexcept { return xyUsesEchoTank(effect_) && own_.echoTank() == nullptr; }
-    bool needsHistoryWrite() const noexcept { return ring_ != nullptr && xyUsesHistoryRing(effect_) && ! sleeping_; }
+    bool needsHistoryWrite() const noexcept
+    {
+        return ring_ != nullptr && xyUsesHistoryRing(effect_) && ! sleeping_ && ! busSleeping_;
+    }
     std::size_t historyRingBytes() const noexcept { return ring_ != nullptr ? ring_->bytes() : 0u; }
     std::size_t echoTankBytes() const noexcept { return own_.tankBytes(); }
     std::size_t onDemandBytes() const noexcept { return historyRingBytes() + echoTankBytes(); }

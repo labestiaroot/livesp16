@@ -560,14 +560,15 @@ struct BrowsePart : std::enable_shared_from_this<BrowsePart>
         const auto& n = nodes[static_cast<std::size_t>(row)];
         if (n.folder || n.message || ! n.readable)
             return false;
+        const int target = to >= 0 ? to : static_cast<int>(std::lround(getSetting(kLoadTo)));
         const int scene = sh.scene(), t0 = track & (base::kTracks - 1);
         host()->preview().stop(); // loading silences the preview (PreviewService)
         loadingRow = row;
         loadingScene = scene;
         loadingTrack = t0;
-        if (to != kFolderToTracks)
+        if (target != kFolderToTracks)
         {
-            loadOne(scene, t0, n.file, to == kToSlices);
+            loadOne(scene, t0, n.file, target == kToSlices);
             return true;
         }
         // FOLDER → TRACKS: the row's folder's loadable files onto this track and the ones after it.
@@ -685,8 +686,7 @@ void registerBrowse(UiRouter& r, Shared& sh)
     auto holder = std::make_shared<BrowseHolder>(sh);
     r.addValues(&holder->keys);
     auto part = holder->part;
-    r.addFrame([holder](double) {});
-    r.addView("browse", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView("browse", [holder] { return static_cast<const void*>(holder->part->fill()); });
     auto on = [&r, part](std::string_view id, auto fn) {
         r.addCommand(id, [part, fn](const gui::UiCommand& c) {
             if (part->host() == nullptr)

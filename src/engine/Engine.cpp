@@ -176,6 +176,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     framesOut_ = 0;
     ctx_ = {};
     ctx_.sampleRate = fs;
+    blockIndexAtomic_.store(0, std::memory_order_release);
     inFill_ = 0;
     inPresentCollect_.fill(false);
     inPresentReady_.fill(false);
@@ -965,6 +966,7 @@ void Engine::processBlock() noexcept
     lastMeasuredBlockCycles_ = measuredCycles;
     updateDspGovernor(measuredCycles);
     ++ctx_.blockIndex;
+    blockIndexAtomic_.store(ctx_.blockIndex, std::memory_order_release);
 }
 
 void Engine::stepDrain() noexcept

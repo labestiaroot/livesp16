@@ -286,6 +286,7 @@ public:
     const BlockBuffers& buffers() const noexcept { return *b_; }
     const BlockContext& context() const noexcept { return ctx_; }
     std::uint64_t blocks() const noexcept { return ctx_.blockIndex; }
+    std::uint64_t blockIndex() const noexcept { return blockIndexAtomic_.load(std::memory_order_acquire); }
 
     // ---- the scene mirror (audio thread; the bridge calls these) ----
     // Copies the image into the per-scene tables; the current scene's single-scene stages follow at once.
@@ -518,6 +519,7 @@ private:
 
     std::unique_ptr<BlockBuffers> b_;
     BlockContext ctx_ {};
+    std::atomic<std::uint64_t> blockIndexAtomic_ {0};
 
     // The period adapter: the device input of the block being collected and of the previous block (read by the
     // next engine block), and the output of the last block not yet handed to the device.
