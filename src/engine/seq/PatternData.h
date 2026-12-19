@@ -43,7 +43,12 @@ static_assert(sizeof(StepCell) == 8, "a step cell is 8 bytes");
 struct PatternData
 {
     std::uint8_t length = 16;          // lint-ok: model default; 1–64 steps (the UI enforces 4–64, A p.83)
-    std::uint16_t trackMutes = 0, trackSolos = 0; // per-pattern (SCN-011/012), bit t = track t
+    // Per-pattern mute / solo (SCN-011/012), bit t = track t. This is one gate level only, never a shadow of the
+    // Mixer's strip mute: the Mixer receives the active pattern's masks (model::Pattern::trackMutes → SceneImage →
+    // ScenePatternSwitcher) and ORs them with the live strip mute/solo in Mixer::updateGates() — a track sounds only
+    // when it is muted at neither level and, if any solo is set at either level, soloed at either level. The Mixer
+    // owns the effective gate; nothing writes these masks from the mixer side.
+    std::uint16_t trackMutes = 0, trackSolos = 0;
     std::array<std::uint64_t, base::kTracks> triggerMask {}; // bit s = step s holds a trigger ("has content")
     std::array<std::array<StepCell, base::kTracks>, base::kStepsPerPattern> cells {}; // [step][track]
     std::span<const notes::LockSet> locks {};

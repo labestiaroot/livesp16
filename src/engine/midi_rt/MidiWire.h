@@ -137,7 +137,7 @@ public:
     bool pushOut(const MidiOutEvent& e) noexcept
     {
         if ((outMask_.load(std::memory_order_acquire) >> slot(e.port) & 1u) == 0)
-            return true; // nobody writes this port: nothing to queue (not a drop)
+            return false; // nobody writes this port: the caller counts it (sent_ must not be inflated)
         if (out_[slot(e.port)].push(e))
             return true;
         outDropped_.fetch_add(1, std::memory_order_relaxed);
@@ -192,6 +192,9 @@ public:
 
     std::uint64_t inDropped() const noexcept { return inDropped_.load(std::memory_order_relaxed); }
     std::uint64_t outDropped() const noexcept { return outDropped_.load(std::memory_order_relaxed); }
+    // Writer-side drops (buffer/SysEx full), published by PortManager so MidiStage::stats() never loses them.
+    void addWriterDropped(std::uint64_t n) noexcept { writerDropped_.fetch_add(n, std::memory_order_relaxed); }
+    std::uint64_t writerDropped() const noexcept { return writerDropped_.load(std::memory_order_relaxed); }
 
 private:
     static std::size_t slot(int port) noexcept { return static_cast<std::size_t>(port & (kMaxPorts - 1)); }
@@ -204,6 +207,6 @@ private:
     std::atomic<std::uint32_t> gridSeq_ {0}, audioGridSeq_ {0};
     std::atomic<std::uint32_t> outMask_ {0};
     std::array<std::atomic<std::uint32_t>, kMaxPorts> generation_ {};
-    std::atomic<std::uint64_t> inDropped_ {0}, outDropped_ {0};
+    std::atomic<std::uint64_t> inDropped_ {0}, outDropped_ {0}, writerDropped_ {0};
 };
 } // namespace engine::midi_rt

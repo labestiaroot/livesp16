@@ -56,7 +56,8 @@ enum class ClockLoss : std::uint8_t { KeepTempo, Stop };                        
 
 struct MidiStats
 {
-    std::uint64_t received = 0, late = 0, notesIn = 0, ccsIn = 0, ticksIn = 0, sent = 0, dropped = 0, ignored = 0;
+    std::uint64_t received = 0, late = 0, notesIn = 0, ccsIn = 0, ticksIn = 0, sent = 0, dropped = 0, ignored = 0,
+                  burstTruncations = 0;
 };
 
 class MidiStage
@@ -65,6 +66,10 @@ public:
     static constexpr double kRemoteSelectWaitS = 1.0; // a CC0 waits ≤ 1 s for its CC32 (v2)
     static constexpr double kActivityS = 0.05;        // MidiActivity events at most every 50 ms per port
     static constexpr double kAudioJump = 1.0 / 16.0;  // the audio grid's phase error that jumps (quarters)
+    // An armed Start / Continue (FA / FB) with no first tick for this long is abandoned: the clock master died (or
+    // was unplugged) before the clock ran, and a late tick must not start the transport afterwards. Same bound as
+    // the clock's own loss detection (SYN-013).
+    static constexpr double kPendingStartTimeoutS = ClockFollower::kLostSeconds;
 
     MidiStage() noexcept;
     void attach(Engine* engine) noexcept { engine_ = engine; }
@@ -175,6 +180,7 @@ private:
     bool following_ = false, correctionInstalled_ = false;
     int followPort_ = -1;
     enum class Pending : std::uint8_t { None, Start, Continue } pendingStart_ = Pending::None;
+    std::int64_t pendingStartAt_ = 0; // blockStart_ when pendingStart_ was armed (its bounded recovery)
     double startPpq_ = 0.0, resumePpq_ = -1.0;
     bool lostHandled_ = false, bankPending_ = true, startedOnce_ = false;
     double nudgeOffset_ = 0.0;

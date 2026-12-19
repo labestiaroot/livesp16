@@ -54,6 +54,9 @@ public:
     static constexpr int kMaxDevices = 8;
     static constexpr std::int64_t kLossNs = 2'000'000'000;   // the master's silence that ends the grid
     static constexpr std::int64_t kForgetNs = 10'000'000'000; // a device not heard for this long leaves the table
+    // Network latency compensation is bounded: a bogus / stale setting can neither push a beat into the future nor
+    // underflow the monotonic timestamp to a negative one.
+    static constexpr std::int64_t kMaxLatencyNs = 1'000'000'000;
 
     // The models AUTO works with (A p.72: "every player on the network must support it"). To be confirmed against
     // the manual's list and real hardware (§17); a name not on the list makes AUTO unavailable.
@@ -61,7 +64,10 @@ public:
 
     void setMaster(MasterChoice c) noexcept { choice_ = c; }
     void setMode(engine::midi_rt::BeatGrid::Mode m) noexcept { mode_ = m; }
-    void setLatencyNs(std::int64_t ns) noexcept { latencyNs_ = ns; }
+    void setLatencyNs(std::int64_t ns) noexcept
+    {
+        latencyNs_ = ns < 0 ? 0 : (ns > kMaxLatencyNs ? kMaxLatencyNs : ns);
+    }
     void setCompatible(std::span<const std::string_view> models) noexcept { compatible_ = models; }
     void setAllowAllPlayers(bool on) noexcept { allowAllPlayers_ = on; }
     bool allowAllPlayers() const noexcept { return allowAllPlayers_; }
