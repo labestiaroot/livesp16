@@ -87,26 +87,29 @@ struct EffectsPart
     int metered = -1;     // logical slot (0..173) currently metered, -1 = none
     int meteredRack = -1; // rack/scene (0..15) for Track/Rack slots, 0 for global slots, -1 = none
     gui::screens::DeviceScope activeScope = gui::screens::DeviceScope::Track;
-    int activeRack = -1; // -1 = follow sh.scene()
-    int activeBus = -1;  // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
+    int activeBus = -1; // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
     int activeUnit = 0;
     std::string_view deviceCaller {}; // remembers "device.matrix" vs "device.fx" across fx.select
 
+    int pinnedRackState() const noexcept
+    {
+        return sh.ctx.host != nullptr ? sh.ctx.host->state().deviceMatrixRack : -1;
+    }
+    void setPinnedRack(int rack) noexcept
+    {
+        if (sh.ctx.host != nullptr)
+            sh.ctx.host->state().deviceMatrixRack = rack;
+    }
     int effectiveRack() const noexcept
     {
-        return (activeRack >= 0 && activeRack < base::kRacks) ? activeRack : std::clamp(sh.scene(), 0, base::kRacks - 1);
+        return effectiveMatrixRack();
     }
     int effectiveMatrixRack() const noexcept
     {
-        // PR-SSOT-LOOP-1: UiState::deviceMatrixRack is the one pinned-rack state (matrixSetRack and the device
-        // matrix screen pin it; FrameArea's scene.delete clears it) — the part-local shadow this replaces went
-        // stale there.
-        if (sh.ctx.host != nullptr)
-        {
-            const int pinned = sh.ctx.host->state().deviceMatrixRack;
-            if (pinned >= 0 && pinned < base::kRacks)
-                return pinned;
-        }
+        // PR-R1 (S1-RACK): UiState::deviceMatrixRack is the sole pinned-rack SSOT (no EffectsPart::activeRack shadow).
+        const int pinned = pinnedRackState();
+        if (pinned >= 0 && pinned < base::kRacks)
+            return pinned;
         return std::clamp(sh.scene(), 0, base::kRacks - 1);
     }
     int effectiveTrack() const noexcept
@@ -170,7 +173,7 @@ struct EffectsPart
         default: return false;
         }
         activeScope = scope;
-        activeRack = rack;
+        setPinnedRack(rack);
         activeBus = (scope == gui::screens::DeviceScope::Track) ? bus : -1;
         activeUnit = unit;
         std::string_view resolvedCaller = caller;
@@ -1027,10 +1030,7 @@ struct EffectsPart
 
     bool matrixSetRack(const gui::UiCommand& c) noexcept
     {
-        const int clamped = std::clamp(c.a, 0, base::kRacks - 1);
-        activeRack = clamped;
-        if (sh.ctx.host != nullptr)
-            sh.ctx.host->state().deviceMatrixRack = clamped; // the one pinned-rack write (see effectiveMatrixRack)
+        setPinnedRack(std::clamp(c.a, 0, base::kRacks - 1));
         return true;
     }
 
@@ -1233,14 +1233,14 @@ struct EffectsPart
             if (unitIndex == 1)
                 return sh.ctx.host->open("track.fx2");
             activeScope = scope;
-            activeRack = pinnedRack;
+            setPinnedRack(pinnedRack);
             activeBus = pinnedBus;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
         case gui::screens::DeviceScope::Scene:
             // Rack Bus (96..159): open Rack Bus Device Chain, never Send.
             activeScope = gui::screens::DeviceScope::Scene;
-            activeRack = pinnedRack;
+            setPinnedRack(pinnedRack);
             activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
@@ -1253,7 +1253,7 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = pinnedRack;
+            setPinnedRack(pinnedRack);
             activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
@@ -1266,7 +1266,7 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = pinnedRack;
+            setPinnedRack(pinnedRack);
             activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
@@ -1279,7 +1279,7 @@ struct EffectsPart
                 return sh.ctx.host->open("mixer.busFx");
             }
             activeScope = scope;
-            activeRack = pinnedRack;
+            setPinnedRack(pinnedRack);
             activeBus = -1;
             activeUnit = unitIndex;
             return sh.ctx.host->open("device.fx");
@@ -1295,13 +1295,13 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addValues(&part->keys);
     part->plugins.registerWith(r);
     sh.fx = &part->keys;
-    r.addView("fx.slots", [part] { return static_cast<const void*>(part->fillSlots()); });
-    r.addView("fx.select", [part] { return static_cast<const void*>(part->fillSelect()); });
-    r.addView("fx.presets", [part] { return static_cast<const void*>(part->fillPresets()); });
-    r.addView("fx.live", [part] { return static_cast<const void*>(part->fillLive()); });
-    r.addView("device.chain", [part] { return static_cast<const void*>(part->fillDeviceChain()); });
-    r.addView("device.matrix", [part] { return static_cast<const void*>(part->fillDeviceMatrix()); });
-    r.addView("fx.deviceSlot", [part] { return static_cast<const void*>(part->fillDeviceSlot()); });
+    r.addView(params::RouteId::FxSlots, [part] { return static_cast<const void*>(part->fillSlots()); });
+    r.addView(params::RouteId::FxSelect, [part] { return static_cast<const void*>(part->fillSelect()); });
+    r.addView(params::RouteId::FxPresets, [part] { return static_cast<const void*>(part->fillPresets()); });
+    r.addView(params::RouteId::FxLive, [part] { return static_cast<const void*>(part->fillLive()); });
+    r.addView(params::RouteId::DeviceChain, [part] { return static_cast<const void*>(part->fillDeviceChain()); });
+    r.addView(params::RouteId::DeviceMatrix, [part] { return static_cast<const void*>(part->fillDeviceMatrix()); });
+    r.addView(params::RouteId::FxDeviceSlot, [part] { return static_cast<const void*>(part->fillDeviceSlot()); });
     r.addCommand("device.matrix.select", [part](const gui::UiCommand& c) { return part->matrixSelect(c); });
     r.addCommand("device.matrix.open", [part](const gui::UiCommand& c) { return part->matrixOpen(c); });
     r.addCommand("device.matrix.toggleBypass", [part](const gui::UiCommand& c) { return part->matrixToggleBypass(c); });
@@ -1353,7 +1353,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                  {
                      const int scopeInt = std::clamp(c.a, 0, 4);
                      part->activeScope = static_cast<gui::screens::DeviceScope>(scopeInt);
-                     part->activeRack = -1;
+                     part->setPinnedRack(-1);
                      part->activeBus = -1;
                      part->activeUnit = 0;
                      return true;
@@ -1368,7 +1368,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                          return false;
                      part->activeScope = static_cast<gui::screens::DeviceScope>(c.a);
                      if (c.c > 0 && c.c <= base::kRacks)
-                         part->activeRack = (part->activeRack < 0 && rack == curScene) ? -1 : rack;
+                         part->setPinnedRack((part->pinnedRackState() < 0 && rack == curScene) ? -1 : rack);
                      if (part->activeScope != gui::screens::DeviceScope::Track)
                          part->activeBus = -1;
                      part->activeUnit = static_cast<int>(addr.unitIndex);
@@ -1394,7 +1394,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                  [part](const gui::UiCommand&)
                  {
                      part->activeScope = gui::screens::DeviceScope::Track;
-                     part->activeRack = -1;
+                     part->setPinnedRack(-1);
                      part->activeBus = -1;
                      part->activeUnit = 0;
                      return true;
@@ -1404,7 +1404,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                      [part](const gui::UiCommand&)
                      {
                          part->activeScope = gui::screens::DeviceScope::Track;
-                         part->activeRack = -1;
+                         part->setPinnedRack(-1);
                          part->activeBus = -1;
                          part->activeUnit = 0;
                          return part->sh.ctx.host != nullptr && part->sh.ctx.host->open("device.fx");

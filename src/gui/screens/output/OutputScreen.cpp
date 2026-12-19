@@ -72,8 +72,8 @@ public:
         for (int t = 1; t <= kTracks; ++t)
             ChannelStrip::draw(dl, ctx, strip(t));
         // HP (as in HP CUE): HEADPHONES / PHONES do not fit the compact pair's 48 lpx pitch.
-        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, "headphone", "project.headphoneVolume"), "MASTER",
-                           bus(ctx, "master", "project.masterVolume"));
+        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, params::MeterBusId::Headphone, "project.headphoneVolume"), "MASTER",
+                           bus(ctx, params::MeterBusId::Master, "project.masterVolume"));
         hadMeterActivity_ = metersActive(ctx.nowMs);
     }
 
@@ -251,7 +251,7 @@ private:
 
     // The HP meter shows the dedicated headphone/cue bus feed with project.headphoneVolume's fader marker;
     // MASTER shows the master bus feed with project.masterVolume's.
-    MeterModel bus(const UiContext& ctx, std::string_view feed, std::string_view level) const
+    MeterModel bus(const UiContext& ctx, params::MeterBusId feed, std::string_view level) const
     {
         auto m = Meter::bus(feed, &host_->feeds(), &host_->state(), ctx.nowMs);
         m.faderDb = volumeDb(trackParam(*host_, level, 1, 100));

@@ -77,6 +77,45 @@ float toDb(float linear) noexcept
     return linear > 1e-6f ? 20.0f * std::log10(linear) : -120.0f;
 }
 
+namespace
+{
+constexpr std::size_t busIndex(params::MeterBusId id) noexcept
+{
+    switch (id)
+    {
+    case params::MeterBusId::Master: return 0;
+    case params::MeterBusId::Send: return 1;
+    case params::MeterBusId::SendB: return 2;
+    case params::MeterBusId::Headphone: return 3;
+    case params::MeterBusId::Count_: return 0;
+    }
+    return 0;
+}
+
+const std::array<float, 2>& snapshotBusPeak(const MeterSnapshot& m, params::MeterBusId id) noexcept
+{
+    switch (id)
+    {
+    case params::MeterBusId::Master: return m.masterPeak;
+    case params::MeterBusId::Send: return m.sendPeak;
+    case params::MeterBusId::SendB: return m.sendBPeak;
+    case params::MeterBusId::Headphone: return m.headphonePeak;
+    case params::MeterBusId::Count_: return m.masterPeak;
+    }
+    return m.masterPeak;
+}
+} // namespace
+
+const EngineFeeds::Level& EngineFeeds::bus(params::MeterBusId id) const noexcept
+{
+    return buses_[busIndex(id)];
+}
+
+float EngineFeeds::busPeakHoldDb(params::MeterBusId id) const noexcept
+{
+    return busPeakHold_[busIndex(id)];
+}
+
 void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silencedMask) noexcept
 {
     if (nowMs == lastPollMs_)
@@ -105,18 +144,15 @@ void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silence
             decay(tracks_[t], in, nowMs, frameMs);
             updatePeakHold(trackPeakHold_[t], trackPeakHoldAtMs_[t], now, nowMs, frameMs);
         }
-        const float master[2] = {toDb(m.masterPeak[0]), toDb(m.masterPeak[1])};
-        const float send[2] = {toDb(m.sendPeak[0]), toDb(m.sendPeak[1])};
-        const float sendB[2] = {toDb(m.sendBPeak[0]), toDb(m.sendBPeak[1])};
-        const float headphone[2] = {toDb(m.headphonePeak[0]), toDb(m.headphonePeak[1])};
-        decay(master_, master, nowMs, frameMs);
-        decay(send_, send, nowMs, frameMs);
-        decay(sendB_, sendB, nowMs, frameMs);
-        decay(headphone_, headphone, nowMs, frameMs);
-        updatePeakHold(masterPeakHold_, masterPeakHoldAtMs_, std::max(master[0], master[1]), nowMs, frameMs);
-        updatePeakHold(sendPeakHold_, sendPeakHoldAtMs_, std::max(send[0], send[1]), nowMs, frameMs);
-        updatePeakHold(sendBPeakHold_, sendBPeakHoldAtMs_, std::max(sendB[0], sendB[1]), nowMs, frameMs);
-        updatePeakHold(headphonePeakHold_, headphonePeakHoldAtMs_, std::max(headphone[0], headphone[1]), nowMs, frameMs);
+        for (std::size_t b = 0; b < params::kMeterBusCount; ++b)
+        {
+            const auto busId = static_cast<params::MeterBusId>(b);
+            const auto& peak = snapshotBusPeak(m, busId);
+            const float in[2] = {toDb(peak[0]), toDb(peak[1])};
+            const auto idx = busIndex(busId);
+            decay(buses_[idx], in, nowMs, frameMs);
+            updatePeakHold(busPeakHold_[idx], busPeakHoldAtMs_[idx], std::max(in[0], in[1]), nowMs, frameMs);
+        }
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
             const bool quiet = (silenced & (std::uint16_t {1} << r)) != 0;
@@ -129,13 +165,14 @@ void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silence
     }
     else if (state != nullptr) // no feed: the shell's master meter and rack fallback
     {
+        const auto masterIdx = busIndex(params::MeterBusId::Master);
         for (int ch = 0; ch < 2; ++ch)
         {
-            master_.db[ch] = state->masterDb[ch];
-            master_.peakDb[ch] = state->masterPeakDb[ch];
+            buses_[masterIdx].db[ch] = state->masterDb[ch];
+            buses_[masterIdx].peakDb[ch] = state->masterPeakDb[ch];
         }
         const float mPeak = std::max(state->masterPeakDb[0], state->masterPeakDb[1]);
-        masterPeakHold_ =
+        busPeakHold_[masterIdx] =
             (std::isfinite(mPeak) && mPeak > kPeakHoldFloorDb) ? std::clamp(mPeak, kPeakHoldFloorDb, kPeakHoldCeilDb)
                                                                : kPeakHoldSilenceDb;
         for (std::size_t r = 0; r < base::kRacks; ++r)

@@ -116,8 +116,8 @@ void registerTrackMisc(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<MiscPart>(sh);
     r.addValues(&part->keys);
-    r.addView("samples", [part] { return static_cast<const void*>(part->fillSamples()); });
-    r.addView("midi.outChannels", [part] {
+    r.addView(params::RouteId::Samples, [part] { return static_cast<const void*>(part->fillSamples()); });
+    r.addView(params::RouteId::MidiOutChannels, [part] {
         part->channels.out = part->sh.project().midi.output.channels;
         return static_cast<const void*>(&part->channels);
     });

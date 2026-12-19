@@ -1,6 +1,7 @@
 #include "gui/screens/utility/SettingsColumns.h"
 
 #include "base/Compiler.h"
+#include "params/Formatters.h"
 
 #include <cmath>
 #include <cstdarg>
@@ -12,6 +13,7 @@ namespace gui::screens::utility
 namespace
 {
 using Kind = ColumnSpec::Kind;
+using Labels = params::EnumLabels;
 
 int put(char* buf, int n, const char* fmt, ...) APP_PRINTF_FORMAT(3, 4);
 int put(char* buf, int n, const char* fmt, ...)
@@ -23,26 +25,6 @@ int put(char* buf, int n, const char* fmt, ...)
     return r;
 }
 
-// An enum's labels from value 0 (ColumnSpec::ctx of an Enum / Bool setting).
-struct Labels
-{
-    const std::string_view* text;
-    int count;
-};
-
-int formatLabel(const void* ctx, float v, char* buf, int n) noexcept
-{
-    const auto& l = *static_cast<const Labels*>(ctx);
-    const long i = std::lround(v);
-    if (i < 0 || i >= l.count)
-        return put(buf, n, "%ld", i);
-    const auto s = l.text[i];
-    return put(buf, n, "%.*s", static_cast<int>(s.size()), s.data());
-}
-int formatInteger(const void*, float v, char* buf, int n) noexcept
-{
-    return put(buf, n, "%ld", std::lround(v));
-}
 // v1 ParamSpec::formatValue + " unit" (SettingsList valueText).
 int formatMs(const void*, float v, char* buf, int n) noexcept
 {
@@ -55,10 +37,6 @@ int formatSamples(const void*, float v, char* buf, int n) noexcept
 int formatPercent(const void*, float v, char* buf, int n) noexcept // "100 %" (v1 settings.cpp formatPercent)
 {
     return put(buf, n, "%ld %%", std::lround(v));
-}
-int formatNudgePercent(const void*, float v, char* buf, int n) noexcept // "3%" (PR-C0b transport.nudgeAmount)
-{
-    return put(buf, n, "%ld%%", std::lround(v));
 }
 int formatDefault5(const void*, float v, char* buf, int n) noexcept // "5 (Default)" (utility.md)
 {
@@ -139,27 +117,28 @@ APP_LABELS(lPairs, kPairs)
 #undef APP_LABELS
 
 // An enum (v1 ParamType::Enum) or a switch (ParamType::Bool: OFF / ON) of `labels`, default `def`.
-constexpr Setting choice(std::string_view key, std::string_view label, const Labels& l, float def,
-                         Kind kind = Kind::Enum)
+Setting choice(params::SettingId id, const Labels& l, float def, Kind kind = Kind::Enum) noexcept
 {
     Setting s {};
-    s.key = key;
-    s.column.label = label;
+    s.id = id;
+    s.key = params::toString(id);
+    s.column.label = params::settingLabel(id);
     s.column.kind = kind;
     s.column.minValue = 0;
     s.column.maxValue = static_cast<float>(l.count - 1);
-    s.column.format = &formatLabel;
+    s.column.format = &params::formatLabel;
     s.column.ctx = &l;
     s.defaultValue = def;
     return s;
 }
-constexpr Setting integer(std::string_view key, std::string_view label, float lo, float hi, float def,
-                          int (*format)(const void*, float, char*, int) noexcept = &formatInteger, float coarse = 1,
-                          float fine = 1)
+Setting integer(params::SettingId id, float lo, float hi, float def,
+                int (*format)(const void*, float, char*, int) noexcept = &params::formatInteger, float coarse = 1,
+                float fine = 1) noexcept
 {
     Setting s {};
-    s.key = key;
-    s.column.label = label;
+    s.id = id;
+    s.key = params::toString(id);
+    s.column.label = params::settingLabel(id);
     s.column.kind = Kind::Integer;
     s.column.minValue = lo;
     s.column.maxValue = hi;
@@ -169,17 +148,18 @@ constexpr Setting integer(std::string_view key, std::string_view label, float lo
     s.defaultValue = def;
     return s;
 }
-constexpr Setting channelMap(std::string_view key, std::string_view label)
+Setting channelMap(params::SettingId id) noexcept
 {
-    auto s = integer(key, label, 0, base::kMidiChannels, 1, &formatChannel);
+    auto s = integer(id, 0, base::kMidiChannels, 1, &formatChannel);
     s.trackDefault = true;
     return s;
 }
-constexpr Setting normalised(std::string_view key, std::string_view label, float def)
+Setting normalised(params::SettingId id, float def) noexcept
 {
     Setting s {};
-    s.key = key;
-    s.column.label = label;
+    s.id = id;
+    s.key = params::toString(id);
+    s.column.label = params::settingLabel(id);
     s.column.kind = Kind::Continuous;
     s.column.minValue = 0;
     s.column.maxValue = 1;
@@ -190,104 +170,195 @@ constexpr Setting normalised(std::string_view key, std::string_view label, float
     return s;
 }
 
-constexpr Setting kSettings[] = {
-    // ---- the project's MIDI switches and channel maps (v1 ProjectSettings: saved with the project, undoable)
-    choice("midi.in.clock", "CLOCK", lEnable, 1),
-    choice("midi.in.startStop", "START/STOP/CONTINUE", lEnable, 1),
-    choice("midi.in.noteCc", "NOTE/CC", lEnable, 1),
-    choice("midi.in.songPosition", "SONG POSITION", lEnable, 1),
-    choice("midi.out.clock", "CLOCK", lEnable, 1),
-    choice("midi.out.startStop", "START/STOP/CONTINUE", lEnable, 1),
-    choice("midi.out.noteCc", "NOTE/CC", lEnable, 1),
-    choice("midi.out.songPosition", "SONG POSITION", lEnable, 1),
-    channelMap("midi.in.channel", "RECEIVE CH"),
-    channelMap("midi.out.channel", "SEND CH"),
-    // ---- MIDI / sync preferences (v1 midi.cpp, settings.cpp, Prefs.cpp)
-    choice("midi.syncSource", "SYNC SOURCE", lSyncSource, 0),
-    integer("midi.syncPort", "SYNC PORT", 1, 8, 1),
-    choice("midi.clockLoss", "CLOCK LOSS", lClockLoss, 0),
-    choice("midi.clockWhileStopped", "CLOCK WHILE STOPPED", lOffOn, 0, Kind::Bool),
-    integer("midi.outLatency", "OUTPUT LATENCY", 0, 100, 12, &formatMs),
-    choice("midi.portIn", "IN", lOffOn, 1),
-    choice("midi.portMode", "PORT MODE", lPortMode, 0),
-    choice("midi.ccResend", "CC RESEND", lCcResend, 0),
-    integer("midi.portOffset", "PORT OFFSET", -50, 50, 0, &formatOffsetMs),
-    choice("settings.linkStartStop", "LINK SETTING", lLink, 0),
-    choice("pdjl.master", "MASTER PLAYER", lPdjlMaster, 0),
-    choice("pdjl.syncMode", "PRO DJ LINK SYNC SETTING", lPdjlSync, 2),
-    choice("pdjl.allowAllPlayers", "ALLOW ALL PLAYERS", lOffOn, 0, Kind::Bool),
-    integer("sync.audioOffset", "AUDIO IN OFFSET", -50, 50, 0, &formatOffsetMs), // v2: AUDIO IN (app/AudioBeatSync)
-    // v2: the input AUDIO INPUT BPM and the AUDIO IN sync hear (an input code, model/InputCodes.h; 0 = LINE IN).
-    integer("sync.audioSource", "AUDIO IN SOURCE", 0, 51, 0),
-    // ---- pads, metronome, lamps (v1 track.cpp, settings.cpp, transport.cpp)
-    choice("pads.velocity", "PAD VELOCITY", lOffOn, 0),
-    choice("pads.velocityCurve", "PAD CURVE", lCurve, 3),
-    integer("pads.threshold", "PAD THRESHOLD", 1, 16, 5, &formatDefault5),
-    integer("pads.sensitivity", "PAD SENSITIVITY", 1, 16, 5, &formatDefault5),
-    choice("pads.modeSelectResponse", "PAD MODE SELECT RESPONSE", lResponse, 0),
-    choice("transport.metronomeMonitor", "METRONOME MONITOR", lMonitor, 0),
-    integer("transport.metronomeVolume", "METRONOME VOLUME", 0, 127, 100),
-    choice("transport.preCount", "PRE-COUNT", lPreCount, 0),
-    integer("transport.nudgeAmount", "NUDGE AMOUNT", 1, 10, 3, &formatNudgePercent),
-    choice("lamps.brightness", "PAD/BUTTON BRIGHTNESS", lBrightness, 0),
-    // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON BRIGHTNESS
-    // like every lamp (surface::mutedPadLevel; app/SurfaceHost).
-    choice("lamps.mutedBrightness", "MUTE LED BRIGHTNESS", lMutedBrightness, 0),
-    // ---- the display and power (manual p.43–44; app/PowerHost, domain/PowerPolicy)
-    integer("system.lcdBrightness", "LCD BRIGHTNESS", 1, 5, 3),
-    choice("system.screenSaver", "SCREEN SAVER", lOffOn, 1, Kind::Bool),
-    choice("system.autoStandby", "AUTO STANDBY", lOffOn, 1, Kind::Bool),
-    choice("playback.sequenceFollow", "SEQUENCE FOLLOW", lOffOn, 0, Kind::Bool),
-    choice("system.developerMode", "DEVELOPER MODE", lOffOn, 0, Kind::Bool),
-    // ---- behaviour and display (v1 scene.cpp, project.cpp, settings.cpp, arrangement.cpp, ribbon.cpp, fx.cpp)
-    choice("scene.bpmPolicy", "SCENE BPM", lBpmPolicy, 1),
-    choice("project.resume", "RESUME", lOffOn, 1, Kind::Bool),
-    choice("settings.autosave", "AUTOSAVE", lAutosave, 1),
-    choice("ui.theme", "THEME", lTheme, 0),
-    integer("ui.scale", "UI SCALE", 100, 200, 100, &formatPercent, 25, 5),
-    choice("ui.envAutoZoom", "AMP ENV AUTO ZOOM", lOffOn, 0),
-    choice("ui.showDsp", "DSP / CPU USAGE", lShowDsp, 0),
-    choice("scene.switchMode", "SWITCH MODE", lSwitchMode, 0),
-    choice("arrangement.loop", "ARRANGEMENT END", lSongEnd, 0),
-    choice("ribbon.applyTo", "STRIP ACTS ON", lApplyTo, 1),
-    choice("ribbon.repeatZones", "REPEAT ZONES", lRepeatZones, 0),
-    choice("ribbon.repeatPriority", "REPEAT PRIORITY", lRepeatPriority, 0),
-    choice("fx.restartLfoOnPlay", "RESTART FX LFOS ON PLAY", lOffOn, 1, Kind::Bool),
-    choice("ext.enabled", "SIXTEEN EXTENSIONS", lOffOn, 0), // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
-    // ---- AUDIO DEVICE (v1 settings.cpp, sampling.cpp)
-    choice("audio.hybrid", "HYBRID", lOffOn, 0),
-    choice("audio.bufferSize", "BUFFER SIZE", lBuffer, 2),
-    choice("audio.parityMode", "PARITY MODE", lOffOn, 0),
-    choice("audio.masterLimiter", "MASTER LIMITER", lOffOn, 0, Kind::Bool),
-    choice("audio.hwLimiter", "ANALOG INPUT LIMITER", lOffOn, 1, Kind::Bool),
-    integer("live.inputLatency", "INPUT LATENCY", 0, 8192, 0, &formatSamples),
-    choice("audio.stretchBackend", "STRETCH ENGINE", lStretch, 0),
-    // ---- OUTPUT CHANNEL MAP (MIX-032): the interface channel pair of each port
-    choice("audio.out.main", "MAIN", lPairs, 1),
-    choice("audio.out.assign34", "ASSIGN 3/4", lPairs, 2),
-    choice("audio.out.assign56", "ASSIGN 5/6", lPairs, 3),
-    choice("audio.out.assign78", "ASSIGN 7/8", lPairs, 4),
-    choice("audio.out.phones", "HEADPHONES", lPairs, 5),
-    // The analog filter loop on a computer (the unit's codecs have their own): OFF until an interface pair is chosen
-    // (the return then opens the device's inputs at the next start).
-    choice("audio.out.afsSend", "AFS SEND", lPairs, 0),
-    choice("audio.in.afsReturn", "AFS RETURN", lPairs, 0),
-    // ---- TOUCH STRIP SETTING: the focused place's range, normalised (v1 ribbon.cpp; scope = set × 8 + place)
-    normalised("ribbon.userBottom", "BOTTOM VALUE", 0),
-    normalised("ribbon.userTop", "TOP VALUE", 1),
-};
+const std::span<const Setting> settingsTable() noexcept
+{
+    using S = params::SettingId;
+    static const Setting kSettings[] = {
+        // ---- the project's MIDI switches and channel maps (v1 ProjectSettings: saved with the project, undoable)
+        choice(S::MidiInClock, lEnable, 1),
+        choice(S::MidiInStartStop, lEnable, 1),
+        choice(S::MidiInNoteCc, lEnable, 1),
+        choice(S::MidiInSongPosition, lEnable, 1),
+        choice(S::MidiOutClock, lEnable, 1),
+        choice(S::MidiOutStartStop, lEnable, 1),
+        choice(S::MidiOutNoteCc, lEnable, 1),
+        choice(S::MidiOutSongPosition, lEnable, 1),
+        channelMap(S::MidiInChannel),
+        channelMap(S::MidiOutChannel),
+        // ---- MIDI / sync preferences (v1 midi.cpp, settings.cpp, Prefs.cpp)
+        choice(S::MidiSyncSource, lSyncSource, 0),
+        integer(S::MidiSyncPort, 1, 8, 1),
+        choice(S::MidiClockLoss, lClockLoss, 0),
+        choice(S::MidiClockWhileStopped, lOffOn, 0, Kind::Bool),
+        integer(S::MidiOutLatency, 0, 100, 12, &formatMs),
+        choice(S::MidiPortIn, lOffOn, 1),
+        choice(S::MidiPortMode, lPortMode, 0),
+        choice(S::MidiCcResend, lCcResend, 0),
+        integer(S::MidiPortOffset, -50, 50, 0, &formatOffsetMs),
+        choice(S::SettingsLinkStartStop, lLink, 0),
+        choice(S::PdjlMaster, lPdjlMaster, 0),
+        choice(S::PdjlSyncMode, lPdjlSync, 2),
+        choice(S::PdjlAllowAllPlayers, lOffOn, 0, Kind::Bool),
+        integer(S::SyncAudioOffset, -50, 50, 0, &formatOffsetMs), // v2: AUDIO IN (app/AudioBeatSync)
+        // v2: the input AUDIO INPUT BPM and the AUDIO IN sync hear (an input code, model/InputCodes.h; 0 = LINE IN).
+        integer(S::SyncAudioSource, 0, 51, 0),
+        // ---- pads, metronome, lamps (v1 track.cpp, settings.cpp, transport.cpp)
+        choice(S::PadsVelocity, lOffOn, 0),
+        choice(S::PadsVelocityCurve, lCurve, 3),
+        integer(S::PadsThreshold, 1, 16, 5, &formatDefault5),
+        integer(S::PadsSensitivity, 1, 16, 5, &formatDefault5),
+        choice(S::PadsModeSelectResponse, lResponse, 0),
+        choice(S::TransportMetronomeMonitor, lMonitor, 0),
+        integer(S::TransportMetronomeVolume, 0, 127, 100),
+        choice(S::TransportPreCount, lPreCount, 0),
+        integer(S::TransportNudgeAmount, 1, 10, 3, &params::formatNudgePercent),
+        choice(S::LampsBrightness, lBrightness, 0),
+        // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON BRIGHTNESS
+        // like every lamp (surface::mutedPadLevel; app/SurfaceHost).
+        choice(S::LampsMutedBrightness, lMutedBrightness, 0),
+        // ---- the display and power (manual p.43–44; app/PowerHost, domain/PowerPolicy)
+        integer(S::SystemLcdBrightness, 1, 5, 3),
+        choice(S::SystemScreenSaver, lOffOn, 1, Kind::Bool),
+        choice(S::SystemAutoStandby, lOffOn, 1, Kind::Bool),
+        choice(S::PlaybackSequenceFollow, lOffOn, 0, Kind::Bool),
+        choice(S::SystemDeveloperMode, lOffOn, 0, Kind::Bool),
+        // ---- behaviour and display (v1 scene.cpp, project.cpp, settings.cpp, arrangement.cpp, ribbon.cpp, fx.cpp)
+        choice(S::SceneBpmPolicy, lBpmPolicy, 1),
+        choice(S::ProjectResume, lOffOn, 1, Kind::Bool),
+        choice(S::SettingsAutosave, lAutosave, 1),
+        choice(S::UiTheme, lTheme, 0),
+        integer(S::UiScale, 100, 200, 100, &formatPercent, 25, 5),
+        choice(S::UiEnvAutoZoom, lOffOn, 0),
+        choice(S::UiShowDsp, lShowDsp, 0),
+        choice(S::SceneSwitchMode, lSwitchMode, 0),
+        choice(S::ArrangementLoop, lSongEnd, 0),
+        choice(S::RibbonApplyTo, lApplyTo, 1),
+        choice(S::RibbonRepeatZones, lRepeatZones, 0),
+        choice(S::RibbonRepeatPriority, lRepeatPriority, 0),
+        choice(S::FxRestartLfoOnPlay, lOffOn, 1, Kind::Bool),
+        choice(S::ExtEnabled, lOffOn, 0),
+        // ---- AUDIO DEVICE (v1 settings.cpp, sampling.cpp)
+        choice(S::AudioHybrid, lOffOn, 0),
+        choice(S::AudioBufferSize, lBuffer, 2),
+        choice(S::AudioParityMode, lOffOn, 0),
+        choice(S::AudioMasterLimiter, lOffOn, 0, Kind::Bool),
+        choice(S::AudioHwLimiter, lOffOn, 1, Kind::Bool),
+        integer(S::LiveInputLatency, 0, 8192, 0, &formatSamples),
+        choice(S::AudioStretchBackend, lStretch, 0),
+        // ---- OUTPUT CHANNEL MAP (MIX-032): the interface channel pair of each port
+        choice(S::AudioOutMain, lPairs, 1),
+        choice(S::AudioOutAssign34, lPairs, 2),
+        choice(S::AudioOutAssign56, lPairs, 3),
+        choice(S::AudioOutAssign78, lPairs, 4),
+        choice(S::AudioOutPhones, lPairs, 5),
+        // The analog filter loop on a computer (the unit's codecs have their own): OFF until an interface pair is chosen
+        // (the return then opens the device's inputs at the next start).
+        choice(S::AudioOutAfsSend, lPairs, 0),
+        choice(S::AudioInAfsReturn, lPairs, 0),
+        // ---- TOUCH STRIP SETTING: the focused place's range, normalised (v1 ribbon.cpp; scope = set × 8 + place)
+        normalised(S::RibbonUserBottom, 0),
+        normalised(S::RibbonUserTop, 1),
+    };
+    return kSettings;
+}
 } // namespace
+
+const Setting* findSetting(params::SettingId id) noexcept
+{
+    const auto table = settingsTable();
+    switch (id)
+    {
+    case params::SettingId::MidiInClock:
+    case params::SettingId::MidiInStartStop:
+    case params::SettingId::MidiInNoteCc:
+    case params::SettingId::MidiInSongPosition:
+    case params::SettingId::MidiOutClock:
+    case params::SettingId::MidiOutStartStop:
+    case params::SettingId::MidiOutNoteCc:
+    case params::SettingId::MidiOutSongPosition:
+    case params::SettingId::MidiInChannel:
+    case params::SettingId::MidiOutChannel:
+    case params::SettingId::MidiSyncSource:
+    case params::SettingId::MidiSyncPort:
+    case params::SettingId::MidiClockLoss:
+    case params::SettingId::MidiClockWhileStopped:
+    case params::SettingId::MidiOutLatency:
+    case params::SettingId::MidiPortIn:
+    case params::SettingId::MidiPortMode:
+    case params::SettingId::MidiCcResend:
+    case params::SettingId::MidiPortOffset:
+    case params::SettingId::SettingsLinkStartStop:
+    case params::SettingId::PdjlMaster:
+    case params::SettingId::PdjlSyncMode:
+    case params::SettingId::PdjlAllowAllPlayers:
+    case params::SettingId::SyncAudioOffset:
+    case params::SettingId::SyncAudioSource:
+    case params::SettingId::PadsVelocity:
+    case params::SettingId::PadsVelocityCurve:
+    case params::SettingId::PadsThreshold:
+    case params::SettingId::PadsSensitivity:
+    case params::SettingId::PadsModeSelectResponse:
+    case params::SettingId::TransportMetronomeMonitor:
+    case params::SettingId::TransportMetronomeVolume:
+    case params::SettingId::TransportPreCount:
+    case params::SettingId::TransportNudgeAmount:
+    case params::SettingId::LampsBrightness:
+    case params::SettingId::LampsMutedBrightness:
+    case params::SettingId::SystemLcdBrightness:
+    case params::SettingId::SystemScreenSaver:
+    case params::SettingId::SystemAutoStandby:
+    case params::SettingId::PlaybackSequenceFollow:
+    case params::SettingId::SystemDeveloperMode:
+    case params::SettingId::SceneBpmPolicy:
+    case params::SettingId::ProjectResume:
+    case params::SettingId::SettingsAutosave:
+    case params::SettingId::UiTheme:
+    case params::SettingId::UiScale:
+    case params::SettingId::UiEnvAutoZoom:
+    case params::SettingId::UiShowDsp:
+    case params::SettingId::SceneSwitchMode:
+    case params::SettingId::ArrangementLoop:
+    case params::SettingId::RibbonApplyTo:
+    case params::SettingId::RibbonRepeatZones:
+    case params::SettingId::RibbonRepeatPriority:
+    case params::SettingId::FxRestartLfoOnPlay:
+    case params::SettingId::ExtEnabled:
+    case params::SettingId::AudioHybrid:
+    case params::SettingId::AudioBufferSize:
+    case params::SettingId::AudioParityMode:
+    case params::SettingId::AudioMasterLimiter:
+    case params::SettingId::AudioHwLimiter:
+    case params::SettingId::LiveInputLatency:
+    case params::SettingId::AudioStretchBackend:
+    case params::SettingId::AudioOutMain:
+    case params::SettingId::AudioOutAssign34:
+    case params::SettingId::AudioOutAssign56:
+    case params::SettingId::AudioOutAssign78:
+    case params::SettingId::AudioOutPhones:
+    case params::SettingId::AudioOutAfsSend:
+    case params::SettingId::AudioInAfsReturn:
+    case params::SettingId::RibbonUserBottom:
+    case params::SettingId::RibbonUserTop:
+        return &table[static_cast<std::size_t>(id)];
+    case params::SettingId::BrowseSort:
+    case params::SettingId::BrowsePreview:
+    case params::SettingId::BrowsePreviewVolume:
+    case params::SettingId::BrowsePreviewMonitor:
+    case params::SettingId::BrowseLoadTo:
+    case params::SettingId::Count_:
+        return nullptr;
+    }
+    return nullptr;
+}
 
 const Setting* findSetting(std::string_view key) noexcept
 {
-    for (const auto& s : kSettings)
-        if (s.key == key)
-            return &s;
-    return nullptr;
+    const auto id = params::settingIdFromString(key);
+    return id ? findSetting(*id) : nullptr;
 }
 
 std::span<const Setting> allSettings() noexcept
 {
-    return kSettings;
+    return settingsTable();
 }
 } // namespace gui::screens::utility

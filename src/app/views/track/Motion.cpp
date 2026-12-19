@@ -116,7 +116,7 @@ struct MotionPart
 void registerMotion(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<MotionPart>(sh);
-    r.addView("motion", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::Motion, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("motion.clearStep", [part](const gui::UiCommand& c) {
         return domain::clearLocks(part->sh.bus(), part->at(c.a), c.b, c.c) > 0;
     });

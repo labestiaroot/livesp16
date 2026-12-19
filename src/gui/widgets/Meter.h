@@ -10,6 +10,7 @@
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Widget.h"
+#include "params/Ids.h"
 
 #include <array>
 #include <cstdint>
@@ -43,8 +44,12 @@ struct MeterModel
 class Meter final : public Widget
 {
 public:
+    Meter(RectF column, params::MeterBusId bus, const UiState* state, const EngineFeeds* feeds) noexcept
+        : column_(column), bus_(bus), state_(state), feeds_(feeds)
+    {
+    }
     Meter(RectF column, std::string_view binds, const UiState* state, const EngineFeeds* feeds) noexcept
-        : column_(column), binds_(binds), state_(state), feeds_(feeds)
+        : Meter(column, params::meterBusIdFromString(binds).value_or(params::MeterBusId::Master), state, feeds)
     {
     }
     RectF bounds() const noexcept override { return column_; }
@@ -77,13 +82,15 @@ public:
     }
     static void drawBusStrip(DrawList&, const UiContext&, RectF stripRect, std::string_view footerLabel,
                              const MeterModel&, bool selected = false);
-    // The model of the MASTER (binds "master") or SEND (binds "send") meter at nowMs (feeds null = silent).
+    // The model of a bus meter at nowMs (feeds null = silent): typed primary + string-boundary wrapper.
+    static MeterModel bus(params::MeterBusId id, const EngineFeeds* feeds, const UiState* state,
+                          double nowMs) noexcept;
     static MeterModel bus(std::string_view binds, const EngineFeeds* feeds, const UiState* state,
                           double nowMs) noexcept;
 
 private:
     RectF column_;
-    std::string_view binds_;
+    params::MeterBusId bus_ = params::MeterBusId::Master;
     const UiState* state_;
     const EngineFeeds* feeds_;
 };

@@ -740,7 +740,7 @@ struct FrameState
 
 void registerArranger(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
-    r.addView("arranger", [s] { return static_cast<const void*>(s->arrangerView()); });
+    r.addView(params::RouteId::Arranger, [s] { return static_cast<const void*>(s->arrangerView()); });
     r.addCommand("arranger.insertCurrent", [s](const UiCommand& c) {
         const auto [scene, pattern] = s->current();
         return s->run(arr::insertRow(s->project(), c.a, arr::rowOf(scene, pattern)));
@@ -785,7 +785,7 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         if (auto st = w.lock())
             st->run(sc::renameScene(st->project(), scene, name));
     };
-    r.addView("sceneManager", [s] { return static_cast<const void*>(s->sceneManagerView()); });
+    r.addView(params::RouteId::SceneManager, [s] { return static_cast<const void*>(s->sceneManagerView()); });
     r.addFrame([s](double now) {
         s->nowMs = now;
         if (s->inputBpm)
@@ -1064,7 +1064,7 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
 
 void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
-    r.addView("mixer", [s] { return static_cast<const void*>(s->mixerView()); });
+    r.addView(params::RouteId::Mixer, [s] { return static_cast<const void*>(s->mixerView()); });
     r.addCommand("mixer.busPage", [s](const UiCommand& c) {
         s->busPage = std::clamp(c.a, 0, 2);
         return true;
@@ -1161,7 +1161,7 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addValues("rack.", &s->rackValues);
     r.addFrame([s](double) { s->afs.frame(); });
 
-    r.addView("bpmQuantize", [s] { return static_cast<const void*>(s->bpmView()); });
+    r.addView(params::RouteId::BpmQuantize, [s] { return static_cast<const void*>(s->bpmView()); });
     r.addCommand("seq.recordQuantize", [s](const UiCommand& c) {
         if (c.a < 0 || c.a >= domain::frame::kRecordQuantizeCount)
             return false;
@@ -1200,7 +1200,7 @@ void registerMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s
 
 void registerXyFx(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
-    r.addView("xyfx", [s] { return static_cast<const void*>(s->xyFxView()); });
+    r.addView(params::RouteId::XyFx, [s] { return static_cast<const void*>(s->xyFxView()); });
     // Effect
     r.addCommand("xyfx.effect", [s](const UiCommand& c) {
         const int v = std::clamp(c.a, 0, engine::fxbank::kXyFxCount - 1);

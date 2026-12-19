@@ -670,9 +670,9 @@ private:
 void registerSystemArea(UiRouter& router, AppContext& context)
 {
     auto area = std::make_shared<SystemArea>(context);
-    router.addView(utility::kUtilityView, [area] { return static_cast<const void*>(area->utilityView()); });
-    router.addView(touchstrip::kTouchStripView, [area] { return static_cast<const void*>(area->stripView()); });
-    router.addView(gui::popups::kInputSourcesView, [area] { return static_cast<const void*>(area->inputsView()); });
+    router.addView(params::RouteId::Utility, [area] { return static_cast<const void*>(area->utilityView()); });
+    router.addView(params::RouteId::UtilityTouchStrip, [area] { return static_cast<const void*>(area->stripView()); });
+    router.addView(params::RouteId::AudioInputs, [area] { return static_cast<const void*>(area->inputsView()); });
     const auto cmd = [area](const gui::UiCommand& c) { return area->command(c); };
     for (const char* id : {"audio.selectInterface", "library.selectLocation", "library.removeLocation",
                            "midi.resetChannels", "system.exitBootmenu"})

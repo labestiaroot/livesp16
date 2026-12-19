@@ -14,6 +14,7 @@
 
 #include "base/Limits.h"
 #include "gui/core/ColumnSpec.h"
+#include "params/Ids.h"
 
 #include <cstdint>
 #include <span>
@@ -23,6 +24,7 @@ namespace gui::screens::utility
 {
 struct Setting
 {
+    params::SettingId id = params::SettingId::Count_;
     std::string_view key;
     ColumnSpec column;
     float defaultValue = 0;
@@ -34,7 +36,9 @@ struct Setting
     }
 };
 
-// The setting of `key` ("midi.portMode", not "midi.portMode#2"); null when the key is not a UTILITY setting.
+// Typed lookup by SettingId (O(1) exhaustive switch); null for browse-only backend settings or Count_.
+const Setting* findSetting(params::SettingId id) noexcept;
+// String-boundary wrapper ("midi.portMode", not "midi.portMode#2"); null when the key is not a UTILITY setting.
 const Setting* findSetting(std::string_view key) noexcept;
 std::span<const Setting> allSettings() noexcept;
 } // namespace gui::screens::utility

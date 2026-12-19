@@ -743,8 +743,8 @@ void PluginFx::frame(double now)
 void PluginFx::registerWith(UiRouter& r)
 {
     r.addValues(this);
-    r.addView("fx.pluginSelect", [this] { return static_cast<const void*>(fillSelect()); });
-    r.addView("fx.plugin", [this] { return static_cast<const void*>(fillView()); });
+    r.addView(params::RouteId::FxPluginSelect, [this] { return static_cast<const void*>(fillSelect()); });
+    r.addView(params::RouteId::FxPlugin, [this] { return static_cast<const void*>(fillView()); });
     r.addCommand("fx.pluginSelect", [this](const gui::UiCommand& c) { return choose(c); });
     r.addCommand("fx.plugin.editor", [this](const gui::UiCommand& c) { return editor(c); });
     r.addCommand("device.plugin.editor", [this](const gui::UiCommand& c) { return deviceEditor(c); });

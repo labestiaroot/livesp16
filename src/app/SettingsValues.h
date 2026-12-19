@@ -10,6 +10,7 @@
 #pragma once
 
 #include "gui/core/ScreenHost.h"
+#include "params/Ids.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -31,6 +32,12 @@ public:
     // `file` empty: values live for the process only.
     explicit SettingsValues(std::filesystem::path file = {});
 
+    // Typed SettingId API (PR-R1).
+    const gui::ColumnSpec* spec(params::SettingId id) const;
+    float get(params::SettingId id, std::uint16_t scope = 0) const;
+    void set(params::SettingId id, std::uint16_t scope, float value);
+
+    // ParamSource string-boundary wrappers (delegate to typed SettingId overloads).
     const gui::ColumnSpec* spec(std::string_view key) const override;
     float get(std::string_view key, std::uint16_t scope) const override;
     void set(std::string_view key, std::uint16_t scope, float value) override;
@@ -64,22 +71,9 @@ public:
     std::uint64_t revision() const noexcept override { return revision_; }
 
 private:
-    struct SettingKeyLess
-    {
-        using is_transparent = void;
-        static std::string_view keyOf(const std::pair<std::string, std::uint16_t>& p) noexcept { return p.first; }
-        static std::string_view keyOf(const std::pair<std::string_view, std::uint16_t>& p) noexcept { return p.first; }
-        template <typename A, typename B>
-        bool operator()(const A& a, const B& b) const noexcept
-        {
-            const auto ka = keyOf(a), kb = keyOf(b);
-            return ka != kb ? ka < kb : a.second < b.second;
-        }
-    };
-
     void load();
     std::filesystem::path file_;
-    std::map<std::pair<std::string, std::uint16_t>, float, SettingKeyLess> values_;
+    std::map<std::pair<params::SettingId, std::uint16_t>, float> values_;
     std::map<std::string, std::string, std::less<>> texts_;
     edit::CommandBus* bus_ = nullptr;
     std::uint64_t revision_ = 0;

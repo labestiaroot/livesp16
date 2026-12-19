@@ -686,7 +686,7 @@ void registerBrowse(UiRouter& r, Shared& sh)
     auto holder = std::make_shared<BrowseHolder>(sh);
     r.addValues(&holder->keys);
     auto part = holder->part;
-    r.addView("browse", [holder] { return static_cast<const void*>(holder->part->fill()); });
+    r.addView(params::RouteId::Browse, [holder] { return static_cast<const void*>(holder->part->fill()); });
     auto on = [&r, part](std::string_view id, auto fn) {
         r.addCommand(id, [part, fn](const gui::UiCommand& c) {
             if (part->host() == nullptr)

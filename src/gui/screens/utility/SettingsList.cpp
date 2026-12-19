@@ -42,12 +42,14 @@
 #include "gui/theme/Draw.h"
 #include "gui/widgets/ListRow.h"
 #include "gui/widgets/Scrollbar.h"
+#include "params/Ids.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -325,10 +327,99 @@ int legalPortMode(int port, int mode) noexcept // v1 core::midi::legalPortMode
 
 // Values the project holds (saved with it, undoable: v1's ProjectSettings fields): written on commit, not while
 // turning.
-bool projectStored(std::string_view key) noexcept
+bool isProjectSettingId(params::SettingId id) noexcept
 {
-    return startsWith(key, "midi.in.") || startsWith(key, "midi.out.") || startsWith(key, "project.patternQuantize") ||
-           startsWith(key, "project.padStartsSequence") || startsWith(key, "ribbon.pitch");
+    switch (id)
+    {
+    case params::SettingId::MidiInClock:
+    case params::SettingId::MidiInStartStop:
+    case params::SettingId::MidiInNoteCc:
+    case params::SettingId::MidiInSongPosition:
+    case params::SettingId::MidiOutClock:
+    case params::SettingId::MidiOutStartStop:
+    case params::SettingId::MidiOutNoteCc:
+    case params::SettingId::MidiOutSongPosition:
+    case params::SettingId::MidiInChannel:
+    case params::SettingId::MidiOutChannel:
+        return true;
+    case params::SettingId::MidiSyncSource:
+    case params::SettingId::MidiSyncPort:
+    case params::SettingId::MidiClockLoss:
+    case params::SettingId::MidiClockWhileStopped:
+    case params::SettingId::MidiOutLatency:
+    case params::SettingId::MidiPortIn:
+    case params::SettingId::MidiPortMode:
+    case params::SettingId::MidiCcResend:
+    case params::SettingId::MidiPortOffset:
+    case params::SettingId::SettingsLinkStartStop:
+    case params::SettingId::PdjlMaster:
+    case params::SettingId::PdjlSyncMode:
+    case params::SettingId::PdjlAllowAllPlayers:
+    case params::SettingId::SyncAudioOffset:
+    case params::SettingId::SyncAudioSource:
+    case params::SettingId::PadsVelocity:
+    case params::SettingId::PadsVelocityCurve:
+    case params::SettingId::PadsThreshold:
+    case params::SettingId::PadsSensitivity:
+    case params::SettingId::PadsModeSelectResponse:
+    case params::SettingId::TransportMetronomeMonitor:
+    case params::SettingId::TransportMetronomeVolume:
+    case params::SettingId::TransportPreCount:
+    case params::SettingId::TransportNudgeAmount:
+    case params::SettingId::LampsBrightness:
+    case params::SettingId::LampsMutedBrightness:
+    case params::SettingId::SystemLcdBrightness:
+    case params::SettingId::SystemScreenSaver:
+    case params::SettingId::SystemAutoStandby:
+    case params::SettingId::PlaybackSequenceFollow:
+    case params::SettingId::SystemDeveloperMode:
+    case params::SettingId::SceneBpmPolicy:
+    case params::SettingId::ProjectResume:
+    case params::SettingId::SettingsAutosave:
+    case params::SettingId::UiTheme:
+    case params::SettingId::UiScale:
+    case params::SettingId::UiEnvAutoZoom:
+    case params::SettingId::UiShowDsp:
+    case params::SettingId::SceneSwitchMode:
+    case params::SettingId::ArrangementLoop:
+    case params::SettingId::RibbonApplyTo:
+    case params::SettingId::RibbonRepeatZones:
+    case params::SettingId::RibbonRepeatPriority:
+    case params::SettingId::FxRestartLfoOnPlay:
+    case params::SettingId::ExtEnabled:
+    case params::SettingId::AudioHybrid:
+    case params::SettingId::AudioBufferSize:
+    case params::SettingId::AudioParityMode:
+    case params::SettingId::AudioMasterLimiter:
+    case params::SettingId::AudioHwLimiter:
+    case params::SettingId::LiveInputLatency:
+    case params::SettingId::AudioStretchBackend:
+    case params::SettingId::AudioOutMain:
+    case params::SettingId::AudioOutAssign34:
+    case params::SettingId::AudioOutAssign56:
+    case params::SettingId::AudioOutAssign78:
+    case params::SettingId::AudioOutPhones:
+    case params::SettingId::AudioOutAfsSend:
+    case params::SettingId::AudioInAfsReturn:
+    case params::SettingId::RibbonUserBottom:
+    case params::SettingId::RibbonUserTop:
+    case params::SettingId::BrowseSort:
+    case params::SettingId::BrowsePreview:
+    case params::SettingId::BrowsePreviewVolume:
+    case params::SettingId::BrowsePreviewMonitor:
+    case params::SettingId::BrowseLoadTo:
+    case params::SettingId::Count_:
+        return false;
+    }
+    return false;
+}
+
+bool projectStored(std::optional<params::SettingId> settingId, std::string_view key) noexcept
+{
+    if (settingId)
+        return isProjectSettingId(*settingId);
+    return startsWith(key, "project.patternQuantize") || startsWith(key, "project.padStartsSequence") ||
+           startsWith(key, "ribbon.pitch");
 }
 
 // ---- rows -----------------------------------------------------------------------------------------------------------
@@ -343,6 +434,7 @@ struct Binding
         Pitch,     // PITCH RANGE: ribbon.pitchTop / ribbon.pitchBottom
         Interface  // AUDIO INTERFACE: the view's options, the preference "audio.interface"
     } store = Store::None;
+    std::optional<params::SettingId> settingId;
     std::string key; // the ParamSource key ("midi.portMode")
     const ColumnSpec* spec = nullptr;
     std::uint16_t scope = 0;
@@ -377,7 +469,8 @@ Binding resolve(std::string_view binds, ParamSource& values)
     if (binds == "settings.midiOutModeDin" || binds == "settings.midiOutModeUsb")
     {
         const bool usb = binds == "settings.midiOutModeUsb";
-        b.key = "midi.portMode";
+        b.settingId = params::SettingId::MidiPortMode;
+        b.key = std::string(params::toString(params::SettingId::MidiPortMode));
         b.spec = values.spec(b.key);
         if (b.spec == nullptr)
             return b;
@@ -404,9 +497,10 @@ Binding resolve(std::string_view binds, ParamSource& values)
     }
     if (binds == "settings.syncSource")
     {
-        b.key = "midi.syncSource";
+        b.settingId = params::SettingId::MidiSyncSource;
+        b.key = std::string(params::toString(params::SettingId::MidiSyncSource));
         b.spec = values.spec(b.key);
-        if (b.spec != nullptr && values.spec("midi.syncPort") != nullptr)
+        if (b.spec != nullptr && values.spec(params::toString(params::SettingId::MidiSyncPort)) != nullptr)
             b.store = Binding::Store::Sync;
         return b;
     }
@@ -424,6 +518,7 @@ Binding resolve(std::string_view binds, ParamSource& values)
         b.scope = static_cast<std::uint16_t>(std::atoi(std::string(binds.substr(hash + 1)).c_str()));
         base = binds.substr(0, hash);
     }
+    b.settingId = params::settingIdFromString(base);
     b.key = std::string(base);
     b.spec = values.spec(base);
     if (b.spec != nullptr)
@@ -451,9 +546,10 @@ SettingsRow header(std::string label)
 // midi.syncSource: 0 INTERNAL, 1 MIDI CLOCK, 2 PRO DJ LINK, 3 AUDIO IN (−1: no such setting).
 int syncSourceValue(ParamSource& values)
 {
-    if (values.spec("midi.syncSource") == nullptr)
+    const auto key = params::toString(params::SettingId::MidiSyncSource);
+    if (values.spec(key) == nullptr)
         return -1;
-    return static_cast<int>(std::lround(values.get("midi.syncSource", 0)));
+    return static_cast<int>(std::lround(values.get(key, 0)));
 }
 
 void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>& out, ParamSource& values,
@@ -852,15 +948,21 @@ private:
             return o >= 0 && o < static_cast<int>(syncPorts_.size()) &&
                    syncPorts_[static_cast<std::size_t>(o)] == kSyncAudioIn;
         case Binding::Store::Interface: return o != 0;
-        default: return o != 0 && row.bind.key == "audio.hybrid";
+        case Binding::Store::None:
+        case Binding::Store::Param:
+        case Binding::Store::Choice:
+        case Binding::Store::Pitch:
+            return o != 0 && row.bind.settingId == params::SettingId::AudioHybrid;
         }
+        return false;
     }
     // AUDIO IN SOURCE's code (L+R summed is not offered to an input tap: LINE IN).
     int audioInSource() const
     {
-        if (values().spec("sync.audioSource") == nullptr)
+        const auto key = params::toString(params::SettingId::SyncAudioSource);
+        if (values().spec(key) == nullptr)
             return popups::kSourceLine;
-        const int code = popups::clampSource(static_cast<int>(std::lround(values().get("sync.audioSource", 0))));
+        const int code = popups::clampSource(static_cast<int>(std::lround(values().get(key, 0))));
         return code == popups::kSourceLineSum ? popups::kSourceLine : code;
     }
 
@@ -993,7 +1095,7 @@ private:
         case Binding::Store::Choice:
         {
             int v = static_cast<int>(std::lround(values().get(b.key, b.scope)));
-            if (b.key == "midi.portMode") // a value the port cannot take shows as what it means
+            if (b.settingId == params::SettingId::MidiPortMode) // a value the port cannot take shows as what it means
                 v = legalPortMode(b.scope, v);
             for (std::size_t o = 0; o < b.choices.size(); ++o)
                 if (b.choices[o].value == v)
@@ -1005,9 +1107,10 @@ private:
             const float source = values().get(b.key, 0);
             if (source < 0.5f)
                 return 0;
-            const int pi = source > 2.5f   ? kSyncAudioIn
-                           : source > 1.5f ? kSyncProDjLink
-                                           : static_cast<int>(std::lround(values().get("midi.syncPort", 0)));
+            const int pi =
+                source > 2.5f   ? kSyncAudioIn
+                : source > 1.5f ? kSyncProDjLink
+                                : static_cast<int>(std::lround(values().get(params::toString(params::SettingId::MidiSyncPort), 0)));
             const auto it = std::find(syncPorts_.begin(), syncPorts_.end(), pi);
             return it != syncPorts_.end() ? static_cast<float>(it - syncPorts_.begin()) : 1.0f;
         }
@@ -1031,7 +1134,8 @@ private:
         case Binding::Store::Param:
         {
             const bool list = b.spec->kind == ColumnSpec::Kind::Enum || b.spec->kind == ColumnSpec::Kind::Bool ||
-                              b.key == "midi.in.channel" || b.key == "midi.out.channel";
+                              b.settingId == params::SettingId::MidiInChannel ||
+                              b.settingId == params::SettingId::MidiOutChannel;
             return list ? static_cast<int>(std::lround(b.spec->maxValue - b.spec->minValue)) + 1 : 0;
         }
         case Binding::Store::None:
@@ -1192,15 +1296,97 @@ private:
         }
         case Binding::Store::Param:
             values().set(b.key, b.scope, b.spec->clamp(v));
-            if (b.key == "ui.theme")
-                host_->state().dark = true; // PR-D2 D-19: TORAIZ PRO STUDIO dark-only canonical theme
-            else if (b.key == "playback.sequenceFollow")
-                host_->state().sequenceFollow = v >= 0.5f;
-            else if (b.key == "system.developerMode")
+            if (b.settingId)
             {
-                host_->state().developerMode = v >= 0.5f;
-                devMode_ = host_->state().developerMode;
-                rebuildRows();
+                switch (*b.settingId)
+                {
+                case params::SettingId::UiTheme:
+                    host_->state().dark = true; // PR-D2 D-19: TORAIZ PRO STUDIO dark-only canonical theme
+                    break;
+                case params::SettingId::PlaybackSequenceFollow:
+                    host_->state().sequenceFollow = v >= 0.5f;
+                    break;
+                case params::SettingId::SystemDeveloperMode:
+                    host_->state().developerMode = v >= 0.5f;
+                    devMode_ = host_->state().developerMode;
+                    rebuildRows();
+                    break;
+                case params::SettingId::MidiInClock:
+                case params::SettingId::MidiInStartStop:
+                case params::SettingId::MidiInNoteCc:
+                case params::SettingId::MidiInSongPosition:
+                case params::SettingId::MidiOutClock:
+                case params::SettingId::MidiOutStartStop:
+                case params::SettingId::MidiOutNoteCc:
+                case params::SettingId::MidiOutSongPosition:
+                case params::SettingId::MidiInChannel:
+                case params::SettingId::MidiOutChannel:
+                case params::SettingId::MidiSyncSource:
+                case params::SettingId::MidiSyncPort:
+                case params::SettingId::MidiClockLoss:
+                case params::SettingId::MidiClockWhileStopped:
+                case params::SettingId::MidiOutLatency:
+                case params::SettingId::MidiPortIn:
+                case params::SettingId::MidiPortMode:
+                case params::SettingId::MidiCcResend:
+                case params::SettingId::MidiPortOffset:
+                case params::SettingId::SettingsLinkStartStop:
+                case params::SettingId::PdjlMaster:
+                case params::SettingId::PdjlSyncMode:
+                case params::SettingId::PdjlAllowAllPlayers:
+                case params::SettingId::SyncAudioOffset:
+                case params::SettingId::SyncAudioSource:
+                case params::SettingId::PadsVelocity:
+                case params::SettingId::PadsVelocityCurve:
+                case params::SettingId::PadsThreshold:
+                case params::SettingId::PadsSensitivity:
+                case params::SettingId::PadsModeSelectResponse:
+                case params::SettingId::TransportMetronomeMonitor:
+                case params::SettingId::TransportMetronomeVolume:
+                case params::SettingId::TransportPreCount:
+                case params::SettingId::TransportNudgeAmount:
+                case params::SettingId::LampsBrightness:
+                case params::SettingId::LampsMutedBrightness:
+                case params::SettingId::SystemLcdBrightness:
+                case params::SettingId::SystemScreenSaver:
+                case params::SettingId::SystemAutoStandby:
+                case params::SettingId::SceneBpmPolicy:
+                case params::SettingId::ProjectResume:
+                case params::SettingId::SettingsAutosave:
+                case params::SettingId::UiScale:
+                case params::SettingId::UiEnvAutoZoom:
+                case params::SettingId::UiShowDsp:
+                case params::SettingId::SceneSwitchMode:
+                case params::SettingId::ArrangementLoop:
+                case params::SettingId::RibbonApplyTo:
+                case params::SettingId::RibbonRepeatZones:
+                case params::SettingId::RibbonRepeatPriority:
+                case params::SettingId::FxRestartLfoOnPlay:
+                case params::SettingId::ExtEnabled:
+                case params::SettingId::AudioHybrid:
+                case params::SettingId::AudioBufferSize:
+                case params::SettingId::AudioParityMode:
+                case params::SettingId::AudioMasterLimiter:
+                case params::SettingId::AudioHwLimiter:
+                case params::SettingId::LiveInputLatency:
+                case params::SettingId::AudioStretchBackend:
+                case params::SettingId::AudioOutMain:
+                case params::SettingId::AudioOutAssign34:
+                case params::SettingId::AudioOutAssign56:
+                case params::SettingId::AudioOutAssign78:
+                case params::SettingId::AudioOutPhones:
+                case params::SettingId::AudioOutAfsSend:
+                case params::SettingId::AudioInAfsReturn:
+                case params::SettingId::RibbonUserBottom:
+                case params::SettingId::RibbonUserTop:
+                case params::SettingId::BrowseSort:
+                case params::SettingId::BrowsePreview:
+                case params::SettingId::BrowsePreviewVolume:
+                case params::SettingId::BrowsePreviewMonitor:
+                case params::SettingId::BrowseLoadTo:
+                case params::SettingId::Count_:
+                    break;
+                }
             }
             return;
         case Binding::Store::Choice:
@@ -1234,7 +1420,7 @@ private:
     static bool commitOnly(const SettingsRow& row) noexcept
     {
         return row.bind.store == Binding::Store::Interface || row.bind.store == Binding::Store::Pitch ||
-               projectStored(row.bind.key);
+               projectStored(row.bind.settingId, row.bind.key);
     }
 
     // ---- editing ----
@@ -1461,7 +1647,8 @@ private:
             return false;
         if (host_->state().developerMode)
             return true;
-        return values().spec("system.developerMode") != nullptr && values().get("system.developerMode", 0) >= 0.5f;
+        const auto key = params::toString(params::SettingId::SystemDeveloperMode);
+        return values().spec(key) != nullptr && values().get(key, 0) >= 0.5f;
     }
     void rebuildRows()
     {
@@ -1531,8 +1718,8 @@ void forgetUtilityFocus() noexcept
 
 std::vector<std::string> rowLabels(std::string_view page, ParamSource& values, const UtilityView* view)
 {
-    const bool devMode =
-        values.spec("system.developerMode") != nullptr && values.get("system.developerMode", 0) >= 0.5f;
+    const auto devKey = params::toString(params::SettingId::SystemDeveloperMode);
+    const bool devMode = values.spec(devKey) != nullptr && values.get(devKey, 0) >= 0.5f;
     std::vector<std::string> out;
     for (const auto& r : buildRows(page, values, view, devMode))
         if (r.kind != SettingsRow::Kind::Header)

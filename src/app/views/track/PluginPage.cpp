@@ -305,9 +305,9 @@ struct Presets
 void registerPluginPage(UiRouter& r, Shared& sh)
 {
     auto presets = std::make_shared<Presets>(sh);
-    r.addView("plugin.presets", [presets] { return static_cast<const void*>(presets->fill()); });
+    r.addView(params::RouteId::PluginPresets, [presets] { return static_cast<const void*>(presets->fill()); });
     auto part = std::make_shared<Page>(sh);
-    r.addView("plugin.page", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::PluginPage, [part] { return static_cast<const void*>(part->fill()); });
     r.addFrame([part](double nowMs) { part->frame(nowMs); });
     for (const char* id :
          {"plugin.screen", "plugin.turn", "plugin.page", "plugin.touch", "plugin.selector", "plugin.push"})
