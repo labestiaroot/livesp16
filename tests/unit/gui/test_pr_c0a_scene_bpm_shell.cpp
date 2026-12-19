@@ -1,5 +1,7 @@
-// PR-C0a: Shell opens the scene.bpmPrompt popup when UiState::sceneBpmPrompt.pending; BACK dispatches
-// scene.bpmPrompt.cancel (the app layer clears pending when its handler answers).
+// PR-C0a / PR-C0b SSOT-W1 (P1-001): Shell opens the scene.bpmPrompt popup when UiState::sceneBpmPrompt.pending;
+// BACK and the popup buttons dispatch scene.bpmPrompt.*, but the GUI layer NEVER mutates UiState::sceneBpmPrompt
+// itself (app/views/FrameArea is the sole writer and clears pending when its handler answers). With no handler
+// answering, the popup still closes cleanly and the unchanged pending prompt does not re-open.
 #include "gui/core/Columns.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
@@ -171,8 +173,9 @@ TEST_CASE("PR-C0a: BACK on the scene.bpmPrompt popup dispatches scene.bpmPrompt.
         rig.frame();
         CHECK(rig.shell->popupDepth() == 0);
     }
-    // Without a domain (tests, no command handler): BACK's cancel command goes unanswered, so the Shell's fallback
-    // clears pending itself and the popup closes.
+    // Without a domain (tests, no command handler answering): BACK's cancel command goes unanswered, but by
+    // SSOT-W1 the GUI does not clear pending itself (FrameArea is the sole writer). The popup closes cleanly, the
+    // pending value is left untouched, and the unchanged prompt does not re-open on the next frames.
     {
         ShellRig rig(true, false);
         REQUIRE(rig.shell->open("home"));
@@ -187,10 +190,17 @@ TEST_CASE("PR-C0a: BACK on the scene.bpmPrompt popup dispatches scene.bpmPrompt.
         rig.commands.clear();
         rig.shell->dispatch({Kind::Press, hal::Control::Back, 1}, rig.now);
         CHECK(sawCommand(rig.commands, "scene.bpmPrompt.cancel"));
-        CHECK_FALSE(rig.shell->state().sceneBpmPrompt.pending); // the fallback cleared it
+        // SSOT-W1: the GUI dispatched the command but did not mutate the prompt (FrameArea is the sole writer).
+        CHECK(rig.shell->state().sceneBpmPrompt.pending);
+        CHECK(rig.shell->state().sceneBpmPrompt.scene == 2);
+        CHECK(rig.shell->state().sceneBpmPrompt.pattern == 1);
+        CHECK(rig.shell->state().sceneBpmPrompt.bpm == 100.0f);
         rig.frame();
         rig.frame();
-        CHECK(rig.shell->popupDepth() == 0);
+        CHECK(rig.shell->popupDepth() == 0); // the popup closed cleanly even though no handler cleared pending
+        CHECK(rig.shell->state().sceneBpmPrompt.pending);
+        rig.frame();
+        CHECK(rig.shell->popupDepth() == 0); // the unchanged prompt does not re-open
     }
 }
 
@@ -225,9 +235,16 @@ TEST_CASE("PR-C0a: the popup's APPLY and IGNORE buttons dispatch scene.bpmPrompt
             rig.shell->dispatch({Kind::Turn, hal::Control::Selector, -1}, rig.now += 50);
         rig.shell->dispatch({Kind::Press, hal::Control::SelectorPush, 1}, rig.now += 50);
         CHECK(sawCommand(rig.commands, b.command));
-        CHECK_FALSE(rig.shell->state().sceneBpmPrompt.pending); // no domain: the fallback cleared it
+        // SSOT-W1: no domain answered, and the GUI still never mutates UiState::sceneBpmPrompt (sole writer:
+        // FrameArea). The button dispatched its command and left pending exactly as it was.
+        CHECK(rig.shell->state().sceneBpmPrompt.pending);
+        CHECK(rig.shell->state().sceneBpmPrompt.scene == 5);
+        CHECK(rig.shell->state().sceneBpmPrompt.pattern == 3);
+        CHECK(rig.shell->state().sceneBpmPrompt.bpm == 96.0f);
         rig.frame();
         rig.frame();
-        CHECK(rig.shell->popupDepth() == 0);
+        CHECK(rig.shell->popupDepth() == 0); // closed cleanly after dispatch, without any handler clearing pending
+        rig.frame();
+        CHECK(rig.shell->popupDepth() == 0); // the unchanged prompt does not re-open
     }
 }
