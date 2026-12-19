@@ -30,7 +30,11 @@ app_module(gui
         core/Columns.cpp
         core/Feeds.cpp
         core/Navigator.cpp
-        core/Shell.cpp
+        core/ShellCore.cpp
+        core/ShellStrip.cpp
+        core/ShellRender.cpp
+        core/ShellInput.cpp
+        core/ShellPopups.cpp
         theme/Draw.cpp
         theme/Glyphs.cpp
         ${APP_GUI_WIDGETS}

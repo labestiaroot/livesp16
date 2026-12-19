@@ -1,22 +1,21 @@
-// The UTILITY settings' values in the application (plan §12.2): the keys the UTILITY screens edit that are not model
-// parameters (gui::screens::utility::findSetting — machine preferences, ports, channel maps, the touch strip's user
-// ranges), as a ParamSource the GUI's ModelParamSource falls back to. Values start at the table's defaults; changed ones
-// are kept in a small text file (one "key scope value" per line) written when they change. Message thread only.
+// The UTILITY settings' values in the application (plan §12.2): facade/aggregator over MachinePrefsStore and
+// ProjectSettingsStore (S3-SETTINGS). Preserves 100% SettingsValues public API compatibility as a ParamSource the GUI's
+// ModelParamSource falls back to. Message thread only.
 //
 // The keys the project stores (the MIDI switches and channel maps, the touch strip's user ranges: domain/SystemSettings)
-// go to the project through the bus once attachProject() was called. Besides the table's values: a few text
-// preferences ("audio.interface", "library.locations"), kept in the same file ("@key text" lines). The subsystems
-// follow the values by polling revision() (app/MidiHost, app/ExtAudioHost).
+// go through ProjectSettingsStore once attachProject() was called. Machine preferences and text/list preferences
+// ("audio.interface", "library.locations") live in MachinePrefsStore. Subsystems follow machine changes by polling
+// revision() (app/MidiHost, app/ExtAudioHost).
 #pragma once
 
+#include "app/MachinePrefsStore.h"
+#include "app/ProjectSettingsStore.h"
 #include "gui/core/ScreenHost.h"
 #include "params/Ids.h"
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace edit
@@ -44,8 +43,8 @@ public:
     bool lockOf(std::string_view, std::uint16_t, int, float&) const override { return false; }
     void setLock(std::string_view, std::uint16_t, int, float) override {}
 
-    // The project-stored keys go to `bus`'s project (null: kept here like the rest).
-    void attachProject(edit::CommandBus* bus) noexcept { bus_ = bus; }
+    // The project-stored keys go to `bus`'s project (null: kept in MachinePrefsStore like the rest).
+    void attachProject(edit::CommandBus* bus) noexcept { project_.attach(bus); }
 
     // Typed global preferences (PR-D2 D-14 / D-16): default OFF (fail-closed for developer mode).
     bool sequenceFollow() const noexcept;
@@ -65,19 +64,20 @@ public:
     void setList(std::string_view key, const std::vector<std::string>& items);
 
     // Writes the changed values when there are unsaved ones; false on a write error.
-    bool save();
-    std::size_t size() const noexcept { return values_.size(); }
+    bool save() { return machine_.save(); }
+    std::size_t size() const noexcept { return machine_.size(); }
     // Bumped by every change of a preference (not of the project-stored keys: the project has its own changes).
-    std::uint64_t revision() const noexcept override { return revision_; }
+    std::uint64_t revision() const noexcept override { return machine_.revision(); }
+
+    // Direct store accessors (S3-SETTINGS).
+    MachinePrefsStore& machinePrefs() noexcept { return machine_; }
+    const MachinePrefsStore& machinePrefs() const noexcept { return machine_; }
+    ProjectSettingsStore& projectSettings() noexcept { return project_; }
+    const ProjectSettingsStore& projectSettings() const noexcept { return project_; }
 
 private:
-    void load();
-    std::filesystem::path file_;
-    std::map<std::pair<params::SettingId, std::uint16_t>, float> values_;
-    std::map<std::string, std::string, std::less<>> texts_;
-    edit::CommandBus* bus_ = nullptr;
-    std::uint64_t revision_ = 0;
-    bool unsaved_ = false;
+    MachinePrefsStore machine_;
+    ProjectSettingsStore project_;
     bool devModeLockedOff_ = false;
 };
 } // namespace app
