@@ -268,20 +268,4 @@ base::Result<void> checkCompatible(const ElfInfo& p, const ElfInfo& host, const 
             return R::failure("Exports forbidden host symbol", sym);
     return {};
 }
-bool isForbiddenHostExport(std::string_view sym) noexcept
-{
-    // Reject allocator, loader, and process-entry interposition symbols while permitting benign toolchain/ABI exports.
-    constexpr std::string_view kExact[] = {
-        "malloc", "free", "calloc", "realloc", "aligned_alloc", "posix_memalign", "memalign", "valloc", "pvalloc",
-        "dlopen", "dlclose", "dlsym", "main", "exit", "_exit", "abort",
-    };
-    for (const auto f : kExact)
-        if (sym == f)
-            return true;
-    constexpr std::string_view kPrefixes[] = {"_Znw", "_Zna", "_Zdl", "_Zda"}; // global operator new/delete
-    for (const auto p : kPrefixes)
-        if (sym.size() >= p.size() && sym.substr(0, p.size()) == p)
-            return true;
-    return false;
-}
 } // namespace plugin::scan

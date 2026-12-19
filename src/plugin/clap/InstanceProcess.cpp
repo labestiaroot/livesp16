@@ -135,7 +135,10 @@ bool Instance::automate(clap_id id, double value, int frame) noexcept
     if (! events_.paramValue(t, id, value, known ? info.cookie : nullptr))
         return false;
     if (! fromAudio_.push({OutputEvents::Param::Value, id, value}))
+    {
+        ++droppedFromAudio_;
         rescanParams_.store(true, std::memory_order_release);
+    }
     return true;
 }
 
@@ -157,7 +160,7 @@ bool Instance::rtParam(clap_id id, RtParamView& out) const noexcept
     ScopedAudioCall callGuard(inAudioCall_);
     if (audio_.load(std::memory_order_seq_cst) == Detached)
         return false; // torn down or between activations: nothing to read (automate/modulate bail the same way)
-    const ParamSnapshot* const s = snapshotPub_.load(std::memory_order_acquire);
+    const ParamSnapshot* const s = snapshotPub_.load(std::memory_order_seq_cst);
     if (s == nullptr)
         return false;
     const std::uint32_t* const ord = s->order.data(); // sorted by id (publishSnapshot)
@@ -234,7 +237,10 @@ void Instance::flushInstead() noexcept
         for (std::uint32_t k = 0; k < out_.paramCount(); ++k)
         {
             if (! fromAudio_.push(out_.param(k)))
+            {
+                ++droppedFromAudio_;
                 rescanParams_.store(true, std::memory_order_release);
+            }
             if (out_.param(k).kind == OutputEvents::Param::Value)
                 pluginEdited_.store(true, std::memory_order_relaxed);
         }
@@ -258,7 +264,7 @@ void Instance::stopProcessing() noexcept
     if (plugin_->stop_processing != nullptr)
         call(offline_.load(std::memory_order_acquire), [this] { plugin_->stop_processing(plugin_); });
     processing_.store(false, std::memory_order_release);
-    voices_ = 0;
+    dropEvents();
     noteEnded_ = false;
     letGo();
 }
@@ -457,7 +463,10 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
     for (std::uint32_t k = 0; k < out_.paramCount(); ++k)
     {
         if (! fromAudio_.push(out_.param(k)))
+        {
+            ++droppedFromAudio_;
             rescanParams_.store(true, std::memory_order_release);
+        }
         if (out_.param(k).kind == OutputEvents::Param::Value)
             pluginEdited_.store(true, std::memory_order_relaxed);
     }

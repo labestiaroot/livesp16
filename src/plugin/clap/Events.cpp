@@ -171,7 +171,10 @@ bool OutputEvents::tryPush(const clap_output_events_t* list, const clap_event_he
         case CLAP_EVENT_PARAM_GESTURE_END:
         {
             if (self.params_ >= kCapacity)
+            {
+                ++self.dropped_;
                 return false;
+            }
             Param p {};
             if (hdr.type == CLAP_EVENT_PARAM_VALUE)
             {
@@ -195,7 +198,10 @@ bool OutputEvents::tryPush(const clap_output_events_t* list, const clap_event_he
         case CLAP_EVENT_NOTE_END:
         {
             if (self.noteEnds_ >= kCapacity)
+            {
+                ++self.dropped_;
                 return false;
+            }
             clap_event_note_t n {};
             if (hdr.size < sizeof n)
                 return false;

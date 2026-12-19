@@ -27,6 +27,10 @@ struct ProcessContext {
     const float* sidechainR = nullptr;
 };
 
+// setOption codes: 0…99 = the effect's own type1/type2/sync/lookAhead options; reserved ≥ 100:
+//   kClearState: clears internal delay/filter/reverb state to silence (FX-036); invoked before reset().
+enum ReservedOption : int { kQuirkMask = 100, kDuckTriggerOffset = 101, kClearState = 102, kRetrigger = 103 };
+
 class EffectBase {                                   // one instance per effect type per slot, built at start-up
 public:
     virtual ~EffectBase() = default;
@@ -45,9 +49,13 @@ public:
     // pools account live bytes without touching effect internals (D7 budget, ADR-DSP-LIFECYCLE §6.3). Exact where the
     // class tracks its allocations; 0 = self-contained (fixed members only). Any thread, relaxed semantics.
     virtual std::size_t footprintBytes() const noexcept { return 0; }
+    // Aligned FX-036 clear + FX-032 reset helper preserving setOption(kClearState, 1) + reset() contract.
+    void clearAndReset() noexcept
+    {
+        setOption(kClearState, 1);
+        reset();
+    }
 };
-// setOption codes: 0…99 = the effect's own type1/type2/sync/lookAhead options; reserved ≥ 100:
-enum ReservedOption : int { kQuirkMask = 100, kDuckTriggerOffset = 101, kClearState = 102, kRetrigger = 103 };
 
 class FxShell; // EffectBase wrapper: gate modes, input fade, 10 Hz wet HPF, mix, bypass ramps (FX-020…057)
 

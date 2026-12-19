@@ -59,10 +59,12 @@ public:
 private:
     std::span<const sixteen_screen_rect_t> frameV1(std::uint32_t nowMs, bool audioLoadHigh);
     template <typename Fn> bool inputV1(Fn&& call);
+    void syncExtensions();
 
     Instance& inst_;
     const sixteen_plugin_screen_t* ext_ = nullptr;
     const sixteen_plugin_screen_v1_t* v1_ = nullptr;
+    std::uint32_t lastRestarts_ = 0;
     std::vector<std::uint32_t> pixels_;
     sixteen_screen_surface_t surface_ {};
     sixteen_screen_surface_v1_t surfaceV1_ = {};

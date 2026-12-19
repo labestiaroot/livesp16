@@ -91,6 +91,7 @@ public:
     bool busy() const noexcept; // slots still being taken down
     int liveCount() const noexcept; // slots currently holding a live or detaching instance
     adapters::PluginInstrument* node(int scene, int track) noexcept;
+    std::uint64_t generation(int scene, int track) const noexcept; // bumps whenever the slot's live instance changes
     // The slot's state: the live instance's (saved now, with the edits still queued) or the stored bytes.
     base::Result<std::vector<std::byte>> state(int scene, int track);
     // What a save would record for the slot now, without writing it (a render's copy): a live plug-in that changed is
@@ -124,8 +125,10 @@ private:
         bool downTimed = false;       // downSinceMs is set
         bool detachAsked = false;     // past the ring-out: the audio side was asked to let go
         std::uint32_t downSinceMs = 0;
+        std::uint64_t generation = 0;
     };
     static bool valid(int scene, int track) noexcept;
+    static void reset(Slot& s); // back to Empty, the generation kept
     base::Result<void> place(int scene, int track, const std::string& path, const std::string& pluginId,
                              std::span<const std::byte> state, bool bypass, const std::string& presetRef);
     bool wanted(int scene) const noexcept { return scene >= 0 && scene < base::kScenes; }

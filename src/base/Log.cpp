@@ -271,6 +271,8 @@ bool Log::openFile(const std::string& path, std::size_t maxBytes)
     if (repeatCount_ > 0)
         flushPendingRepeatsLocked(os::monotonicNs() / 1'000'000);
     resetDedupLocked();
+    ringSeq_.store(0, std::memory_order_release);
+    std::memset(ring_, 0, sizeof ring_);
     if (path != fallbackPath_)
         fallbackActive_.store(false, std::memory_order_release);
     return openSinkLocked(primary_, path, maxBytes);
@@ -359,7 +361,7 @@ void Log::vwrite(LogLevel level, const char* tag, const char* format, va_list ar
         return;
     char text[1024];
     if (format != nullptr)
-        std::vsnprintf(text, sizeof text, format, args);
+        std::vsnprintf(text, sizeof text, format, args); // NOLINT(clang-analyzer-valist.Uninitialized)
     else
         text[0] = '\0';
     emit(level, tag, text);
@@ -400,7 +402,7 @@ void Log::realtime(LogLevel level, const char* tag, const char* format, ...) noe
     va_list args;
     va_start(args, format);
     if (format != nullptr)
-        std::vsnprintf(m.text, sizeof m.text, format, args);
+        std::vsnprintf(m.text, sizeof m.text, format, args); // NOLINT(clang-analyzer-valist.Uninitialized)
     else
         m.text[0] = '\0';
     va_end(args);

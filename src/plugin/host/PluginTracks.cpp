@@ -72,9 +72,21 @@ int PluginTracks::liveCount() const noexcept
     return count;
 }
 
+void PluginTracks::reset(Slot& s)
+{
+    const std::uint64_t g = s.generation;
+    s = Slot {};
+    s.generation = g;
+}
+
 adapters::PluginInstrument* PluginTracks::node(int scene, int track) noexcept
 {
     return valid(scene, track) ? at(scene, track).node : nullptr;
+}
+
+std::uint64_t PluginTracks::generation(int scene, int track) const noexcept
+{
+    return valid(scene, track) ? at(scene, track).generation : 0;
 }
 
 base::Result<void> PluginTracks::mount(int scene, int track, const std::string& path, const std::string& pluginId,
@@ -261,7 +273,7 @@ void PluginTracks::unmount(int scene, int track)
     switch (s.phase)
     {
         case Phase::Empty: return;
-        case Phase::Stored: s = Slot {}; return;
+        case Phase::Stored: reset(s); return;
         case Phase::Live:
             s.unmountWhenDown = true;
             beginDown(scene, track, false);
@@ -360,6 +372,7 @@ void PluginTracks::bringUp(int scene, int track)
     s.busyBackoff = 0;
     s.node = node;
     s.phase = Phase::Live;
+    ++s.generation;
 }
 
 void PluginTracks::beginDown(int scene, int track, bool ringOut)
@@ -377,6 +390,7 @@ void PluginTracks::beginDown(int scene, int track, bool ringOut)
             s.stateUnsaved = true;
         }
     s.phase = Phase::Detaching;
+    ++s.generation;
     s.ringOut = ringOut;
     s.downTimed = false;
     s.detachAsked = false;
@@ -417,7 +431,7 @@ bool PluginTracks::stepDown(int scene, int track, std::uint32_t nowMs)
     s.node = nullptr;
     s.phase = Phase::Stored;
     if (s.unmountWhenDown)
-        s = Slot {};
+        reset(s);
     else
         bringUp(scene, track); // multi-rack: valid scenes 0..15 stay live (e.g. replace()'s waiting instance)
     return true;
