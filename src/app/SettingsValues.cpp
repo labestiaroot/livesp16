@@ -400,14 +400,20 @@ void SettingsValues::load()
         if (! (fields >> key))
             continue;
         const auto parsedId = params::settingIdFromString(key);
+        if (! parsedId.has_value())
+        {
+            ++skipped;
+            continue;
+        }
+        const auto settingId = *parsedId;
         // PR-D2 D-19: tolerate legacy "ui.theme 0 1" / "ui.theme 0 light" / "theme light" -> silently map to dark (0).
-        if (parsedId == params::SettingId::UiTheme)
+        if (settingId == params::SettingId::UiTheme)
         {
             values_[{params::SettingId::UiTheme, 0}] = 0.0f;
             continue;
         }
         float value = 0.0f;
-        const auto* s = parsedId ? resolveSetting(*parsedId) : nullptr;
+        const auto* s = resolveSetting(settingId);
         if (! (fields >> scope >> rawValue) || s == nullptr || scope > 0xffffu)
         {
             ++skipped;
@@ -426,7 +432,7 @@ void SettingsValues::load()
                 continue;
             }
         }
-        values_[{*parsedId, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
+        values_[{settingId, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
     }
     if (skipped > 0)
         APP_LOG_WARN("settings", "%s: %d unknown or malformed lines ignored", file_.string().c_str(), skipped);
