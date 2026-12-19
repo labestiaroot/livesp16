@@ -1,0 +1,241 @@
+#include "gui/core/ShellInternal.h"
+
+#include "gui/core/Timing.h"
+
+#include <algorithm>
+#include <bit>
+
+namespace gui
+{
+// --- strip binding ---------------------------------------------------------------------------------------------------
+void Shell::resolveStrip()
+{
+    if (! nav_.hasCurrent())
+        return;
+    const PopupWidget* top = nullptr;
+    for (auto it = stack_.rbegin(); it != stack_.rend() && top == nullptr; ++it)
+        if (! (*it)->closed && ! (*it)->bindings().empty())
+            top = it->get();
+    popupStrip_ = top != nullptr;
+    const void* source = top != nullptr              ? static_cast<const void*>(top)
+                         : stripOverride_ != nullptr ? static_cast<const void*>(stripOverride_)
+                                                     : static_cast<const void*>(&nav_.current());
+    if (source == boundSource_)
+        return;
+    boundSource_ = source;
+    stripRebound_ = true;
+    bound_.fill(nullptr);
+    boundKey_.fill({});
+    touchedMs_.fill(-1e9);
+    if (top != nullptr) // the popup's own columns (UID-125, PR-D2 D-13): show modal's real title in owner bar
+    {
+        for (const auto& b : top->bindings())
+            if (b.column < base::kKnobs && values_ != nullptr)
+            {
+                boundKey_[b.column] = b.key;
+                bound_[b.column] = values_->spec(b.key);
+            }
+        groupMask_ = 0;
+        const auto title = top->stripTitle();
+        tab_.set(title.empty() ? nav_.current().title : title);
+        return;
+    }
+    const auto& strip = stripOverride_ != nullptr ? *stripOverride_ : nav_.current().strip;
+    for (std::size_t n = 0; n < bound_.size(); ++n)
+    {
+        boundKey_[n] = strip.columns[n];
+        const auto* own =
+            stripOwner_ != nullptr && ! strip.columns[n].empty() ? stripOwner_->stripSpec(strip.columns[n]) : nullptr;
+        bound_[n] = own != nullptr                                   ? own
+                    : strip.columns[n].empty() || values_ == nullptr ? nullptr
+                                                                     : values_->spec(strip.columns[n]);
+    }
+    groupMask_ = strip.groupMask;
+    tab_.set(strip.tab.empty() && nav_.current().modal ? nav_.current().title : strip.tab);
+}
+
+bool Shell::knobLockable(int n0) const
+{
+    if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
+        return false;
+    const auto n = static_cast<std::size_t>(n0);
+    const ColumnSpec* spec = bound_[n];
+    std::string_view key = boundKey_[n];
+    const bool pendingNav = nav_.hasCurrent() && nav_.changes() != seenChanges_;
+    if (pendingNav)
+    {
+        const auto& strip = nav_.current().strip;
+        key = strip.columns[n];
+        spec = key.empty() ? nullptr : values_->spec(key);
+    }
+    if (spec == nullptr || ! spec->lockable)
+        return false;
+    if (values_->columnDisabled(key, state_.trackScope()))
+        return false;
+    if (! pendingNav && ! stripRebound_)
+    {
+        const auto& col = strip_.model().columns[n];
+        if (col.readOnly || (col.disabled && state_.effectiveStepHeldMask() == 0))
+            return false;
+    }
+    return true;
+}
+
+void Shell::turnEncoder(int n0, int detents, double nowMs)
+{
+    if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
+        return;
+    if (nav_.changes() != seenChanges_) // the screen changed since the strip was bound: rebind first
+        resolveStrip();
+    const auto n = static_cast<std::size_t>(n0);
+    const auto* spec = bound_[n];
+    const auto key = boundKey_[n];
+    const auto& col = strip_.model().columns[n];
+    if (spec == nullptr || col.disabled || col.readOnly || detents == 0)
+        return; // an empty or disabled column ignores its encoder (UI-002/003)
+    const auto scope = state_.trackScope();
+    if (stripOwner_ != nullptr && ! popupStrip_ && stripOwner_->stripTurn(n0, *spec, detents, state_.shift))
+    {
+        touchedMs_[n] = nowMs;
+        strip_.lastTouchMs = nowMs;
+        changedSinceFrame_ = true;
+        log("INPUT knob%d %+d (%.*s, screen)", n0 + 1, detents, static_cast<int>(key.size()), key.data());
+        return;
+    }
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
+    float v = values_->get(key, scope);
+    if (heldMask != 0)
+    {
+        if (! spec->lockable)
+            return; // greyed while a step is held (UI-204)
+        const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
+        for (int k = 0; k < base::kPads; ++k)
+        {
+            if ((heldMask >> k & 1u) == 0)
+                continue;
+            const int patternStep = barOffset + k + 1;
+            float cur = v;
+            values_->lockOf(key, scope, patternStep, cur);
+            values_->setLock(key, scope, patternStep, spec->step(cur, detents, state_.shift));
+        }
+    }
+    else
+        values_->set(key, scope, spec->step(v, detents, state_.shift));
+    touchedMs_[n] = nowMs;
+    strip_.lastTouchMs = nowMs;
+    changedSinceFrame_ = true;
+    float now = values_->get(key, scope);
+    if (heldMask != 0)
+        values_->lockOf(key, scope, state_.heldPatternStep(), now);
+    char buf[32];
+    const int len = std::clamp(spec->formatValue(now, buf, sizeof buf), 0, static_cast<int>(sizeof buf) - 1);
+    log("INPUT knob%d %+d (%.*s = %.*s%s)", n0 + 1, detents, static_cast<int>(key.size()), key.data(), len, buf,
+        heldMask != 0 ? " lock" : "");
+}
+
+void Shell::updateStripModel(double nowMs)
+{
+    resolveStrip();
+    stripRebound_ = false;
+    auto& m = strip_.model();
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
+    m.stepHeld = state_.stepHeld > 0 ? state_.stepHeld : (heldMask != 0 ? std::countr_zero(heldMask) + 1 : 0);
+    m.groupMask = groupMask_;
+    // "{track}" in a tab is the selected track's number (HOME: "TRACK {track}" → "TRACK 1").
+    const auto t = tab_.view();
+    if (const auto at = t.find("{track}"); at != std::string_view::npos)
+    {
+        tabShown_.format("%.*s%d%.*s", static_cast<int>(at), t.data(), state_.selectedTrack,
+                         static_cast<int>(t.size() - at - 7), t.data() + at + 7);
+        m.tab = tabShown_.view();
+    }
+    else
+        m.tab = t;
+    const auto scope = state_.trackScope();
+    for (std::size_t n = 0; n < m.columns.size(); ++n)
+    {
+        auto& c = m.columns[n];
+        c = {};
+        const auto* spec = bound_[n];
+        if (spec == nullptr)
+            continue;
+        const auto key = boundKey_[n];
+        c.spec = spec;
+        if (values_ != nullptr)
+        {
+            c.value = values_->get(key, scope);
+            if (heldMask != 0)
+            {
+                float lock = 0;
+                if (values_->lockOf(key, scope, state_.heldPatternStep(), lock))
+                {
+                    c.locked = true;
+                    c.value = lock;
+                }
+                c.disabled = ! spec->lockable;
+            }
+            if (values_->columnDisabled(key, scope))
+                c.disabled = true;
+        }
+        else if (heldMask != 0)
+            c.disabled = ! spec->lockable;
+        c.touched = nowMs - touchedMs_[n] < timing::recentlyTouchedMs;
+        c.fine = state_.shift;
+        if (stripOwner_ != nullptr && ! popupStrip_)
+            stripOwner_->stripColumn(static_cast<int>(n), c);
+    }
+}
+
+void Shell::dragColumn(int column0)
+{
+    if (column0 < 0 || column0 >= base::kKnobs || touchOwner_ != TouchOwner::Body)
+        return;
+    dragColumn_ = column0; // the rest of this touch turns the column (UID-163)
+    dragY_ = touchY_;
+}
+
+// The status row's MUTE badge detail: the current scene's tracks' MUTE MODE — one name when they agree, else the split.
+// Cached by the values' revision (Core 0: no 16-get param storm every frame); revision 0 = no tracking, recompute.
+std::string_view Shell::muteModeSummary()
+{
+    if (state_.padMuteView != UiState::PadMuteView::Mute || values_ == nullptr ||
+        values_->spec("track.muteMode") == nullptr)
+    {
+        muteModeValid_ = false;
+        return {};
+    }
+    const std::uint64_t rev = values_->revision();
+    const std::uint16_t scope = state_.trackScope();
+    if (rev != 0 && muteModeValid_ && rev == muteModeRev_ && scope == muteModeScope_ &&
+        state_.padMuteView == muteModeView_)
+    {
+        if (muteModeSteps_ == 0)
+            return "STOP SOUND";
+        if (muteModeSteps_ == base::kTracks)
+            return "STOP STEPS";
+        return muteModeText_.view();
+    }
+    int steps = 0;
+    for (int t = 1; t <= base::kTracks; ++t)
+        steps += values_->get("track.muteMode", state_.trackScope(t)) >= 0.5f ? 1 : 0;
+    if (rev != 0)
+    {
+        muteModeRev_ = rev;
+        muteModeScope_ = scope;
+        muteModeView_ = state_.padMuteView;
+        muteModeSteps_ = steps;
+        muteModeValid_ = true;
+    }
+    if (steps == 0)
+        return "STOP SOUND";
+    if (steps == base::kTracks)
+        return "STOP STEPS";
+    muteModeText_.format("SOUND %d \xC2\xB7 STEPS %d", base::kTracks - steps, steps); // ·
+    return muteModeText_.view();
+}
+
+bool Shell::dspShown() const
+{
+    return values_ != nullptr && values_->spec("ui.showDsp") != nullptr && values_->get("ui.showDsp", 0) >= 0.5f;
+}
+} // namespace gui
