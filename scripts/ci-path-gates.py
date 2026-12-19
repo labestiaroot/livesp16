@@ -42,8 +42,8 @@ DOMAIN_REGEXES: dict[str, re.Pattern[str]] = {
     "run_relsan": re.compile(r"^(src/(engine|dsp|fx|plugin|core|io)/)"),
     "run_armel_build": re.compile(r"^(src/|tests/(?!ci/))"),
     "run_armel_qemu": re.compile(
-        r"^(src/(engine|dsp|fx|core|io|platform|app)/"
-        r"|tests/(unit/(engine|dsp|fx|core|io|platform|app)|golden)/)"
+        r"^(src/(engine|dsp|fx|plugin|core|io|platform|app)/"
+        r"|tests/(unit/(engine|dsp|fx|plugin|core|io|platform|app)|golden)/)"
     ),
     "run_sdk": re.compile(r"^(sdk/|src/plugin/)"),
     "run_clang_tidy": re.compile(
