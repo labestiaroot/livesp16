@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace dsp
 {
@@ -90,6 +91,8 @@ public:
     bool installPreview(const dsp::SampleBuffer* buffer) noexcept;
     // Frees what the engine retired ≥ 2 blocks ago (and services the FX instances, D7). Returns the number freed.
     std::size_t collect();
+    // Message thread: selects the StretcherBank backend ("wsola", "pvoc", "none") via lock-free ObjectSwap (zero RT alloc).
+    bool selectStretchBackend(std::string_view backend);
     // D7: an instance of `type` for FX `slot` unless the slot holds one or one is on its way. False = not sent.
     bool prefetchFx(int slot, int type);
     bool prefetchFxPhysical(int physSlot, int type);

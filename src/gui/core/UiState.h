@@ -154,6 +154,17 @@ struct UiState
     // The SCENE | PATTERN context item is greyed (UI-206): set by the body each frame while switching is
     // blocked (SAMPLING/EDIT open, SMP-008; the song plays, ARR-007); the shell clears it on every screen entry.
     bool sceneLocked = false;
+    // Pending SCENE BPM confirmation when scene.bpmPolicy == ASK (1) and a scene switch targets a scene with a
+    // distinct BPM (SCN-004/SCN-005). Single writer: app/views/FrameArea (commands: scene.bpmPrompt.apply,
+    // scene.bpmPrompt.ignore, scene.bpmPrompt.cancel).
+    struct SceneBpmPrompt
+    {
+        bool pending = false;
+        std::int8_t scene = -1;   // 0-based target scene (0..15)
+        std::int8_t pattern = -1; // 0-based target pattern (0..15)
+        float bpm = 0.0f;         // target scene BPM (> 0 when pending)
+    };
+    SceneBpmPrompt sceneBpmPrompt {};
     // The sampler records / waits (SAMPLING/EDIT, LIVE SAMPLING: UID-777) — the status-row REC shows it too;
     // set by the body each frame (blinking in standby), cleared on every screen entry.
     bool samplerRec = false;

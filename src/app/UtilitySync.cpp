@@ -5,11 +5,24 @@
 #include "engine/bridge/EngineBridge.h"
 #include "params/Params.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace app
 {
 using engine::bridge::ControlId;
+using engine::bridge::SwitchMsg;
+using engine::bridge::SwitchOp;
+
+namespace
+{
+constexpr std::string_view stretchBackendName(int index) noexcept
+{
+    constexpr std::string_view kBackends[] = {"wsola", "pvoc", "none"};
+    return kBackends[static_cast<std::size_t>(std::clamp(index, 0, 2))];
+}
+} // namespace
 
 UtilitySync::Config UtilitySync::wanted() const
 {
@@ -53,6 +66,12 @@ UtilitySync::Config UtilitySync::wanted() const
     c.metronomeVolume = static_cast<int>(std::lround(settings_.get("transport.metronomeVolume", 0)));
     c.metronomeMonitor = static_cast<int>(std::lround(settings_.get("transport.metronomeMonitor", 0)));
     c.restartLfos = settings_.get("fx.restartLfoOnPlay", 0) >= 0.5f;
+    c.stretchBackend = std::clamp(static_cast<int>(std::lround(settings_.get("audio.stretchBackend", 0))), 0, 2);
+    c.switchContinue = settings_.get("scene.switchMode", 0) >= 0.5f;
+    c.sceneBpmPolicy = std::clamp(static_cast<int>(std::lround(settings_.get("scene.bpmPolicy", 0))), 0, 2);
+    c.arrangementLoop = settings_.get("arrangement.loop", 0) >= 0.5f;
+    c.nudgeAmount = std::clamp(static_cast<int>(std::lround(settings_.get("transport.nudgeAmount", 0))), 1, 10);
+    c.midiCcResend = settings_.get("midi.ccResend", 0) >= 0.5f ? 1 : 0;
     return c;
 }
 
@@ -66,6 +85,13 @@ void UtilitySync::frame()
     bool ok = true;
     const auto post = [&](ControlId id, float value, bool flag = false, int a = 0, int b = 0) {
         ok = bridge_.control(id, value, flag, a, b) && ok;
+        ++posts_;
+    };
+    const auto postSwitch = [&](SwitchOp op, bool flag) {
+        SwitchMsg msg {};
+        msg.op = op;
+        msg.flag = flag;
+        ok = bridge_.post(msg) && ok;
         ++posts_;
     };
     for (int s = 0; s < model::kRibbonUserSets; ++s)
@@ -113,6 +139,18 @@ void UtilitySync::frame()
         post(ControlId::MetronomeMonitor, static_cast<float>(c.metronomeMonitor));
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
+    if (all || c.stretchBackend != old.stretchBackend)
+        ok = bridge_.selectStretchBackend(stretchBackendName(c.stretchBackend)) && ok;
+    if (all || c.switchContinue != old.switchContinue)
+        postSwitch(SwitchOp::Continue, c.switchContinue);
+    if (all || (c.sceneBpmPolicy == 0) != (old.sceneBpmPolicy == 0))
+        postSwitch(SwitchOp::FollowSceneBpm, c.sceneBpmPolicy == 0);
+    if (all || c.arrangementLoop != old.arrangementLoop)
+        postSwitch(SwitchOp::ArrangementLoop, c.arrangementLoop);
+    if (all || c.nudgeAmount != old.nudgeAmount)
+        post(ControlId::NudgeAmount, static_cast<float>(c.nudgeAmount));
+    if (all || c.midiCcResend != old.midiCcResend)
+        post(ControlId::MidiCcResend, static_cast<float>(c.midiCcResend));
     if (ok)
         applied_ = c;
     else

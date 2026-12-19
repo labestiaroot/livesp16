@@ -51,6 +51,10 @@ bool idleSleepActive(const UiState& state) noexcept
     return (state.busSleepMask & 1u) != 0 ||
            (state.activeRacksMask != 0 && (state.sleepingRacksMask & state.activeRacksMask) == state.activeRacksMask);
 }
+bool sameSceneBpmPrompt(const UiState::SceneBpmPrompt& a, const UiState::SceneBpmPrompt& b) noexcept
+{
+    return a.pending == b.pending && a.scene == b.scene && a.pattern == b.pattern && a.bpm == b.bpm;
+}
 constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
 constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
 constexpr float kDspHigh = 0.8f;        // the readout turns `warn` at or above 80 % (a lasting 100 % cracks)
@@ -692,6 +696,7 @@ void Shell::frame(DrawList& dl, double nowMs)
         enterScreen(nowMs);
     if (! nav_.hasCurrent())
         return;
+    syncSceneBpmPrompt();
     std::uint16_t silencedMask = 0;
     for (std::size_t r = 0; r < base::kRacks; ++r)
         if (state_.racks[r].mute)
@@ -836,7 +841,8 @@ bool Shell::dirty(double nowMs) const
     const bool idleSleepNow = idleSleepActive(state_);
     if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
         strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
-        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_)
+        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_ ||
+        ! sameSceneBpmPrompt(state_.sceneBpmPrompt, drawnSceneBpmPrompt_))
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))
@@ -1419,6 +1425,72 @@ void Shell::eraseClosedPopups()
     }
     if (toast_ && toast_->closed)
         toast_.reset();
+    if (! sceneBpmPopupOpen())
+        sceneBpmPopup_ = nullptr;
+}
+
+bool Shell::sceneBpmPopupOpen() const noexcept
+{
+    if (sceneBpmPopup_ == nullptr)
+        return false;
+    for (const auto& p : stack_)
+        if (p.get() == sceneBpmPopup_ && ! p->closed)
+            return true;
+    return false;
+}
+
+void Shell::syncSceneBpmPrompt()
+{
+    const auto current = state_.sceneBpmPrompt;
+    const bool openNow = sceneBpmPopupOpen();
+    if (! openNow)
+        sceneBpmPopup_ = nullptr;
+    if (! current.pending)
+    {
+        if (openNow)
+        {
+            for (auto& p : stack_)
+                if (p.get() == sceneBpmPopup_)
+                    p->closed = true;
+            sceneBpmPopup_ = nullptr;
+            eraseClosedPopups();
+        }
+        drawnSceneBpmPrompt_ = current;
+        return;
+    }
+    const bool changed = ! sameSceneBpmPrompt(current, drawnSceneBpmPrompt_);
+    drawnSceneBpmPrompt_ = current;
+    if (openNow || ! changed)
+        return;
+    if (present("scene.bpmPrompt"))
+        return;
+    // Fallback when Shell runs without a populated PopupRegistry (e.g. minimal unit harness).
+    MessageRequest r;
+    r.icon = glyph::Kind::Info;
+    r.title = "SCENE BPM";
+    if (current.scene >= 0 && current.scene < base::kScenes && current.bpm > 0.0f)
+    {
+        char line[96];
+        std::snprintf(line, sizeof line, "Apply SCENE %02d BPM (%.1f)?", static_cast<int>(current.scene) + 1,
+                      static_cast<double>(current.bpm));
+        r.lines = {line, "IGNORE switches scene and keeps the current BPM."};
+    }
+    else
+    {
+        r.lines = {"Apply the target scene's BPM?", "IGNORE switches scene and keeps the current BPM."};
+    }
+    r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"IGNORE", ButtonStyle::Plain}, {"APPLY", ButtonStyle::Primary}};
+    r.defaultButton = 2;
+    r.cancelButton = 0;
+    r.onResult = [this](int button)
+    {
+        const char* cmd = button == 2 ? "scene.bpmPrompt.apply"
+                                      : (button == 1 ? "scene.bpmPrompt.ignore" : "scene.bpmPrompt.cancel");
+        if (! command({cmd}))
+            state_.sceneBpmPrompt = {};
+    };
+    showMessage(std::move(r));
+    sceneBpmPopup_ = topPopup();
 }
 
 PopupWidget* Shell::pushPopup(std::unique_ptr<PopupWidget> p)
@@ -1555,7 +1627,10 @@ bool Shell::present(std::string_view id)
     if (spec == nullptr)
         return false;
     log("POPUP %.*s", static_cast<int>(id.size()), id.data());
-    return presentSpec(*spec);
+    const bool ok = presentSpec(*spec);
+    if (ok && id == "scene.bpmPrompt")
+        sceneBpmPopup_ = topPopup();
+    return ok;
 }
 
 bool Shell::presentSpec(const PopupSpec& spec)

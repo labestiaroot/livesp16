@@ -772,6 +772,10 @@ void Engine::process(const AudioIO& io) noexcept
 
 void Engine::accumulateFeed() noexcept
 {
+    const float* hp = outputs_.phonesPeak();
+    feedAcc_.headphonePeak[0] = std::max(feedAcc_.headphonePeak[0], hp[0]);
+    feedAcc_.headphonePeak[1] = std::max(feedAcc_.headphonePeak[1], hp[1]);
+    feedAcc_.headphoneClip = feedAcc_.headphoneClip || outputs_.phonesClip();
     const auto& m = mixer_.meters();
     if (mixer_.stripOutputMask() == 0 && mixer_.rackOutputMask() == 0 && ! mixer_.hasActiveAudio() &&
         ! afs_.looping() && m.clip == 0 && m.rackClip == 0)
@@ -856,6 +860,8 @@ void Engine::publishFeed() noexcept
     feed_.store(feedAcc_);
     feedAcc_.sceneTriggeredMask = 0;
     feedAcc_.clip = 0;
+    feedAcc_.headphonePeak[0] = feedAcc_.headphonePeak[1] = 0.0f;
+    feedAcc_.headphoneClip = false;
     feedAcc_.rackClip = 0;
     for (auto& k : feedAcc_.peak)
         k[0] = k[1] = 0.0f;

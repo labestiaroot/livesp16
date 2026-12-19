@@ -50,6 +50,12 @@ public:
         std::array<std::array<Place, model::kRibbonItems>, model::kRibbonUserSets> user {};
         int applyTo = 1, repeatZones = 0, repeatPriority = 0, metronomeVolume = 100, metronomeMonitor = 0;
         bool restartLfos = true;
+        int stretchBackend = 0;    // audio.stretchBackend: 0=wsola, 1=pvoc, 2=none
+        bool switchContinue = false; // scene.switchMode: 0=RESTART, 1=CONTINUE
+        int sceneBpmPolicy = 1;    // scene.bpmPolicy: 0=APPLY, 1=ASK, 2=IGNORE
+        bool arrangementLoop = false; // arrangement.loop: 0=STOP, 1=LOOP
+        int nudgeAmount = 3;       // transport.nudgeAmount: 1..10%
+        int midiCcResend = 0;      // midi.ccResend: 0=EveryTrigger, 1=OnChange
         friend bool operator== (const Config&, const Config&) = default;
     };
     Config wanted() const;

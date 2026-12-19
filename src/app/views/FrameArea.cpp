@@ -450,8 +450,17 @@ struct FrameState
     double nowMs = 0;                           // the last UI frame's time
     double lastDspWarnToastMs = -1e9;
     int rememberedQuantize = domain::frame::kRecordQuantizeDefault;
+    gui::UiState::SceneBpmPrompt pendingBpmPrompt {};
     AfsValues afs;
     RackValues rackValues;
+
+    void setBpmPrompt(const gui::UiState::SceneBpmPrompt& p) noexcept
+    {
+        pendingBpmPrompt = p;
+        if (ctx.host != nullptr)
+            ctx.host->state().sceneBpmPrompt = p;
+    }
+    void clearBpmPrompt() noexcept { setBpmPrompt({}); }
 
     const model::Project& project() const { return ctx.bus->project(); }
     bool run(std::unique_ptr<edit::Command> c) { return ctx.bus->execute(std::move(c)); } // false: none, or refused
@@ -470,7 +479,7 @@ struct FrameState
     bool playing() const { return ctx.engine != nullptr && ctx.engine->feed().playing; }
 
     // ---- scene / pattern switch
-    bool queue(int scene, int pattern)
+    bool queueDirect(int scene, int pattern, bool applyBpm)
     {
         scene &= base::kScenes - 1;
         pattern &= base::kPatterns - 1;
@@ -480,6 +489,7 @@ struct FrameState
             m.op = SwitchOp::Request;
             m.scene = static_cast<std::uint8_t>(scene);
             m.pattern = static_cast<std::uint8_t>(pattern);
+            m.flag = applyBpm;
             if (! ctx.engine->bridge().post(m))
                 return false;
             requestedScene = scene;
@@ -489,6 +499,34 @@ struct FrameState
         }
         run(sc::setCurrent(project(), scene, pattern)); // stopped: at once (SCN-021)
         return true;
+    }
+    bool queue(int scene, int pattern)
+    {
+        scene &= base::kScenes - 1;
+        pattern &= base::kPatterns - 1;
+        if (ctx.settings != nullptr)
+        {
+            const int policy = std::clamp(static_cast<int>(std::lround(ctx.settings->get("scene.bpmPolicy", 0))), 0, 2);
+            if (policy == 1) // ASK (SCN-004/SCN-005)
+            {
+                const int curScene = playing() ? (ctx.engine->feed().scene & (base::kScenes - 1))
+                                               : (project().settings.currentScene & (base::kScenes - 1));
+                const auto& sbpm = project().scenes[at(scene)].bpm;
+                const double curBpm = (ctx.engine != nullptr && ctx.engine->feed().bpm > 0.0f)
+                                          ? static_cast<double>(ctx.engine->feed().bpm)
+                                          : project().settings.tempo;
+                if (scene != curScene && sbpm.has_value() && std::isfinite(*sbpm) && *sbpm > 0.0 &&
+                    std::fabs(*sbpm - curBpm) >= 0.05)
+                {
+                    setBpmPrompt({true, static_cast<std::int8_t>(scene), static_cast<std::int8_t>(pattern),
+                                  static_cast<float>(*sbpm)});
+                    return true;
+                }
+            }
+        }
+        if (pendingBpmPrompt.pending)
+            clearBpmPrompt();
+        return queueDirect(scene, pattern, false);
     }
     // Once per frame: the model's selection follows the switches the engine made (queued ones, the arranger's).
     void follow()
@@ -521,7 +559,11 @@ struct FrameState
     void opened_(const edit::ChangeSet& changes)
     {
         if (changes.touches(edit::Structure::Project))
+        {
+            if (pendingBpmPrompt.pending)
+                clearBpmPrompt();
             selectSaved();
+        }
     }
     void selectSaved()
     {
@@ -802,6 +844,30 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         return false;
     };
     r.addCommand("scene.queue", [s](const UiCommand& c) { return s->queue(c.a, c.b); });
+    r.addCommand("scene.bpmPrompt.apply", [s](const UiCommand&) {
+        if (! s->pendingBpmPrompt.pending)
+            return false;
+        const auto p = s->pendingBpmPrompt;
+        s->clearBpmPrompt();
+        const bool ok = s->queueDirect(p.scene, p.pattern, true);
+        if (ok && ! s->playing() && p.bpm > 0.0f)
+            s->run(std::make_unique<edit::SetParam>(params::ParamId::ProjectTempo, base::Scope::project(),
+                                                    static_cast<double>(p.bpm), edit::Coalesce::No));
+        return ok;
+    });
+    r.addCommand("scene.bpmPrompt.ignore", [s](const UiCommand&) {
+        if (! s->pendingBpmPrompt.pending)
+            return false;
+        const auto p = s->pendingBpmPrompt;
+        s->clearBpmPrompt();
+        return s->queueDirect(p.scene, p.pattern, false);
+    });
+    r.addCommand("scene.bpmPrompt.cancel", [s](const UiCommand&) {
+        if (! s->pendingBpmPrompt.pending)
+            return false;
+        s->clearBpmPrompt();
+        return true;
+    });
     r.addCommand("scene.copy", [s, hasUnsavedTakeScene](const UiCommand& c) {
         if (c.a < 0 || c.a >= base::kScenes || hasUnsavedTakeScene(c.a))
             return false;

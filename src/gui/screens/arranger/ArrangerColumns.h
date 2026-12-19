@@ -1,6 +1,6 @@
 // ARRANGER knobs 1–4 (ARR-011, UI-301): the focused row's SCENE, PATTERN, REPEAT and BPM. The v2 catalogue has no
 // arrangement.row.* rows (they are focus-bound UI values, never saved): the screen declares their columns here and
-// draws / applies them itself (StripOwner); the app's ParamSource serves the keys with these specs.
+// serves, draws and applies them itself via StripOwner (stripSpec / stripColumn / stripTurn).
 #pragma once
 
 #include "gui/core/ColumnSpec.h"

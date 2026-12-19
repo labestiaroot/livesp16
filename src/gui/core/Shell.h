@@ -127,6 +127,8 @@ private:
     bool popupHandle(const hal::ControlEvent&, UiContext&);
     PopupWidget* pushPopup(std::unique_ptr<PopupWidget>);
     void eraseClosedPopups();
+    void syncSceneBpmPrompt();
+    bool sceneBpmPopupOpen() const noexcept;
     void showCautions();
     void buildPopups(DrawList&, const tokens::Palette&, UiContext&, double nowMs);
 
@@ -210,6 +212,8 @@ private:
     std::array<std::array<char, 32>, layout::railDenseMax> railText_{};
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
     bool drawnIdleSleep_{false};
+    UiState::SceneBpmPrompt drawnSceneBpmPrompt_{};
+    const PopupWidget* sceneBpmPopup_ = nullptr;
 
     enum class TouchOwner : std::uint8_t
     {

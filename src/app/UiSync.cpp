@@ -299,6 +299,7 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
         m.sendPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks][c];
         m.sendBPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 1][c];
         m.masterPeak[static_cast<std::size_t>(c)] = feed.peak[base::kTracks + 2][c];
+        m.headphonePeak[static_cast<std::size_t>(c)] = feed.headphonePeak[c];
     }
     for (int r = 0; r < base::kRacks; ++r)
     {

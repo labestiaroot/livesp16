@@ -192,10 +192,13 @@ MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const Ui
     const auto& f = feeds != nullptr ? *feeds : silent;
     const bool send = binds == "send";
     const bool sendB = binds == "sendB";
-    const auto& l = send ? f.send() : (sendB ? f.sendB() : f.master());
-    const float holdDb = send ? f.sendPeakHoldDb() : (sendB ? f.sendBPeakHoldDb() : f.masterPeakHoldDb());
+    const bool headphone = binds == "headphone";
+    const auto& l = send ? f.send() : (sendB ? f.sendB() : (headphone ? f.headphone() : f.master()));
+    const float holdDb =
+        send ? f.sendPeakHoldDb() : (sendB ? f.sendBPeakHoldDb() : (headphone ? f.headphonePeakHoldDb() : f.masterPeakHoldDb()));
     MeterModel m;
-    m.caption = send ? std::string_view("SEND") : (sendB ? std::string_view("SEND B") : std::string_view("MASTER"));
+    m.caption = send ? std::string_view("SEND")
+                     : (sendB ? std::string_view("SEND B") : (headphone ? std::string_view("HP") : std::string_view("MASTER")));
     for (int ch = 0; ch < 2; ++ch)
     {
         m.db[ch] = l.db[ch];
@@ -203,7 +206,7 @@ MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const Ui
         m.clip[ch] = nowMs - l.clipAtMs[ch] < kClipLatchMs;
     }
     m.faderDb = -120.0f; // no marker unless the state gives a real fader below (SEND has none: no fake 0 dB cap)
-    if (! send && ! sendB && state != nullptr)
+    if (! send && ! sendB && ! headphone && state != nullptr)
         m.faderDb = state->masterGain > 0 ? 20.0f * std::log10(state->masterGain) : -120.0f;
     return m;
 }
@@ -217,7 +220,9 @@ bool Meter::dirty(double nowMs) const
 {
     if (feeds_ == nullptr)
         return false;
-    const auto& l = binds_ == "send" ? feeds_->send() : (binds_ == "sendB" ? feeds_->sendB() : feeds_->master());
+    const auto& l = binds_ == "send" ? feeds_->send()
+                    : (binds_ == "sendB" ? feeds_->sendB()
+                       : (binds_ == "headphone" ? feeds_->headphone() : feeds_->master()));
     return l.db[0] > -120.0f || l.db[1] > -120.0f ||
            (l.peakDb[0] > -120.0f && nowMs - l.peakAtMs[0] < tk::motionPeakHoldMs + 20) ||
            (l.peakDb[1] > -120.0f && nowMs - l.peakAtMs[1] < tk::motionPeakHoldMs + 20) ||

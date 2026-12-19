@@ -72,21 +72,16 @@ public:
         for (int t = 1; t <= kTracks; ++t)
             ChannelStrip::draw(dl, ctx, strip(t));
         // HP (as in HP CUE): HEADPHONES / PHONES do not fit the compact pair's 48 lpx pitch.
-        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, "project.headphoneVolume"), "MASTER",
-                           bus(ctx, "project.masterVolume"));
+        Meter::drawBusPair(dl, ctx, "HP", bus(ctx, "headphone", "project.headphoneVolume"), "MASTER",
+                           bus(ctx, "master", "project.masterVolume"));
+        hadMeterActivity_ = metersActive(ctx.nowMs);
     }
 
-    bool dirty(double) const override
+    bool dirty(double nowMs) const override
     {
         if (host_ == nullptr)
             return false;
-        const auto& f = host_->feeds();
-        if (f.master().db[0] > -120.0f)
-            return true;
-        for (int t = 1; t <= kTracks; ++t)
-            if (f.track(t).db[0] > -120.0f || f.track(t).db[1] > -120.0f)
-                return true;
-        return false;
+        return metersActive(nowMs) || hadMeterActivity_;
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -234,11 +229,31 @@ private:
                     p.text2, lines[i]);
     }
 
-    // The HEADPHONES meter shows the master feed (no headphone level is published) with the headphone level's fader
-    // marker; MASTER the master feed with project.masterVolume's.
-    MeterModel bus(const UiContext& ctx, std::string_view level) const
+    bool metersActive(double nowMs) const noexcept
     {
-        auto m = Meter::bus("master", &host_->feeds(), &host_->state(), ctx.nowMs);
+        const auto& f = host_->feeds();
+        const auto busActive = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
+        {
+            return lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f ||
+                   holdDb > -120.0f || (nowMs - lv.clipAtMs[0] < EngineFeeds::kClipLatchMs + 20.0) ||
+                   (nowMs - lv.clipAtMs[1] < EngineFeeds::kClipLatchMs + 20.0);
+        };
+        if (busActive(f.master(), f.masterPeakHoldDb()) || busActive(f.headphone(), f.headphonePeakHoldDb()))
+            return true;
+        for (int t = 1; t <= kTracks; ++t)
+        {
+            const auto& lv = f.track(t);
+            if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f)
+                return true;
+        }
+        return false;
+    }
+
+    // The HP meter shows the dedicated headphone/cue bus feed with project.headphoneVolume's fader marker;
+    // MASTER shows the master bus feed with project.masterVolume's.
+    MeterModel bus(const UiContext& ctx, std::string_view feed, std::string_view level) const
+    {
+        auto m = Meter::bus(feed, &host_->feeds(), &host_->state(), ctx.nowMs);
         m.faderDb = volumeDb(trackParam(*host_, level, 1, 100));
         return m;
     }
@@ -330,6 +345,7 @@ private:
     ScreenHost* host_;
     int dragTrack_ = 0;
     mutable bool thruBound_ = false, bound_ = false;
+    mutable bool hadMeterActivity_ = false;
     mutable std::array<std::array<char, 24>, 2> railText_ {};
     mutable std::array<std::array<char, 16>, base::kTracks> outText_ {};
 };
