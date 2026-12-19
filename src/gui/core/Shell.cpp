@@ -15,6 +15,7 @@
 #include "gui/widgets/Progress.h"
 #include "gui/widgets/SettingPopup.h"
 #include "gui/widgets/Toast.h"
+#include "viewmodel/UiStateView.h"
 
 #include <algorithm>
 #include <bit>
@@ -50,10 +51,6 @@ bool idleSleepActive(const UiState& state) noexcept
 {
     return (state.busSleepMask & 1u) != 0 ||
            (state.activeRacksMask != 0 && (state.sleepingRacksMask & state.activeRacksMask) == state.activeRacksMask);
-}
-bool sameSceneBpmPrompt(const UiState::SceneBpmPrompt& a, const UiState::SceneBpmPrompt& b) noexcept
-{
-    return a.pending == b.pending && a.scene == b.scene && a.pattern == b.pattern && a.bpm == b.bpm;
 }
 constexpr int kMaxPopupDepth = 2; // UID-914 (a Message may stack above, errors only)
 constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
@@ -842,7 +839,7 @@ bool Shell::dirty(double nowMs) const
     if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
         strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
         state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_ ||
-        ! sameSceneBpmPrompt(state_.sceneBpmPrompt, drawnSceneBpmPrompt_))
+        ! viewmodel::sameSceneBpmPrompt(state_.sceneBpmPrompt, drawnSceneBpmPrompt_))
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))
@@ -1458,7 +1455,7 @@ void Shell::syncSceneBpmPrompt()
         drawnSceneBpmPrompt_ = current;
         return;
     }
-    const bool changed = ! sameSceneBpmPrompt(current, drawnSceneBpmPrompt_);
+    const bool changed = ! viewmodel::sameSceneBpmPrompt(current, drawnSceneBpmPrompt_);
     drawnSceneBpmPrompt_ = current;
     if (openNow || ! changed)
         return;

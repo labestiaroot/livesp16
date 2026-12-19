@@ -27,6 +27,7 @@
 #include "gui/screens/mixer/MixerView.h"
 #include "gui/screens/scenemanager/SceneManagerView.h"
 #include "model/Project.h"
+#include "viewmodel/UiStateView.h"
 #include "viewmodel/XyFxView.h"
 
 #include <algorithm>
@@ -453,11 +454,11 @@ struct FrameState
     AfsValues afs;
     RackValues rackValues;
 
-    gui::UiState::SceneBpmPrompt bpmPrompt() const noexcept
+    viewmodel::SceneBpmPrompt bpmPrompt() const noexcept
     {
-        return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : gui::UiState::SceneBpmPrompt {};
+        return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : viewmodel::SceneBpmPrompt {};
     }
-    void setBpmPrompt(const gui::UiState::SceneBpmPrompt& p) noexcept
+    void setBpmPrompt(const viewmodel::SceneBpmPrompt& p) noexcept
     {
         if (ctx.host != nullptr)
             ctx.host->state().sceneBpmPrompt = p;
