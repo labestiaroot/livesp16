@@ -2,11 +2,12 @@
 id: 05-ssot-state-machines-and-anti-patch-contract
 title: 'SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract'
 version: '0.0.1'
-git_commit: 'ee33cb0a'
+git_commit: 'f8eef801'
 parent: "./INDEX.md"
 status: active
 date: '2026-12-18'
 ssot_campaign: 'SSOT-01..SSOT-10 CLOSED — PR #117..#122 (5c6dca44..ee33cb0a)'
+wiring_invariants: 'SSOT-W1..SSOT-W3 — D1..D7 multi-model re-audit; track.exchange retired (PR-H2 3d4a28cb/f8eef801)'
 clean_room_policy: 'INV-FW-03'
 ---
 
@@ -15,6 +16,8 @@ clean_room_policy: 'INV-FW-03'
 > **Parent Atlas:** [`INDEX.md`](./INDEX.md) · **Previous:** [`04-hal-storage-network-and-formats.md`](./04-hal-storage-network-and-formats.md) · **Machine Index:** [`livesp16-atlas-index.json`](./livesp16-atlas-index.json) · **Practical Handbook:** [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md)
 
 > **CAMPAIGN STATUS (2026-12-18): CLOSED.** All **10 P0 SSOT gaps (`SSOT-01..SSOT-10`)** are remediated by **PR #117–#122** (merge commits `5c6dca44`, `a6e58fbb`, `afca7dd8`, `22fd5fd7`, `3ac61d38`, `ee33cb0a`). The post-campaign **ECO-Go exploratory re-audit (W1..W9, Section 7)** confirms **0 P0 SSOT gaps remaining** across all 9 partitions, with the residual lateral findings recorded as the structured backlog in Section 7.2.
+
+> **POST-CAMPAIGN WIRING WAVE (2026-12-18):** PR #124–#128 merged, followed by **PR-H2** (`fix/pr-h2-wiring-engineevent-arranger-massstorage`, Pase 1 `3d4a28cb` / Pase 2 `f8eef801`). The **D1..D7 multi-model re-audit** that accompanied it produced the three **wiring invariants `SSOT-W1..SSOT-W3`** (§5.2) and closed the `track.exchange` decision (§5.3). Ownership was already sound; what the re-audit found was *unwired* state — hence the second rule set.
 
 ---
 
@@ -183,7 +186,7 @@ Closure evidence for the P1 rows below is cited inline in the corresponding PR r
 | :--- | :--- | :--- | :--- |
 | P1-01 | `src/engine/parallel/ForkJoin`, `src/engine/voice/StretcherBank`, `src/engine/voice/TrackVoice` | `ForkJoin`/`StretcherBank`/`TrackVoice::droppedEvents_` and `Log::level_` are non-atomic races under multi-threaded access | **CLOSED — PR #118/#119:** `TrackVoice.h:115,149` + `AmpEnvelopeBank.h:177-188` (`MovableAtomicU64`), `StretcherBank.h:117-129`, `ForkJoin.h:50-57`, `Log.h:100` (all atomics) |
 | P1-02 | `src/audio/bridge/SecondaryBridge.cpp` | `collectRetired()` has zero callers — retired secondary-bridge objects never reclaimed | **CLOSED — PR #118:** `DeviceManager.cpp:300-306` (`poll()` drains every managed bridge's retire ring) |
-| P1-03 | `src/engine/Engine.cpp:1012-1015` | Never calls `Arranger::afterSwitch()` after scene/pattern switch | **OPEN (non-P0) — tracked as BL-01** (Section 7.2): the hook is declared (`Arranger.h:87`) but remains unwired; probe `tests/unit/domain/test_render.cpp:434` |
+| P1-03 | `src/engine/Engine.cpp:1012-1015` | Never calls `Arranger::afterSwitch()` after scene/pattern switch | **CLOSED — PR-B1 (`#126`):** wired at `src/engine/Engine.cpp:1042` (`arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore)`, after `ScenePatternSwitcher::process`); probe `tests/unit/domain/test_render.cpp:434` (`SSOT-W3` production-caller rule) |
 | P1-04 | `src/engine/seq/ScenePatternSwitcher` | `setPatternLength`/`setPatternMuteSolo` missing `patternVersion_` bump | **CLOSED — PR #121:** `ScenePatternSwitcher.cpp:245,256` |
 | P1-05 | `src/engine/.../UiFeed` | `UiFeed.bpm` vs `syncBpm` divergence | **OPEN (non-P0, display-only):** `UiSync.cpp:220-221` prefers `feed->syncBpm` under an active sync badge vs `FrameArea.cpp:641` mirror |
 | P1-06 | `src/sync/ProDjLink.h` | `beatNs` latency mismatch in ProDjLink follower | **OPEN (non-P0)** |
@@ -204,7 +207,9 @@ Closure evidence for the P1 rows below is cited inline in the corresponding PR r
 
 ## 5. Permanent Anti-Patch Engineering Contract
 
-Five enforceable rules. Any PR touching state that crosses an owner boundary must satisfy all five. CI gates (Section 6) enforce them.
+**Eight enforceable rules** — five **ownership** rules (SOR / COCM / APR / TPR / ISS, §5.1) and three **wiring** rules (`SSOT-W1..SSOT-W3`, §5.2). Any PR touching state that crosses an owner boundary must satisfy all eight. CI gates (Section 6) enforce them.
+
+### 5.1 Ownership Rules (SOR / COCM / APR / TPR / ISS)
 
 1. **Single-Owner Rule (SOR):** Every mutable runtime field has exactly one owner (Section 2). No module may write another owner's field except through the owner's published channel. Direct field writes across owners are forbidden and fail `check-deps.py`/code review.
 2. **Channel-Only Cross-Owner Mutation (COCM):** Cross-owner state changes must traverse `CommandBus`, `EngineBridge` (SPSC 4096 / MPSC 256 / RetireQueue 1024), `UiFeed` SeqLock, `EventQueue`, or `SystemSnapshot`. No shared mutable globals, no static process-globals (P1-10), no dual writers (P1-12).
@@ -212,7 +217,21 @@ Five enforceable rules. Any PR touching state that crosses an owner boundary mus
 4. **Telemetry Parity Rule (TPR):** Every owner's internal counters (pool drops, bridge drops, CLAP slot state, on-demand bytes, aux/capture gaps) must be exported to `UiFeed` or `SystemSnapshot` (SSOT-01, SSOT-02, SSOT-05, SSOT-07, P1-09, P1-11). No silent counters.
 5. **Idle-Sleep Single FSM (ISS):** Idle-sleep is governed by one consolidated FSM owned by Engine RT (Owner 2), consuming inputs from `HeadphoneRouter`, `OutputRouterStage`, `Mixer`, `FxSlotBank`, `XyFx`, `AnalogFilterSlot`. Duplicate per-subsystem sleep timers are forbidden (SSOT-06, SSOT-07).
 
-### Mandatory Pre-PR SSOT Checklist
+### 5.2 Wiring Rules (`SSOT-W1..SSOT-W3`) — D1..D7 Multi-Model Re-Audit
+
+The five ownership rules keep *who owns what* honest. The **D1..D7 multi-model re-audit** (OpenCode, post-PR-H2) showed that state can be perfectly owned and still be **unwired**: a second writer nobody grepped for, a feed field the GUI never compares, or a control/handler that exists in code but has no production path. These three rules close that class and are cheap to verify — three `grep`s plus one `dirty()` read.
+
+6. **One-Writer Rule (`SSOT-W1`):** Every `hal::ControlId::*`, every `SettingsValues` key (e.g. `live.inputLatency` = `domain::system::kLiveInputLatencyKey`, `src/domain/SystemSettings.h:88`) and every `UiRouter::addCommand()` id has **exactly 1 productive writer** and **0 duplicated `last*` shadow variables**, proven with `grep` before Pase 1 closes. A `last*` member is legal only as the publish-dedup mirror **inside** the one writer that owns the value — `lastMasterLimiter_` / `lastInputLatency_` in `src/app/views/FrameArea.cpp:357-386`; the same value cached in a second module is a shadow and is deleted (SSOT-08/P1-12 precedent `src/app/SurfaceHost.cpp:318`; the `browse.*` split cache was eliminated in PR-BL08 `#125`, `src/app/views/track/Browse.cpp`).
+7. **Async-Feed Dirty Gate (`SSOT-W2`):** Every field added to `UiFeed`/`UiState` that the GUI consumes (e.g. `idleSleep`, `midiInAtMs`, `midiOutAtMs`) must have its **explicit comparison** in `Shell::dirty()` or `<Screen>::dirty()`. A field written by another owner with no `dirty()` comparison never requests a frame — it is a **silent field** and fails review. Exemplars: `idleSleep` (derived by `idleSleepActive()` at `src/gui/core/Shell.cpp:49`, compared at `:836,839` against the `drawnIdleSleep_` latch `Shell.h:212`); `midiInAtMs`/`midiOutAtMs` (`src/gui/core/UiState.h:126`, written only by `src/app/SurfaceHost.cpp:360,365`, both folded into the activity window in `src/gui/widgets/StatusRow.cpp:172-173` so `statusRow_.dirty(nowMs)` at `Shell.cpp:838` is the gate).
+8. **End-to-End Reachable + Post-Merge Re-Audit (`SSOT-W3`):** (a) every new UI control must produce a **real backend effect** — control → `UiCommand`/`CommandBus` → `edit::Command` → `EngineSync` → `EngineBridge` → engine state — not just a visual state change; (b) every new handler (`UiRouter::addCommand()` id, `UiCommand` id, FSM hook) must have **`>= 1` real production caller**: `Arranger::afterSwitch()` sat declared at `src/engine/seq/Arranger.h:87` with no call site (BL-01) until `src/engine/Engine.cpp:1042` called it, while `track.exchange` ended with zero callers and was deleted (§5.3); (c) every wave is certified by a **post-merge multi-model re-audit** (OpenCode, D1..D7) whose verdict is written in the `ATLAS-SYNC` line — pre-merge review alone does not close a wave.
+
+### 5.3 Closed Decision — `track.exchange` retired (PR-H2)
+
+**Decision: closed, do not reopen.** `track.exchange` was **intentionally disabled** and replaced by the **complete custom edit bar**: the HOME SHIFT overlay **COPY / PASTE / DUP / DEL / UNDO / REDO**, covering **both tracks and racks** (`src/gui/screens/home/HomeScreen.cpp:10,101,548`). Track edits flow through the domain commands `track.copy` / `track.copyTo` / `track.copyToScenes` (`src/app/views/FrameArea.cpp:849,856,875`, issued from `HomeScreen.cpp:717,732`), undoable as `edit::Exchange` sub-tree swaps (`src/edit/Commands.h:219,309`).
+
+The **residual dead gesture was removed in PR-H2 Pase 1** (`3d4a28cb`): `TrackGrid::swapSelection()` (`HomeScreen.cpp:595-601`) no longer arms a two-tap exchange — `sourceTrack_`/`sourceScene_` are inert, the "Tap the destination track" toast and the `host_->command({"track.exchange", ...})` call are gone, and selecting a TRACK SETTING tile only focuses that track for strip editing. `src/gui/core/ScreenHost.h:59` now documents `track.copy` as the `UiCommand` exemplar. Result: **one edit path, one writer set, zero dead gesture** (`SSOT-W1` + `SSOT-W3` satisfied).
+
+### 5.4 Mandatory Pre-PR SSOT Checklist
 
 Every PR touching state must include this checklist in its description, all boxes checked:
 
@@ -221,11 +240,14 @@ Every PR touching state must include this checklist in its description, all boxe
 - [ ] Atomic publication verified for any audio-thread-read state (APR)
 - [ ] New/changed counters exported to UiFeed or SystemSnapshot (TPR)
 - [ ] Idle-sleep changes go through the single Engine RT FSM (ISS)
+- [ ] One writer proven for every `ControlId::*` / `SettingsValues` key / `addCommand()` id; zero duplicated `last*` shadows (`SSOT-W1`)
+- [ ] Every new `UiFeed`/`UiState` field consumed by the GUI has an explicit comparison in `Shell::dirty()` or `<Screen>::dirty()` (`SSOT-W2`)
+- [ ] Every new control reaches the backend and every new handler has `>= 1` production caller; post-merge multi-model re-audit verdict recorded in ATLAS-SYNC (`SSOT-W3`)
 - [ ] `check-deps.py` = 0, `rt-lint.py` = 0, `lint-specifics.py` = 0
 - [ ] `npm test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass
 - [ ] ATLAS-SYNC line included in closing report
 
-> **Practical companion:** step-by-step recipes for satisfying each of these five rules (with campaign-verified `file:line` exemplars) are codified in [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md).
+> **Practical companion:** step-by-step recipes for satisfying all eight rules (with campaign-verified `file:line` exemplars, plus the `SSOT-W1..W3` probes in §3 of the guide) are codified in [`../DEVELOPER-SSOT-GUIDE.md`](../DEVELOPER-SSOT-GUIDE.md).
 
 ---
 
@@ -271,14 +293,14 @@ After the six campaign PRs merged (HEAD `ee33cb0a`), an **exploratory re-audit**
 
 | ID | Partition | Location(s) | Finding |
 | :--- | :--- | :--- | :--- |
-| **BL-01** | W4 | `src/engine/seq/Arranger.h:87` · `tests/unit/domain/test_render.cpp:434` | `Arranger::afterSwitch()` pass-start/tempo adoption remains fragile: the hook is declared (contracted to run after `ScenePatternSwitcher::process`) but still has no production call site, so cued-row tempo/pass-start adoption is unverified; the strict scene-15 onset assertion in `test_render.cpp:434` is the timing probe that will catch it once wired |
+| **BL-01** | W4 | `src/engine/seq/Arranger.h:87` · `src/engine/Engine.cpp:1042` · `tests/unit/domain/test_render.cpp:434` | **CLOSED — PR-B1 (`#126`).** `Arranger::afterSwitch()` (pass-start/tempo adoption) is now called from `src/engine/Engine.cpp:1042` — `arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore)`, immediately after `ScenePatternSwitcher::process` — so cued-row tempo/pass-start adoption is live; the strict scene-15 onset assertion in `test_render.cpp:434` remains the timing probe. Kept in this table as the canonical `SSOT-W3` production-caller exemplar |
 | **BL-02** | W3 | `src/plugin/scan/Scanner.cpp:268` | The probe path writes a `stem + ".log"` artifact beside the `.txt` result; the `.log` escapes the `maxFailureLogs = 16` FIFO pruning, so probe logs can accumulate unbounded on the stick |
 | **BL-03** | W3 | `src/plugin/clap/Events.cpp:233-236` | MIDI `NoteOff` writes the raw `e.velocity` on `0x80` (line 236) while `NoteOn` clamps `1..127` (lines 230-232) and the CLAP dialect scales `/127.0` — off-velocity semantics differ per dialect |
 | **BL-04** | W3 | `src/audio/DeviceManager.cpp:14,300-306` | The retire-drain runs only in `poll()`; the `~DeviceManager` teardown path can bypass the two-period grace, freeing retired routes too early (or leaking them) depending on shutdown timing |
 | **BL-05** | W5 | `src/model/Project.h:26` · `src/services/store/Bundle.cpp:576-577` · `src/services/interop/sp16/Importer.cpp:918-929` / `Exporter.cpp:697` | Swing unit semantics: the model/params catalogue treats `project.swing` as the stock-shown `0..75`, but the legacy `schema < 2` migration (`2·(swing − 50)`) and the `.prj` interop conversion disagree with the older `50..75`-centered scale — a legacy/stock round-trip can shift a project's swing |
 | **BL-06** | W5 | `src/services/store/ModelCodec.h:366` (`sanitizeProject`) · `src/edit/Commands.cpp:161` | `sanitizeProject` clamps ranges but does not normalize `afs.sendMode` against the project's AFS ownership (editors clamp `0..1`, the `.prj` importer maps `DaveSmithSendMode_`), so a loaded/pasted project can carry a send mode its scene AFS route does not satisfy |
 | **BL-07** | W6 | `src/engine/transport/Transport.h:83` · `src/engine/midi_rt/MidiStage.cpp:160-163` | Nudge rate double-count: `Transport::effectiveBpm()` already folds `1.0 + nudgeDir_·nudgeAmount_` into the effective tempo while `MidiStage` also accumulates `tr.nudge()·tr.nudgeAmount()·qpfNow·kBlockFrames` into `nudgeOffset_` — a held nudge drifts at roughly 2x the intended rate |
-| **BL-08** | W7 | `src/app/views/track/Browse.cpp:361` · `src/gui/popups/TrackScreenPopups.cpp:434` (`browse.setting`) | `browse.*` persistence split: preview settings are owned partly by the utility preferences and partly by per-screen popup state, so the Browse part and the BrowseScreen popup can desync after a settings change |
+| **BL-08** | W7 | `src/app/views/track/Browse.cpp:361` · `src/gui/popups/TrackScreenPopups.cpp:434` (`browse.setting`) | **CLOSED — PR-BL08 (`#125`).** `browse.*` persistence is unified on `SettingsValues` and the `BrowsePart` split cache is eliminated (`src/app/views/track/Browse.cpp`), so the Browse part and the BrowseScreen popup can no longer desync — the `SSOT-W1` one-writer exemplar for settings keys |
 | **BL-09** | W8 | `src/gui/screens/mixer/MixerScreen.cpp:466,500` | Popup request lambdas capture `[this]` (`req.onChoose` / `req.onCommit`) — a popup outliving its screen risks a dangling capture |
 | **BL-10** | W8 | `src/gui/widgets/LfoGraph.cpp:93` | `LfoGraph` caches its own `bpm_` (a shadow of the UiFeed transport tempo) instead of reading the feed each frame |
 | **BL-11** | W9 | `src/surface/InputRouter.cpp:396-460` · `src/surface/InputRouter.h:116,120` | `sceneHeld_`/`patternHeld_` have no watchdog: a lost key-release event (e.g. a dropped SPI panel frame) leaves the surface stuck in a held modifier mode until the next press |
@@ -293,6 +315,7 @@ None of the backlog items above is a P0 SSOT violation: each stays inside a sing
 - Layer 1 (hardware truth): unaffected (this chapter documents software SSOT only).
 - Layer 2 (HAL): unaffected.
 - Layer 3B (livesp16): `docs/atlas/` updated — this file (SSOT-01..SSOT-10 closure evidence, executed roadmap §6.1, post-campaign W1..W9 re-audit §7), `INDEX.md` (05 row + `DEVELOPER-SSOT-GUIDE.md` link), `livesp16-atlas-index.json` (docs entry + `ssot_state_machines` closure metadata), `docs/DEVELOPER-SSOT-GUIDE.md` (new), `CHANGELOG.md` (`#117`–`#122` + guide entries).
+- Wiring revision (D1..D7): §5.1/§5.2 (`SSOT-W1..W3`), §5.3 (`track.exchange` retired — PR-H2 `3d4a28cb`/`f8eef801`), §5.4 checklist; §4 P1-03 and §7.2 BL-01/BL-08 marked **CLOSED** (PR-B1 `#126` `Engine.cpp:1042`; PR-BL08 `#125`); `docs/DEVELOPER-SSOT-GUIDE.md` §3 mirrors the same three invariants.
 - Corpus freshness: unchanged by this revision (docs-only closure; no `src/` or `tests/` edits). The orchestrator's corpus rebuild re-verifies `FRESH` at merge.
 - Verification: `npm test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass and `livesp16-atlas-index.json` validated via `node` parse at closure.
-- **ATLAS-SYNC: PASS (docs-only closure revision @ `ee33cb0a`).**
+- **ATLAS-SYNC: PASS (docs-only closure revision @ `ee33cb0a`; wiring-invariants revision @ `f8eef801`).**
