@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -107,21 +108,22 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v4
-      - name: Build SP-16 armel toolchain image
-        uses: docker/build-push-action@v7
+      - uses: docker/login-action@v3
         with:
-          context: toolchain
-          load: true
-          tags: sp16-toolchain:v2-gcc13
-          cache-from: type=gha,scope=toolchain-v2
-          cache-to: type=gha,mode=max,scope=toolchain-v2
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull SP-16 armel toolchain image
+        run: docker pull ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
 
       - name: Restore ccache (unit-armel)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: unit-armel
-          max-size: 1G
+          restore-keys: |
+            unit-armel-
+            unit-armel
+          max-size: 2G
 
       - name: Cross-build unit-armel, enforce H-4, and verify glibc / app-info
         env:
@@ -132,8 +134,9 @@ jobs:
           docker run --rm -v "${HOST_WORKSPACE}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
-            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
-            sp16-toolchain:v2-gcc13 sh -ec '
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=2G \
+            -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=6 \
+            ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             ./scripts/ci-audit.sh --armel-opt build/unit-armel
@@ -144,7 +147,10 @@ jobs:
             python3 tools/gen/gen_app_info.py --check build/unit-armel/src/app/livesp16'
 
       - name: Run armel-headless NEON parity and qemu-arm suite
-        run: bash scripts/armel-check.sh sp16-toolchain:v2-gcc13
+        run: |
+          CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
+          mkdir -p "$CCACHE_HOST_DIR"
+          CCACHE_HOST_DIR="$CCACHE_HOST_DIR" bash scripts/armel-check.sh --image ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13
 
       - name: Package SP-16 armel release assets
         env:
@@ -201,20 +207,26 @@ jobs:
     timeout-minutes: 35
     needs: verify
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache binutils
       - name: Restore ccache (linux-release)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-release
-          max-size: 1G
+          restore-keys: |
+            linux-release-
+            linux-release
+          max-size: 2G
       - name: Build linux-release
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-release --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
@@ -242,25 +254,36 @@ jobs:
     timeout-minutes: 35
     needs: verify
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-      - name: Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev clang clang-tidy ccache
       - name: Restore ccache (clang-tidy-linux-clang)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-linux-clang
-          max-size: 1G
+          restore-keys: |
+            clang-tidy-linux-clang-
+            clang-tidy-linux-clang
+            linux-clang-
+          max-size: 2G
       - name: Restore ccache (clang-tidy-headless)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-headless
-          max-size: 1G
+          restore-keys: |
+            clang-tidy-headless-
+            clang-tidy-headless
+            headless-
+          max-size: 2G
       - name: Configure and generate headers (linux-clang + headless)
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-clang --target livesp16 -j"$(nproc)"
