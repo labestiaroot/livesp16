@@ -71,7 +71,7 @@ private:
 
 GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir, std::filesystem::path settingsFile,
                  AppContext context)
-    : bus_(bus), engine_(engine), atlasDir_(std::move(atlasDir)), settings_(std::move(settingsFile)),
+    : bus_(bus), engine_(engine), atlasDir_(std::move(atlasDir)), settings_(std::move(settingsFile), /*deferWrites=*/true),
       context_(context), values_(bus, &pattern_)
 {
     context_.bus = &bus;
@@ -109,7 +109,11 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     registerAreas(router_, context_);
 }
 
-GuiHost::~GuiHost() = default;
+GuiHost::~GuiHost()
+{
+    if (context_.settings != nullptr)
+        context_.settings->flush();
+}
 
 bool GuiHost::admit(const hal::ControlEvent& e, double nowMs)
 {
@@ -223,6 +227,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     }
     if (context_.settings != nullptr)
     {
+        context_.settings->flushIfDue(nowMs);
         state.sequenceFollow = context_.settings->sequenceFollow();
         state.developerMode = context_.settings->developerMode();
         state.dark = true; // PR-D2 D-19: canonical TORAIZ PRO STUDIO dark palette

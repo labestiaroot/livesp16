@@ -31,7 +31,7 @@ bool assignSample(edit::CommandBus& bus, int scene, int track, const SampleLoad&
     {
         next.start = std::clamp<std::int64_t>(next.start, 0, frames);
         next.length = std::clamp<std::int64_t>(next.length > 0 ? next.length : frames, 0, frames - next.start);
-        next.loopStart = std::clamp<std::int64_t>(next.loopStart, 0, frames);
+        next.loopStart = std::clamp<std::int64_t>(next.loopStart, next.start, next.start + next.length);
     }
     else
     {

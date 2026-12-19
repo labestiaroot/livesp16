@@ -28,8 +28,8 @@ namespace app
 class SettingsValues final : public gui::ParamSource
 {
 public:
-    // `file` empty: values live for the process only.
-    explicit SettingsValues(std::filesystem::path file = {});
+    // `file` empty: values live for the process only. `deferWrites`: batch FAT32 writes via flushIfDue()/flush().
+    explicit SettingsValues(std::filesystem::path file = {}, bool deferWrites = false);
 
     // Typed SettingId API (PR-R1).
     const gui::ColumnSpec* spec(params::SettingId id) const;
@@ -64,6 +64,11 @@ public:
     void setList(std::string_view key, const std::vector<std::string>& items);
 
     // Writes the changed values when there are unsaved ones; false on a write error.
+    void setDeferredWrites(bool defer) noexcept { machine_.setDeferredWrites(defer); }
+    bool deferredWrites() const noexcept { return machine_.deferredWrites(); }
+    bool dirty() const noexcept { return machine_.dirty(); }
+    bool flush() { return machine_.flush(); }
+    bool flushIfDue(double nowMs) { return machine_.flushIfDue(nowMs); }
     bool save() { return machine_.save(); }
     std::size_t size() const noexcept { return machine_.size(); }
     // Bumped by every change of a preference (not of the project-stored keys: the project has its own changes).

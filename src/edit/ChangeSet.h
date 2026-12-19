@@ -37,6 +37,7 @@ enum class Structure : std::uint8_t
     Name,         // a scene or track name
     Sample,       // the sample a track plays, or the pool
     Effect,       // an FX slot's type or settings
+    Afs,          // project-global Analog Filter routing/settings
     LfoTarget,    // an LFO destination
     Motion,       // motion lanes of a track
     Arrangement,  // the arranger

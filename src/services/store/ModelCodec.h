@@ -220,6 +220,19 @@ void decodeStruct(const cbor::Value& in, S& out, Path& path, DecodeReport& repor
 }
 
 template <typename T>
+constexpr bool isValidEnumValue(std::int64_t v) noexcept
+{
+    if constexpr (std::is_same_v<T, model::LockSlot>)
+        return v >= 0 && v < static_cast<std::int64_t>(model::LockSlot::Count_);
+    else if constexpr (std::is_same_v<T, model::QuantizeUnit>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::QuantizeUnit::Pattern);
+    else if constexpr (std::is_same_v<T, model::PatternScope>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::PatternScope::Track);
+    else
+        return true;
+}
+
+template <typename T>
 void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report)
 {
     if constexpr (std::is_same_v<T, bool>)
@@ -255,6 +268,14 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
         {
             report.warn(path.text, "out of range: " + std::to_string(v));
             return;
+        }
+        if constexpr (std::is_enum_v<T>)
+        {
+            if (! isValidEnumValue<T>(v))
+            {
+                report.warn(path.text, "invalid enum value: " + std::to_string(v));
+                return;
+            }
         }
         out = static_cast<T>(v);
     }
@@ -400,6 +421,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
     {
         report.warn("settings.afs.sendTrack", "out of range (clamped)");
         s.afs.sendTrack = std::clamp(s.afs.sendTrack, -1, base::kTracks - 1);
+    }
+    if (s.afs.sendMode < 0 || s.afs.sendMode > 1)
+    {
+        report.warn("settings.afs.sendMode", "out of range (clamped)");
+        s.afs.sendMode = std::clamp(s.afs.sendMode, 0, 1);
     }
     if (static_cast<std::uint8_t>(s.afs.targetKind) > static_cast<std::uint8_t>(model::AfsTargetKind::Track))
     {

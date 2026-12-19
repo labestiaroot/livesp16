@@ -156,6 +156,7 @@ void Autosave::setTarget(std::string name, fs::path bundle)
     base_ = stampOf(bundle_);
     pending_ = {};
     pendingSinceMs_.reset();
+    spawnBackoffMs_ = 0.0;
     full_ = true;
 }
 
@@ -176,17 +177,19 @@ void Autosave::tick(double nowMs, bool playing)
             pending_ = {};
         }
         pendingSinceMs_.reset();
+        spawnBackoffMs_ = 0.0;
         return;
     }
     if (! pending_.any())
         return;
     if (! pendingSinceMs_)
         pendingSinceMs_ = nowMs;
-    const double interval = playing ? std::max(config_.playingIntervalMs, config_.idleIntervalMs)
-                                    : config_.idleIntervalMs;
+    const double baseInterval =
+        playing ? std::max(config_.playingIntervalMs, config_.idleIntervalMs) : config_.idleIntervalMs;
+    const double interval = std::max(baseInterval, spawnBackoffMs_);
     if (nowMs - *pendingSinceMs_ >= interval)
     {
-        if (! writeNow() && pendingSinceMs_)
+        if (! writeNow())
             pendingSinceMs_ = nowMs;
     }
 }
@@ -236,11 +239,19 @@ bool Autosave::writeNow()
                        : base::os::Thread::start({.name = "autosave"}, body);
     if (! started)
     {
-        job->run(); // no thread: write here
-        job_ = std::move(job);
-        finish();
-        return true;
+        // Do not block the message thread with inline saveBundle; restore pending state and back off.
+        pending_.merge(job->taken);
+        full_ = full_ || job->full;
+        constexpr double kBaseSpawnBackoffMs = 5000.0;
+        constexpr double kMaxSpawnBackoffMs = 60000.0;
+        spawnBackoffMs_ = spawnBackoffMs_ <= 0.0 ? kBaseSpawnBackoffMs : std::min(spawnBackoffMs_ * 2.0, kMaxSpawnBackoffMs);
+        const auto err = Result<void>::failure("Could not start autosave worker", started.error().detail);
+        APP_LOG_ERROR("autosave", "%s (%s)", err.error().message.c_str(), err.error().detail.c_str());
+        if (onWritten)
+            onWritten(err);
+        return false;
     }
+    spawnBackoffMs_ = 0.0;
     job->thread = std::move(started.value());
     job_ = std::move(job);
     return true;
@@ -291,6 +302,7 @@ void Autosave::onSaved(const edit::DirtyChunks& since)
     base_ = stampOf(bundle_);
     pending_ = since;
     pendingSinceMs_.reset();
+    spawnBackoffMs_ = 0.0;
 }
 
 void Autosave::discardCopy()

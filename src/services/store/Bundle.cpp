@@ -399,8 +399,14 @@ Result<void> saveBundle(const model::Project& project, const fs::path& bundle, c
     const auto carried = [&](std::string_view file)
     {
         const auto* e = haveOld ? old.find(file) : nullptr;
+        if (e == nullptr)
+            return false;
         std::error_code ec;
-        return e != nullptr && fs::file_size(bundle / file, ec) == e->size && ! ec;
+        const auto path = bundle / file;
+        if (fs::file_size(path, ec) != e->size || ec)
+            return false;
+        auto bytes = base::os::readFile(path.string(), 64u << 20);
+        return bytes.ok() && bytes.value().size() == e->size && crc32c(bytes.value()) == e->crc;
     };
 
     std::vector<Chunk> chunks;

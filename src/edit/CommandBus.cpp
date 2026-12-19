@@ -41,6 +41,8 @@ std::unique_ptr<model::Project> CommandBus::replaceProject(std::unique_ptr<model
 std::unique_ptr<Command> CommandBus::run(Command& cmd)
 {
     auto inverse = applyAndInvert(cmd, *project_);
+    if (cmd.kind() == CommandKind::SetParam && ! static_cast<const SetParam&>(cmd).changed())
+        return nullptr;
     ++revision_;
     scratch_.clear();
     cmd.collectChanges(scratch_);

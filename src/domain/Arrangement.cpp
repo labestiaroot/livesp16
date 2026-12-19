@@ -67,6 +67,7 @@ public:
             return nullptr;
         return std::make_unique<InsertRow>(row_, before.arrangement.sections[at(row_)], label_);
     }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
     int row_;
@@ -100,6 +101,7 @@ public:
         const auto* o = dynamic_cast<const SetRow*>(&newer);
         return o != nullptr && o->row_ == row_ && o->field_ == field_;
     }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
     int row_;
@@ -121,6 +123,7 @@ public:
         v.insert(v.begin() + static_cast<std::ptrdiff_t>(to_), std::move(s));
     }
     std::unique_ptr<edit::Command> inverse(const Project&) const override { return std::make_unique<MoveRow>(to_, from_); }
+    std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
     int from_, to_;
@@ -135,7 +138,7 @@ public:
     {
         return std::make_unique<ReplaceRows>(before.arrangement.sections, label_);
     }
-    std::size_t sizeBytes() const override { return sizeof(*this) + rows_.capacity() * sizeof(Section); }
+    std::size_t sizeBytes() const override { return sizeof(*this) + rows_.size() * sizeof(Section); }
 
 private:
     std::vector<Section> rows_;

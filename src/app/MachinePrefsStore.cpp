@@ -198,9 +198,15 @@ std::string_view trimAscii(std::string_view s) noexcept
 }
 } // namespace
 
-MachinePrefsStore::MachinePrefsStore(std::filesystem::path file) : file_(std::move(file))
+MachinePrefsStore::MachinePrefsStore(std::filesystem::path file, bool deferWrites)
+    : file_(std::move(file)), deferWrites_(deferWrites)
 {
     load();
+}
+
+MachinePrefsStore::~MachinePrefsStore()
+{
+    flush();
 }
 
 const utility::Setting* MachinePrefsStore::resolveSetting(params::SettingId id) noexcept
@@ -220,9 +226,10 @@ float MachinePrefsStore::get(params::SettingId id, std::uint16_t scope, float de
 void MachinePrefsStore::setClamped(params::SettingId id, std::uint16_t scope, float value)
 {
     values_[{id, scope}] = value;
-    unsaved_ = true;
+    dirty_ = true;
     ++revision_;
-    save();
+    if (! deferWrites_)
+        save();
 }
 
 std::string MachinePrefsStore::text(std::string_view key) const
@@ -242,9 +249,10 @@ void MachinePrefsStore::setText(std::string_view key, std::string value)
         texts_.erase(std::string(key));
     else
         texts_[std::string(key)] = std::move(value);
-    unsaved_ = true;
+    dirty_ = true;
     ++revision_;
-    save();
+    if (! deferWrites_)
+        save();
 }
 
 std::vector<std::string> MachinePrefsStore::list(std::string_view key) const
@@ -354,10 +362,36 @@ void MachinePrefsStore::load()
         APP_LOG_WARN("settings", "%s: %d unknown or malformed lines ignored", file_.string().c_str(), skipped);
 }
 
+bool MachinePrefsStore::flush()
+{
+    return save();
+}
+
+bool MachinePrefsStore::flushIfDue(double nowMs)
+{
+    if (! dirty_)
+        return true;
+    if (! dirtySinceMs_)
+    {
+        dirtySinceMs_ = nowMs;
+        return true;
+    }
+    if (nowMs - *dirtySinceMs_ < kFlushIntervalMs)
+        return true;
+    if (flush())
+        return true;
+    dirtySinceMs_ = nowMs;
+    return false;
+}
+
 bool MachinePrefsStore::save()
 {
-    if (file_.empty() || ! unsaved_)
+    if (file_.empty() || ! dirty_)
+    {
+        dirty_ = false;
+        dirtySinceMs_.reset();
         return true;
+    }
     std::error_code ec;
     std::filesystem::create_directories(file_.parent_path(), ec);
     const auto tmp = file_.string() + ".tmp";
@@ -379,7 +413,8 @@ bool MachinePrefsStore::save()
         APP_LOG_WARN("settings", "%s: %s", file_.string().c_str(), ec.message().c_str());
         return false;
     }
-    unsaved_ = false;
+    dirty_ = false;
+    dirtySinceMs_.reset();
     return true;
 }
 } // namespace app
