@@ -39,8 +39,7 @@ std::unique_ptr<PopupWidget> makeSceneBpmPrompt(const PopupSpec&, ScreenHost& h)
     {
         const char* cmd = button == 2 ? "scene.bpmPrompt.apply"
                                       : (button == 1 ? "scene.bpmPrompt.ignore" : "scene.bpmPrompt.cancel");
-        if (! h.command({cmd}))
-            h.state().sceneBpmPrompt = {};
+        (void)h.command({cmd});
     };
     return std::make_unique<Message>(std::move(r));
 }

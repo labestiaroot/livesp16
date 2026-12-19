@@ -177,7 +177,9 @@ TEST_CASE("SPEC-D2-16, SPEC-D2-17 & SPEC-D2-25: SettingsValues persistence, fail
         CHECK_FALSE(sv.developerMode());
     }
 
-    // 3. Utility 2-pane modal UI checks: AUDIO Plug-and-Play (strictly 4 controls when developerMode == false),
+    // 3. Utility 2-pane modal UI checks: AUDIO Plug-and-Play when developerMode == false (PR-C0b: ENGINE +
+    //    LIMITERS + ROUTING always shown, ANALOG INPUT LIMITER with this analog-loop view, MAIN..HEADPHONES
+    //    visible but disabled -- rowLabels lists rows regardless of availability),
     //    DISPLAY zero Light option, DEVELOPER MODE: ON reveals dev controls, touchCalibration modal == false.
     {
         app::SettingsValues sv;
@@ -187,7 +189,9 @@ TEST_CASE("SPEC-D2-16, SPEC-D2-17 & SPEC-D2-25: SettingsValues persistence, fail
 
         const auto audioPlugAndPlay = gui::screens::utility::rowLabels("utility.audio", sv, &view);
         REQUIRE(audioPlugAndPlay ==
-                std::vector<std::string> {"BUFFER SIZE", "AUDIO INTERFACE", "ANALOG LIMITER", "STRETCH ENGINE"});
+                std::vector<std::string> {"BUFFER SIZE", "AUDIO INTERFACE", "STRETCH ENGINE", "INPUT LATENCY",
+                                          "MASTER LIMITER", "SOFT LIMITER", "ANALOG INPUT LIMITER", "AFS SEND",
+                                          "AFS RETURN", "MAIN", "ASSIGN 3/4", "ASSIGN 5/6", "ASSIGN 7/8", "HEADPHONES"});
 
         const auto sysOff = gui::screens::utility::rowLabels("utility.system", sv, &view);
         CHECK(std::find(sysOff.begin(), sysOff.end(), "DEVELOPER MODE") != sysOff.end());

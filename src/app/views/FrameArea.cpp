@@ -450,13 +450,15 @@ struct FrameState
     double nowMs = 0;                           // the last UI frame's time
     double lastDspWarnToastMs = -1e9;
     int rememberedQuantize = domain::frame::kRecordQuantizeDefault;
-    gui::UiState::SceneBpmPrompt pendingBpmPrompt {};
     AfsValues afs;
     RackValues rackValues;
 
+    gui::UiState::SceneBpmPrompt bpmPrompt() const noexcept
+    {
+        return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : gui::UiState::SceneBpmPrompt {};
+    }
     void setBpmPrompt(const gui::UiState::SceneBpmPrompt& p) noexcept
     {
-        pendingBpmPrompt = p;
         if (ctx.host != nullptr)
             ctx.host->state().sceneBpmPrompt = p;
     }
@@ -524,7 +526,7 @@ struct FrameState
                 }
             }
         }
-        if (pendingBpmPrompt.pending)
+        if (bpmPrompt().pending)
             clearBpmPrompt();
         return queueDirect(scene, pattern, false);
     }
@@ -560,7 +562,7 @@ struct FrameState
     {
         if (changes.touches(edit::Structure::Project))
         {
-            if (pendingBpmPrompt.pending)
+            if (bpmPrompt().pending)
                 clearBpmPrompt();
             selectSaved();
         }
@@ -845,9 +847,9 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
     };
     r.addCommand("scene.queue", [s](const UiCommand& c) { return s->queue(c.a, c.b); });
     r.addCommand("scene.bpmPrompt.apply", [s](const UiCommand&) {
-        if (! s->pendingBpmPrompt.pending)
+        const auto p = s->bpmPrompt();
+        if (! p.pending)
             return false;
-        const auto p = s->pendingBpmPrompt;
         s->clearBpmPrompt();
         const bool ok = s->queueDirect(p.scene, p.pattern, true);
         if (ok && ! s->playing() && p.bpm > 0.0f)
@@ -856,14 +858,14 @@ void registerSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
         return ok;
     });
     r.addCommand("scene.bpmPrompt.ignore", [s](const UiCommand&) {
-        if (! s->pendingBpmPrompt.pending)
+        const auto p = s->bpmPrompt();
+        if (! p.pending)
             return false;
-        const auto p = s->pendingBpmPrompt;
         s->clearBpmPrompt();
         return s->queueDirect(p.scene, p.pattern, false);
     });
     r.addCommand("scene.bpmPrompt.cancel", [s](const UiCommand&) {
-        if (! s->pendingBpmPrompt.pending)
+        if (! s->bpmPrompt().pending)
             return false;
         s->clearBpmPrompt();
         return true;

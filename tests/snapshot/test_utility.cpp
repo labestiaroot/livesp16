@@ -202,24 +202,26 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     const std::pair<std::string_view, List> pages[] = {
         {"utility.playback",
          {"SEQUENCE FOLLOW", "PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SCENE BPM", "SONG END",
-          "RESTART FX LFOS ON PLAY", "MASTER LIMITER", "MONITOR", "VOLUME", "COUNT IN"}},
+          "RESTART FX LFOS ON PLAY", "NUDGE AMOUNT", "MONITOR", "VOLUME", "COUNT IN"}}, // PR-C0b: MASTER LIMITER moved to AUDIO
         // PRO DJ LINK's and AUDIO IN OFFSET: only while it is the source; AUDIO IN SOURCE (AUDIO INPUT BPM too) always
         {"utility.sync", {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "LINK SETTING"}},
         {"utility.midi",
          {"CLOCK", "START/STOP/CONTINUE", "NOTE/CC", "CHANNEL MAPPING", "CHANNEL MAPPING RESET", "SONG POSITION",
           "CLOCK", "START/STOP/CONTINUE", "NOTE/CC", "CHANNEL MAPPING RESET", "SONG POSITION", "CHANNEL MAPPING",
-          "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "MIDI PORTS", "CONTROLLERS"}},
+          "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "CC RESEND", "MIDI PORTS", "CONTROLLERS"}},
         {"utility.pads",
          {"VELOCITY", "CURVE", "THRESHOLD", "SENSITIVITY", "MODE SELECT RESPONSE", "PAD/BUTTON BRIGHTNESS",
           "MUTE LED BRIGHTNESS", "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON", "REPEAT ZONES",
           "REPEAT PRIORITY"}},
-        {"utility.audio",
-         {"BUFFER SIZE", "AUDIO INTERFACE", "ANALOG LIMITER", "STRETCH ENGINE"}},
+        {"utility.audio", // PR-C0b: ENGINE + LIMITERS (musician names) + ROUTING, always shown; ANALOG INPUT LIMITER
+                          // only with the analog filter loop; MAIN..HEADPHONES shown but honestly disabled
+         {"BUFFER SIZE", "AUDIO INTERFACE", "STRETCH ENGINE", "INPUT LATENCY", "MASTER LIMITER", "SOFT LIMITER",
+          "AFS SEND", "AFS RETURN", "MAIN", "ASSIGN 3/4", "ASSIGN 5/6", "ASSIGN 7/8", "HEADPHONES"}},
         {"utility.display",
-         {"LCD BRIGHTNESS", "SCREEN SAVER", "THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE",
-          "TOUCH PANEL CALIBRATION"}},
+         {"LCD BRIGHTNESS", "SCREEN SAVER", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "TOUCH PANEL CALIBRATION",
+          "THEME"}},
         {"utility.system",
-         {"AUTO STANDBY", "RESUME", "AUTOSAVE", "LIBRARY LOCATIONS", "DEVELOPER MODE"}},
+         {"AUTO STANDBY", "LIBRARY LOCATIONS", "DEVELOPER MODE", "RESUME", "AUTOSAVE"}},
         {"utility.info", {"Version No.", "DISK SPACE"}},
     };
     for (const auto& [page, labels] : pages)
@@ -229,28 +231,46 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     }
     values.set("midi.syncSource", 0, 2); // PRO DJ LINK
     CHECK(u::rowLabels("utility.sync", values, &view) ==
-          List {"SYNC SOURCE SELECT", "MASTER PLAYER", "PRO DJ LINK SYNC SETTING", "AUDIO IN SOURCE", "LINK SETTING"});
+          List {"SYNC SOURCE SELECT", "MASTER PLAYER", "PRO DJ LINK SYNC SETTING", "ALLOW ALL PLAYERS", "AUDIO IN SOURCE",
+                "LINK SETTING"});
     values.set("midi.syncSource", 0, 3); // AUDIO IN
     CHECK(u::rowLabels("utility.sync", values, &view) ==
           List {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "AUDIO IN OFFSET", "LINK SETTING"});
     const u::UtilityView desktop {}; // no backlight, standby or touch panel
     CHECK(u::rowLabels("utility.display", values, &desktop) ==
-          List {"THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
+          List {"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "THEME"});
 
-    // PR-D2 D-16: enabling system.developerMode reveals UI SCALE, KEYBOARD MAP, SIXTEEN EXTENSIONS, HW LIMITER & audio dev rows.
-    values.set("system.developerMode", 0, 1.0f);
-    CHECK(u::rowLabels("utility.display", values, &desktop) ==
-          List {"THEME", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "UI SCALE"});
-
-    // C10: HW LIMITER (IC5202) appears on utility.audio / utility.audioDevice only when filter == "ANALOG (filter loop)" and developerMode == ON.
+    // PR-C0b: ANALOG INPUT LIMITER (formerly "HW LIMITER (IC5202)", developer-gated) is promoted out of Developer
+    // Mode: it appears on utility.audio / utility.audioDevice whenever filter == "ANALOG (filter loop)", even with
+    // developerMode == false, and never without the analog loop. The old names are gone for good.
     u::UtilityView unitAudio;
     unitAudio.filter = "ANALOG (filter loop)";
+    const auto unitAudioRowsNoDev = u::rowLabels("utility.audio", values, &unitAudio);
+    CHECK(std::find(unitAudioRowsNoDev.begin(), unitAudioRowsNoDev.end(), "ANALOG INPUT LIMITER") != unitAudioRowsNoDev.end());
+    CHECK(std::find(unitAudioRowsNoDev.begin(), unitAudioRowsNoDev.end(), "HW LIMITER (IC5202)") == unitAudioRowsNoDev.end());
+    CHECK(std::find(unitAudioRowsNoDev.begin(), unitAudioRowsNoDev.end(), "ANALOG LIMITER") == unitAudioRowsNoDev.end());
+    const auto unitDeviceRowsNoDev = u::rowLabels("utility.audioDevice", values, &unitAudio);
+    CHECK(std::find(unitDeviceRowsNoDev.begin(), unitDeviceRowsNoDev.end(), "ANALOG INPUT LIMITER") !=
+          unitDeviceRowsNoDev.end());
+    const auto desktopAudioRowsNoDev = u::rowLabels("utility.audio", values, &desktop);
+    CHECK(std::find(desktopAudioRowsNoDev.begin(), desktopAudioRowsNoDev.end(), "ANALOG INPUT LIMITER") ==
+          desktopAudioRowsNoDev.end());
+
+    // PR-D2 D-16: enabling system.developerMode reveals UI SCALE (shown but honestly disabled, PR-C0b), KEYBOARD MAP,
+    // SIXTEEN EXTENSIONS & the audio dev rows (HYBRID / PARITY MODE under DEVELOPER, also disabled).
+    values.set("system.developerMode", 0, 1.0f);
+    CHECK(u::rowLabels("utility.display", values, &desktop) ==
+          List {"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "THEME", "UI SCALE"});
     const auto unitAudioRows = u::rowLabels("utility.audio", values, &unitAudio);
-    CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "HW LIMITER (IC5202)") != unitAudioRows.end());
+    CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "ANALOG INPUT LIMITER") != unitAudioRows.end());
+    CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "HYBRID") != unitAudioRows.end());
+    CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "PARITY MODE") != unitAudioRows.end());
     const auto unitDeviceRows = u::rowLabels("utility.audioDevice", values, &unitAudio);
-    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "HW LIMITER (IC5202)") != unitDeviceRows.end());
+    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "ANALOG INPUT LIMITER") != unitDeviceRows.end());
+    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "HYBRID") != unitDeviceRows.end());
 
     const auto desktopAudioRows = u::rowLabels("utility.audio", values, &desktop);
+    CHECK(std::find(desktopAudioRows.begin(), desktopAudioRows.end(), "ANALOG INPUT LIMITER") == desktopAudioRows.end());
     CHECK(std::find(desktopAudioRows.begin(), desktopAudioRows.end(), "HW LIMITER (IC5202)") == desktopAudioRows.end());
 }
 
@@ -262,17 +282,19 @@ TEST_CASE("snapshot.utility: a preference edits live, BACK restores it and stays
     fx.values.set("system.developerMode", 0, 1.0f);
     REQUIRE(fx.shell->open("utility.outputMap"));
     fx.settle();
-    CHECK(fx.values.get("audio.out.main", 0) == 1); // 1/2
-    push(fx);                                       // MAIN: edit
+    // PR-C0b: MAIN..HEADPHONES are honestly disabled now; the live preference exercised here is the enabled
+    // first row, AFS SEND (audio.out.afsSend, default OFF).
+    CHECK(fx.values.get("audio.out.afsSend", 0) == 0); // OFF
+    push(fx);                                          // AFS SEND: edit
     turn(fx, 2);
-    CHECK(fx.values.get("audio.out.main", 0) == 3); // 5/6, live
+    CHECK(fx.values.get("audio.out.afsSend", 0) == 2); // 3/4, live
     back(fx);
     CHECK(fx.shell->current().id == "utility.outputMap");
-    CHECK(fx.values.get("audio.out.main", 0) == 1);
+    CHECK(fx.values.get("audio.out.afsSend", 0) == 0);
     push(fx);
     turn(fx, 1);
     push(fx); // commit
-    CHECK(fx.values.get("audio.out.main", 0) == 2);
+    CHECK(fx.values.get("audio.out.afsSend", 0) == 1); // 1/2
 }
 
 TEST_CASE("snapshot.utility: project values are written on commit only", "[snapshot]")
@@ -329,10 +351,13 @@ TEST_CASE("snapshot.utility: EXPERIMENTAL tags AUDIO IN sync, an external AUDIO 
     CHECK(tags(fx) == 0); // INTERNAL, HYBRID off
     view.interfaceKey = view.interfaces[0].key;
     CHECK(tags(fx) == 1);
+    // PR-C0b: HYBRID moved under the DEVELOPER section (and is honestly disabled): its row sits below the first
+    // screenful of AUDIO DEVICE, so turning it on no longer adds a drawn EXPERIMENTAL tag on the opening screen.
+    // (Its presence under DEVELOPER is asserted via rowLabels in the category-page case above.)
     fx.values.set("audio.hybrid", 0, 1);
-    CHECK(tags(fx) == 2);
+    CHECK(tags(fx) == 1);
     view.interfaceKey.clear();
-    CHECK(tags(fx) == 1); // HYBRID alone
+    CHECK(tags(fx) == 0); // HYBRID alone: still below the first screenful, no tag drawn
 
     REQUIRE(fx.shell->open("utility.sync"));
     CHECK(tags(fx) == 0); // INTERNAL

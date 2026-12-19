@@ -183,7 +183,7 @@ TEST_CASE("UtilitySync: transport.metronomeMonitor posts MetronomeMonitor for mo
     CHECK(engine.engine().metronomeMonitor() == 0);
 }
 
-TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/Inf rejection, SettingsList Playback row, and Engine sync",
+TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/Inf rejection, SettingsList AUDIO row, and Engine sync",
           "[app][utility][pr1][master-limiter]")
 {
     namespace fs = std::filesystem;
@@ -193,7 +193,7 @@ TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/
     fs::create_directories(dir);
     const auto file = dir / "settings.txt";
 
-    // 1. Default false + spec metadata + SettingsList Playback row.
+    // 1. Default false + spec metadata + SettingsList row (PR-C0b: MASTER LIMITER moved from PLAYBACK to AUDIO).
     {
         app::SettingsValues sv(file);
         CHECK_FALSE(sv.masterLimiter());
@@ -205,7 +205,9 @@ TEST_CASE("PR-1: audio.masterLimiter default false, persistence round-trip, NaN/
 
         gui::screens::utility::UtilityView view;
         const auto playbackRows = gui::screens::utility::rowLabels("utility.playback", sv, &view);
-        CHECK(std::find(playbackRows.begin(), playbackRows.end(), "MASTER LIMITER") != playbackRows.end());
+        CHECK(std::find(playbackRows.begin(), playbackRows.end(), "MASTER LIMITER") == playbackRows.end()); // PR-C0b: moved out
+        const auto audioRows = gui::screens::utility::rowLabels("utility.audio", sv, &view);
+        CHECK(std::find(audioRows.begin(), audioRows.end(), "MASTER LIMITER") != audioRows.end());
 
         // 2. NaN / +Inf / -Inf rejected without mutating stored value.
         sv.set(domain::system::kMasterLimiterKey, 0, std::numeric_limits<float>::quiet_NaN());

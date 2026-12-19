@@ -1486,8 +1486,7 @@ void Shell::syncSceneBpmPrompt()
     {
         const char* cmd = button == 2 ? "scene.bpmPrompt.apply"
                                       : (button == 1 ? "scene.bpmPrompt.ignore" : "scene.bpmPrompt.cancel");
-        if (! command({cmd}))
-            state_.sceneBpmPrompt = {};
+        (void)command({cmd});
     };
     showMessage(std::move(r));
     sceneBpmPopup_ = topPopup();
