@@ -163,7 +163,7 @@ public:
     bool beginEdit(clap_id id) noexcept;
     bool edit(clap_id id, double value) noexcept;
     bool endEdit(clap_id id) noexcept;
-    bool setValue(clap_id id, double value) noexcept { return beginEdit(id) && edit(id, value) && endEdit(id); }
+    bool setValue(clap_id id, double value) noexcept;
     bool editsPending() const noexcept { return toAudio_.sizeApprox() != 0; }
     std::uint32_t paramsChanged() const noexcept { return paramsSerial_; } // bumps on rescans and value changes
     // SSOT-03: the audio thread's immutable view of one parameter, copied out under inAudioCall_. refreshParams()
@@ -270,7 +270,11 @@ public:
     // reset() of a processing plug-in, here on the audio thread (CLAP: active and processing): its buffers, voices and
     // tails cleared, its parameter values kept. Nothing when it is not processing.
     void resetNow() noexcept;
-    std::uint64_t droppedEvents() const noexcept { return events_.dropped() + droppedNotes_; }
+    std::uint64_t droppedEvents() const noexcept
+    {
+        return events_.dropped() + out_.dropped() + droppedNotes_ + droppedFromAudio_;
+    }
+    std::uint64_t droppedOutputEvents() const noexcept { return out_.dropped() + droppedFromAudio_; }
 
 private:
     friend struct HostCallbacks;
@@ -287,6 +291,8 @@ private:
     void publishSnapshot() noexcept;
     // SSOT-03: frees superseded snapshots once no guarded audio read can be in flight (main thread).
     void pruneRetiredSnapshots() noexcept;
+    // Bounded spin wait for in-flight audio calls to exit during teardown/deactivate (false = timed out).
+    bool waitForAudioQuiesce() noexcept;
     // SSOT-03: values_[k] = v and the audio-side mirror of it in one place (main thread).
     void cacheValueAt(std::size_t k, double v) noexcept;
     base::Result<std::vector<std::byte>> saveParamsState();
@@ -435,6 +441,7 @@ private:
     std::uint32_t tailFrames_ = 0;
     std::int64_t steadyTime_ = 0;
     std::uint64_t droppedNotes_ = 0;
+    std::uint64_t droppedFromAudio_ = 0;
     // Buffers of every port (activate() sizes them).
     std::vector<std::vector<float>> scratch_;
     std::vector<std::vector<float*>> inPtrs_, outPtrs_;

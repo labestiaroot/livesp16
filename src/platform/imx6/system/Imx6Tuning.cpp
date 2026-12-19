@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -231,32 +232,33 @@ int Imx6Tuning::pinInputDriverThreads(std::uint64_t cores) noexcept
     if (cores == 0)
         return 0;
     int moved = 0;
-    try
+    std::error_code ec;
+    std::filesystem::directory_iterator it(proc_, ec);
+    if (ec)
+        return 0;
+    for (const std::filesystem::directory_iterator end; ! ec && it != end; it.increment(ec))
     {
-        std::error_code ec;
-        for (const auto& proc : std::filesystem::directory_iterator(proc_, ec))
+        const auto name = it->path().filename().string();
+        if (name.empty())
+            continue;
+        int pid = 0;
+        const auto [ptr, ferr] = std::from_chars(name.data(), name.data() + name.size(), pid);
+        if (ferr != std::errc {} || ptr != name.data() + name.size() || pid <= 0)
+            continue;
+        const auto stat = io::parseStat(readText(it->path().string() + "/stat"));
+        if (! stat.ok || ! io::isInputDriverThread(stat))
+            continue;
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        for (int c = 0; c < 64; ++c)
+            if ((cores >> c) & 1u)
+                CPU_SET(c, &set);
+        if (::sched_setaffinity(pid, sizeof set, &set) == 0)
         {
-            const auto name = proc.path().filename().string();
-            if (name.empty() || name.find_first_not_of("0123456789") != std::string::npos)
-                continue;
-            const auto stat = io::parseStat(readText(proc.path().string() + "/stat"));
-            if (! stat.ok || ! io::isInputDriverThread(stat))
-                continue;
-            cpu_set_t set;
-            CPU_ZERO(&set);
-            for (int c = 0; c < 64; ++c)
-                if ((cores >> c) & 1u)
-                    CPU_SET(c, &set);
-            if (::sched_setaffinity(std::stoi(name), sizeof set, &set) == 0)
-            {
-                ++moved;
-                APP_LOG_INFO("tuning", "driver thread %s (%s, FIFO %d) pinned", name.c_str(), stat.comm.c_str(),
-                             stat.rtPriority);
-            }
+            ++moved;
+            APP_LOG_INFO("tuning", "driver thread %s (%s, FIFO %d) pinned", name.c_str(), stat.comm.c_str(),
+                         stat.rtPriority);
         }
-    }
-    catch (...) // a vanishing /proc entry; the pinning is best effort
-    {
     }
     return moved;
 }
@@ -361,6 +363,7 @@ void Imx6Tuning::checkRtWatchdog() noexcept
     }
     catch (...)
     {
+        APP_LOG_DEBUG("tuning", "RT watchdog scan interrupted by transient /proc error");
     }
 }
 
@@ -376,6 +379,7 @@ void Imx6Tuning::restore() noexcept
     }
     catch (...)
     {
+        APP_LOG_DEBUG("tuning", "restore sched_rt_runtime_us skipped due to transient /proc error");
     }
     stopWatchdog();
     try
@@ -397,6 +401,7 @@ void Imx6Tuning::restore() noexcept
     }
     catch (...)
     {
+        APP_LOG_DEBUG("tuning", "restore governor/IRQ affinity skipped due to transient /sys or /proc error");
     }
 }
 } // namespace platform::imx6

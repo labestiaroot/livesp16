@@ -282,6 +282,7 @@ private:
     float gain_ = 0.0f, gainStep_ = 1.0f / 441.0f;
     float releaseMs_ = 0.0f, releaseStep_ = 1.0f / 441.0f;
     bool running_ = false;
+    bool switchBridge_ = false;
     bool hardStopping_ = false;
     bool sleeping_ = true;
     bool busSleeping_ = false;

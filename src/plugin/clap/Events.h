@@ -90,6 +90,7 @@ public:
     const Param& param(std::uint32_t i) const noexcept { return param_[i]; }
     std::uint32_t noteEnds() const noexcept { return noteEnds_; }
     const clap_event_note_t& noteEnd(std::uint32_t i) const noexcept { return noteEnd_[i]; }
+    std::uint64_t dropped() const noexcept { return dropped_; }
 
 private:
     static bool tryPush(const clap_output_events_t* list, const clap_event_header_t* e) noexcept;
@@ -97,6 +98,7 @@ private:
     std::array<Param, kCapacity> param_ {};
     std::array<clap_event_note_t, kCapacity> noteEnd_ {};
     std::uint32_t params_ = 0, noteEnds_ = 0;
+    std::uint64_t dropped_ = 0;
     clap_output_events_t iface_ {};
 };
 

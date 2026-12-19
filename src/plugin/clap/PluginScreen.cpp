@@ -7,15 +7,39 @@ namespace plugin::clap
 {
 PluginScreen::PluginScreen(Instance& instance) : inst_(instance)
 {
+    lastRestarts_ = inst_.restarts();
     ext_ = screenV2(inst_);
     v1_ = screenV1(inst_);
     dirty_.resize(SIXTEEN_SCREEN_MAX_DIRTY);
+}
+
+void PluginScreen::syncExtensions()
+{
+    const std::uint32_t r = inst_.restarts();
+    if (r == lastRestarts_)
+        return;
+    lastRestarts_ = r;
+    const auto* nextExt = screenV2(inst_);
+    const auto* nextV1 = screenV1(inst_);
+    if (nextExt == ext_ && nextV1 == v1_)
+        return;
+    const bool wasOpen = open_;
+    const std::uint16_t prevW = surface_.width;
+    const std::uint16_t prevH = surface_.height;
+    if (wasOpen)
+        close();
+    ext_ = nextExt;
+    v1_ = nextV1;
+    if (wasOpen && available())
+        open(prevW > 0 ? prevW : SIXTEEN_SCREEN_DEFAULT_WIDTH,
+             prevH > 0 ? prevH : SIXTEEN_SCREEN_DEFAULT_HEIGHT);
 }
 
 PluginScreen::~PluginScreen() { close(); }
 
 bool PluginScreen::open(std::uint16_t maxWidth, std::uint16_t maxHeight)
 {
+    syncExtensions();
     if (ext_ == nullptr &&
         (v1_ == nullptr || maxWidth < SIXTEEN_SCREEN_V1_WIDTH || maxHeight < SIXTEEN_SCREEN_V1_HEIGHT))
         return false;
@@ -109,6 +133,7 @@ template <typename Fn> bool PluginScreen::inputV1(Fn&& call)
 
 std::span<const sixteen_screen_rect_t> PluginScreen::frame(std::uint32_t nowMs, bool audioLoadHigh)
 {
+    syncExtensions();
     if (v1_ != nullptr)
         return frameV1(nowMs, audioLoadHigh);
     if (inst_.takeRedrawRequest())
@@ -149,6 +174,7 @@ std::span<const sixteen_screen_rect_t> PluginScreen::frame(std::uint32_t nowMs, 
 
 bool PluginScreen::touch(std::int32_t phase, std::int32_t x, std::int32_t y)
 {
+    syncExtensions();
     if (open_ && v1_ != nullptr)
         return v1_->touch != nullptr && inputV1([&] { return v1_->touch(inst_.plugin(), phase, x, y); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, touch) + sizeof(ext_->touch) ||
@@ -161,6 +187,7 @@ bool PluginScreen::touch(std::int32_t phase, std::int32_t x, std::int32_t y)
 
 bool PluginScreen::selectorTurn(std::int32_t delta)
 {
+    syncExtensions();
     if (open_ && v1_ != nullptr)
         return v1_->selector_turn != nullptr && inputV1([&] { return v1_->selector_turn(inst_.plugin(), delta); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, selector_turn) + sizeof(ext_->selector_turn) ||
@@ -173,6 +200,7 @@ bool PluginScreen::selectorTurn(std::int32_t delta)
 
 bool PluginScreen::selectorPush()
 {
+    syncExtensions();
     if (open_ && v1_ != nullptr)
         return v1_->selector_push != nullptr && inputV1([&] { return v1_->selector_push(inst_.plugin()); });
     if (! open_ || ext_->struct_size < offsetof(sixteen_plugin_screen_t, selector_push) + sizeof(ext_->selector_push) ||

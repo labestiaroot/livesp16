@@ -188,6 +188,7 @@ bool XyFx::prepare(double sampleRate, int maxBlock)
     routedTracks_ = base::xy::kOutput;
     changingTracks_ = false;
     running_ = hardStopping_ = false;
+    switchBridge_ = false;
     sleeping_ = true;
     busSleeping_ = false;
     idleBlocks_ = base::kIdleSleepHoldBlocks;
@@ -339,6 +340,7 @@ void XyFx::routeOutput(std::uint16_t available, std::uint16_t groupB) noexcept
     if (running_ && ! processorless())
         setDisabled(true);
     running_ = wasOn_ = false;
+    switchBridge_ = false;
     hardStopping_ = touch_ || stripTouch_;
     gain_ = 0.0f;
     historyStart_ = frame_;
@@ -372,7 +374,7 @@ void XyFx::select(int effect) noexcept
         if (! aOwn)
             setDisabled(true);
         running_ = false;
-        gain_ = 0.0f;
+        switchBridge_ = gain_ > 0.0f;
     }
     effect_ = next;
     // Hybrid On-Demand retirement: deselecting a History / Echo mode retires its buffer off-RT.
@@ -456,7 +458,7 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         break;
     case XyField::Hold:
         hold_ = on;
-        if (! on)
+        if (! on && ! latch_)
             latched_ = false;
         break;
     case XyField::Mix: mix_ = clamp01(value / 100.0f); break;
@@ -467,7 +469,11 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         break;
     case XyField::Strip:
         if (! on && stripTouch_)
-            onStrip(0, false);
+        {
+            stripTouch_ = false;
+            if (! running_ && ! touch_)
+                hardStopping_ = false;
+        }
         strip_ = on;
         break;
     case XyField::StripTouch:
@@ -779,7 +785,25 @@ void XyFx::process(float* l, float* r) noexcept
     {
         if (target <= 0.0f || ctx_ == nullptr)
         {
-            outPeak_ = inPeak_;
+            if (gain_ > 0.0f && ctx_ != nullptr)
+            {
+                const float down = hardStopping_ || changingTracks_ ? gainStep_ : releaseStep_;
+                for (int n = 0; n < kBlockFrames; ++n)
+                {
+                    gain_ = std::max(0.0f, gain_ - down);
+                    l[n] = l[n] + (lastWetL_ - l[n]) * gain_;
+                    r[n] = r[n] + (lastWetR_ - r[n]) * gain_;
+                }
+                if (gain_ <= 0.0f)
+                    switchBridge_ = false;
+                outPeak_ = stereoPeak(l, r);
+            }
+            else
+            {
+                gain_ = 0.0f;
+                switchBridge_ = false;
+                outPeak_ = inPeak_;
+            }
             frame_ += kBlockFrames;
             return;
         }
@@ -789,6 +813,11 @@ void XyFx::process(float* l, float* r) noexcept
         else
             setDisabled(false);
         running_ = true;
+        if (switchBridge_)
+        {
+            bridge = true;
+            switchBridge_ = false;
+        }
     }
     else if (processorless() && on && ! wasOn_)
     {

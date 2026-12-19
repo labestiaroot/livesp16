@@ -903,6 +903,7 @@ void MultiReverb::clearState() noexcept
     pdR_.clear();
     bank_[0].clear();
     bank_[1].clear();
+    xfadePos_ = kCrossfadeFrames;
     quiet_ = 0;
     sleeping_ = false;
 }
@@ -1132,5 +1133,6 @@ extern const EffectDescriptor kMultiReverbEffect{
               .skipWhenSilent = false,
               .clampOutput = false},
     .create = &fx::make<fx::effects::MultiReverb>,
-    .featureFlag = {}};
+    .featureFlag = {},
+    .tailSeconds = 2.5f};
 } // namespace fx::effects

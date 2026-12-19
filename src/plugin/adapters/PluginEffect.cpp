@@ -42,9 +42,10 @@ void PluginEffect::releaseFn(const void* p) noexcept
 
 bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, int slot)
 {
-    const bool slotOk = slot >= 0 && slot < engine::fxbank::kFxSlots && scene >= 0 && scene < base::kScenes;
+    if (slot < 0 || slot >= engine::fxbank::kFxSlots || scene < 0 || scene >= base::kScenes)
+        return false;
     // SSOT-04: the first install resolves the strip-mod bus; later ones reuse the published pair.
-    const bool first = slotOk && busSlot_.load(std::memory_order_acquire) < 0;
+    const bool first = busSlot_.load(std::memory_order_acquire) < 0;
     engine::mod::StripPlugModBus* bus = nullptr;
     if (first)
         bus = engine::mod::StripPlugModRegistry::findBus(&bridge);
@@ -53,18 +54,15 @@ bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, 
     if (! bridge.installRaw(engine::bridge::InstallKind::FxPlugin, scene, slot,
                             static_cast<const engine::fxbank::FxPlugin*>(this), &releaseFn))
         return false; // SSOT-04: no scene bit stays behind a push that did not happen
-    if (slotOk)
+    // Published (release) BEFORE the scene bit is OR-ed in: drainStripMods() loads the mask acquire, so a
+    // set bit guarantees the bus and slot it pops with are visible — a premature OR would leave a stale bit
+    // the audio thread could pop events through for a slot that never took the install.
+    if (first)
     {
-        // Published (release) BEFORE the scene bit is OR-ed in: drainStripMods() loads the mask acquire, so a
-        // set bit guarantees the bus and slot it pops with are visible — a premature OR would leave a stale bit
-        // the audio thread could pop events through for a slot that never took the install.
-        if (first)
-        {
-            bus_.store(bus, std::memory_order_release);
-            busSlot_.store(slot, std::memory_order_release);
-        }
-        busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
+        bus_.store(bus, std::memory_order_release);
+        busSlot_.store(slot, std::memory_order_release);
     }
+    busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
     return true;
 }
 
@@ -222,7 +220,9 @@ void PluginEffect::releaseActiveStripMods() noexcept
 
 void PluginEffect::process(const engine::BlockContext& ctx, float* l, float* r) noexcept
 {
-    const auto frames = static_cast<std::uint32_t>(std::min(ctx.frames, engine::kBlockFrames));
+    const auto frames = static_cast<std::uint32_t>(std::clamp(ctx.frames, 0, engine::kBlockFrames));
+    if (frames == 0)
+        return;
     float* inL = scratch_.data();
     float* inR = inL + engine::kBlockFrames;
     float* outL = inR + engine::kBlockFrames;

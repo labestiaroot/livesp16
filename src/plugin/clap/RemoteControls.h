@@ -71,10 +71,12 @@ public:
 private:
     void buildFallback();
     bool readBank(ControlPage& out) const; // the /1 bank the plug-in offers now (false: none)
+    void syncExtensions();
     clap_id idFor(int knob, bool shift) const noexcept;
 
     Instance& inst_;
     const sixteen_plugin_screen_v1_t* v1_ = nullptr;
+    std::uint32_t lastRestarts_ = 0;
     std::vector<ControlPage> pages_;
     int page_ = 0;
     bool pluginPages_ = false, bank_ = false;

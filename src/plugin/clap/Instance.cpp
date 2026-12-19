@@ -129,11 +129,11 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
             if (d != nullptr && d->id != nullptr && (pluginId.empty() || pluginId == d->id))
                 desc = d;
         }
+        if (desc != nullptr && clap_version_is_compatible(desc->clap_version))
+            inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
     });
     if (desc == nullptr)
         return base::Result<std::unique_ptr<Instance>>::failure("The plug-in is not in this file", pluginId + " in " + path);
-    if (clap_version_is_compatible(desc->clap_version))
-        inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
     auto& info = inst->info_;
     info.id = str(desc->id);
     info.name = desc->name != nullptr && desc->name[0] != '\0' ? desc->name : info.id;
@@ -162,17 +162,33 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
     return inst;
 }
 
+bool Instance::waitForAudioQuiesce() noexcept
+{
+    constexpr std::int64_t kMaxQuiesceNs = 500'000'000; // 500 ms hard upper bound against a wedged audio call
+    constexpr int kMaxSpins = 5000;                    // 5000 * 100 us fallback cap
+    const std::int64_t deadline = base::os::monotonicNs() + kMaxQuiesceNs;
+    for (int spins = 0; inAudioCall_.load(std::memory_order_seq_cst) != 0; ++spins)
+    {
+        if (spins >= kMaxSpins || base::os::monotonicNs() >= deadline)
+        {
+            APP_LOG_ERROR(kTag, "%s: audio call did not quiesce within 500 ms", info_.id.c_str());
+            return false;
+        }
+        base::os::sleepForNs(100000);
+    }
+    return true;
+}
+
 Instance::~Instance()
 {
     if (plugin_ == nullptr)
         return;
     checkMain("destroy");
-    // Atomic Detached handshake: prevent any new audio call from entering process() and wait for any in-flight
-    // audio-thread call (process / stopNow / resetNow) to exit completely before plugin teardown.
+    // Atomic Detached handshake: prevent any new audio call from entering process() and wait a bounded time for any
+    // in-flight audio-thread call (process / stopNow / resetNow) to exit completely before plugin teardown.
     audio_.store(Detached, std::memory_order_seq_cst);
-    while (inAudioCall_.load(std::memory_order_seq_cst) != 0)
-        base::os::sleepForNs(100000);
-    if (processing_.load(std::memory_order_acquire))
+    const bool quiesced = waitForAudioQuiesce();
+    if (quiesced && processing_.load(std::memory_order_acquire))
     {
         if (plugin_->stop_processing != nullptr)
         {
@@ -182,12 +198,15 @@ Instance::~Instance()
         processing_.store(false, std::memory_order_release);
     }
     assert(audio_.load(std::memory_order_acquire) == Detached);
-    assert(! processing_.load(std::memory_order_acquire));
-    assert(inAudioCall_.load(std::memory_order_acquire) == 0);
-    if (activated_ && plugin_->deactivate != nullptr)
-        plugin_->deactivate(plugin_);
-    if (plugin_->destroy != nullptr)
-        DsoRegistry::withGlobalFactoryLock([&] { plugin_->destroy(plugin_); });
+    if (quiesced)
+    {
+        assert(! processing_.load(std::memory_order_acquire));
+        assert(inAudioCall_.load(std::memory_order_acquire) == 0);
+        if (activated_ && plugin_->deactivate != nullptr)
+            plugin_->deactivate(plugin_);
+        if (plugin_->destroy != nullptr)
+            DsoRegistry::withGlobalFactoryLock([&] { plugin_->destroy(plugin_); });
+    }
     plugin_ = nullptr;
 }
 
@@ -382,6 +401,24 @@ void Instance::refreshParams()
 
 void Instance::publishSnapshot() noexcept
 {
+    constexpr std::size_t kMaxRetiredSnapshots = 64;
+    pruneRetiredSnapshots();
+    if (retiredSnapshots_.size() >= kMaxRetiredSnapshots)
+    {
+        const std::int64_t deadline = base::os::monotonicNs() + 5'000'000; // 5 ms bounded wait
+        for (int spins = 0; spins < 100 && inAudioCall_.load(std::memory_order_seq_cst) != 0 &&
+                            base::os::monotonicNs() < deadline;
+             ++spins)
+            base::os::sleepForNs(50000);
+        pruneRetiredSnapshots();
+        if (retiredSnapshots_.size() >= kMaxRetiredSnapshots)
+        {
+            APP_LOG_WARN(kTag, "%s: retiredSnapshots_ cap (%zu) reached while audio busy; deferring snapshot",
+                         info_.id.c_str(), retiredSnapshots_.size());
+            rescanParams_.store(true, std::memory_order_release);
+            return;
+        }
+    }
     auto next = std::make_unique<ParamSnapshot>();
     const std::size_t n = params_.size();
     next->entries.resize(n);
@@ -405,12 +442,13 @@ void Instance::publishSnapshot() noexcept
               [&next](std::uint32_t a, std::uint32_t b) noexcept {
                   return next->entries[a].id < next->entries[b].id;
               });
-    // The release publication is what makes the whole snapshot immutable from here on: the audio thread's
-    // acquire load (rtParam) sees this store or a later one, never a half-built table.
-    snapshotPub_.store(next.get(), std::memory_order_release);
+    // Dekker pattern with rtParam() (seq_cst on snapshotPub_ and inAudioCall_): if pruneRetiredSnapshots()
+    // observes inAudioCall_ == 0 after this store, any subsequent audio reader is guaranteed to observe `next`.
+    snapshotPub_.store(next.get(), std::memory_order_seq_cst);
     if (snapshot_ != nullptr)
         retiredSnapshots_.push_back(std::move(snapshot_));
     snapshot_ = std::move(next);
+    pruneRetiredSnapshots();
 }
 
 void Instance::pruneRetiredSnapshots() noexcept
@@ -478,10 +516,10 @@ void Instance::deactivate()
     checkMain("deactivate");
     if (! activated_)
         return;
-    // Ensure no audio-thread call is in flight before stop_processing / deactivate.
+    // Ensure no audio-thread call is in flight before stop_processing / deactivate (bounded spin).
     audio_.store(Detached, std::memory_order_seq_cst);
-    while (inAudioCall_.load(std::memory_order_seq_cst) != 0)
-        base::os::sleepForNs(100000);
+    if (! waitForAudioQuiesce())
+        return;
     pruneRetiredSnapshots(); // SSOT-03: Detached and no in-flight call — the retired tables are unreachable
     if (processing_.load(std::memory_order_acquire) && plugin_->stop_processing != nullptr)
     {
@@ -634,7 +672,7 @@ void Instance::flushInactive(const InputEvents& in)
     // The values the plug-in reports (an edit of its own, a dependent parameter): shown, and the state is unsaved.
     bool any = false;
     for (std::uint32_t k = 0; k < out.paramCount(); ++k)
-        if (const auto& p = out.param(k); p.kind == OutputEvents::Param::Value)
+        if (const auto& p = out.param(k); p.kind == OutputEvents::Param::Value && std::isfinite(p.value))
             if (auto it = paramIndex_.find(p.id); it != paramIndex_.end())
             {
                 cacheValueAt(it->second, p.value); // SSOT-03: the cache and its audio-side mirror together
@@ -655,7 +693,7 @@ void Instance::drainFromAudio()
     OutputEvents::Param p {};
     bool any = false;
     while (fromAudio_.pop(p))
-        if (p.kind == OutputEvents::Param::Value)
+        if (p.kind == OutputEvents::Param::Value && std::isfinite(p.value))
             if (auto it = paramIndex_.find(p.id); it != paramIndex_.end())
             {
                 cacheValueAt(it->second, p.value); // SSOT-03: the cache and its audio-side mirror together
@@ -735,6 +773,8 @@ bool Instance::queueParam(OutputEvents::Param::Kind kind, clap_id id, double v) 
     const ParamInfo& p = params_[it->second];
     if (kind == OutputEvents::Param::Value)
     {
+        if (! std::isfinite(v))
+            return false;
         v = std::clamp(v, p.minValue, p.maxValue);
         if (p.stepped())
             v = std::round(v);
@@ -778,6 +818,8 @@ bool Instance::queueParam(OutputEvents::Param::Kind kind, clap_id id, double v) 
 
 bool Instance::beginEdit(clap_id id) noexcept
 {
+    if (activated_ && toAudio_.capacity() - toAudio_.sizeApprox() < 2)
+        return false;
     if (! queueParam(OutputEvents::Param::Begin, id, 0.0))
         return false;
     std::erase_if(gestures_, [id](const Queued& g) { return g.id == id; });
@@ -792,6 +834,19 @@ bool Instance::endEdit(clap_id id) noexcept
 {
     std::erase_if(gestures_, [id](const Queued& g) { return g.id == id; });
     return queueParam(OutputEvents::Param::End, id, 0.0);
+}
+
+bool Instance::setValue(clap_id id, double value) noexcept
+{
+    if (! std::isfinite(value))
+        return false;
+    if (activated_ && toAudio_.capacity() - toAudio_.sizeApprox() < 3)
+        return false;
+    if (! beginEdit(id))
+        return false;
+    const bool ok = edit(id, value);
+    const bool ended = endEdit(id);
+    return ok && ended;
 }
 
 void Instance::resumeGestures(std::uint64_t delivered) noexcept

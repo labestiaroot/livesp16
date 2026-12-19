@@ -16,10 +16,23 @@ std::string fixedString(const char (&s)[N])
 
 RemoteControls::RemoteControls(Instance& instance) : inst_(instance)
 {
+    lastRestarts_ = inst_.restarts();
     v1_ = screenV1(inst_);
     if (v1_ != nullptr && v1_->knobs == nullptr)
         v1_ = nullptr;
     lastSuggested_ = inst_.suggestedPage();
+    refresh();
+}
+
+void RemoteControls::syncExtensions()
+{
+    const std::uint32_t r = inst_.restarts();
+    if (r == lastRestarts_)
+        return;
+    lastRestarts_ = r;
+    v1_ = screenV1(inst_);
+    if (v1_ != nullptr && v1_->knobs == nullptr)
+        v1_ = nullptr;
     refresh();
 }
 
@@ -143,6 +156,7 @@ void RemoteControls::buildFallback()
 
 void RemoteControls::idle(std::uint32_t nowMs)
 {
+    syncExtensions();
     if (inst_.takeRemoteControlsChanged())
         refresh();
     else
@@ -203,12 +217,14 @@ const ParamInfo* RemoteControls::paramFor(int knob, bool shift) const noexcept
 
 bool RemoteControls::turn(int knob, bool shift, int detents, std::uint32_t nowMs, bool fine)
 {
+    syncExtensions();
     syncScreenBank(); // the knob turns the parameter the plug-in's /1 bank names now (PR #16)
     const ParamInfo* p = paramFor(knob, shift);
     if (p == nullptr || p->readOnly() || detents == 0)
         return false;
     auto& g = gestures_[static_cast<std::size_t>(knob)];
-    if (g.id != p->id)
+    const bool started = g.id != p->id;
+    if (started)
     {
         if (g.id != CLAP_INVALID_ID)
             inst_.endEdit(g.id);
@@ -225,7 +241,16 @@ bool RemoteControls::turn(int knob, bool shift, int detents, std::uint32_t nowMs
     v = std::clamp(v, p->minValue, p->maxValue);
     if (p->stepped())
         v = std::round(v);
-    return inst_.edit(p->id, v);
+    if (! inst_.edit(p->id, v))
+    {
+        if (started)
+        {
+            static_cast<void>(inst_.endEdit(p->id));
+            g.id = CLAP_INVALID_ID;
+        }
+        return false;
+    }
+    return true;
 }
 
 void RemoteControls::endGestures()
