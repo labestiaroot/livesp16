@@ -64,8 +64,11 @@ def _parse_inline_list(value: str) -> list[str]:
 
 
 def _parse_workflow_fallback(text: str) -> dict[str, Any]:
-    """Deterministic stdlib parser for GitHub Actions jobs/needs/if/outputs/steps."""
+    """Deterministic stdlib parser for GitHub Actions on/jobs/needs/if/outputs/steps."""
+    on_cfg: dict[str, Any] = {}
     jobs: dict[str, dict[str, Any]] = {}
+    in_on = False
+    in_schedule = False
     in_jobs = False
     current_job: str | None = None
     section: str | None = None
@@ -79,11 +82,28 @@ def _parse_workflow_fallback(text: str) -> dict[str, Any]:
         stripped = raw_line.strip()
 
         if indent == 0:
+            in_on = stripped == "on:"
+            in_schedule = False
             in_jobs = stripped == "jobs:"
             current_job = None
             section = None
             current_step = None
             in_step_env = False
+            continue
+
+        if in_on:
+            if indent == 2 and stripped.endswith(":") and not stripped.startswith("-"):
+                in_schedule = stripped == "schedule:"
+                if in_schedule:
+                    on_cfg.setdefault("schedule", [])
+                continue
+            if in_schedule and indent == 4 and stripped.startswith("- "):
+                rest = stripped[2:].strip()
+                k, sep, v = rest.partition(":")
+                if sep and k.strip() == "cron":
+                    on_cfg.setdefault("schedule", []).append(
+                        {"cron": v.strip().strip("'\"")}
+                    )
             continue
 
         if not in_jobs:
@@ -166,7 +186,7 @@ def _parse_workflow_fallback(text: str) -> dict[str, Any]:
                 else:
                     current_step["run"] += stripped + "\n"
 
-    return {"jobs": jobs}
+    return {"on": on_cfg, "jobs": jobs}
 
 
 def _load_workflow_structure() -> dict[str, Any]:
@@ -218,6 +238,36 @@ class TestClassifyChangedFiles(unittest.TestCase):
                     self.mod.classify_changed_files([], event_name),
                     self._all_true(),
                 )
+
+    def test_push_nightly_fastpath_refs_enable_only_armel_build(self) -> None:
+        expected_fastpath = {
+            key: (key == "run_armel_build") for key in self.mod.GATE_KEYS
+        }
+        for ref_name in ("two-layer", "main"):
+            with self.subTest(ref_name=ref_name):
+                self.assertEqual(
+                    self.mod.classify_changed_files([], "push", ref_name),
+                    expected_fastpath,
+                )
+
+    def test_push_other_or_empty_ref_enables_all_gates(self) -> None:
+        for ref_name in ("v2/topic", ""):
+            with self.subTest(ref_name=ref_name):
+                self.assertEqual(
+                    self.mod.classify_changed_files([], "push", ref_name),
+                    self.mod._all_true_gates(),
+                )
+
+    def test_schedule_and_workflow_dispatch_on_fastpath_ref_enable_all_gates(
+        self,
+    ) -> None:
+        for event_name in ("schedule", "workflow_dispatch"):
+            for ref_name in ("two-layer", "main"):
+                with self.subTest(event_name=event_name, ref_name=ref_name):
+                    self.assertEqual(
+                        self.mod.classify_changed_files([], event_name, ref_name),
+                        self.mod._all_true_gates(),
+                    )
 
     def test_global_failsafe_triggers_enable_all_gates(self) -> None:
         triggers = (
@@ -401,7 +451,14 @@ class TestCiPathGatesCli(unittest.TestCase):
             sum_file = tmp / "github_summary.md"
 
             env = os.environ.copy()
-            for k in ("EVENT_NAME", "REPO", "PR_NUMBER", "GH_TOKEN"):
+            for k in (
+                "EVENT_NAME",
+                "REF_NAME",
+                "GITHUB_REF_NAME",
+                "REPO",
+                "PR_NUMBER",
+                "GH_TOKEN",
+            ):
                 env.pop(k, None)
             env["GITHUB_OUTPUT"] = str(out_file)
             env["GITHUB_STEP_SUMMARY"] = str(sum_file)
@@ -452,6 +509,27 @@ class TestCiPathGatesCli(unittest.TestCase):
         self.assertEqual(parsed, {key: "true" for key in EXPECTED_GATE_KEYS})
         self.assertIn("### CI path gates", sum_text)
         self.assertIn("- Event: `push`", sum_text)
+
+    def test_cli_push_nightly_fastpath_refs_output_and_summary(self) -> None:
+        expected_output = {
+            key: ("true" if key == "run_armel_build" else "false")
+            for key in EXPECTED_GATE_KEYS
+        }
+        cases = (
+            ("two-layer", ["--event", "push", "--ref-name", "two-layer"], {}),
+            ("main", [], {"EVENT_NAME": "push", "REF_NAME": "main"}),
+        )
+        for ref_name, args, env_overrides in cases:
+            with self.subTest(ref_name=ref_name, args=args, env=env_overrides):
+                proc, out_text, sum_text = self._run_cli(args, env_overrides)
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                parsed = _parse_github_output(out_text)
+                self.assertEqual(parsed, expected_output)
+                self.assertIn("### CI path gates", sum_text)
+                self.assertIn("- Event: `push`", sum_text)
+                self.assertIn(f"- Ref: `{ref_name}`", sum_text)
+                for key, val in expected_output.items():
+                    self.assertIn(f"| `{key}` | `{val}` |", sum_text)
 
     def test_cli_failsafe_when_repo_or_pr_missing(self) -> None:
         proc, out_text, sum_text = self._run_cli([], {"EVENT_NAME": "pull_request"})
@@ -559,6 +637,45 @@ class TestCiWorkflowStructure(unittest.TestCase):
                 msg=f"Job '{job_name}' uses ccache-action@v1.2 without configuring CCACHE_COMPRESS",
             )
         self.assertGreater(len(ccache_jobs), 0, msg="Expected at least one job using ccache-action@v1.2")
+
+    def test_nightly_schedule_publish_needs_and_lint_ref_name_wiring(self) -> None:
+        on_cfg = self.workflow.get("on")
+        if on_cfg is None:
+            on_cfg = self.workflow.get(True)
+        self.assertIsInstance(on_cfg, dict, msg="Workflow missing top-level 'on' mapping")
+        schedule = on_cfg.get("schedule")
+        self.assertIsInstance(schedule, list, msg="Workflow missing 'on.schedule' list")
+        crons = [
+            item.get("cron")
+            for item in schedule
+            if isinstance(item, dict) and isinstance(item.get("cron"), str)
+        ]
+        self.assertIn("0 4 * * *", crons)
+
+        self.assertIn("publish-nightly", self.jobs)
+        publish_needs = _normalize_needs(self.jobs["publish-nightly"].get("needs"))
+        self.assertEqual(publish_needs, ["lint", "armel-build"])
+
+        self.assertIn("lint", self.jobs)
+        lint_steps = self.jobs["lint"].get("steps") or []
+        gate_steps = [
+            step
+            for step in lint_steps
+            if isinstance(step, dict)
+            and "scripts/ci-path-gates.py" in str(step.get("run", ""))
+        ]
+        self.assertEqual(
+            len(gate_steps),
+            1,
+            msg="Expected exactly one lint step invoking scripts/ci-path-gates.py",
+        )
+        gate_step = gate_steps[0]
+        step_env = gate_step.get("env") or {}
+        step_run = str(gate_step.get("run", ""))
+        self.assertIn("REF_NAME", step_env)
+        self.assertIn("github.ref_name", str(step_env["REF_NAME"]))
+        self.assertIn("--ref-name", step_run)
+        self.assertIn("REF_NAME", step_run)
 
 
 if __name__ == "__main__":

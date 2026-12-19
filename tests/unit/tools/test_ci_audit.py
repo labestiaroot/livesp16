@@ -1003,22 +1003,10 @@ class WorkflowInvariantsTests(unittest.TestCase):
 
         self.assertEqual(
             sorted(jobs["publish-nightly"].get("needs")),
-            sorted(
-                [
-                    "lint",
-                    "build",
-                    "bench",
-                    "sdk",
-                    "armel-build",
-                    "armel-qemu",
-                    "clang-tidy",
-                    "relsan",
-                    "tsan",
-                ]
-            ),
-            "publish-nightly must gate on all 9 blocking jobs (clang-tidy included)",
+            sorted(["lint", "armel-build"]),
+            "publish-nightly must gate only on lint and armel-build (full matrix is gated by ci-gate on PRs and daily schedule)",
         )
-        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 9)
+        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 2)
 
         # Artifact uploads remain active on always() for promoted + diagnostic jobs
         artifact_jobs = {
