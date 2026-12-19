@@ -9,6 +9,7 @@
 
 #include "base/Limits.h"
 #include "params/Ids.h"
+#include "viewmodel/FeedsView.h"
 
 #include <array>
 #include <cstddef>
@@ -20,18 +21,8 @@ struct UiState;
 
 float toDb(float linear) noexcept; // linear peak → dBFS, −120 for silence
 
-struct MeterSnapshot
-{
-    std::array<std::array<float, 2>, base::kTracks> trackPeak {}; // linear
-    std::array<float, 2> masterPeak {}, sendPeak {}, sendBPeak {}, headphonePeak {};
-    std::array<std::array<float, 2>, base::kRacks> rackPeak {}; // linear
-    std::array<float, base::kRacks> rackGrDb {};
-};
-struct PlayheadSnapshot
-{
-    std::array<float, base::kTracks> trackPosition {}; // 0–1, negative = idle
-    PlayheadSnapshot() { trackPosition.fill(-1.0f); }
-};
+using MeterSnapshot = viewmodel::MeterSnapshot;
+using PlayheadSnapshot = viewmodel::PlayheadSnapshot;
 
 class EngineFeeds
 {

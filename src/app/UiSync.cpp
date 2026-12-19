@@ -7,6 +7,7 @@
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -290,7 +291,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
 
 void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
 {
-    gui::MeterSnapshot m;
+    viewmodel::MeterSnapshot m;
     for (int t = 0; t < base::kTracks; ++t)
         for (int c = 0; c < 2; ++c)
             m.trackPeak[static_cast<std::size_t>(t)][static_cast<std::size_t>(c)] = feed.peak[t][c];
@@ -308,7 +309,7 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
             m.rackPeak[ri][static_cast<std::size_t>(c)] = feed.rackPeak[r][c];
         m.rackGrDb[ri] = std::isfinite(feed.rackGrDb[r]) ? feed.rackGrDb[r] : 0.0f;
     }
-    gui::PlayheadSnapshot ph;
+    viewmodel::PlayheadSnapshot ph;
     ph.trackPosition = feed.position;
     feeds.supply(m, ph);
 }

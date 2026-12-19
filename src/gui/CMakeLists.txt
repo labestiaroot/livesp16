@@ -36,7 +36,7 @@ app_module(gui
         ${APP_GUI_WIDGETS}
         ${APP_GUI_POPUPS}
         ${APP_GUI_SCREENS}
-    DEPS app::base app::hal app::params)
+    DEPS app::base app::hal app::params app::viewmodel)
 target_include_directories(app_gui PUBLIC ${APP_GUI_GENERATED})
 # The unit's build carries its 0.625 atlas inside the program (GlyphAtlas::embedded): a boot menu starts it from a RAM
 # disk, where no resources/ folder sits beside it.

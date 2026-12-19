@@ -39,6 +39,7 @@ function(app_unit_tests module)
 endfunction()
 
 app_unit_tests(base DEPS app::base)
+app_unit_tests(viewmodel DEPS app::gui)
 app_unit_tests(base_os DEPS app::base)
 app_unit_tests(hal DEPS app::hal)
 app_unit_tests(model DEPS app::model)

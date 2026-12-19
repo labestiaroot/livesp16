@@ -12,9 +12,14 @@
 #include <cstdint>
 #include <string_view>
 
-namespace gui
+namespace viewmodel
 {
 struct TrackSummary;
+} // namespace viewmodel
+
+namespace gui
+{
+using TrackSummary = viewmodel::TrackSummary;
 
 struct TrackTileModel
 {
