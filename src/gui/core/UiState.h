@@ -88,6 +88,9 @@ struct UiState
     int deviceMatrixRack = -1;   // -1 = follow activeScene(), 0..15 = pinned rack in device.matrix
     int deviceMatrixScroll = 0;  // preserved vertical scroll offset across fx.select round-trip
     std::string_view deviceReturnScreen {}; // "device.matrix" or "device.fx" when returning from fx.select
+    int trackMenuReturnFocus = -1; // per-ScreenHost TrackMenu return focus (P1-10: zero process globals)
+    int trackMenuReturnTrack = -1;
+    int trackMenuReturnMode = -1;
     bool sequenceFollow = false; // PR-D2 D-14: OFF by default (shownBar stays fixed while editing)
     bool developerMode = false;  // PR-D2 D-16: OFF by default (fail-closed on hardware)
     bool dark = true;          // UID-051 / D-19: TORAIZ PRO STUDIO dark-only canonical theme

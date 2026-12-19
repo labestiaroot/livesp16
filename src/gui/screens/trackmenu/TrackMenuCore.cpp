@@ -27,14 +27,15 @@ TrackPanel::TrackPanel(const BodyArgs& a) noexcept : host_(a.host), knobs_(a.hos
 {
     if (host_ != nullptr)
     {
-        mode_ = trackMode(*host_, host_->state().selectedTrack);
-        const bool sameReturn =
-            s_returnHost == host_ && s_returnTrack == host_->state().selectedTrack && s_returnMode == mode_;
-        focus_ = sameReturn && s_returnFocus >= 0 && focusable(s_returnFocus) ? s_returnFocus : layout().defaultFocus;
-        s_returnFocus = -1;
-        s_returnHost = nullptr;
-        s_returnTrack = -1;
-        s_returnMode = -1;
+        auto& st = host_->state();
+        mode_ = trackMode(*host_, st.selectedTrack);
+        const bool sameReturn = st.trackMenuReturnTrack == st.selectedTrack && st.trackMenuReturnMode == mode_;
+        focus_ = sameReturn && st.trackMenuReturnFocus >= 0 && focusable(st.trackMenuReturnFocus)
+                     ? st.trackMenuReturnFocus
+                     : layout().defaultFocus;
+        st.trackMenuReturnFocus = -1;
+        st.trackMenuReturnTrack = -1;
+        st.trackMenuReturnMode = -1;
         boundFocus_ = -2;
     }
 }
@@ -97,10 +98,12 @@ bool TrackPanel::stripTurn(int column0, const ColumnSpec&, int detents, bool fin
 
 void TrackPanel::rememberReturnFocus(int item) const noexcept
 {
-    s_returnFocus = item;
-    s_returnHost = host_;
-    s_returnTrack = host_ != nullptr ? host_->state().selectedTrack : -1;
-    s_returnMode = mode_;
+    if (host_ == nullptr)
+        return;
+    auto& st = host_->state();
+    st.trackMenuReturnFocus = item;
+    st.trackMenuReturnTrack = st.selectedTrack;
+    st.trackMenuReturnMode = mode_;
 }
 
 RectF TrackPanel::actionRect(int i) const noexcept

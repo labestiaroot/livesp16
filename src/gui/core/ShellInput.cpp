@@ -93,6 +93,8 @@ void Shell::activateRail(int i, float x, float y)
 
 void Shell::contextAction(ContextBar::Item item)
 {
+    if (item == ContextBar::None || item == ContextBar::Position)
+        return; // DD-P1-07: Position (BAR:BEAT:STEP) is pure display, never emits pressed feedback
     auto cb = contextBar_.model();
     cb.pressed = item;
     contextBar_.set(cb);

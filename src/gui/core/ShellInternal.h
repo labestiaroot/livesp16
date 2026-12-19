@@ -20,7 +20,6 @@ inline constexpr std::string_view kTrackSetting = "trackSetting";
 
 inline constexpr int kMaxPopupDepth = 2;     // UID-914 (a Message may stack above, errors only)
 inline constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
-inline constexpr float kDspHigh = 0.8f;        // the readout turns `warn` at or above 80 % (a lasting 100 % cracks)
 
 inline bool stripHasColumns(const StripSpec& strip) noexcept
 {

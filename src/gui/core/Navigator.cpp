@@ -135,12 +135,23 @@ void Navigator::rememberFocus(int focus) noexcept
     if (current_ == nullptr)
         return;
     for (std::size_t i = 0; i < memoryCount_; ++i)
+    {
         if (memory_[i].id == current_->id)
         {
-            memory_[i].focus = focus;
+            const Memory entry {current_->id, focus};
+            for (std::size_t j = i + 1; j < memoryCount_; ++j)
+                memory_[j - 1] = memory_[j];
+            memory_[memoryCount_ - 1] = entry;
             return;
         }
-    if (memoryCount_ < memory_.size())
-        memory_[memoryCount_++] = {current_->id, focus};
+    }
+    if (memoryCount_ == memory_.size())
+    {
+        // Explicit LRU eviction: drop oldest entry at index 0 to keep the most recent kMaxMemory screens.
+        for (std::size_t j = 1; j < memoryCount_; ++j)
+            memory_[j - 1] = memory_[j];
+        --memoryCount_;
+    }
+    memory_[memoryCount_++] = {current_->id, focus};
 }
 } // namespace gui

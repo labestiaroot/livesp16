@@ -6,6 +6,7 @@
 #include "app/SettingsValues.h"
 #include "engine/Engine.h"
 #include "engine/fx/XyFx.h"
+#include "viewmodel/TransportView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,9 +126,14 @@ bool FrameState::queue(int scene, int pattern)
             const int curScene = playing() ? (ctx.engine->feed().scene & (base::kScenes - 1))
                                            : (project().settings.currentScene & (base::kScenes - 1));
             const auto& sbpm = project().scenes[frameAt(scene)].bpm;
-            const double curBpm = (ctx.engine != nullptr && ctx.engine->feed().bpm > 0.0f)
-                                      ? static_cast<double>(ctx.engine->feed().bpm)
-                                      : project().settings.tempo;
+            const auto bpmView = [&]() noexcept {
+                if (ctx.engine == nullptr)
+                    return viewmodel::projectTransportBpm(project().settings.tempo, 0.0f, 0, 0.0f, false);
+                const auto feed = ctx.engine->feed();
+                return viewmodel::projectTransportBpm(project().settings.tempo, feed.bpm,
+                                                      static_cast<int>(feed.syncSource), feed.syncBpm, feed.syncLost);
+            }();
+            const double curBpm = bpmView.effectiveBpm;
             if (scene != curScene && sbpm.has_value() && std::isfinite(*sbpm) && *sbpm > 0.0 &&
                 std::fabs(*sbpm - curBpm) >= 0.05)
             {

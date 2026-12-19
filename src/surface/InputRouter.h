@@ -74,6 +74,7 @@ class InputRouter
 public:
     static constexpr double kSafeEjectHoldMs = 2000.0;    // USB STOP held (BM)
     static constexpr double kBootmenuExitHoldMs = 1500.0; // SHIFT + USB STOP held (livesp16)
+    static constexpr double kHoldWatchdogMs = 15000.0;    // BL-11: bounded watchdog for stuck SCENE/PATTERN hold
 
     InputRouter(domain::Performer& perf, ShellPort& shell);
 
@@ -114,10 +115,12 @@ private:
     bool direct_ = false;
     bool sceneViewPlayOverride_ = false;
     bool sceneHeld_ = false;
+    double sceneHeldSinceMs_ = -1.0;
     bool sceneStepUsed_ = false;
     int sceneJumpScene_ = -1;
     bool sceneOpenedTrack_ = false;
     bool patternHeld_ = false;
+    double patternHeldSinceMs_ = -1.0;
     bool patternUsed_ = false;
     bool patternExitLength_ = false;
     int patternCascadeStage_ = 0; // 0 = none, 1 = Scene S, 2 = Track T, 3 = Pattern P opened

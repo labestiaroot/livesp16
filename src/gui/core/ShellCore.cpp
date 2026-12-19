@@ -56,7 +56,7 @@ void Shell::log(const char* fmt, ...) const
     char line[200];
     va_list args;
     va_start(args, fmt);
-    std::vsnprintf(line, sizeof line, fmt, args);
+    std::vsnprintf(line, sizeof line, fmt, args); // NOLINT(clang-analyzer-valist.Uninitialized)
     va_end(args);
     log_(line);
 }
@@ -220,7 +220,7 @@ void Shell::back()
         // cleared with it — previewRack never stays stale after exiting focus (PR-SSOT-RACK W8).
         const int last = std::clamp(state_.focusedScene, 0, base::kScenes - 1);
         state_.previewRack = last;
-        if (! command({"scene.focus", -1}))
+        if (! command({"scene.focus", -1, last}))
         {
             state_.focusedScene = -1;
             state_.previewRack = -1;

@@ -88,9 +88,9 @@ void LfoGraph::sample(const LfoView& v, RectF plot, std::array<float, kColumns +
 void LfoGraph::setShape(int shape, float depth01, float phase01, bool sync, double bpm, float cycles,
                         std::uint32_t seed, bool oneShot) noexcept
 {
+    (void) bpm; // BL-10: tempo is read live each frame from UiState/feed, never cached in LfoGraph
     const LfoView v{std::clamp(shape, 0, 6), depth01, phase01, cycles, seed, oneShot};
     sync_ = sync;
-    bpm_ = bpm;
     if (fresh_ && v == view_)
         return;
     view_ = v;

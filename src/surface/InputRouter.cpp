@@ -42,7 +42,7 @@ void InputRouter::trace(const char* fmt, ...) const
     char line[160];
     va_list args;
     va_start(args, fmt);
-    std::vsnprintf(line, sizeof line, fmt, args);
+    std::vsnprintf(line, sizeof line, fmt, args); // NOLINT(clang-analyzer-valist.Uninitialized)
     va_end(args);
     log(line);
 }
@@ -180,7 +180,7 @@ void InputRouter::updateSilence()
     perf_.setPadsSilent(modifierSilent || sceneViewSilent || captured);
     perf_.setShift(shift_ && ! shell_.inSceneView());
     const bool wantPlayOverride =
-        shell_.inSceneView() && shift_ && ! pads_.muteHeld() &&
+        (isGlobalRackView(shell_) || (shell_.inSceneView() && shift_)) && ! pads_.muteHeld() &&
         (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
     if (wantPlayOverride != sceneViewPlayOverride_)
     {
@@ -241,6 +241,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     {
         if (sceneHeld_)
         {
+            sceneHeldSinceMs_ = nowMs;
             if (press)
             {
                 const int pad = hal::indexOf(c) - 1;
@@ -260,6 +261,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         }
         if (patternHeld_)
         {
+            patternHeldSinceMs_ = nowMs;
             if (press)
             {
                 patternUsed_ = true;
@@ -335,6 +337,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     {
         if (sceneHeld_)
         {
+            sceneHeldSinceMs_ = nowMs;
             if (press)
             {
                 sceneStepUsed_ = true;
@@ -346,6 +349,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         }
         if (patternHeld_)
         {
+            patternHeldSinceMs_ = nowMs;
             if (press)
             {
                 patternUsed_ = true;
@@ -394,6 +398,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         if (press)
         {
             sceneHeld_ = true;
+            sceneHeldSinceMs_ = nowMs;
             sceneStepUsed_ = false;
             sceneJumpScene_ = -1;
             sceneOpenedTrack_ = false;
@@ -402,6 +407,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
         else if (release && sceneHeld_)
         {
             sceneHeld_ = false;
+            sceneHeldSinceMs_ = -1.0;
             steps_.setSceneHeld(false);
             if (sceneOpenedTrack_)
             {
@@ -437,6 +443,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             else
             {
                 patternHeld_ = true;
+                patternHeldSinceMs_ = nowMs;
                 patternUsed_ = false;
                 patternExitLength_ = false;
                 patternCascadeStage_ = 0;
@@ -458,6 +465,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 return;
             }
             patternHeld_ = false;
+            patternHeldSinceMs_ = -1.0;
             steps_.setPatternHeld(false);
             if (patternCascadeStage_ == 1)
                 shell_.openSequenceForScene(patternCascadeScene_);
@@ -556,6 +564,27 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
 
 void InputRouter::frame(double nowMs)
 {
+    if (sceneHeld_ && sceneHeldSinceMs_ >= 0.0 && nowMs - sceneHeldSinceMs_ >= kHoldWatchdogMs)
+    {
+        sceneHeld_ = false;
+        sceneHeldSinceMs_ = -1.0;
+        sceneStepUsed_ = false;
+        sceneJumpScene_ = -1;
+        sceneOpenedTrack_ = false;
+        steps_.setSceneHeld(false);
+        trace("SURFACE watchdog released stuck sceneHeld");
+    }
+    if (patternHeld_ && patternHeldSinceMs_ >= 0.0 && nowMs - patternHeldSinceMs_ >= kHoldWatchdogMs)
+    {
+        patternHeld_ = false;
+        patternHeldSinceMs_ = -1.0;
+        patternUsed_ = false;
+        patternCascadeStage_ = 0;
+        patternCascadeScene_ = -1;
+        patternCascadeTrack_ = -1;
+        steps_.setPatternHeld(false);
+        trace("SURFACE watchdog released stuck patternHeld");
+    }
     pads_.tick(nowMs);
     steps_.sync();
     updateSilence(); // the screen changed without a key (touch)

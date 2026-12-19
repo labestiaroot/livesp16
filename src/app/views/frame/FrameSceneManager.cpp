@@ -4,6 +4,7 @@
 #include "app/EngineHost.h"
 #include "app/PluginHost.h"
 #include "edit/Commands.h"
+#include "viewmodel/TransportView.h"
 
 #include <bit>
 #include <cstdio>
@@ -38,7 +39,7 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
             st->run(sc::renameScene(st->project(), scene, name));
     };
     r.addView(params::RouteId::SceneManager, [s] { return static_cast<const void*>(s->sceneManagerView()); });
-    r.addFrame([s](double now) {
+    r.addFrame([s, lastSyncedRack = -1](double now) mutable {
         s->nowMs = now;
         if (s->inputBpm)
             s->inputBpm->idle(now); // the panel closed: the tap goes off
@@ -46,6 +47,17 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
         if (s->ctx.host != nullptr)
         {
             auto& st = s->ctx.host->state();
+            if (s->ctx.engine != nullptr)
+            {
+                const int playingIdx = s->ctx.engine->feed().scene & (base::kScenes - 1);
+                const viewmodel::RackCursorView cursor {st.focusedScene, st.previewRack, playingIdx};
+                const int effRack = cursor.effectiveRack();
+                if (effRack != lastSyncedRack)
+                {
+                    lastSyncedRack = effRack;
+                    s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, effRack);
+                }
+            }
             if (st.pendingNoticeToast)
             {
                 st.pendingNoticeToast = false;
@@ -255,12 +267,21 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
         // set by the caller (e.g. RACKS header / BACK) so TRACKS keeps showing that rack immediately.
         if (c.a < 0)
         {
+            int previewRack = -1;
             if (s->ctx.host != nullptr)
-                s->ctx.host->state().focusedScene = -1;
+            {
+                auto& st = s->ctx.host->state();
+                st.focusedScene = -1;
+                if (c.b >= 0 && c.b < base::kScenes)
+                    st.previewRack = c.b;
+                previewRack = st.previewRack;
+            }
             if (s->ctx.engine != nullptr)
             {
                 const int playingIdx = s->ctx.engine->feed().scene & (base::kScenes - 1);
-                s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, playingIdx);
+                const viewmodel::RackCursorView cursor {-1, previewRack, playingIdx};
+                s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false,
+                                                cursor.effectiveRack());
             }
             return true;
         }

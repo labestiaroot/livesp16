@@ -289,16 +289,10 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     case PadMode::Slice:
         if (isGlobalRackView(shell_))
         {
-            // Global View: slice index from the edit/current scene so AREA offsets match.
-            if (const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), pad);
-                sl >= 0)
-            {
-                selectedSlice_ = sl;
-                heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
-                activeSlicePad_ = pad;
-            }
+            // SSOT-P1-W9A: Global Rack View pads address explicit Rack = pad (never track slices).
+            select(pad);
             if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
-                hit(shell_.selectedTrack(), pad, nowMs);
+                hit(pad, pad, nowMs);
         }
         else
         {
@@ -316,9 +310,10 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     case PadMode::Scale:
         if (isGlobalRackView(shell_))
         {
-            // Global View (PR-B): explicit Rack = pad.
+            // SSOT-P1-W9A: Global Rack View pads address explicit Rack = pad (never track scale notes).
+            select(pad);
             if (perf_.padPressForRack(pad, pad, static_cast<float>(velocity)) > 0)
-                hit(shell_.selectedTrack(), pad, nowMs);
+                hit(pad, pad, nowMs);
         }
         else if (perf_.padPress(pad, velocity) > 0)
             hit(shell_.selectedTrack(), pad, nowMs);
