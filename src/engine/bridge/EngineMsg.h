@@ -52,6 +52,7 @@ enum class SwitchOp : std::uint8_t
     FollowSceneBpm,  // flag
     SongMode,        // flag (project.playArrangement)
     ArrangerStart,   // value = the arrangement row the song starts from (SHIFT + push, UI-305 / ARR-004)
+    ArrangementLoop, // flag (arrangement.loop: false = stop, true = loop at song end, ARR-005)
 };
 
 struct SwitchMsg

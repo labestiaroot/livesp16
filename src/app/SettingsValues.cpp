@@ -53,6 +53,18 @@ int formatBrowseLoadTo(const void*, float v, char* buf, int n) noexcept
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", kLabels[i]);
 }
 
+int formatNudgePercent(const void*, float v, char* buf, int n) noexcept
+{
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld%%", std::lround(v));
+}
+
+int formatMidiCcResend(const void*, float v, char* buf, int n) noexcept
+{
+    const long i = std::clamp(std::lround(v), 0L, 1L);
+    const char* s = i == 0 ? "EVERY TRIGGER" : "ON CHANGE";
+    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+}
+
 // Fallback spec for backend-owned machine preferences not yet bound in SettingsColumns.cpp.
 const utility::Setting* findBackendSetting(std::string_view key) noexcept
 {
@@ -215,6 +227,38 @@ const utility::Setting* findBackendSetting(std::string_view key) noexcept
             return s;
         }();
         return &kBrowseLoadTo;
+    }
+    if (key == "transport.nudgeAmount")
+    {
+        static const utility::Setting kNudgeAmount = []
+        {
+            utility::Setting s {};
+            s.key = "transport.nudgeAmount";
+            s.column.label = "NUDGE AMOUNT";
+            s.column.kind = gui::ColumnSpec::Kind::Integer;
+            s.column.minValue = 1.0f;
+            s.column.maxValue = 10.0f;
+            s.column.format = &formatNudgePercent;
+            s.defaultValue = 3.0f;
+            return s;
+        }();
+        return &kNudgeAmount;
+    }
+    if (key == "midi.ccResend")
+    {
+        static const utility::Setting kMidiCcResend = []
+        {
+            utility::Setting s {};
+            s.key = "midi.ccResend";
+            s.column.label = "MIDI CC RESEND";
+            s.column.kind = gui::ColumnSpec::Kind::Enum;
+            s.column.minValue = 0.0f;
+            s.column.maxValue = 1.0f;
+            s.column.format = &formatMidiCcResend;
+            s.defaultValue = 0.0f;
+            return s;
+        }();
+        return &kMidiCcResend;
     }
     return nullptr;
 }

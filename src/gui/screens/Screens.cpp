@@ -49,6 +49,7 @@ void registerPopups(PopupRegistry& popups)
     popups::registerTrackScreenPopups(popups);
     popups::registerUtilityPopups(popups);
     popups::registerCopyTargetPopups(popups);
+    popups::registerSceneBpmPromptPopup(popups);
     registerPluginPresets(popups);
 }
 } // namespace gui::screens

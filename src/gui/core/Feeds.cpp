@@ -108,12 +108,15 @@ void EngineFeeds::poll(double nowMs, const UiState* state, std::uint16_t silence
         const float master[2] = {toDb(m.masterPeak[0]), toDb(m.masterPeak[1])};
         const float send[2] = {toDb(m.sendPeak[0]), toDb(m.sendPeak[1])};
         const float sendB[2] = {toDb(m.sendBPeak[0]), toDb(m.sendBPeak[1])};
+        const float headphone[2] = {toDb(m.headphonePeak[0]), toDb(m.headphonePeak[1])};
         decay(master_, master, nowMs, frameMs);
         decay(send_, send, nowMs, frameMs);
         decay(sendB_, sendB, nowMs, frameMs);
+        decay(headphone_, headphone, nowMs, frameMs);
         updatePeakHold(masterPeakHold_, masterPeakHoldAtMs_, std::max(master[0], master[1]), nowMs, frameMs);
         updatePeakHold(sendPeakHold_, sendPeakHoldAtMs_, std::max(send[0], send[1]), nowMs, frameMs);
         updatePeakHold(sendBPeakHold_, sendBPeakHoldAtMs_, std::max(sendB[0], sendB[1]), nowMs, frameMs);
+        updatePeakHold(headphonePeakHold_, headphonePeakHoldAtMs_, std::max(headphone[0], headphone[1]), nowMs, frameMs);
         for (std::size_t r = 0; r < base::kRacks; ++r)
         {
             const bool quiet = (silenced & (std::uint16_t {1} << r)) != 0;

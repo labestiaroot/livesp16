@@ -4,6 +4,7 @@
 #include "dsp/BlockOps.h"
 #include "engine/mix/RouterKernels.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace engine::mix
@@ -42,6 +43,8 @@ void OutputRouterStage::prepare(double sampleRate) noexcept
     gate_.reset(gate_.target());
     buses_ = {};
     outputs_ = {};
+    phonesPeak_[0] = phonesPeak_[1] = 0.0f;
+    phonesClip_ = false;
 }
 
 bool OutputRouterStage::set(RoutingParam p, base::Scope scope, float value) noexcept
@@ -160,12 +163,35 @@ void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
     }
     router_.process(tracks, master, outputs_, b.rackBus.data(), routedRackMask, rackAssigns.data());
     if (((present_ >> kPhonesBit) & 1u) == 0)
+    {
+        phonesPeak_[0] = phonesPeak_[1] = 0.0f;
+        phonesClip_ = false;
         return; // no headphone port: nothing to compute
+    }
     buses_.auxL = b.auxActive ? b.aux.l : nullptr;
     buses_.auxR = b.auxActive ? b.aux.r : nullptr;
     buses_.phonesL = b.phonesAuxActive ? b.phonesAux.l : nullptr;
     buses_.phonesR = b.phonesAuxActive ? b.phonesAux.r : nullptr;
     phones_.process(outputs_, master, buses_, phones_l_, phones_r_);
+    if (phones_.sleeping())
+    {
+        phonesPeak_[0] = phonesPeak_[1] = 0.0f;
+        phonesClip_ = false;
+        return;
+    }
+    float pl = 0.0f, pr = 0.0f;
+    for (int i = 0; i < kN; ++i)
+    {
+        const float al = std::fabs(phones_l_[i]);
+        const float ar = std::fabs(phones_r_[i]);
+        if (al > pl)
+            pl = al;
+        if (ar > pr)
+            pr = ar;
+    }
+    phonesPeak_[0] = pl;
+    phonesPeak_[1] = pr;
+    phonesClip_ = pl >= 1.0f || pr >= 1.0f;
 }
 
 void OutputRouterStage::output(BlockBuffers& b) noexcept

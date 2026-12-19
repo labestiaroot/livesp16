@@ -194,8 +194,17 @@ bool EngineBridge::installPreview(const dsp::SampleBuffer* buffer) noexcept
 std::size_t EngineBridge::collect() // rt-ok: message thread
 {
     serviceFx();
+    engine_.stretchBank().collect();
     const std::uint64_t b = block_.load(std::memory_order_acquire);
     return retired_.collect(b) + engine_.fx().devicePool().collect(b);
+}
+
+bool EngineBridge::selectStretchBackend(std::string_view backend) // rt-ok: message thread
+{
+    auto& bank = engine_.stretchBank();
+    if (bank.selected() == backend)
+        return true;
+    return bank.select(backend);
 }
 
 void EngineBridge::refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept
@@ -688,6 +697,7 @@ void EngineBridge::applySwitch(Engine& e, const SwitchMsg& m) noexcept
         case SwitchOp::FollowSceneBpm: sw.setFollowSceneBpm(m.flag); break;
         case SwitchOp::SongMode: e.arranger().setSongMode(m.flag); break;
         case SwitchOp::ArrangerStart: e.arranger().startFrom(static_cast<int>(m.value)); break;
+        case SwitchOp::ArrangementLoop: e.arranger().setLoop(m.flag); break;
     }
     switchSeq_.fetch_add(1, std::memory_order_release);
     if (m.op == SwitchOp::Request || m.op == SwitchOp::RequestAtPassEnd || m.op == SwitchOp::RequestForScope

@@ -150,6 +150,8 @@ struct UiFeed
 {
     float peak[mix::kMeters][2] {};
     std::uint32_t clip = 0;
+    float headphonePeak[2] {};              // post-cue/monitor/headphoneVolume stereo peak from OutputRouterStage
+    bool headphoneClip = false;
     std::array<float, kTracks> position {}; // play position 0–1 of each track's sample voice, −1 idle
     double ppq = 0.0;                       // the transport's position (the render's)
     double heardPpq = 0.0;                  // the position being heard (ppq less the output latency): the playhead

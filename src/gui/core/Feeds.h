@@ -22,7 +22,7 @@ float toDb(float linear) noexcept; // linear peak → dBFS, −120 for silence
 struct MeterSnapshot
 {
     std::array<std::array<float, 2>, base::kTracks> trackPeak {}; // linear
-    std::array<float, 2> masterPeak {}, sendPeak {}, sendBPeak {};
+    std::array<float, 2> masterPeak {}, sendPeak {}, sendBPeak {}, headphonePeak {};
     std::array<std::array<float, 2>, base::kRacks> rackPeak {}; // linear
     std::array<float, base::kRacks> rackGrDb {};
 };
@@ -94,9 +94,11 @@ public:
     float masterPeakHoldDb() const noexcept { return masterPeakHold_; }
     float sendPeakHoldDb() const noexcept { return sendPeakHold_; }
     float sendBPeakHoldDb() const noexcept { return sendBPeakHold_; }
+    float headphonePeakHoldDb() const noexcept { return headphonePeakHold_; }
     const Level& master() const noexcept { return master_; }
     const Level& send() const noexcept { return send_; }
     const Level& sendB() const noexcept { return sendB_; }
+    const Level& headphone() const noexcept { return headphone_; }
     double lastHitMs(int track1Based) const noexcept
     {
         return hitMs_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
@@ -126,7 +128,9 @@ private:
     double sendPeakHoldAtMs_ = -1e9;
     float sendBPeakHold_ = kPeakHoldSilenceDb;
     double sendBPeakHoldAtMs_ = -1e9;
+    float headphonePeakHold_ = kPeakHoldSilenceDb;
+    double headphonePeakHoldAtMs_ = -1e9;
     std::array<double, base::kTracks> hitMs_ {};
-    Level master_ {}, send_ {}, sendB_ {};
+    Level master_ {}, send_ {}, sendB_ {}, headphone_ {};
 };
 } // namespace gui

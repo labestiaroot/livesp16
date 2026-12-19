@@ -331,15 +331,16 @@ public:
     }
 
     // --- StripOwner --------------------------------------------------------------------------------------------------
+    const ColumnSpec* stripSpec(std::string_view key) const override { return arrangerColumn(key); }
     void stripColumn(int column0, ParamColumnModel& c) const override
     {
-        if (column0 > Bpm || c.spec == nullptr)
+        if (column0 < 0 || column0 > Bpm || c.spec == nullptr)
             return;
         const int n = rowCount();
         if (host_ != nullptr && host_->state().stepHeld > 0)
             c.disabled = true; // row values are not lockable
         c.stepped = column0 < Repeat;
-        if (focus_ >= n)
+        if (focus_ < 0 || focus_ >= n)
         {
             c.valueText = "\xE2\x80\x93"; // – : END OF ARRANGEMENT shows the captions only (UI-302)
             c.inactive = true;
@@ -369,11 +370,11 @@ public:
     }
     bool stripTurn(int column0, const ColumnSpec& spec, int detents, bool fine) override
     {
-        if (column0 > Bpm || host_ == nullptr)
+        if (column0 < 0 || column0 > Bpm || host_ == nullptr)
             return false;
         if (host_->state().stepHeld > 0)
             return true;
-        const bool end = focus_ >= rowCount();
+        const bool end = focus_ < 0 || focus_ >= rowCount();
         const double now = end ? defaultOf(column0) : static_cast<double>(rowValue(focus_, column0));
         const double v = stepped(column0, now, detents, fine, spec);
         const int value = column0 == Bpm ? static_cast<int>(std::lround(v * 10.0)) : static_cast<int>(std::lround(v));

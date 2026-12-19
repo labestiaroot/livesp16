@@ -93,6 +93,8 @@ public:
     InputMonitor& input() noexcept { return monitor_; }
     const OutputBuffers& outputs() const noexcept { return outputs_; }
     const float* resampleTap(int ch) const noexcept { return router_.resampleTap(ch); }
+    const float* phonesPeak() const noexcept { return phonesPeak_; }
+    bool phonesClip() const noexcept { return phonesClip_; }
     int scene() const noexcept { return scene_; }
 
 private:
@@ -121,6 +123,8 @@ private:
     alignas(16) float gateGain_[kBlockFrames] {};
     alignas(16) float phones_l_[kBlockFrames] {};
     alignas(16) float phones_r_[kBlockFrames] {};
+    float phonesPeak_[2] {0.0f, 0.0f};
+    bool phonesClip_ = false;
     alignas(16) float gain_[kBlockFrames] {};
     alignas(16) float port_[kRouterPairs + 1][2][kBlockFrames] {}; // trimmed Main … Out78, Phones
 };
