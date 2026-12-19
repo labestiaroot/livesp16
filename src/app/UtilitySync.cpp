@@ -146,14 +146,15 @@ void UtilitySync::frame()
         post(ControlId::MetronomeMonitor, static_cast<float>(c.metronomeMonitor));
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
+    bool stretchBackendChanged = false;
     if (! appliedStretchBackend_ || *appliedStretchBackend_ != c.stretchBackend)
     {
         const bool selected = bridge_.selectStretchBackend(stretchBackendName(c.stretchBackend));
         ok = selected && ok;
         if (selected)
         {
-            appliedStretchBackend_ = c.stretchBackend;
-            ++posts_;
+            stretchBackendChanged = true;
+            ++framePosts;
         }
     }
     if (all || c.switchContinue != old.switchContinue)
@@ -169,6 +170,8 @@ void UtilitySync::frame()
     if (ok)
     {
         applied_ = c;
+        if (stretchBackendChanged)
+            appliedStretchBackend_ = c.stretchBackend;
         posts_ += framePosts;
     }
     else

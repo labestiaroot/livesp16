@@ -9,7 +9,9 @@
 #include "gui/screens/effects/EffectScreensGeometry.h"
 #include "gui/screens/effects/FxPluginView.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <span>
