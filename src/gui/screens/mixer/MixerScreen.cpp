@@ -22,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 namespace gui::screens
 {
@@ -149,8 +150,10 @@ public:
         m.faderDb = volumeDb(trackParam(h, "track.volume", t, 100));
         m.pan = trackParam(h, "track.pan", t) / 64.0f;
         m.send01 = trackParam(h, "send.amount", t) / 127.0f;
-        m.mute = trackFlag(h, "track.mute", t) || s.muted;
-        m.solo = trackFlag(h, "track.solo", t) || s.soloed;
+        const bool hasMuteParam = h.values().spec("track.mute") != nullptr;
+        const bool hasSoloParam = h.values().spec("track.solo") != nullptr;
+        m.mute = hasMuteParam ? trackFlag(h, "track.mute", t) : s.muted;
+        m.solo = hasSoloParam ? trackFlag(h, "track.solo", t) : s.soloed;
         m.otherSolo = anySolo_ && ! m.solo;
         const int mode = trackMode(h, t);
         m.midi = mode == 1 || mode == 3;
@@ -328,9 +331,12 @@ public:
         else
         {
             if (host_ != nullptr)
+            {
+                const bool hasSoloParam = host_->values().spec("track.solo") != nullptr;
                 for (int t = 1; t <= kTracks; ++t)
-                    anySolo_ |= trackFlag(*host_, "track.solo", t) ||
-                                host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
+                    anySolo_ |= hasSoloParam ? trackFlag(*host_, "track.solo", t)
+                                             : host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
+            }
             for (int t = 1; t <= kTracks; ++t)
             {
                 const RectF sr = ChannelStrip::d2Rect(t, kStripTop, kStripH);
@@ -390,10 +396,11 @@ public:
             }
             return false;
         }
+        const bool hasMuteParam = host_->values().spec("track.mute") != nullptr;
         for (int t = 1; t <= kTracks; ++t)
         {
             const auto& s = host_->state().tracks[static_cast<std::size_t>(t - 1)];
-            if (s.muted || trackFlag(*host_, "track.mute", t))
+            if (hasMuteParam ? trackFlag(*host_, "track.mute", t) : s.muted)
                 continue;
             const auto& lv = f.track(t);
             if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f)
@@ -478,8 +485,10 @@ private:
         for (int i = 0; i < 3; ++i)
             req.items.push_back({kFxModes[i], {}, {}, i});
         req.current = fxMode();
-        req.onChoose = [this](int, const ListItem& it)
+        req.onChoose = [this, alive = std::weak_ptr<bool>(alive_)](int, const ListItem& it)
         {
+            if (alive.expired())
+                return;
             if (host_ != nullptr && host_->values().spec("routing.fxMode") != nullptr)
                 host_->values().set("routing.fxMode", host_->state().trackScope(), static_cast<float>(it.value));
         };
@@ -512,8 +521,10 @@ private:
             row.disabled = key == std::string_view("afs.insertOrder") && master;
             req.rows.push_back(std::move(row));
         }
-        req.onCommit = [this](int row, int option, float value)
+        req.onCommit = [this, alive = std::weak_ptr<bool>(alive_)](int row, int option, float value)
         {
+            if (alive.expired())
+                return;
             if (row < 0 || row >= static_cast<int>(std::size(kRows)) || host_ == nullptr)
                 return;
             const auto* p = afsParam(kRows[row]);
@@ -669,6 +680,7 @@ private:
     }
 
     ScreenHost* host_;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
     int dragTrack_ = 0;
     int dragBus_ = 0;
     int selectedBus_ = -1;

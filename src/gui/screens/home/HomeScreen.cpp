@@ -18,6 +18,7 @@
 #include "gui/screens/TrackInfo.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/Button.h"
+#include "viewmodel/TransportView.h"
 
 #include <algorithm>
 #include <array>
@@ -515,10 +516,9 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         dl.fill(kTracksHeader, tracksPal.surface2, rad);
         draw::hline(dl, kTracksHeader.x, kTracksHeader.right(), kTracksHeader.bottom(), tracksPal.border);
 
-        const int viewedRack0 =
-            focusTracks ? std::clamp(state.focusedScene, 0, kScenes - 1)
-                        : (effectiveCursor >= 0 ? std::clamp(effectiveCursor, 0, kScenes - 1)
-                                               : std::clamp(state.scene - 1, 0, kScenes - 1));
+        const viewmodel::RackCursorView rackCursor {state.focusedScene, effectiveCursor,
+                                                    std::clamp(state.scene - 1, 0, kScenes - 1)};
+        const int viewedRack0 = rackCursor.effectiveRack();
         const auto rackName = state.racks[static_cast<std::size_t>(viewedRack0)].name.view();
         char tracksHdr[64];
         if (! rackName.empty())
@@ -756,7 +756,7 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 const int last = std::clamp(state.focusedScene, 0, kScenes - 1);
                 globalSceneCursor_ = last;
                 state.previewRack = last;
-                host_->command({"scene.focus", -1});
+                host_->command({"scene.focus", -1, last});
             }
             return true;
         }

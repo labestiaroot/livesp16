@@ -1,7 +1,7 @@
 // The key chords of the panel (plan §12.3): the single place for the manual's Appendix 2 combinations (A p.89) and the
 // freesp16 extras. A chord is a held modifier (SHIFT, PATTERN, the MUTE mode key) plus a pressed control, valid in a
 // context (a lit mode key, the pad mode, what the screen captures). surface::InputRouter looks every press up here
-// first; the first matching row wins, so the more specific rows come first. Rows whose action is Shell are the shell's
+// first; the most specific matching row (highest std::popcount(ch.held)) wins, breaking ties by table order. Rows whose action is Shell are the shell's
 // own chords (fine adjust, folder jump, zoom, SHIFT + HOME …): the router passes the event on and does nothing else.
 #pragma once
 
@@ -100,6 +100,6 @@ struct ChordContext
     std::uint32_t captures = 0; // surface::Capture bits of the current screen
 };
 
-// The first row that matches a press of `c` in `ctx`, null = none.
+// The most specific row (highest std::popcount(ch.held)) that matches a press of `c` in `ctx`, null = none.
 const Chord* findChord(hal::Control c, const ChordContext& ctx) noexcept;
 } // namespace surface

@@ -38,7 +38,8 @@ void Shell::updateFrameModels(double nowMs)
         {
             dspSampledMs_ = nowMs;
             const DspLoad d = dspLoad_();
-            dspHigh_ = d.load >= kDspHigh || d.xruns != dsp_.xruns;
+            // P1-14: UiSync is the sole owner of the >= 80% DSP warn threshold; Shell never duplicates it.
+            dspHigh_ = state_.dspBudgetWarned || state_.cpuHigh || d.xruns != dsp_.xruns;
             dsp_ = d;
             if (d.load >= 0)
                 dspText_.format("%d%%", static_cast<int>(std::lround(std::min(d.load, 9.99f) * 100.0f)));

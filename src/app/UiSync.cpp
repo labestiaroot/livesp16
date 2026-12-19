@@ -8,6 +8,7 @@
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
 #include "viewmodel/FeedsView.h"
+#include "viewmodel/TransportView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +41,14 @@ int trackDeviceCount(const model::Track& tr) noexcept
         ++devs;
     return devs;
 }
+
+viewmodel::TransportBpmView projectDisplayBpm(const model::Project& p, const engine::UiFeed* feed) noexcept
+{
+    if (feed == nullptr)
+        return viewmodel::projectTransportBpm(p.settings.tempo, 0.0f, 0, 0.0f, false);
+    return viewmodel::projectTransportBpm(p.settings.tempo, feed->bpm, static_cast<int>(feed->syncSource),
+                                          feed->syncBpm, feed->syncLost);
+}
 } // namespace
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
@@ -58,10 +67,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     // answer while P != F; with focusedScene < 0 in Global Rack View the UI-only preview cursor (Selector turn, zero
     // audio commands) owns it while the pads paint racks (LampModel::paintScenePads), so the LCD's tracks and the
     // pads can never show two different racks at once.
-    const int preview =
-        (st.previewRack >= 0 && st.previewRack < base::kScenes) ? st.previewRack : -1;
-    const int viewScene = (st.focusedScene >= 0 && st.focusedScene < base::kScenes) ? st.focusedScene
-                        : (preview >= 0 ? preview : playingScene);
+    const viewmodel::RackCursorView rackCursor {st.focusedScene, st.previewRack, playingScene};
+    const int viewScene = rackCursor.effectiveRack();
     const auto& scene = p.scenes[static_cast<std::size_t>(viewScene)];
 
     const std::uint64_t inputsRevision = inputs != nullptr ? inputs->revision : 0;
@@ -212,15 +219,10 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         cache->valid = true;
     }
 
-    double bpm = feed != nullptr && feed->bpm > 0 ? static_cast<double>(feed->bpm) : p.settings.tempo;
-    // The followed source (midi_rt::SyncSource order): its badge, lost state and tempo (UID-630).
-    static constexpr std::string_view kSyncBadges[] = {{}, "LINK", "MIDI", "MIDI", "AUDIO"};
-    const auto source = feed != nullptr ? static_cast<std::size_t>(feed->syncSource) : 0;
-    st.syncBadge = source < std::size(kSyncBadges) ? kSyncBadges[source] : std::string_view {};
-    st.syncLost = feed != nullptr && ! st.syncBadge.empty() && feed->syncLost;
-    if (feed != nullptr && ! st.syncBadge.empty() && feed->syncBpm > 0)
-        bpm = static_cast<double>(feed->syncBpm);
-    st.bpm.format("%.1f", bpm);
+    const auto bpmView = projectDisplayBpm(p, feed);
+    st.syncBadge = bpmView.syncBadge;
+    st.syncLost = bpmView.syncLost;
+    st.bpm.format("%.1f", bpmView.effectiveBpm);
     st.playing = feed != nullptr && feed->playing;
     st.sceneTriggeredMask = feed != nullptr ? feed->sceneTriggeredMask : 0u;
     st.activeRacksMask = feed != nullptr ? feed->activeRacksMask : 0u;

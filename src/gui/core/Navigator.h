@@ -27,6 +27,7 @@ class Navigator
 public:
     static constexpr std::size_t kMaxDepth = 8;
     static constexpr std::size_t kMaxHistory = 64;
+    static constexpr std::size_t kMaxMemory = 64; // explicit LRU eviction when full (oldest at index 0)
     static constexpr std::string_view kRoot = "home";
 
     explicit Navigator(const ScreenRegistry& screens);
@@ -65,7 +66,8 @@ private:
         std::string_view id;
         int focus;
     };
-    std::array<Memory, 64> memory_ {};
+    // Ordered least-recently-used [0] .. most-recently-used [memoryCount_ - 1]; evicts index 0 when full.
+    std::array<Memory, kMaxMemory> memory_ {};
     std::size_t memoryCount_ = 0;
     std::uint32_t changes_ = 0;
     int direction_ = 0;

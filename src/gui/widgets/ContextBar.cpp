@@ -149,8 +149,8 @@ void ContextBar::build(DrawList& dl, const UiContext& ctx) const
     dl.text(L::slotB.x + L::slotB.w / 2, L::valueY, Align::Centre,
             fitStyle(ctx.measure, {TextStyleId::Value, TextStyleId::ValueS}, m.bpm, L::slotB.w - 16), p.text1, m.bpm);
 
-    // Slot D: [BAR:BEAT:STEP] only (x=248, w=208, h=64; SCOPE pill & SCN·PAT removed per D-03)
-    drawRigidBox(dl, p, style, L::slotD, m.pressed == Position ? p.surface3 : p.surface2, false, m.pressed == Position);
+    // Slot D: [BAR:BEAT:STEP] pure display (x=248, w=208, h=64; DD-P1-07: never reacts as a dead touch button).
+    drawRigidBox(dl, p, style, L::slotD, p.surface2, false, false);
     dl.text(L::slotD.x + L::slotD.w / 2, L::captionY, Align::Centre, TextStyleId::Caption, p.text2, "BAR:BEAT:STEP");
     dl.text(L::slotD.x + L::slotD.w / 2, L::valueY, Align::Centre,
             fitStyle(ctx.measure, {TextStyleId::Value, TextStyleId::ValueS}, m.position, L::slotD.w - 16),

@@ -275,11 +275,6 @@ public:
     bool handle(const hal::ControlEvent& e, UiContext& ctx) override;
 
 private:
-    static inline int s_returnFocus = -1;                   // rt-ok: message thread
-    static inline const ScreenHost* s_returnHost = nullptr; // rt-ok: message thread
-    static inline int s_returnTrack = -1;                   // rt-ok: message thread
-    static inline int s_returnMode = -1;                    // rt-ok: message thread
-
     struct SlotInfo
     {
         bool occupied = false;

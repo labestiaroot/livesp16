@@ -78,7 +78,6 @@ private:
 
     LfoView view_{}, locked_{};
     bool hasLocked_ = false, sync_ = false, fresh_ = false, freshLocked_ = false;
-    double bpm_ = 120;
     std::array<float, kColumns + 1> y_{}, lockedY_{};
     float liveX_ = 0, liveValue_ = 0;
     bool liveOn_ = false;

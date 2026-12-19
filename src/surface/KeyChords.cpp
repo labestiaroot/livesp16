@@ -2,6 +2,8 @@
 
 #include "surface/ShellPort.h"
 
+#include <bit>
+
 namespace surface
 {
 namespace
@@ -35,9 +37,20 @@ bool holds(When w, const ChordContext& ctx) noexcept
 
 const Chord* findChord(hal::Control c, const ChordContext& ctx) noexcept
 {
+    const Chord* best = nullptr;
+    int bestSpecificity = -1;
     for (const auto& ch : kChords)
+    {
         if ((ctx.held & ch.held) == ch.held && targets(ch, c) && holds(ch.when, ctx))
-            return &ch;
-    return nullptr;
+        {
+            const int specificity = std::popcount(ch.held);
+            if (specificity > bestSpecificity)
+            {
+                best = &ch;
+                bestSpecificity = specificity;
+            }
+        }
+    }
+    return best;
 }
 } // namespace surface
