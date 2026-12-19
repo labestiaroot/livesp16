@@ -4,12 +4,12 @@
 #include "domain/SystemSettings.h"
 #include "edit/CommandBus.h"
 #include "gui/screens/utility/SettingsColumns.h"
+#include "params/Formatters.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 namespace app
@@ -18,247 +18,159 @@ namespace utility = gui::screens::utility;
 
 namespace
 {
-int formatOffOn(const void*, float v, char* buf, int n) noexcept
+constexpr std::string_view kBrowseSortLabels[] = {"A\xE2\x86\x92Z", "Z\xE2\x86\x92" "A"};
+constexpr std::string_view kBrowsePreviewMonitorLabels[] = {"Master + Headphones", "Headphones"};
+constexpr std::string_view kBrowseLoadToLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
+
+constexpr params::EnumLabels lBrowseSort {kBrowseSortLabels, static_cast<int>(std::size(kBrowseSortLabels))};
+constexpr params::EnumLabels lBrowsePreviewMonitor {kBrowsePreviewMonitorLabels,
+                                                    static_cast<int>(std::size(kBrowsePreviewMonitorLabels))};
+constexpr params::EnumLabels lBrowseLoadTo {kBrowseLoadToLabels, static_cast<int>(std::size(kBrowseLoadToLabels))};
+
+utility::Setting makeBackendEnum(params::SettingId id, const params::EnumLabels& labels, float def) noexcept
 {
-    const long i = std::lround(v);
-    if (i < 0 || i > 1)
-        return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", i);
-    const char* s = i == 0 ? "OFF" : "ON";
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
+    utility::Setting s {};
+    s.id = id;
+    s.key = params::toString(id);
+    s.column.label = params::settingLabel(id);
+    s.column.kind = gui::ColumnSpec::Kind::Enum;
+    s.column.minValue = 0.0f;
+    s.column.maxValue = static_cast<float>(labels.count - 1);
+    s.column.format = &params::formatLabel;
+    s.column.ctx = &labels;
+    s.defaultValue = def;
+    return s;
 }
 
-int formatBrowseSort(const void*, float v, char* buf, int n) noexcept
+// Backend-owned browse preferences not bound in SettingsColumns.cpp (exhaustive switch without default).
+const utility::Setting* findBackendSetting(params::SettingId id) noexcept
 {
-    const long i = std::clamp(std::lround(v), 0L, 1L);
-    const char* s = i == 0 ? "A\xE2\x86\x92Z" : "Z\xE2\x86\x92" "A";
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
-}
-
-int formatBrowseInt(const void*, float v, char* buf, int n) noexcept
-{
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", std::lround(v));
-}
-
-int formatBrowsePreviewMonitor(const void*, float v, char* buf, int n) noexcept
-{
-    const long i = std::clamp(std::lround(v), 0L, 1L);
-    const char* s = i == 0 ? "Master + Headphones" : "Headphones";
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
-}
-
-int formatBrowseLoadTo(const void*, float v, char* buf, int n) noexcept
-{
-    static constexpr const char* kLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
-    const auto i = static_cast<std::size_t>(std::clamp(std::lround(v), 0L, 2L));
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", kLabels[i]);
-}
-
-int formatNudgePercent(const void*, float v, char* buf, int n) noexcept
-{
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld%%", std::lround(v));
-}
-
-int formatMidiCcResend(const void*, float v, char* buf, int n) noexcept
-{
-    const long i = std::clamp(std::lround(v), 0L, 1L);
-    const char* s = i == 0 ? "EVERY TRIGGER" : "ON CHANGE";
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%s", s);
-}
-
-// Fallback spec for backend-owned machine preferences not yet bound in SettingsColumns.cpp.
-const utility::Setting* findBackendSetting(std::string_view key) noexcept
-{
-    if (key == domain::system::kHwLimiterKey)
+    switch (id)
     {
-        static const utility::Setting kHwLimiter = []
-        {
-            utility::Setting s {};
-            s.key = domain::system::kHwLimiterKey;
-            s.column.label = "HW LIMITER";
-            s.column.kind = gui::ColumnSpec::Kind::Bool;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
-            s.defaultValue = domain::system::kHwLimiterDefault ? 1.0f : 0.0f;
-            return s;
-        }();
-        return &kHwLimiter;
-    }
-    if (key == domain::system::kMasterLimiterKey)
+    case params::SettingId::BrowseSort:
     {
-        static const utility::Setting kMasterLimiter = []
-        {
-            utility::Setting s {};
-            s.key = domain::system::kMasterLimiterKey;
-            s.column.label = "MASTER LIMITER";
-            s.column.kind = gui::ColumnSpec::Kind::Bool;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
-            s.defaultValue = domain::system::kMasterLimiterDefault ? 1.0f : 0.0f;
-            return s;
-        }();
-        return &kMasterLimiter;
-    }
-    if (key == domain::system::kPdjlAllowAllPlayersKey)
-    {
-        static const utility::Setting kPdjlAllowAll = []
-        {
-            utility::Setting s {};
-            s.key = domain::system::kPdjlAllowAllPlayersKey;
-            s.column.label = "ALLOW ALL PLAYERS";
-            s.column.kind = gui::ColumnSpec::Kind::Bool;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
-            s.defaultValue = domain::system::kPdjlAllowAllPlayersDefault ? 1.0f : 0.0f;
-            return s;
-        }();
-        return &kPdjlAllowAll;
-    }
-    if (key == domain::system::kSequenceFollowKey)
-    {
-        static const utility::Setting kSeqFollow = []
-        {
-            utility::Setting s {};
-            s.key = domain::system::kSequenceFollowKey;
-            s.column.label = "SEQUENCE FOLLOW";
-            s.column.kind = gui::ColumnSpec::Kind::Bool;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
-            s.defaultValue = domain::system::kSequenceFollowDefault ? 1.0f : 0.0f;
-            return s;
-        }();
-        return &kSeqFollow;
-    }
-    if (key == domain::system::kDeveloperModeKey)
-    {
-        static const utility::Setting kDevMode = []
-        {
-            utility::Setting s {};
-            s.key = domain::system::kDeveloperModeKey;
-            s.column.label = "DEVELOPER MODE";
-            s.column.kind = gui::ColumnSpec::Kind::Bool;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
-            s.defaultValue = domain::system::kDeveloperModeDefault ? 1.0f : 0.0f;
-            return s;
-        }();
-        return &kDevMode;
-    }
-    if (key == "browse.sort")
-    {
-        static const utility::Setting kBrowseSort = []
-        {
-            utility::Setting s {};
-            s.key = "browse.sort";
-            s.column.label = "SORT";
-            s.column.kind = gui::ColumnSpec::Kind::Enum;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatBrowseSort;
-            s.defaultValue = 0.0f;
-            return s;
-        }();
+        static const utility::Setting kBrowseSort = makeBackendEnum(params::SettingId::BrowseSort, lBrowseSort, 0.0f);
         return &kBrowseSort;
     }
-    if (key == "browse.preview")
+    case params::SettingId::BrowsePreview:
     {
         static const utility::Setting kBrowsePreview = []
         {
             utility::Setting s {};
-            s.key = "browse.preview";
-            s.column.label = "PREVIEW";
+            s.id = params::SettingId::BrowsePreview;
+            s.key = params::toString(params::SettingId::BrowsePreview);
+            s.column.label = params::settingLabel(params::SettingId::BrowsePreview);
             s.column.kind = gui::ColumnSpec::Kind::Bool;
             s.column.minValue = 0.0f;
             s.column.maxValue = 1.0f;
-            s.column.format = &formatOffOn;
+            s.column.format = &params::formatOffOn;
             s.defaultValue = 1.0f;
             return s;
         }();
         return &kBrowsePreview;
     }
-    if (key == "browse.previewVolume")
+    case params::SettingId::BrowsePreviewVolume:
     {
         static const utility::Setting kBrowsePreviewVolume = []
         {
             utility::Setting s {};
-            s.key = "browse.previewVolume";
-            s.column.label = "PREVIEW VOLUME";
+            s.id = params::SettingId::BrowsePreviewVolume;
+            s.key = params::toString(params::SettingId::BrowsePreviewVolume);
+            s.column.label = params::settingLabel(params::SettingId::BrowsePreviewVolume);
             s.column.kind = gui::ColumnSpec::Kind::Integer;
             s.column.minValue = 0.0f;
             s.column.maxValue = 127.0f;
-            s.column.format = &formatBrowseInt;
+            s.column.format = &params::formatInteger;
             s.defaultValue = 50.0f;
             return s;
         }();
         return &kBrowsePreviewVolume;
     }
-    if (key == "browse.previewMonitor")
+    case params::SettingId::BrowsePreviewMonitor:
     {
-        static const utility::Setting kBrowsePreviewMonitor = []
-        {
-            utility::Setting s {};
-            s.key = "browse.previewMonitor";
-            s.column.label = "PREVIEW MONITOR";
-            s.column.kind = gui::ColumnSpec::Kind::Enum;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatBrowsePreviewMonitor;
-            s.defaultValue = 0.0f;
-            return s;
-        }();
+        static const utility::Setting kBrowsePreviewMonitor =
+            makeBackendEnum(params::SettingId::BrowsePreviewMonitor, lBrowsePreviewMonitor, 0.0f);
         return &kBrowsePreviewMonitor;
     }
-    if (key == "browse.loadTo")
+    case params::SettingId::BrowseLoadTo:
     {
-        static const utility::Setting kBrowseLoadTo = []
-        {
-            utility::Setting s {};
-            s.key = "browse.loadTo";
-            s.column.label = "LOAD TO";
-            s.column.kind = gui::ColumnSpec::Kind::Enum;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 2.0f;
-            s.column.format = &formatBrowseLoadTo;
-            s.defaultValue = 0.0f;
-            return s;
-        }();
+        static const utility::Setting kBrowseLoadTo =
+            makeBackendEnum(params::SettingId::BrowseLoadTo, lBrowseLoadTo, 0.0f);
         return &kBrowseLoadTo;
     }
-    if (key == "transport.nudgeAmount")
-    {
-        static const utility::Setting kNudgeAmount = []
-        {
-            utility::Setting s {};
-            s.key = "transport.nudgeAmount";
-            s.column.label = "NUDGE AMOUNT";
-            s.column.kind = gui::ColumnSpec::Kind::Integer;
-            s.column.minValue = 1.0f;
-            s.column.maxValue = 10.0f;
-            s.column.format = &formatNudgePercent;
-            s.defaultValue = 3.0f;
-            return s;
-        }();
-        return &kNudgeAmount;
-    }
-    if (key == "midi.ccResend")
-    {
-        static const utility::Setting kMidiCcResend = []
-        {
-            utility::Setting s {};
-            s.key = "midi.ccResend";
-            s.column.label = "MIDI CC RESEND";
-            s.column.kind = gui::ColumnSpec::Kind::Enum;
-            s.column.minValue = 0.0f;
-            s.column.maxValue = 1.0f;
-            s.column.format = &formatMidiCcResend;
-            s.defaultValue = 0.0f;
-            return s;
-        }();
-        return &kMidiCcResend;
+    case params::SettingId::MidiInClock:
+    case params::SettingId::MidiInStartStop:
+    case params::SettingId::MidiInNoteCc:
+    case params::SettingId::MidiInSongPosition:
+    case params::SettingId::MidiOutClock:
+    case params::SettingId::MidiOutStartStop:
+    case params::SettingId::MidiOutNoteCc:
+    case params::SettingId::MidiOutSongPosition:
+    case params::SettingId::MidiInChannel:
+    case params::SettingId::MidiOutChannel:
+    case params::SettingId::MidiSyncSource:
+    case params::SettingId::MidiSyncPort:
+    case params::SettingId::MidiClockLoss:
+    case params::SettingId::MidiClockWhileStopped:
+    case params::SettingId::MidiOutLatency:
+    case params::SettingId::MidiPortIn:
+    case params::SettingId::MidiPortMode:
+    case params::SettingId::MidiCcResend:
+    case params::SettingId::MidiPortOffset:
+    case params::SettingId::SettingsLinkStartStop:
+    case params::SettingId::PdjlMaster:
+    case params::SettingId::PdjlSyncMode:
+    case params::SettingId::PdjlAllowAllPlayers:
+    case params::SettingId::SyncAudioOffset:
+    case params::SettingId::SyncAudioSource:
+    case params::SettingId::PadsVelocity:
+    case params::SettingId::PadsVelocityCurve:
+    case params::SettingId::PadsThreshold:
+    case params::SettingId::PadsSensitivity:
+    case params::SettingId::PadsModeSelectResponse:
+    case params::SettingId::TransportMetronomeMonitor:
+    case params::SettingId::TransportMetronomeVolume:
+    case params::SettingId::TransportPreCount:
+    case params::SettingId::TransportNudgeAmount:
+    case params::SettingId::LampsBrightness:
+    case params::SettingId::LampsMutedBrightness:
+    case params::SettingId::SystemLcdBrightness:
+    case params::SettingId::SystemScreenSaver:
+    case params::SettingId::SystemAutoStandby:
+    case params::SettingId::PlaybackSequenceFollow:
+    case params::SettingId::SystemDeveloperMode:
+    case params::SettingId::SceneBpmPolicy:
+    case params::SettingId::ProjectResume:
+    case params::SettingId::SettingsAutosave:
+    case params::SettingId::UiTheme:
+    case params::SettingId::UiScale:
+    case params::SettingId::UiEnvAutoZoom:
+    case params::SettingId::UiShowDsp:
+    case params::SettingId::SceneSwitchMode:
+    case params::SettingId::ArrangementLoop:
+    case params::SettingId::RibbonApplyTo:
+    case params::SettingId::RibbonRepeatZones:
+    case params::SettingId::RibbonRepeatPriority:
+    case params::SettingId::FxRestartLfoOnPlay:
+    case params::SettingId::ExtEnabled:
+    case params::SettingId::AudioHybrid:
+    case params::SettingId::AudioBufferSize:
+    case params::SettingId::AudioParityMode:
+    case params::SettingId::AudioMasterLimiter:
+    case params::SettingId::AudioHwLimiter:
+    case params::SettingId::LiveInputLatency:
+    case params::SettingId::AudioStretchBackend:
+    case params::SettingId::AudioOutMain:
+    case params::SettingId::AudioOutAssign34:
+    case params::SettingId::AudioOutAssign56:
+    case params::SettingId::AudioOutAssign78:
+    case params::SettingId::AudioOutPhones:
+    case params::SettingId::AudioOutAfsSend:
+    case params::SettingId::AudioInAfsReturn:
+    case params::SettingId::RibbonUserBottom:
+    case params::SettingId::RibbonUserTop:
+    case params::SettingId::Count_:
+        return nullptr;
     }
     return nullptr;
 }
@@ -287,11 +199,11 @@ std::string_view trimAscii(std::string_view s) noexcept
     return s;
 }
 
-const utility::Setting* resolveSetting(std::string_view key) noexcept
+const utility::Setting* resolveSetting(params::SettingId id) noexcept
 {
-    if (const auto* s = utility::findSetting(key))
+    if (const auto* s = utility::findSetting(id))
         return s;
-    return findBackendSetting(key);
+    return findBackendSetting(id);
 }
 } // namespace
 
@@ -300,83 +212,101 @@ SettingsValues::SettingsValues(std::filesystem::path file) : file_(std::move(fil
     load();
 }
 
-const gui::ColumnSpec* SettingsValues::spec(std::string_view key) const
+const gui::ColumnSpec* SettingsValues::spec(params::SettingId id) const
 {
-    const auto* s = resolveSetting(key);
+    const auto* s = resolveSetting(id);
     return s != nullptr ? &s->column : nullptr;
 }
 
-float SettingsValues::get(std::string_view key, std::uint16_t scope) const
+const gui::ColumnSpec* SettingsValues::spec(std::string_view key) const
+{
+    const auto id = params::settingIdFromString(key);
+    return id ? spec(*id) : nullptr;
+}
+
+float SettingsValues::get(params::SettingId id, std::uint16_t scope) const
 {
     // PR-D2 D-19: light theme removed; canonical dark TORAIZ PRO STUDIO always maps ui.theme to 0 (dark).
-    if (key == "ui.theme")
+    if (id == params::SettingId::UiTheme)
         return 0.0f;
     // PR-D2 D-16: fail-closed developer mode when locked off by hardware/env policy.
-    if (key == domain::system::kDeveloperModeKey && devModeLockedOff_)
+    if (id == params::SettingId::SystemDeveloperMode && devModeLockedOff_)
         return 0.0f;
-    const auto* s = resolveSetting(key);
+    const auto* s = resolveSetting(id);
     if (s == nullptr)
-        return 0;
+        return 0.0f;
     if (bus_ != nullptr)
-        if (const auto v = domain::system::projectSetting(bus_->project(), key, scope))
+        if (const auto v = domain::system::projectSetting(bus_->project(), params::toString(id), scope))
             return *v;
-    if (const auto it = values_.find(std::pair<std::string_view, std::uint16_t> {key, scope}); it != values_.end())
+    if (const auto it = values_.find({id, scope}); it != values_.end())
         return it->second;
     return s->defaultAt(scope);
 }
 
-void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
+float SettingsValues::get(std::string_view key, std::uint16_t scope) const
+{
+    const auto id = params::settingIdFromString(key);
+    return id ? get(*id, scope) : 0.0f;
+}
+
+void SettingsValues::set(params::SettingId id, std::uint16_t scope, float value)
 {
     if (! std::isfinite(value))
         return;
-    const auto* s = resolveSetting(key);
+    const auto* s = resolveSetting(id);
     if (s == nullptr)
         return;
     // PR-D2 D-19: silently normalize any legacy theme write to dark (0).
-    if (key == "ui.theme")
+    if (id == params::SettingId::UiTheme)
         value = 0.0f;
     // PR-D2 D-16: fail-closed when locked off by hardware/env policy.
-    if (key == domain::system::kDeveloperModeKey && devModeLockedOff_)
+    if (id == params::SettingId::SystemDeveloperMode && devModeLockedOff_)
         value = 0.0f;
     const float v = s->column.clamp(value);
-    if (get(key, scope) == v)
+    if (get(id, scope) == v)
         return;
-    if (bus_ != nullptr && domain::system::setProjectSetting(*bus_, key, scope, v))
+    if (bus_ != nullptr && domain::system::setProjectSetting(*bus_, params::toString(id), scope, v))
         return;
-    values_[{std::string(key), scope}] = v;
+    values_[{id, scope}] = v;
     unsaved_ = true;
     ++revision_;
     save();
 }
 
+void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
+{
+    if (const auto id = params::settingIdFromString(key))
+        set(*id, scope, value);
+}
+
 bool SettingsValues::sequenceFollow() const noexcept
 {
-    return get(domain::system::kSequenceFollowKey, 0) >= 0.5f;
+    return get(params::SettingId::PlaybackSequenceFollow, 0) >= 0.5f;
 }
 
 void SettingsValues::setSequenceFollow(bool on)
 {
-    set(domain::system::kSequenceFollowKey, 0, on ? 1.0f : 0.0f);
+    set(params::SettingId::PlaybackSequenceFollow, 0, on ? 1.0f : 0.0f);
 }
 
 bool SettingsValues::developerMode() const noexcept
 {
-    return ! devModeLockedOff_ && get(domain::system::kDeveloperModeKey, 0) >= 0.5f;
+    return ! devModeLockedOff_ && get(params::SettingId::SystemDeveloperMode, 0) >= 0.5f;
 }
 
 void SettingsValues::setDeveloperMode(bool on)
 {
-    set(domain::system::kDeveloperModeKey, 0, (! devModeLockedOff_ && on) ? 1.0f : 0.0f);
+    set(params::SettingId::SystemDeveloperMode, 0, (! devModeLockedOff_ && on) ? 1.0f : 0.0f);
 }
 
 bool SettingsValues::masterLimiter() const noexcept
 {
-    return get(domain::system::kMasterLimiterKey, 0) >= 0.5f;
+    return get(params::SettingId::AudioMasterLimiter, 0) >= 0.5f;
 }
 
 void SettingsValues::setMasterLimiter(bool on)
 {
-    set(domain::system::kMasterLimiterKey, 0, on ? 1.0f : 0.0f);
+    set(params::SettingId::AudioMasterLimiter, 0, on ? 1.0f : 0.0f);
 }
 
 std::string SettingsValues::text(std::string_view key) const
@@ -447,7 +377,7 @@ void SettingsValues::load()
             if (space != std::string_view::npos && space > 1)
             {
                 const auto tk = trimmed.substr(1, space - 1);
-                if (tk == "ui.theme" || tk == "theme")
+                if (params::settingIdFromString(tk) == params::SettingId::UiTheme)
                     continue; // PR-D2 D-19: silently map legacy theme preferences to dark TORAIZ PRO STUDIO
                 texts_[std::string(tk)] = std::string(trimmed.substr(space + 1));
             }
@@ -457,9 +387,9 @@ void SettingsValues::load()
         if (const auto eq = trimmed.find('='); eq != std::string_view::npos)
         {
             const auto k = trimAscii(trimmed.substr(0, eq));
-            if (k == "theme" || k == "ui.theme")
+            if (params::settingIdFromString(k) == params::SettingId::UiTheme)
             {
-                values_[{"ui.theme", 0}] = 0.0f;
+                values_[{params::SettingId::UiTheme, 0}] = 0.0f;
                 continue;
             }
         }
@@ -469,14 +399,15 @@ void SettingsValues::load()
         std::string rawValue;
         if (! (fields >> key))
             continue;
+        const auto parsedId = params::settingIdFromString(key);
         // PR-D2 D-19: tolerate legacy "ui.theme 0 1" / "ui.theme 0 light" / "theme light" -> silently map to dark (0).
-        if (key == "ui.theme" || key == "theme")
+        if (parsedId == params::SettingId::UiTheme)
         {
-            values_[{"ui.theme", 0}] = 0.0f;
+            values_[{params::SettingId::UiTheme, 0}] = 0.0f;
             continue;
         }
         float value = 0.0f;
-        const auto* s = resolveSetting(key);
+        const auto* s = parsedId ? resolveSetting(*parsedId) : nullptr;
         if (! (fields >> scope >> rawValue) || s == nullptr || scope > 0xffffu)
         {
             ++skipped;
@@ -495,7 +426,7 @@ void SettingsValues::load()
                 continue;
             }
         }
-        values_[{key, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
+        values_[{*parsedId, static_cast<std::uint16_t>(scope)}] = s->column.clamp(value);
     }
     if (skipped > 0)
         APP_LOG_WARN("settings", "%s: %d unknown or malformed lines ignored", file_.string().c_str(), skipped);
@@ -511,7 +442,7 @@ bool SettingsValues::save()
     {
         std::ofstream out(tmp, std::ios::trunc);
         for (const auto& [k, v] : values_)
-            out << k.first << ' ' << k.second << ' ' << v << '\n';
+            out << params::toString(k.first) << ' ' << k.second << ' ' << v << '\n';
         for (const auto& [k, v] : texts_)
             out << '@' << k << ' ' << v << '\n';
         if (! out.flush())

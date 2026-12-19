@@ -186,19 +186,34 @@ void Meter::drawBusStrip(DrawList& dl, const UiContext& ctx, RectF stripRect, st
             fitStyle(ctx.measure, {TextStyleId::Caption}, footerLabel, footer.w - 4.0f), p.text1, footerLabel);
 }
 
-MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const UiState* state, double nowMs) noexcept
+MeterModel Meter::bus(params::MeterBusId id, const EngineFeeds* feeds, const UiState* state, double nowMs) noexcept
 {
-    static const EngineFeeds silent{};
+    static const EngineFeeds silent {};
     const auto& f = feeds != nullptr ? *feeds : silent;
-    const bool send = binds == "send";
-    const bool sendB = binds == "sendB";
-    const bool headphone = binds == "headphone";
-    const auto& l = send ? f.send() : (sendB ? f.sendB() : (headphone ? f.headphone() : f.master()));
-    const float holdDb =
-        send ? f.sendPeakHoldDb() : (sendB ? f.sendBPeakHoldDb() : (headphone ? f.headphonePeakHoldDb() : f.masterPeakHoldDb()));
+    const auto& l = f.bus(id);
+    const float holdDb = f.busPeakHoldDb(id);
     MeterModel m;
-    m.caption = send ? std::string_view("SEND")
-                     : (sendB ? std::string_view("SEND B") : (headphone ? std::string_view("HP") : std::string_view("MASTER")));
+    bool useMasterFader = false;
+    switch (id)
+    {
+    case params::MeterBusId::Master:
+        m.caption = "MASTER";
+        useMasterFader = true;
+        break;
+    case params::MeterBusId::Send:
+        m.caption = "SEND";
+        break;
+    case params::MeterBusId::SendB:
+        m.caption = "SEND B";
+        break;
+    case params::MeterBusId::Headphone:
+        m.caption = "HP";
+        break;
+    case params::MeterBusId::Count_:
+        m.caption = "MASTER";
+        useMasterFader = true;
+        break;
+    }
     for (int ch = 0; ch < 2; ++ch)
     {
         m.db[ch] = l.db[ch];
@@ -206,23 +221,26 @@ MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const Ui
         m.clip[ch] = nowMs - l.clipAtMs[ch] < kClipLatchMs;
     }
     m.faderDb = -120.0f; // no marker unless the state gives a real fader below (SEND has none: no fake 0 dB cap)
-    if (! send && ! sendB && ! headphone && state != nullptr)
+    if (useMasterFader && state != nullptr)
         m.faderDb = state->masterGain > 0 ? 20.0f * std::log10(state->masterGain) : -120.0f;
     return m;
 }
 
+MeterModel Meter::bus(std::string_view binds, const EngineFeeds* feeds, const UiState* state, double nowMs) noexcept
+{
+    return bus(params::meterBusIdFromString(binds).value_or(params::MeterBusId::Master), feeds, state, nowMs);
+}
+
 void Meter::build(DrawList& dl, const UiContext& ctx) const
 {
-    drawColumn(dl, ctx, column_.x, bus(binds_, feeds_, state_, ctx.nowMs), kColMid);
+    drawColumn(dl, ctx, column_.x, bus(bus_, feeds_, state_, ctx.nowMs), kColMid);
 }
 
 bool Meter::dirty(double nowMs) const
 {
     if (feeds_ == nullptr)
         return false;
-    const auto& l = binds_ == "send" ? feeds_->send()
-                    : (binds_ == "sendB" ? feeds_->sendB()
-                       : (binds_ == "headphone" ? feeds_->headphone() : feeds_->master()));
+    const auto& l = feeds_->bus(bus_);
     return l.db[0] > -120.0f || l.db[1] > -120.0f ||
            (l.peakDb[0] > -120.0f && nowMs - l.peakAtMs[0] < tk::motionPeakHoldMs + 20) ||
            (l.peakDb[1] > -120.0f && nowMs - l.peakAtMs[1] < tk::motionPeakHoldMs + 20) ||

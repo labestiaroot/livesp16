@@ -23,9 +23,106 @@ void UiRouter::addCommand(std::string_view idOrPrefix, Command c)
         exact_[std::string(idOrPrefix)] = std::move(c);
 }
 
+UiRouter::View* UiRouter::viewSlot(params::RouteId id) noexcept
+{
+    switch (id)
+    {
+    case params::RouteId::Arranger:
+    case params::RouteId::SceneManager:
+    case params::RouteId::Mixer:
+    case params::RouteId::BpmQuantize:
+    case params::RouteId::XyFx:
+    case params::RouteId::Utility:
+    case params::RouteId::UtilityTouchStrip:
+    case params::RouteId::AudioInputs:
+    case params::RouteId::Project:
+    case params::RouteId::Render:
+    case params::RouteId::UtilityControllers:
+    case params::RouteId::UtilityKeyboardMap:
+    case params::RouteId::Browse:
+    case params::RouteId::FxSlots:
+    case params::RouteId::FxSelect:
+    case params::RouteId::FxPresets:
+    case params::RouteId::FxLive:
+    case params::RouteId::DeviceChain:
+    case params::RouteId::DeviceMatrix:
+    case params::RouteId::FxDeviceSlot:
+    case params::RouteId::LfoTargets:
+    case params::RouteId::Motion:
+    case params::RouteId::FxPluginSelect:
+    case params::RouteId::FxPlugin:
+    case params::RouteId::PluginPresets:
+    case params::RouteId::PluginPage:
+    case params::RouteId::PluginSelect:
+    case params::RouteId::Sampling:
+    case params::RouteId::Sequence:
+    case params::RouteId::Slices:
+    case params::RouteId::Samples:
+    case params::RouteId::MidiOutChannels:
+        return &typedViews_[static_cast<std::size_t>(id)];
+    case params::RouteId::Count_:
+        return nullptr;
+    }
+    return nullptr;
+}
+
+const UiRouter::View* UiRouter::viewSlot(params::RouteId id) const noexcept
+{
+    switch (id)
+    {
+    case params::RouteId::Arranger:
+    case params::RouteId::SceneManager:
+    case params::RouteId::Mixer:
+    case params::RouteId::BpmQuantize:
+    case params::RouteId::XyFx:
+    case params::RouteId::Utility:
+    case params::RouteId::UtilityTouchStrip:
+    case params::RouteId::AudioInputs:
+    case params::RouteId::Project:
+    case params::RouteId::Render:
+    case params::RouteId::UtilityControllers:
+    case params::RouteId::UtilityKeyboardMap:
+    case params::RouteId::Browse:
+    case params::RouteId::FxSlots:
+    case params::RouteId::FxSelect:
+    case params::RouteId::FxPresets:
+    case params::RouteId::FxLive:
+    case params::RouteId::DeviceChain:
+    case params::RouteId::DeviceMatrix:
+    case params::RouteId::FxDeviceSlot:
+    case params::RouteId::LfoTargets:
+    case params::RouteId::Motion:
+    case params::RouteId::FxPluginSelect:
+    case params::RouteId::FxPlugin:
+    case params::RouteId::PluginPresets:
+    case params::RouteId::PluginPage:
+    case params::RouteId::PluginSelect:
+    case params::RouteId::Sampling:
+    case params::RouteId::Sequence:
+    case params::RouteId::Slices:
+    case params::RouteId::Samples:
+    case params::RouteId::MidiOutChannels:
+        return &typedViews_[static_cast<std::size_t>(id)];
+    case params::RouteId::Count_:
+        return nullptr;
+    }
+    return nullptr;
+}
+
+void UiRouter::addView(params::RouteId id, View v)
+{
+    if (auto* slot = viewSlot(id))
+        *slot = std::move(v);
+}
+
 void UiRouter::addView(std::string_view name, View v)
 {
-    views_[std::string(name)] = std::move(v);
+    if (const auto id = params::routeIdFromString(name))
+    {
+        addView(*id, std::move(v));
+        return;
+    }
+    extraViews_[std::string(name)] = std::move(v);
 }
 
 bool UiRouter::command(const gui::UiCommand& c) const
@@ -46,10 +143,27 @@ bool UiRouter::hasCommand(std::string_view id) const
                        [&](const auto& p) { return id.substr(0, p.first.size()) == p.first; });
 }
 
+const void* UiRouter::view(params::RouteId id) const
+{
+    const auto* slot = viewSlot(id);
+    return slot != nullptr && *slot ? (*slot)() : nullptr;
+}
+
 const void* UiRouter::view(std::string_view name) const
 {
-    const auto it = views_.find(name);
-    return it != views_.end() && it->second ? it->second() : nullptr;
+    if (const auto id = params::routeIdFromString(name))
+        return view(*id);
+    const auto it = extraViews_.find(name);
+    return it != extraViews_.end() && it->second ? it->second() : nullptr;
+}
+
+std::size_t UiRouter::views() const noexcept
+{
+    std::size_t count = extraViews_.size();
+    for (const auto& v : typedViews_)
+        if (v)
+            ++count;
+    return count;
 }
 
 void UiRouter::addValues(std::string_view prefix, gui::ParamSource* source)

@@ -248,8 +248,11 @@ public:
         if (host_ == nullptr)
             return m;
         const auto& f = host_->feeds();
-        const auto& lvl = bus0 == 0 ? f.send() : (bus0 == 1 ? f.sendB() : f.master());
-        const float holdDb = bus0 == 0 ? f.sendPeakHoldDb() : (bus0 == 1 ? f.sendBPeakHoldDb() : f.masterPeakHoldDb());
+        const auto busId = bus0 == 0 ? params::MeterBusId::Send
+                           : bus0 == 1 ? params::MeterBusId::SendB
+                                       : params::MeterBusId::Master;
+        const auto& lvl = f.bus(busId);
+        const float holdDb = f.busPeakHoldDb(busId);
         for (int ch = 0; ch < 2; ++ch)
         {
             m.db[ch] = lvl.db[ch];

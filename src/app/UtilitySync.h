@@ -66,6 +66,7 @@ private:
     const SettingsValues& settings_;
     const edit::CommandBus* bus_;
     std::optional<Config> applied_;
+    std::optional<int> appliedStretchBackend_;
     std::uint64_t posts_ = 0;
 };
 } // namespace app

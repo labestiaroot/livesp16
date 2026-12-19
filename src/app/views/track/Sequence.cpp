@@ -123,7 +123,7 @@ struct SequencePart
 void registerSequence(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<SequencePart>(sh);
-    r.addView("sequence", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::Sequence, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("seq.shift", [part](const gui::UiCommand& c) {
         domain::shiftSteps(part->sh.bus(), part->at(c.a), c.b < 0 ? -1 : std::clamp(c.b, 0, 3), c.c);
         return true;

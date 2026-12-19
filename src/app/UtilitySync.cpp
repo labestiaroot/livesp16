@@ -60,18 +60,18 @@ UtilitySync::Config UtilitySync::wanted() const
                 }
             }
     }
-    c.applyTo = static_cast<int>(std::lround(settings_.get("ribbon.applyTo", 0)));
-    c.repeatZones = static_cast<int>(std::lround(settings_.get("ribbon.repeatZones", 0)));
-    c.repeatPriority = static_cast<int>(std::lround(settings_.get("ribbon.repeatPriority", 0)));
-    c.metronomeVolume = static_cast<int>(std::lround(settings_.get("transport.metronomeVolume", 0)));
-    c.metronomeMonitor = static_cast<int>(std::lround(settings_.get("transport.metronomeMonitor", 0)));
-    c.restartLfos = settings_.get("fx.restartLfoOnPlay", 0) >= 0.5f;
-    c.stretchBackend = std::clamp(static_cast<int>(std::lround(settings_.get("audio.stretchBackend", 0))), 0, 2);
-    c.switchContinue = settings_.get("scene.switchMode", 0) >= 0.5f;
-    c.sceneBpmPolicy = std::clamp(static_cast<int>(std::lround(settings_.get("scene.bpmPolicy", 0))), 0, 2);
-    c.arrangementLoop = settings_.get("arrangement.loop", 0) >= 0.5f;
-    c.nudgeAmount = std::clamp(static_cast<int>(std::lround(settings_.get("transport.nudgeAmount", 0))), 1, 10);
-    c.midiCcResend = settings_.get("midi.ccResend", 0) >= 0.5f ? 1 : 0;
+    c.applyTo = static_cast<int>(std::lround(settings_.get(params::SettingId::RibbonApplyTo, 0)));
+    c.repeatZones = static_cast<int>(std::lround(settings_.get(params::SettingId::RibbonRepeatZones, 0)));
+    c.repeatPriority = static_cast<int>(std::lround(settings_.get(params::SettingId::RibbonRepeatPriority, 0)));
+    c.metronomeVolume = static_cast<int>(std::lround(settings_.get(params::SettingId::TransportMetronomeVolume, 0)));
+    c.metronomeMonitor = static_cast<int>(std::lround(settings_.get(params::SettingId::TransportMetronomeMonitor, 0)));
+    c.restartLfos = settings_.get(params::SettingId::FxRestartLfoOnPlay, 0) >= 0.5f;
+    c.stretchBackend = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::AudioStretchBackend, 0))), 0, 2);
+    c.switchContinue = settings_.get(params::SettingId::SceneSwitchMode, 0) >= 0.5f;
+    c.sceneBpmPolicy = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::SceneBpmPolicy, 0))), 0, 2);
+    c.arrangementLoop = settings_.get(params::SettingId::ArrangementLoop, 0) >= 0.5f;
+    c.nudgeAmount = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::TransportNudgeAmount, 0))), 1, 10);
+    c.midiCcResend = settings_.get(params::SettingId::MidiCcResend, 0) >= 0.5f ? 1 : 0;
     return c;
 }
 
@@ -83,16 +83,21 @@ void UtilitySync::frame()
     const bool all = ! applied_;
     const Config old = applied_.value_or(Config {});
     bool ok = true;
+    std::uint64_t framePosts = 0;
     const auto post = [&](ControlId id, float value, bool flag = false, int a = 0, int b = 0) {
-        ok = bridge_.control(id, value, flag, a, b) && ok;
-        ++posts_;
+        const bool sent = bridge_.control(id, value, flag, a, b);
+        ok = sent && ok;
+        if (sent)
+            ++framePosts;
     };
     const auto postSwitch = [&](SwitchOp op, bool flag) {
         SwitchMsg msg {};
         msg.op = op;
         msg.flag = flag;
-        ok = bridge_.post(msg) && ok;
-        ++posts_;
+        const bool sent = bridge_.post(msg);
+        ok = sent && ok;
+        if (sent)
+            ++framePosts;
     };
     for (int s = 0; s < model::kRibbonUserSets; ++s)
         for (int k = 0; k < model::kRibbonItems; ++k)
@@ -118,8 +123,10 @@ void UtilitySync::frame()
                     msg.channel = p.channel;
                     msg.flags = p.flags;
                     msg.paramId = -1;
-                    ok = bridge_.post(msg) && ok;
-                    ++posts_;
+                    const bool sent = bridge_.post(msg);
+                    ok = sent && ok;
+                    if (sent)
+                        ++framePosts;
                 }
             }
             if (all || p.bottom != o.bottom)
@@ -139,12 +146,15 @@ void UtilitySync::frame()
         post(ControlId::MetronomeMonitor, static_cast<float>(c.metronomeMonitor));
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
-    if (all || c.stretchBackend != old.stretchBackend)
+    if (! appliedStretchBackend_ || *appliedStretchBackend_ != c.stretchBackend)
     {
         const bool selected = bridge_.selectStretchBackend(stretchBackendName(c.stretchBackend));
         ok = selected && ok;
         if (selected)
+        {
+            appliedStretchBackend_ = c.stretchBackend;
             ++posts_;
+        }
     }
     if (all || c.switchContinue != old.switchContinue)
         postSwitch(SwitchOp::Continue, c.switchContinue);
@@ -157,7 +167,10 @@ void UtilitySync::frame()
     if (all || c.midiCcResend != old.midiCcResend)
         post(ControlId::MidiCcResend, static_cast<float>(c.midiCcResend));
     if (ok)
+    {
         applied_ = c;
+        posts_ += framePosts;
+    }
     else
         applied_.reset(); // the bridge was full: everything again next frame
 }

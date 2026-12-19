@@ -278,7 +278,7 @@ void registerRenderViews(UiRouter& router, AppContext& context)
         return;
     auto state = std::make_shared<RenderState>(context);
     router.addValues("render.", &state->values);
-    router.addView("render", [state] { return static_cast<const void*>(&state->view); });
+    router.addView(params::RouteId::Render, [state] { return static_cast<const void*>(&state->view); });
     router.addFrame([state](double) { state->host.pump(8.0); }); // lint-ok: milliseconds of rendering per frame
 }
 } // namespace app::frame

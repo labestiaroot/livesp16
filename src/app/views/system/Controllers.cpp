@@ -198,10 +198,10 @@ int controllerCount(const AppContext& context)
 void registerControllerPages(UiRouter& router, AppContext& context)
 {
     auto area = std::make_shared<ControllersArea>(context);
-    router.addView(cv::kControllersView, [area] { return static_cast<const void*>(area->view()); });
+    router.addView(params::RouteId::UtilityControllers, [area] { return static_cast<const void*>(area->view()); });
     router.addCommand("controllers.", [area](const gui::UiCommand& c) { return area->command(c); });
     auto keys = std::make_shared<KeyboardMapArea>(context);
-    router.addView(cv::kKeyboardMapView, [keys] { return static_cast<const void*>(keys->view()); });
+    router.addView(params::RouteId::UtilityKeyboardMap, [keys] { return static_cast<const void*>(keys->view()); });
     router.addCommand("keyboard.", [keys](const gui::UiCommand& c) { return keys->command(c); });
 }
 } // namespace app

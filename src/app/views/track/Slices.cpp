@@ -78,7 +78,7 @@ struct SlicesPart
 void registerSlices(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<SlicesPart>(sh);
-    r.addView("slices", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::Slices, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("slice.add", [part](const gui::UiCommand& c) {
         const int t = c.a & (base::kTracks - 1);
         const auto n = part->frames(t);

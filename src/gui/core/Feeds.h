@@ -8,6 +8,7 @@
 #pragma once
 
 #include "base/Limits.h"
+#include "params/Ids.h"
 
 #include <array>
 #include <cstddef>
@@ -47,6 +48,8 @@ public:
         rackPeakHoldAtMs_.fill(-1e9);
         trackPeakHold_.fill(kPeakHoldSilenceDb);
         trackPeakHoldAtMs_.fill(-1e9);
+        busPeakHold_.fill(kPeakHoldSilenceDb);
+        busPeakHoldAtMs_.fill(-1e9);
     }
 
     // The app (or a test): this frame's snapshots, read by the next poll.
@@ -91,14 +94,17 @@ public:
         return trackPeakHold_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
     }
     const std::array<float, base::kTracks>& trackPeakHold() const noexcept { return trackPeakHold_; }
-    float masterPeakHoldDb() const noexcept { return masterPeakHold_; }
-    float sendPeakHoldDb() const noexcept { return sendPeakHold_; }
-    float sendBPeakHoldDb() const noexcept { return sendBPeakHold_; }
-    float headphonePeakHoldDb() const noexcept { return headphonePeakHold_; }
-    const Level& master() const noexcept { return master_; }
-    const Level& send() const noexcept { return send_; }
-    const Level& sendB() const noexcept { return sendB_; }
-    const Level& headphone() const noexcept { return headphone_; }
+    // Typed bus accessors (PR-R1, exhaustive switch in Feeds.cpp).
+    const Level& bus(params::MeterBusId id) const noexcept;
+    float busPeakHoldDb(params::MeterBusId id) const noexcept;
+    float masterPeakHoldDb() const noexcept { return busPeakHoldDb(params::MeterBusId::Master); }
+    float sendPeakHoldDb() const noexcept { return busPeakHoldDb(params::MeterBusId::Send); }
+    float sendBPeakHoldDb() const noexcept { return busPeakHoldDb(params::MeterBusId::SendB); }
+    float headphonePeakHoldDb() const noexcept { return busPeakHoldDb(params::MeterBusId::Headphone); }
+    const Level& master() const noexcept { return bus(params::MeterBusId::Master); }
+    const Level& send() const noexcept { return bus(params::MeterBusId::Send); }
+    const Level& sendB() const noexcept { return bus(params::MeterBusId::SendB); }
+    const Level& headphone() const noexcept { return bus(params::MeterBusId::Headphone); }
     double lastHitMs(int track1Based) const noexcept
     {
         return hitMs_[static_cast<std::size_t>((track1Based - 1) & (base::kTracks - 1))];
@@ -122,15 +128,9 @@ private:
     std::array<double, base::kRacks> rackPeakHoldAtMs_ {};
     std::array<float, base::kTracks> trackPeakHold_ {};
     std::array<double, base::kTracks> trackPeakHoldAtMs_ {};
-    float masterPeakHold_ = kPeakHoldSilenceDb;
-    double masterPeakHoldAtMs_ = -1e9;
-    float sendPeakHold_ = kPeakHoldSilenceDb;
-    double sendPeakHoldAtMs_ = -1e9;
-    float sendBPeakHold_ = kPeakHoldSilenceDb;
-    double sendBPeakHoldAtMs_ = -1e9;
-    float headphonePeakHold_ = kPeakHoldSilenceDb;
-    double headphonePeakHoldAtMs_ = -1e9;
+    std::array<float, params::kMeterBusCount> busPeakHold_ {};
+    std::array<double, params::kMeterBusCount> busPeakHoldAtMs_ {};
     std::array<double, base::kTracks> hitMs_ {};
-    Level master_ {}, send_ {}, sendB_ {}, headphone_ {};
+    std::array<Level, params::kMeterBusCount> buses_ {};
 };
 } // namespace gui

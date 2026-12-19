@@ -159,7 +159,7 @@ struct LfoPart
 void registerLfo(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<LfoPart>(sh);
-    r.addView("lfo.targets", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::LfoTargets, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("lfo.setDestination", [part](const gui::UiCommand& c) {
         const int scene = part->sh.scene(), track = c.a & (base::kTracks - 1);
         if (c.b >= params::kParamCount)

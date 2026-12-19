@@ -16,7 +16,9 @@
 #pragma once
 
 #include "gui/core/ScreenHost.h"
+#include "params/Ids.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -91,6 +93,7 @@ public:
     using Frame = std::function<void(double nowMs)>;
 
     void addCommand(std::string_view idOrPrefix, Command c);
+    void addView(params::RouteId id, View v);
     void addView(std::string_view name, View v);
     void addFrame(Frame f) { frames_.push_back(std::move(f)); }
     // Keys outside the catalogue an area serves, asked after the catalogue and before the UTILITY settings (GuiHost
@@ -106,12 +109,13 @@ public:
 
     // False: no handler, or the handler refused (the screen shows its own refusal).
     bool command(const gui::UiCommand& c) const;
+    const void* view(params::RouteId id) const;
     const void* view(std::string_view name) const;
     void frame(double nowMs) const;
 
     bool hasCommand(std::string_view id) const;
     std::size_t commands() const noexcept { return exact_.size() + prefixes_.size(); }
-    std::size_t views() const noexcept { return views_.size(); }
+    std::size_t views() const noexcept;
 
 private:
     class Values final : public gui::ParamSource
@@ -129,9 +133,13 @@ private:
         gui::ParamSource* fallback = nullptr;
     };
 
+    View* viewSlot(params::RouteId id) noexcept;
+    const View* viewSlot(params::RouteId id) const noexcept;
+
     std::map<std::string, Command, std::less<>> exact_;
     std::vector<std::pair<std::string, Command>> prefixes_; // longest first
-    std::map<std::string, View, std::less<>> views_;
+    std::array<View, params::kRouteCount> typedViews_ {};
+    std::map<std::string, View, std::less<>> extraViews_;
     std::vector<Frame> frames_;
     Values values_;
 };

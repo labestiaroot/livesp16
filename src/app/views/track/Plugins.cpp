@@ -112,7 +112,7 @@ struct Part
 void registerPlugins(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<Part>(sh);
-    r.addView("plugin.select", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::PluginSelect, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("plugin.select", [part](const gui::UiCommand& c) { return part->choose(c); });
 }
 } // namespace app::track

@@ -618,6 +618,6 @@ void registerProjectViews(UiRouter& router, AppContext& context)
     auto state = std::make_shared<ProjectState>();
     state->source = std::make_unique<DocumentProjects>(*context.document, context.samples, context);
     state->view.source = state->source.get();
-    router.addView("project", [state] { return static_cast<const void*>(&state->view); });
+    router.addView(params::RouteId::Project, [state] { return static_cast<const void*>(&state->view); });
 }
 } // namespace app::frame

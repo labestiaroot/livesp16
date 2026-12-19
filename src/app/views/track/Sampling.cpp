@@ -1124,7 +1124,7 @@ struct SamplingPart : std::enable_shared_from_this<SamplingPart>
 void registerSampling(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<SamplingPart>(sh);
-    r.addView("sampling", [part] { return static_cast<const void*>(part->fill()); });
+    r.addView(params::RouteId::Sampling, [part] { return static_cast<const void*>(part->fill()); });
     r.addFrame([part](double) { part->frame(); });
     const std::weak_ptr<SamplingPart> self = part;
     if (sh.ctx.bus != nullptr)
