@@ -117,7 +117,6 @@ TEST_CASE("PR-C0a: OutputRouterStage phones peak reports L/R independent of the 
 TEST_CASE("PR-C0a: Engine publishes UiFeed.headphonePeak from the phones-only cue while master stays silent",
           "[engine][pr-c0a][output][feed]")
 {
-    constexpr int kN = engine::kBlockFrames;
     constexpr double kPi = 3.14159265358979323846;
 
     auto e = std::make_unique<engine::Engine>();
