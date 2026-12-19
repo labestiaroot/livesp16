@@ -14,10 +14,14 @@ defaults:
   run:
     shell: bash
 
+concurrency:
+  group: nightly-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  fuzz-sweep:
-    name: fuzz-sweep (headless)
-    timeout-minutes: 30
+  hardening-sweep:
+    name: hardening-sweep (fuzz + hardening/chaos, headless)
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
@@ -33,10 +37,12 @@ jobs:
           restore-keys: |
             headless-nightly-
             headless-
-          max-size: 1G
+          max-size: 2G
       - name: Configure and build headless
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset headless -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset headless -j"$(nproc)"
@@ -48,6 +54,13 @@ jobs:
           set -o pipefail
           ulimit -c 0
           ctest --preset headless -R fuzz --output-on-failure -j "$(nproc)" 2>&1 | tee diag-nightly-fuzz.log
+      - name: Run hardening, chaos, mutation, and governor sweep
+        env:
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: |
+          set -o pipefail
+          ulimit -c 0
+          ctest --preset headless -R '(hardening|chaos|mutation|governor|xy_perform)' --output-on-failure -j "$(nproc)" 2>&1 | tee diag-nightly-hardening.log
       - name: Summarize fuzz sweep
         if: always()
         run: |
@@ -63,40 +76,6 @@ jobs:
           path: diag-nightly-fuzz.log
           retention-days: 14
           if-no-files-found: warn
-
-  hardening-and-chaos:
-    name: hardening-and-chaos (headless)
-    timeout-minutes: 30
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Restore ccache (headless-nightly)
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: headless-nightly
-          restore-keys: |
-            headless-nightly-
-            headless-
-          max-size: 1G
-      - name: Configure and build headless
-        env:
-          CCACHE_COMPILERCHECK: content
-        run: |
-          cmake --preset headless -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build --preset headless -j"$(nproc)"
-          ccache -s
-      - name: Run hardening, chaos, mutation, and governor sweep
-        env:
-          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
-        run: |
-          set -o pipefail
-          ulimit -c 0
-          ctest --preset headless -R '(hardening|chaos|mutation|governor|xy_perform)' --output-on-failure -j "$(nproc)" 2>&1 | tee diag-nightly-hardening.log
       - name: Summarize hardening and chaos sweep
         if: always()
         run: |
