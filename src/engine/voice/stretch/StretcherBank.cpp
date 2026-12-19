@@ -105,15 +105,15 @@ bool StretcherBank::select(std::string_view backend, const Log& log)
             log("STRETCH backend=" + std::string(backend) + " unknown, keeping " + selected_); // rt-ok: message thread
         return false;
     }
-    selected_ = std::string(backend); // rt-ok: select(), message thread
     collect();
     if (prepared_)
     {
-        auto set = build(selected_);
+        auto set = build(backend);
         if (! set)
             return false;
         swap_.offer(std::move(set)); // replaces a set offered earlier and never taken
     }
+    selected_ = std::string(backend); // rt-ok: select(), message thread
     if (log)
     {
         char line[160];

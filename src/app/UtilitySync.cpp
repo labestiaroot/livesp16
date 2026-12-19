@@ -140,7 +140,12 @@ void UtilitySync::frame()
     if (all || c.restartLfos != old.restartLfos)
         post(ControlId::FxRestartLfos, 0, c.restartLfos);
     if (all || c.stretchBackend != old.stretchBackend)
-        ok = bridge_.selectStretchBackend(stretchBackendName(c.stretchBackend)) && ok;
+    {
+        const bool selected = bridge_.selectStretchBackend(stretchBackendName(c.stretchBackend));
+        ok = selected && ok;
+        if (selected)
+            ++posts_;
+    }
     if (all || c.switchContinue != old.switchContinue)
         postSwitch(SwitchOp::Continue, c.switchContinue);
     if (all || (c.sceneBpmPolicy == 0) != (old.sceneBpmPolicy == 0))

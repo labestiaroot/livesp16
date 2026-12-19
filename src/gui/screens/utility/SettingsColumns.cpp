@@ -56,6 +56,10 @@ int formatPercent(const void*, float v, char* buf, int n) noexcept // "100 %" (v
 {
     return put(buf, n, "%ld %%", std::lround(v));
 }
+int formatNudgePercent(const void*, float v, char* buf, int n) noexcept // "3%" (PR-C0b transport.nudgeAmount)
+{
+    return put(buf, n, "%ld%%", std::lround(v));
+}
 int formatDefault5(const void*, float v, char* buf, int n) noexcept // "5 (Default)" (utility.md)
 {
     const long i = std::lround(v);
@@ -83,6 +87,7 @@ constexpr std::string_view kPdjlMaster[] = {"AUTO", "PLAYER 1", "PLAYER 2", "PLA
 constexpr std::string_view kPdjlSync[] = {"BPM", "BEAT", "BAR"};                                 // A p.73
 constexpr std::string_view kClockLoss[] = {"KEEP TEMPO", "STOP"};                               // SYN-013
 constexpr std::string_view kPortMode[] = {"OUT", "OUT+MERGE A", "OUT+MERGE B", "THRU A", "THRU B"}; // MID-002
+constexpr std::string_view kCcResend[] = {"EVERY TRIGGER", "ON CHANGE"};                            // PR-C0b midi.ccResend
 constexpr std::string_view kLink[] = {"START/STOP SYNC OFF", "START/STOP SYNC ON"};             // SYN-014
 constexpr std::string_view kCurve[] = {"HARD 3", "HARD 2", "HARD 1", "LINEAR", "SOFT 1", "SOFT 2", "SOFT 3", "FIXED"};
 constexpr std::string_view kResponse[] = {"IMMEDIATELY", "OVER 1sec"};                          // SET-016
@@ -111,6 +116,7 @@ APP_LABELS(lClockLoss, kClockLoss)
 APP_LABELS(lPdjlMaster, kPdjlMaster)
 APP_LABELS(lPdjlSync, kPdjlSync)
 APP_LABELS(lPortMode, kPortMode)
+APP_LABELS(lCcResend, kCcResend)
 APP_LABELS(lLink, kLink)
 APP_LABELS(lCurve, kCurve)
 APP_LABELS(lResponse, kResponse)
@@ -204,10 +210,12 @@ constexpr Setting kSettings[] = {
     integer("midi.outLatency", "OUTPUT LATENCY", 0, 100, 12, &formatMs),
     choice("midi.portIn", "IN", lOffOn, 1),
     choice("midi.portMode", "PORT MODE", lPortMode, 0),
+    choice("midi.ccResend", "CC RESEND", lCcResend, 0),
     integer("midi.portOffset", "PORT OFFSET", -50, 50, 0, &formatOffsetMs),
     choice("settings.linkStartStop", "LINK SETTING", lLink, 0),
     choice("pdjl.master", "MASTER PLAYER", lPdjlMaster, 0),
     choice("pdjl.syncMode", "PRO DJ LINK SYNC SETTING", lPdjlSync, 2),
+    choice("pdjl.allowAllPlayers", "ALLOW ALL PLAYERS", lOffOn, 0, Kind::Bool),
     integer("sync.audioOffset", "AUDIO IN OFFSET", -50, 50, 0, &formatOffsetMs), // v2: AUDIO IN (app/AudioBeatSync)
     // v2: the input AUDIO INPUT BPM and the AUDIO IN sync hear (an input code, model/InputCodes.h; 0 = LINE IN).
     integer("sync.audioSource", "AUDIO IN SOURCE", 0, 51, 0),
@@ -220,6 +228,7 @@ constexpr Setting kSettings[] = {
     choice("transport.metronomeMonitor", "METRONOME MONITOR", lMonitor, 0),
     integer("transport.metronomeVolume", "METRONOME VOLUME", 0, 127, 100),
     choice("transport.preCount", "PRE-COUNT", lPreCount, 0),
+    integer("transport.nudgeAmount", "NUDGE AMOUNT", 1, 10, 3, &formatNudgePercent),
     choice("lamps.brightness", "PAD/BUTTON BRIGHTNESS", lBrightness, 0),
     // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON BRIGHTNESS
     // like every lamp (surface::mutedPadLevel; app/SurfaceHost).
@@ -249,7 +258,8 @@ constexpr Setting kSettings[] = {
     choice("audio.hybrid", "HYBRID", lOffOn, 0),
     choice("audio.bufferSize", "BUFFER SIZE", lBuffer, 2),
     choice("audio.parityMode", "PARITY MODE", lOffOn, 0),
-    choice("audio.hwLimiter", "HW LIMITER (IC5202)", lOffOn, 1, Kind::Bool),
+    choice("audio.masterLimiter", "MASTER LIMITER", lOffOn, 0, Kind::Bool),
+    choice("audio.hwLimiter", "ANALOG INPUT LIMITER", lOffOn, 1, Kind::Bool),
     integer("live.inputLatency", "INPUT LATENCY", 0, 8192, 0, &formatSamples),
     choice("audio.stretchBackend", "STRETCH ENGINE", lStretch, 0),
     // ---- OUTPUT CHANNEL MAP (MIX-032): the interface channel pair of each port

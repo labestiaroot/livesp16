@@ -95,6 +95,7 @@ struct RowSpec
     std::string_view opens {}; // Action: a screen id, or "action:<name>"
     std::string_view info {};  // Action / Info: the value source, or "needs:<condition>"
     bool devOnly = false;      // PR-D2 D-16: hidden unless state.developerMode == true
+    bool disabled = false;     // PR-C0b: visibly greyed out and non-selectable / non-editable (unimplemented backend)
 };
 struct SectionSpec
 {
@@ -106,7 +107,7 @@ constexpr auto kValue = RowSpec::Kind::Value;
 constexpr auto kAction = RowSpec::Kind::Action;
 constexpr auto kInfo = RowSpec::Kind::Info;
 
-// The category pages (Categories.h), Plug-and-Play SP-16 defaults with Developer Mode gating (PR-D2 D-16, D-19).
+// The category pages (Categories.h), Plug-and-Play SP-16 defaults with Developer Mode gating (PR-D2 D-16, D-19, PR-C0b).
 constexpr RowSpec kSequence[] = {
     {kValue, "SEQUENCE FOLLOW", "playback.sequenceFollow"},
     {kValue, "PATTERN QUANTIZE", "settings.patternQuantize"},
@@ -115,9 +116,7 @@ constexpr RowSpec kSequence[] = {
     {kValue, "SCENE BPM", "scene.bpmPolicy"},
     {kValue, "SONG END", "arrangement.loop"},
     {kValue, "RESTART FX LFOS ON PLAY", "fx.restartLfoOnPlay"},
-};
-constexpr RowSpec kPlaybackOutput[] = {
-    {kValue, "MASTER LIMITER", "audio.masterLimiter"},
+    {kValue, "NUDGE AMOUNT", "transport.nudgeAmount"},
 };
 constexpr RowSpec kMetronome[] = {
     {kValue, "MONITOR", "transport.metronomeMonitor"},
@@ -126,7 +125,6 @@ constexpr RowSpec kMetronome[] = {
 };
 constexpr SectionSpec kPlayback[] = {
     {"SEQUENCE", kSequence},
-    {"OUTPUT", kPlaybackOutput},
     {"METRONOME", kMetronome},
 };
 
@@ -135,11 +133,12 @@ constexpr RowSpec kSyncRows[] = {
     // PRO DJ LINK's own settings (A p.72–73), listed while it is the SYNC SOURCE.
     {kValue, "MASTER PLAYER", "pdjl.master", {}, "needs:sync.pdjl"},
     {kValue, "PRO DJ LINK SYNC SETTING", "pdjl.syncMode", {}, "needs:sync.pdjl"},
+    {kValue, "ALLOW ALL PLAYERS", "pdjl.allowAllPlayers", {}, "needs:sync.pdjl"},
     // AUDIO IN SOURCE (v2): the input AUDIO INPUT BPM and the AUDIO IN sync hear, whatever the SYNC SOURCE (push:
     // the SOURCE picker, inputs only). AUDIO IN OFFSET is listed while AUDIO IN is the SYNC SOURCE.
     {kAction, "AUDIO IN SOURCE", {}, "action:sync.audioSource", "sync.audioSource"},
     {kValue, "AUDIO IN OFFSET", "sync.audioOffset", {}, "needs:sync.audio"},
-    {kValue, "LINK SETTING", "settings.linkStartStop", {}, "needs:sync.link"},
+    {kValue, "LINK SETTING", "settings.linkStartStop", {}, "needs:sync.link", false, true},
 };
 constexpr SectionSpec kSync[] = {{{}, kSyncRows}};
 
@@ -162,6 +161,7 @@ constexpr RowSpec kMidiOut[] = {
 constexpr RowSpec kMidiConnections[] = {
     {kValue, "MIDI OUT MODE (DIN)", "settings.midiOutModeDin"},
     {kValue, "MIDI OUT MODE (USB)", "settings.midiOutModeUsb"},
+    {kValue, "CC RESEND", "midi.ccResend"},
     {kAction, "MIDI PORTS", {}, "utility.midiPorts", "midi.count"},
     {kAction, "CONTROLLERS", {}, "utility.controllers", "controllers"},
 };
@@ -175,7 +175,7 @@ constexpr RowSpec kPadRows[] = {
     {kValue, "VELOCITY", "pads.velocity"},
     {kValue, "CURVE", "pads.velocityCurve"},
     {kValue, "THRESHOLD", "pads.threshold"},
-    {kValue, "SENSITIVITY", "pads.sensitivity"},
+    {kValue, "SENSITIVITY", "pads.sensitivity", {}, {}, false, true},
     {kValue, "MODE SELECT RESPONSE", "pads.modeSelectResponse"},
     {kValue, "PAD/BUTTON BRIGHTNESS", "lamps.brightness"},
     {kValue, "MUTE LED BRIGHTNESS", "lamps.mutedBrightness"}, // own: how bright a muted pad stays (OFF = dark)
@@ -193,24 +193,24 @@ constexpr SectionSpec kPads[] = {{"PADS", kPadRows}, {"TOUCH STRIP", kStripRows}
 constexpr RowSpec kDisplayRows[] = {
     {kValue, "LCD BRIGHTNESS", "system.lcdBrightness", {}, "needs:backlight"},
     {kValue, "SCREEN SAVER", "system.screenSaver", {}, "needs:screen"},
-    {kValue, "THEME", "ui.theme"},
     {kValue, "AMP ENV AUTO ZOOM", "ui.envAutoZoom"},
     {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
-    {kValue, "UI SCALE", "ui.scale", {}, {}, true},
+    {kValue, "THEME", "ui.theme", {}, {}, false, true},
+    {kValue, "UI SCALE", "ui.scale", {}, {}, true, true},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
 
 constexpr RowSpec kSystemRows[] = {
     {kValue, "AUTO STANDBY", "system.autoStandby", {}, "needs:standby"},
-    {kValue, "RESUME", "project.resume"},
-    {kValue, "AUTOSAVE", "settings.autosave"},
     {kAction, "LIBRARY LOCATIONS", {}, "utility.library", "library.count"},
     {kValue, "DEVELOPER MODE", "system.developerMode"},
     {kAction, "USB MASS STORAGE MODE", {}, "action:system.massStorage", "needs:massStorage"},
     {kAction, "EXIT TO BOOTMENU", {}, "action:system.exitBootmenu", "needs:bootmenu"},
     {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard", true},
     {kValue, "SIXTEEN EXTENSIONS", "ext.enabled", {}, {}, true}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
+    {kValue, "RESUME", "project.resume", {}, {}, false, true},
+    {kValue, "AUTOSAVE", "settings.autosave", {}, {}, false, true},
 };
 constexpr SectionSpec kSystem[] = {{{}, kSystemRows}};
 
@@ -224,12 +224,12 @@ constexpr SectionSpec kInfoPage[] = {{{}, kInformation}};
 constexpr RowSpec kAllPorts[] = {
     {kValue, "CLOCK LOSS", "midi.clockLoss"},
     {kValue, "CLOCK WHILE STOPPED", "midi.clockWhileStopped"},
-    {kValue, "OUTPUT LATENCY", "midi.outLatency"},
+    {kValue, "OUTPUT LATENCY", "midi.outLatency", {}, {}, false, true},
 };
 constexpr SectionSpec kMidiPorts[] = {{"ALL PORTS", kAllPorts}};
 
-// PR-D2 D-16: Plug-and-Play SP-16 audio controls shown by default; dev/desktop rows hidden until developerMode == true.
-constexpr RowSpec kAudioCore[] = {
+// PR-D2 D-16 / PR-C0b: Plug-and-Play SP-16 audio controls, musician-friendly limiter group, hardware promotion.
+constexpr RowSpec kAudioEngine[] = {
     {kValue, "BUFFER SIZE", "audio.bufferSize"},
     {kValue, "AUDIO INTERFACE", "settings.audioInterface"},
     // External USB interface telemetry (shown only while an external USB interface is active).
@@ -238,36 +238,44 @@ constexpr RowSpec kAudioCore[] = {
     {kInfo, "DRIFT", {}, {}, "audio.usb.drift"},
     {kInfo, "DROPS", {}, {}, "audio.usb.drops"},
     {kInfo, "USB ROUTING", {}, {}, "audio.usb.routing"},
-    {kValue, "ANALOG LIMITER", "project.softLimiter"},
     {kValue, "STRETCH ENGINE", "audio.stretchBackend"},
+    {kValue, "INPUT LATENCY", "live.inputLatency"},
+};
+constexpr RowSpec kAudioLimiters[] = {
+    {kValue, "MASTER LIMITER", "audio.masterLimiter"},
+    {kValue, "SOFT LIMITER", "project.softLimiter"},
+    {kValue, "ANALOG INPUT LIMITER", "audio.hwLimiter", {}, "needs:analogLoop"},
 };
 constexpr RowSpec kAudioDev[] = {
-    {kValue, "HYBRID", "audio.hybrid", {}, {}, true},
     {kInfo, "DEVICE", {}, {}, "audio.device", true},
     {kInfo, "SAMPLE RATE", {}, {}, "audio.format", true},
     {kInfo, "INPUT CHANNELS", {}, {}, "audio.inputs", true},
     {kInfo, "FILTER", {}, {}, "audio.filter", true},
-    {kValue, "HW LIMITER (IC5202)", "audio.hwLimiter", {}, "needs:analogLoop", true},
-    {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true},
-    {kValue, "INPUT LATENCY", "live.inputLatency", {}, {}, true},
+    {kValue, "HYBRID", "audio.hybrid", {}, {}, true, true},
+    {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true, true},
 };
-constexpr SectionSpec kAudioDevice[] = {{"AUDIO", kAudioCore}, {"DEVELOPER", kAudioDev, true}};
+constexpr SectionSpec kAudioDevice[] = {
+    {"ENGINE", kAudioEngine},
+    {"LIMITERS", kAudioLimiters},
+    {"DEVELOPER", kAudioDev, true},
+};
 
 constexpr RowSpec kPorts[] = {
-    {kValue, "MAIN", "audio.out.main", {}, {}, true},
-    {kValue, "ASSIGN 3/4", "audio.out.assign34", {}, {}, true},
-    {kValue, "ASSIGN 5/6", "audio.out.assign56", {}, {}, true},
-    {kValue, "ASSIGN 7/8", "audio.out.assign78", {}, {}, true},
-    {kValue, "HEADPHONES", "audio.out.phones", {}, {}, true},
-    {kValue, "AFS SEND", "audio.out.afsSend", {}, {}, true},
-    {kValue, "AFS RETURN", "audio.in.afsReturn", {}, {}, true},
+    {kValue, "AFS SEND", "audio.out.afsSend"},
+    {kValue, "AFS RETURN", "audio.in.afsReturn"},
+    {kValue, "MAIN", "audio.out.main", {}, {}, false, true},
+    {kValue, "ASSIGN 3/4", "audio.out.assign34", {}, {}, false, true},
+    {kValue, "ASSIGN 5/6", "audio.out.assign56", {}, {}, false, true},
+    {kValue, "ASSIGN 7/8", "audio.out.assign78", {}, {}, false, true},
+    {kValue, "HEADPHONES", "audio.out.phones", {}, {}, false, true},
 };
-constexpr SectionSpec kOutputMap[] = {{{}, kPorts, true}};
-// AUDIO: Plug-and-Play SP-16 controls; developer diagnostics & OUTPUT CHANNEL MAP revealed when developerMode == true.
+constexpr SectionSpec kOutputMap[] = {{{}, kPorts}};
+// AUDIO: Engine, Limiters, Routing always available; developer diagnostics revealed when developerMode == true.
 constexpr SectionSpec kAudio[] = {
-    {"AUDIO", kAudioCore},
+    {"ENGINE", kAudioEngine},
+    {"LIMITERS", kAudioLimiters},
+    {"ROUTING", kPorts},
     {"DEVELOPER", kAudioDev, true},
-    {"OUTPUT CHANNEL MAP", kPorts, true},
 };
 
 std::span<const SectionSpec> categorySections(std::string_view page) noexcept
@@ -357,7 +365,8 @@ struct SettingsRow
                         // "library.remove:<path>"
     std::string info;   // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed "=…"
     std::string needs {}; // "sync.link": disabled unless SYNC SOURCE = LINK
-    int track = 0;        // CHANNEL MAPPING: the track colour tick
+    bool disabled = false; // PR-C0b: declaratively disabled (visibly greyed out, non-selectable / non-editable)
+    int track = 0;         // CHANNEL MAPPING: the track colour tick
 };
 
 Binding resolve(std::string_view binds, ParamSource& values)
@@ -474,7 +483,7 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
             if (spec.info == "needs:massStorage" && (view == nullptr || ! view->massStorage))
                 continue; // USB MASS STORAGE MODE: only on platforms that support it
             if (spec.info == "needs:analogLoop" && (view == nullptr || view->filter != "ANALOG (filter loop)"))
-                continue; // HW LIMITER (IC5202): only on hardware with the analog filter loop board
+                continue; // ANALOG INPUT LIMITER: only on hardware with the analog filter loop board
             if (startsWith(spec.info, "audio.usb.") && (view == nullptr || view->interfaceState.empty()))
                 continue; // the interface rows: only while an interface is chosen
             if (spec.info == "needs:sync.pdjl" && syncSourceValue(values) != 2)
@@ -483,6 +492,7 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
                 continue;
             SettingsRow r;
             r.label = std::string(spec.label);
+            r.disabled = spec.disabled;
             switch (spec.kind)
             {
             case RowSpec::Kind::Value:
@@ -717,8 +727,8 @@ public:
             m.label = row.label;
             m.header = head;
             m.zebra = zebra_[static_cast<std::size_t>(i)]; // per section, so a row keeps its fill while scrolling
-            m.focused = i == focus_;
             m.disabled = ! head && ! available(row);
+            m.focused = i == focus_ && ! head && ! m.disabled;
             m.opens = row.kind == SettingsRow::Kind::Action && ! row.opens.empty();
             m.labelX = 24;
             m.valueX = kCellX + 8 - kX; // the editing cell starts 8 lpx before this
@@ -926,6 +936,8 @@ private:
 
     bool available(const SettingsRow& row) const
     {
+        if (row.disabled)
+            return false;
         switch (row.kind)
         {
         case SettingsRow::Kind::Header:

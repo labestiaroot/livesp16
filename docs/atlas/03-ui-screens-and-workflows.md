@@ -221,4 +221,86 @@ See [`USER-WORKFLOW-MATRIX-PR-D2.md`](../00-inception/USER-WORKFLOW-MATRIX-PR-D2
 | **`WF-D2-01` .. `WF-D2-04`** | `ContextBar`, `SceneView`, `Mixer` (`16` + `3` Buses) | `208 lpx` chrome (`4 lpx` grid), non-interactive `[XY FX]` reserved slot, `SceneView` Dual `4×4` (`theme::faded()`, no blue bar / no `"HOLD PAD"`), `Mixer` `FolderTabs` + `markerOver = true` over-VU faders + frame-only `2 lpx` selection + pure square `SND A`/`SND B`/`MST` footers. |
 | **`WF-D2-05` .. `WF-D2-08`** | `device.matrix` (`BUSES`) & `device.fx` (`DeviceView`) | `4`-Tab `FolderTabs` (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), zero dev/debug subtitles, `EffectsPart::useDeviceTarget()` round-trip with `fx.select`, `DeviceView` zero circular knobs (`296–320 lpx` visual zone). |
 | **`WF-D2-09` .. `WF-D2-13`** | `TrackMenu`, `Playback`, `Sequence`/`Motion`, `Render` | Calm 3-band `TrackMenu` (`4+4+4+4` `16`-LED footer), restored `Playback` stock edit bar + `ZoomGauge` + `OverviewStrip 44`, physical `Bar1..Bar4` contextual focus (`SEQUENCE FOLLOW: OFF`), Two-Layer `RenderAudio` `FolderTabs`, `Project` `2`-column floating modals. |
-| **`WF-D2-14` .. `WF-D2-18`** | `1:1` Modals, `UID-913`, `UTILITY`, `5` Lazy Legacy, `ThemeStyle` | `Shell::resolveStrip()` modal owner bar fix, `SHIFT = Fine Tune`, `UID-913` passthrough + `STEP` override, `UTILITY` `2`-Pane Plug-and-Play (`DEVELOPER MODE: OFF`) + Full-Screen `touchCalibration`, `5` lazy legacy screens (`0%` CPU / `0` RAM closed), `TORAIZ PRO STUDIO` dark-only `ThemeStyle` across `53/53` screens (`800×480`, `armel`). |
+| **`WF-D2-14` .. `WF-D2-18`** | `1:1` Modals, `UID-913`, `UTILITY`, `5` Lazy Legacy, `ThemeStyle` | `Shell::resolveStrip()` modal owner bar fix, `SHIFT = Fine Tune`, `UID-913` passthrough + `STEP` override, `UTILITY` `2`-Pane Plug-and-Play (`DEVELOPER MODE: OFF`) + Full-Screen `touchCalibration`, `5` lazy legacy screens (`0%` CPU / `0` RAM closed), `TORAIZ PRO STUDIO` dark-only `ThemeStyle` across `53/53` screens (`800×480`, `armel`).
+
+---
+
+## 6. Auditoria Code-First Pantalla-por-Pantalla (U1-U5, HEAD 169656b1)
+
+Auditoria code-first de las pantallas U1-U5 contra `HEAD 169656b1`: cada hallazgo siguiente fue verificado contra el codigo fuente (no contra fixtures de snapshot). Regla de cierre: **no duplicar controles**; toda fila existente que hoy es NO-OP o Solo-UI se cablea o se limpia.
+
+### 6.1 Mapa de los 3 limitadores (evitar confusion y doble estado)
+
+Tres filas comparten la palabra "LIMITER" pero son tres conceptos distintos:
+
+| Fila UI (`SettingsList.cpp`) | Clave | Naturaleza real | Ruta verificada | Estado |
+| :--- | :--- | :--- | :--- | :--- |
+| **ANALOG LIMITER** (`:241`) | `project.softLimiter` | En realidad limitador **DIGITAL** | `ParamApply.cpp L218..L221` -> `Mixer::GlobalParam::SoftLimiter` + `sampling().setLimiter()` | Duplicado con **SOFT LIMITER** de `Sampling`/`TrackMenu`; etiqueta enganosa pendiente de renombrar a `SOFT LIMITER` |
+| **MASTER LIMITER** (`:120`) | `audio.masterLimiter` | Limitador brickwall **digital** del bus `Master` | `FrameArea.cpp L352..L358` -> `ControlId::MasterLimiter` -> `Mixer.cpp:1845` | Single-writer desde PR #128 |
+| **HW LIMITER (IC5202)** (`:250`) | `audio.hwLimiter` | Limitador **analogico real** de hardware `DWX3865` / `GPIO 134` | `FrameArea.cpp L339..L345`, `Bootstrap.cpp:323,878` -> `analog->setLimiter()` | Oculto bajo `developerMode` y gated por `filter == ANALOG` (filter loop) |
+
+Consecuencia: `ANALOG LIMITER` no controla hardware analogico; el unico limitador analogico es `HW LIMITER (IC5202)`. Evitar doble estado entre `project.softLimiter` y el `SOFT LIMITER` de `Sampling`/`TrackMenu`.
+
+### 6.2 BUG-P1 reales en produccion (U1-U5)
+
+- **`UI-P1-01` - Knobs 1-4 del `Arranger` muertos en produccion** (`ArrangerScreen.cpp L108..L112`, `Shell.cpp:415`):
+  - `arrangement.row.*` (`scene`, `pattern`, `repeat`, `bpm`, `rackMask`) no lo sirve ningun `ParamSource` de `src/app/`, y `ArrangerBody` no overridea `stripSpec()`.
+  - Con `bound_[n] == nullptr`, `turnEncoder()` hace early-return (`Shell.cpp:415`: `if (spec == nullptr || col.disabled || col.readOnly || detents == 0) return;`).
+  - El fixture de snapshot `LocalColumns.h` enmascaraba el fallo.
+- **`UI-P1-02` - Medidor HP y `dirty()` del `OutputScreen`** (`OutputScreen.cpp L237..L244`, `L80..L90`):
+  - El medidor `HP` dibuja `Meter::bus master` en ambos buses (`HP` y `MASTER`).
+  - `OutputScreen::dirty()` ignora el canal `R` de `master`, los peaks y el clip hold.
+
+### 6.3 Filas `UTILITY` que hoy son NO-OP o Solo-UI
+
+Politica: **NO duplicar controles**. Cada fila se cablea o se limpia.
+
+| Categoria | Fila | Clave | Fuente | Estado verificado |
+| :--- | :--- | :--- | :--- | :--- |
+| AUDIO | STRETCH ENGINE | `audio.stretchBackend` | `SettingsList.cpp:242` | `StretcherBank::select()` existe pero nadie lee la clave |
+| AUDIO | DEV HYBRID | `audio.hybrid` | - | NO-OP / Solo-UI |
+| AUDIO | DEV PARITY MODE | `audio.parityMode` | - | NO-OP / Solo-UI |
+| AUDIO | OUTPUT CHANNEL MAP MAIN/3-4/5-6/7-8/HP | `audio.out.*` | - | Solo `afsSend`/`afsReturn` se consumen en `FrameArea.cpp L350..L351` |
+| PLAYBACK | PATTERN SWITCH | `scene.switchMode` | `SettingsList.cpp:114` | `SwitchOp::Continue` existe en `ScenePatternSwitcher.cpp:224` pero no se mapea |
+| PLAYBACK | SCENE BPM | `scene.bpmPolicy` | `SettingsList.cpp:115` | `setFollowSceneBpm` existe pero `ASK`/`IGNORE` sin implementar |
+| PLAYBACK | SONG END | `arrangement.loop` | `SettingsList.cpp:116` | NO-OP |
+| MIDI | OUTPUT LATENCY | `midi.outLatency` | `SettingsList.cpp:227`, `MidiHost.h:20` | No aplicado |
+| PADS | SENSITIVITY | `pads.sensitivity` | `SettingsList.cpp:178` | NO-OP |
+| DISPLAY | THEME | `ui.theme` | `SettingsList.cpp:196` | Forzado a `0`/dark |
+| DISPLAY | DEV UI SCALE | `ui.scale` | `SettingsList.cpp:200` | NO-OP / Solo-UI |
+| SYSTEM | RESUME | `project.resume` | `SettingsList.cpp:206` | NO-OP |
+| SYSTEM | AUTOSAVE | `settings.autosave` | `SettingsList.cpp:207` | NO-OP |
+| SYNC | LINK SETTING | `settings.linkStartStop` | `SettingsList.cpp:142` | Siempre `disabled`; Ableton Link = `future_roadmap` |
+
+### 6.4 Falsos negativos descartados (YA existen y funcionan en UI - NO reinventar)
+
+- **Send B VU y fader:** `MixerScreen.cpp L251..L253`, `L260`, `L368`, `L655..L666`.
+- **Compressor telemetry IN/GR/OUT y curva:** `FxView.h:138`, `Adapters.cpp:26`, `DynamicsVisuals.cpp L4..L6`, `L78..L80`, `fx.meter`.
+- **Clear Tail / `kClearState` automatico en segundo STOP:** `Engine.cpp L1025..L1030`, `FX-036`; tambien al cambiar o desactivar FX (`FxShell.cpp:472,562`).
+- **Device chain > 2 slots:** `DeviceView` caps `6/4/4/6` en `EffectScreens.cpp L104..L109` y matriz `16x6`/`16x4` en `DeviceMatrixScreen.cpp L41..L44`; solo faltan los dispatches `device.insert` y `device.matrix.move`.
+- **Stretch Engine UI:** ya existe en `UTILITY->AUDIO` (solo falta cablear).
+- **Master Limiter UI:** ya existe en `UTILITY->PLAYBACK->OUTPUT`.
+- **Input Latency UI:** ya existe en `UTILITY->AUDIO` (DEV) y esta cableada E2E (`live.inputLatency` -> `ControlId::SamplingLatency`).
+- **Presets browser (`plugin.presets`), Browse settings (`browse.setting`), Slice/Sample edit (`SetSliceScreen`, `SamplingEditScreen`, `LiveSamplingScreen`) y Copy/Paste/Dup/Del/Undo/Redo** (`FrameArea.cpp L700..L911`, `CopyTargetPopup.cpp`): todos existen y estan cableados.
+
+### 6.5 Backlog real depurado de capacidades backend genuinamente sin UI (Ola F)
+
+- `PluginHost::rescan()`: sin caller en `src/app` ni UI.
+- `device.insert` (insert-shift) y `device.matrix.move`: handlers en `Effects.cpp:1308,1322`, `0` dispatches GUI.
+- `XyFx` avanzado: `Option`, `Release`, `XParam`, `YParam`, `Tracks`, `Limiter`, `Reverse` y `Looper Speed` etiquetado.
+- `LFO SyncTable::Musical`: hardcodeado a `Steps` en `LfoScreen.cpp:47` y `LfoStage.h:111`.
+- `pdjl.allowAllPlayers`: backend real en `MidiHost.cpp:240,331`, sin fila en `UTILITY->SYNC`; `pdjl.latency` (`ProDjLink::setLatencyNs`) sin clave ni fila.
+- `ControlId::NudgeAmount` (fijo `3%` en `TransportStage.h:30`) y `ControlId::MidiCcResend` (fijo `EveryTrigger` en `MidiStage.h:171`).
+- `Output Trim` y `Sampling Pre-Roll`: sin control UI.
+- `FxProcessor::setQuirkProfile`: solo tests/goldens.
+
+### 6.6 Registro verificado de pantallas/popups
+
+- `FxSelect.cpp:296` registra `fx1.ducker.type1` y `fx2.ducker.type1`: **no es duplicado** (son dos claves distintas para dos instancias FX).
+- `bpmQuantize` es un **Modal Popup** registrado via `registerBpmQuantizePopup` (`BpmQuantizeScreen.cpp:421`).
+- Hallazgos menores DEAD-UI:
+  - `CopyTargetPopup`: `COPY` habilitado con destino == origen.
+  - `TrackGrid`: `sourceScene_` / `sourceTrack_` residuales.
+  - `motion.addLane`: ignora `c.a`.
+  - `XyFxScreen`: el giro `EFFECT`/`OUTPUT` ignora la magnitud y `OUTPUT` muestra entero `0-15`.
+  - `AfsProcessorScreen`: boton `EXTERNAL` informativo.

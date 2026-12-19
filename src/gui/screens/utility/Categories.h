@@ -23,13 +23,13 @@ struct Category
 };
 
 inline constexpr Category kCategories[] = {
-    {"utility.playback", "PLAYBACK", "Follow, quantize, metronome", glyph::Kind::Play},
+    {"utility.playback", "PLAYBACK", "Follow, quantize, nudge, metronome", glyph::Kind::Play},
     {"utility.sync", "SYNC", "Clock source, Pro DJ Link", glyph::Kind::Sync},
     {"utility.midi", "MIDI", "In, out, ports, controllers", glyph::Kind::Midi},
     {"utility.pads", "PADS", "Velocity, touch strip", glyph::Kind::Pads},
-    {"utility.audio", "AUDIO", "Buffer, interface, limiter", glyph::Kind::Speaker},
-    {"utility.display", "DISPLAY", "Brightness, theme, touch", glyph::Kind::Display},
-    {"utility.system", "SYSTEM", "Standby, autosave, library", glyph::Kind::Utility},
+    {"utility.audio", "AUDIO", "Buffer, interface, limiters, stretch", glyph::Kind::Speaker},
+    {"utility.display", "DISPLAY", "Brightness, zoom, DSP, touch", glyph::Kind::Display},
+    {"utility.system", "SYSTEM", "Standby, library, developer", glyph::Kind::Utility},
     {"utility.info", "INFO", "Version, disk space", glyph::Kind::Info},
 };
 
