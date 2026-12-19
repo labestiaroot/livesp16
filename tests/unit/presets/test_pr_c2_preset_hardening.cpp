@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -30,7 +31,9 @@ std::string readText(const fs::path& p)
 {
     std::ifstream in(p, std::ios::binary);
     REQUIRE(in.good());
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ostringstream oss;
+    oss << in.rdbuf();
+    return oss.str();
 }
 } // namespace
 
