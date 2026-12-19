@@ -5,7 +5,9 @@
 #include "ArrTestUtil.h"
 
 #include "engine/Engine.h"
+#include "engine/bridge/EngineBridge.h"
 #include "engine/seq/ArrangementPlan.h"
+#include "engine/seq/ChainPlan.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
@@ -366,4 +368,179 @@ TEST_CASE("seq.arranger: afterSwitch applies row bpm and preserves tempoBefore o
     CHECK(eng.arranger().playing().row == 1);
     // Row 1 is "--": preserve tempoBefore (140), do NOT adopt scene BPM 170.
     CHECK(eng.transport().bpm() == 140.0);
+}
+
+TEST_CASE("DD-P1-03: song mode suspends ChainPlayer without destroying it and resumes on exit (real Engine)",
+          "[arrangement][dd-p1-03]")
+{
+    engine::Engine eng;
+    engine::EngineConfig cfg;
+    cfg.sampleRate = 48000.0;
+    eng.prepare(cfg);
+    engine::bridge::EngineBridge bridge(eng);
+
+    eng.switcher().setPatternLength(0, 0, 8);
+    eng.switcher().setPatternLength(0, 1, 8);
+    eng.switcher().setPatternLength(0, 2, 8);
+    eng.switcher().setPatternLength(1, 0, 8);
+
+    auto chainPlan = std::make_unique<engine::seq::ChainPlan>();
+    chainPlan->scene = 0;
+    chainPlan->length = 3;
+    chainPlan->patterns[0] = 0;
+    chainPlan->patterns[1] = 1;
+    chainPlan->patterns[2] = 2;
+
+    // Row 0 keeps scene 0 pattern 1 active while song mode is engaged so ChainPlayer is suspended without
+    // losing alignment with its current entry.
+    auto arrPlan = std::make_unique<engine::seq::ArrangementPlan>();
+    arrPlan->count = 2;
+    arrPlan->rows[0] = {0, 1, 4, 0.0f, 1};
+    arrPlan->rows[1] = {1, 0, 1, 0.0f, 2};
+    arrPlan->startPpq16[0] = 0;
+    arrPlan->startPpq16[1] = 32;
+    arrPlan->startPpq16[2] = 40;
+
+    REQUIRE(bridge.install(engine::bridge::InstallKind::Chain, 0, 0, std::move(chainPlan)));
+    REQUIRE(bridge.install(engine::bridge::InstallKind::Arrangement, 0, 0, std::move(arrPlan)));
+    REQUIRE(bridge.transport(engine::TransportCmd::SetTempo, 120.0));
+    REQUIRE(bridge.transport(engine::TransportCmd::Play, 0.0));
+    for (int i = 0; i < 2; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.chain().active());
+    CHECK(eng.chain().index() == 0);
+    CHECK_FALSE(eng.arranger().engaged());
+    CHECK(eng.switcher().state().pattern == 0);
+
+    // 8 steps at 120 BPM (48 kHz) = 2 quarters = 48 000 frames = 750 blocks of 64 frames.
+    const int passBlocks =
+        static_cast<int>(std::ceil((2.0 * 60.0 * 48000.0 / 120.0) / static_cast<double>(engine::kBlockFrames))) + 10;
+    for (int i = 0; i < passBlocks; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.chain().active());
+    CHECK(eng.chain().advances() == 1);
+    CHECK(eng.chain().index() == 1);
+    CHECK(eng.switcher().state().pattern == 1);
+
+    // Engage song mode: ChainPlayer is suspended but keeps its plan, active flag, and index.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::SongMode, .flag = true}));
+    for (int i = 0; i < 2; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.arranger().engaged());
+    CHECK(eng.arranger().suspendsChain());
+    CHECK(eng.chain().active());
+    CHECK(eng.chain().index() == 1);
+    CHECK(eng.chain().advances() == 1);
+
+    // Cross a full pass boundary while song mode owns switching: ChainPlayer must not advance.
+    for (int i = 0; i < passBlocks; ++i)
+        eng.processBlock();
+
+    CHECK(eng.arranger().engaged());
+    CHECK(eng.arranger().playing().row == 0);
+    CHECK(eng.chain().active());
+    CHECK(eng.chain().index() == 1);
+    CHECK(eng.chain().advances() == 1);
+    CHECK(eng.switcher().state().pattern == 1);
+
+    // Exit song mode: ChainPlayer remains intact and resumes advancing at the next pass end.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::SongMode, .flag = false}));
+    for (int i = 0; i < 2; ++i)
+        eng.processBlock();
+
+    CHECK_FALSE(eng.arranger().engaged());
+    CHECK_FALSE(eng.arranger().suspendsChain());
+    CHECK(eng.chain().active());
+    CHECK(eng.chain().index() == 1);
+
+    for (int i = 0; i < passBlocks; ++i)
+        eng.processBlock();
+
+    CHECK(eng.chain().active());
+    CHECK(eng.chain().advances() == 2);
+    CHECK(eng.chain().index() == 2);
+    CHECK(eng.switcher().state().pattern == 2);
+    bridge.collect();
+}
+
+TEST_CASE("DD-P1-03: EngineBridge::applySwitch rejects manual switch requests while arranger refusesSwitch (real Engine)",
+          "[arrangement][dd-p1-03]")
+{
+    engine::Engine eng;
+    engine::EngineConfig cfg;
+    cfg.sampleRate = 48000.0;
+    eng.prepare(cfg);
+    engine::bridge::EngineBridge bridge(eng);
+
+    auto arrPlan = std::make_unique<engine::seq::ArrangementPlan>();
+    arrPlan->count = 2;
+    arrPlan->rows[0] = {0, 0, 2, 0.0f, 1};
+    arrPlan->rows[1] = {1, 1, 1, 0.0f, 2};
+    arrPlan->startPpq16[0] = 0;
+    arrPlan->startPpq16[1] = 32;
+    arrPlan->startPpq16[2] = 48;
+
+    REQUIRE(bridge.install(engine::bridge::InstallKind::Arrangement, 0, 0, std::move(arrPlan)));
+    eng.processBlock();
+    REQUIRE_FALSE(eng.arranger().engaged());
+    REQUIRE_FALSE(eng.arranger().refusesSwitch(0.0f));
+
+    // Before song mode: manual Request succeeds.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::Request, .scene = 1, .pattern = 2}));
+    eng.processBlock();
+    CHECK(bridge.ignored() == 0);
+    CHECK(eng.switcher().state().scene == 1);
+    CHECK(eng.switcher().state().pattern == 2);
+
+    // Engage song mode and let the stopped cue settle on row 0 (scene 0, pattern 0).
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::SongMode, .flag = true}));
+    for (int i = 0; i < 2; ++i)
+        eng.processBlock();
+
+    REQUIRE(eng.arranger().engaged());
+    REQUIRE(eng.arranger().refusesSwitch(0.0f));
+    const auto stBefore = eng.switcher().state();
+    const auto ignoredBefore = bridge.ignored();
+    const auto switchSeqBefore = bridge.switchSeq();
+    const auto transportSeqBefore = eng.transport().transport().transportSeq();
+
+    // All manual switch ops are rejected without advancing switchSeq, transportSeq, or switcher state.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::Request, .scene = 2, .pattern = 3}));
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::RequestAtPassEnd, .scene = 2, .pattern = 4}));
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::RequestForScope,
+                                                   .scene = 2,
+                                                   .pattern = 5,
+                                                   .track = 0,
+                                                   .scope = model::PatternScope::Track}));
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::Queue, .value = 17.0f}));
+    for (int i = 0; i < 2; ++i)
+        eng.processBlock();
+
+    CHECK(bridge.ignored() == ignoredBefore + 4);
+    CHECK(bridge.switchSeq() == switchSeqBefore);
+    CHECK(eng.transport().transport().transportSeq() == transportSeqBefore);
+    CHECK(eng.switcher().state().scene == stBefore.scene);
+    CHECK(eng.switcher().state().pattern == stBefore.pattern);
+    CHECK(eng.switcher().state().pendingScene == stBefore.pendingScene);
+    CHECK(eng.switcher().state().pendingPattern == stBefore.pendingPattern);
+
+    // Control queue values (< 0, e.g. cancel = -1) still pass.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::Queue, .value = -1.0f}));
+    eng.processBlock();
+    CHECK(bridge.ignored() == ignoredBefore + 4);
+    CHECK(bridge.switchSeq() == switchSeqBefore + 1);
+
+    // Disabling song mode allows manual Request again.
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::SongMode, .flag = false}));
+    eng.processBlock();
+    REQUIRE_FALSE(eng.arranger().refusesSwitch(0.0f));
+    REQUIRE(bridge.post(engine::bridge::SwitchMsg {.op = engine::bridge::SwitchOp::Request, .scene = 2, .pattern = 3}));
+    eng.processBlock();
+    CHECK(bridge.ignored() == ignoredBefore + 4);
+    CHECK(eng.switcher().state().scene == 2);
+    CHECK(eng.switcher().state().pattern == 3);
+    bridge.collect();
 }

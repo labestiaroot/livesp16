@@ -285,7 +285,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("SystemArea: USB MASS STORAGE MODE visibility, toggle and error toast")
+TEST_CASE("SystemArea: USB MASS STORAGE MODE visibility without duplicate system.massStorage command (DD-P1-05)")
 {
     auto base = hal::createPlatform({{"clock", "virtual"}, {"display", "offscreen"}});
     REQUIRE(base.ok());
@@ -295,26 +295,32 @@ TEST_CASE("SystemArea: USB MASS STORAGE MODE visibility, toggle and error toast"
     {
         Fixture f;
         CHECK_FALSE(f.utility().massStorage);
+        CHECK_FALSE(f.router.hasCommand("system.massStorage"));
         CHECK_FALSE(f.router.command({"system.massStorage"}));
     }
 
-    Fixture f;
-    f.context.platform = &plat;
-    f.context.host = &host;
-    CHECK(f.utility().massStorage);
-    REQUIRE(f.router.command({"system.massStorage"}));
-    CHECK(plat.midi_.mode == hal::UsbDeviceMode::MassStorage);
-    REQUIRE(host.toasts.size() == 1);
-    CHECK(host.toasts[0] == "USB MASS STORAGE MODE: ON");
+    {
+        Fixture f;
+        f.context.platform = &plat;
+        f.context.host = &host;
+        CHECK(f.utility().massStorage);
+        // Bootstrap.cpp is the sole SSOT owner of system.massStorage; SystemArea must not register it.
+        CHECK_FALSE(f.router.hasCommand("system.massStorage"));
+        CHECK_FALSE(f.router.command({"system.massStorage"}));
+        CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
+        CHECK(host.toasts.empty());
+    }
 
-    REQUIRE(f.router.command({"system.massStorage"}));
-    CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
-    REQUIRE(host.toasts.size() == 2);
-    CHECK(host.toasts[1] == "USB MASS STORAGE MODE: OFF");
-
-    plat.midi_.failReason = "Eject the computer first";
-    CHECK_FALSE(f.router.command({"system.massStorage"}));
-    CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
-    REQUIRE(host.toasts.size() == 3);
-    CHECK(host.toasts[2] == "Eject the computer first");
+    {
+        // Fresh fixture so utilityView() does not return the cached snapshot from above.
+        plat.allowMassStorage = false;
+        Fixture f;
+        f.context.platform = &plat;
+        f.context.host = &host;
+        CHECK_FALSE(f.utility().massStorage);
+        CHECK_FALSE(f.router.hasCommand("system.massStorage"));
+        CHECK_FALSE(f.router.command({"system.massStorage"}));
+        CHECK(plat.midi_.mode == hal::UsbDeviceMode::Midi);
+        CHECK(host.toasts.empty());
+    }
 }

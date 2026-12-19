@@ -2,10 +2,11 @@
 id: developer-ssot-guide
 title: 'SP16:LIVE Developer SSOT Guide — Maintaining the Engine Without Shadow States or Patches'
 version: '0.0.1'
-git_commit: 'ee33cb0a'
+git_commit: 'f8eef801'
 parent: "./atlas/INDEX.md"
 status: active
 date: '2026-12-18'
+wiring_invariants: 'SSOT-W1..SSOT-W3 (D1..D7 multi-model re-audit) — track.exchange retired (PR-H2)'
 clean_room_policy: 'INV-FW-03'
 ---
 
@@ -13,7 +14,7 @@ clean_room_policy: 'INV-FW-03'
 
 > **Parent Atlas:** [`atlas/INDEX.md`](./atlas/INDEX.md) · **Contract Chapter:** [`atlas/05-ssot-state-machines-and-anti-patch-contract.md`](./atlas/05-ssot-state-machines-and-anti-patch-contract.md) · **Machine Index:** [`atlas/livesp16-atlas-index.json`](./atlas/livesp16-atlas-index.json) · **Changelog:** [`../CHANGELOG.md`](../CHANGELOG.md)
 
-This is the **practical, authoritative developer handbook** for maintaining **SP16:LIVE** (repo id `livesp16`, `two-layer` track, `AGPL-3.0-only`, pure C++20, `0% JUCE`) **without introducing shadow states or patches**. The atlas chapter `05` defines the *contract* (owners, gap registry, five anti-patch rules, all closed via PR #117–#122 at `ee33cb0a`); this guide defines the *daily practice*: which owner to touch, which channel to use, and how to verify you broke nothing.
+This is the **practical, authoritative developer handbook** for maintaining **SP16:LIVE** (repo id `livesp16`, `two-layer` track, `AGPL-3.0-only`, pure C++20, `0% JUCE`) **without introducing shadow states or patches**. The atlas chapter `05` defines the *contract* (owners, gap registry, anti-patch rules, all closed via PR #117–#122 at `ee33cb0a`); this guide defines the *daily practice*: which owner to touch, which channel to use, and how to verify you broke nothing. Since **PR-H2** the contract has **eight** rules — the five ownership rules plus the three **wiring invariants `SSOT-W1..SSOT-W3`** (Section 3), born from the **D1..D7 multi-model re-audit**: one writer, an async-feed dirty gate, and end-to-end reachability certified by a post-merge re-audit.
 
 **Naming & parity references.** The community apps for the TORAIZ SP-16 are **SP16:LIVE** (this project), **DriftOS**, and **Ember16** (`sp16-app`). Cross-platform parity findings (e.g. SSOT-10 codec packing) cite them; never rename the app in docs or code — display name and identifiers are frozen (`livesp16`, `org.livesp16.app`).
 
@@ -114,9 +115,53 @@ Six recipes cover the vast majority of day-to-day changes. Each cites the campai
 
 ---
 
-## 3. Anti-Patch PR Checklist
+## 3. The 3 Mandatory Wiring Invariants (SSOT-W1..SSOT-W3)
 
-Include this in every PR description that touches state; all boxes checked before review. (Enforcement lives in atlas 05 §5 — the five rules SOR / COCM / APR / TPR / ISS.)
+Born from the **D1..D7 multi-model re-audit** (OpenCode, post-PR-H2). The five ownership rules (atlas 05 §5.1) keep *who owns what* honest; these three keep *wiring* honest — a state can be perfectly owned and still be unreachable, unrefreshed, or double-written. **A wave is not closed until all three hold.** They are cheap: three greps plus one `dirty()` read.
+
+### 3.1 `SSOT-W1` — One-Writer
+
+Every `hal::ControlId::*`, every `SettingsValues` key (e.g. `live.inputLatency` = `domain::system::kLiveInputLatencyKey`, `src/domain/SystemSettings.h:88`) and every `UiRouter::addCommand()` id must have **exactly 1 productive writer** and **0 duplicated `last*` shadow variables**. Prove it with grep **before closing Pase 1**:
+
+| Surface | Probe (must return ONE productive writer) |
+| :--- | :--- |
+| `hal::ControlId::*` | `rg -n 'ControlId::MasterLimiter' src/` → single publisher in `src/app/views/FrameArea.cpp` (`lastMasterLimiter_` dedup mirror) |
+| `SettingsValues` key | `rg -n 'kLiveInputLatencyKey' src/` → written only by `src/app/views/FrameArea.cpp:357-372` (`ControlId::SamplingLatency`) |
+| `UiRouter::addCommand()` id | `rg -n 'addCommand\("track\.copy"' src/` → single registration `src/app/views/FrameArea.cpp:849` |
+| `last*` shadow | `rg -n 'last[A-Z]\w*_' src/` → every hit must live **inside** the one writer that owns the value; a second module caching the same value is a shadow and gets deleted |
+
+A `last*` member is legal only as the **publish-dedup mirror of the single writer** that owns the value (`lastMasterLimiter_`, `lastInputLatency_` in `FrameArea`). Copying that cache into another module is a shadow — the exact defect class of SSOT-08/P1-12 (`src/app/SurfaceHost.cpp:318` made `GuiHost::frame()` the single reader) and of BL-08, closed in PR-BL08 (`#125`) by eliminating the `BrowsePart` split cache for `browse.*` (`src/app/views/track/Browse.cpp`).
+
+### 3.2 `SSOT-W2` — Async-Feed Dirty Gate
+
+Every new field in `UiFeed`/`UiState` consumed by the GUI (e.g. `idleSleep`, `midiInAtMs`, `midiOutAtMs`) must have its **explicit comparison** in `Shell::dirty()` or `<Screen>::dirty()`. A field written by another owner with no `dirty()` comparison never requests a frame: the value changes, the screen does not. That is a **silent field** and fails review.
+
+| Feed field | Writer (owner) | Dirty gate that must compare it |
+| :--- | :--- | :--- |
+| `idleSleep` (derived from `UiState` by `idleSleepActive()`, `src/gui/core/Shell.cpp:49`) | Owner 2 verdict projected to UI | `Shell::dirty()` `src/gui/core/Shell.cpp:836,839` (`idleSleepNow != drawnIdleSleep_`), latch `Shell.h:212` |
+| `midiInAtMs` / `midiOutAtMs` (`src/gui/core/UiState.h:126`) | `src/app/SurfaceHost.cpp:360,365` (only writer) | `StatusRow::dirty()` `src/gui/widgets/StatusRow.cpp:172-173` (both folded into the `timing::midiActivityMs` window) → `statusRow_.dirty(nowMs)` at `Shell.cpp:838` |
+
+Add the field, add the comparison, in the **same** PR. The SLP dirty-gate defect fixed in PR-H1 is the cautionary example.
+
+### 3.3 `SSOT-W3` — End-to-End Reachable + Post-Merge Re-Audit
+
+Three obligations, one rule:
+
+1. **Every new UI control has a real backend effect** — control → `UiCommand`/`CommandBus` → `edit::Command` → `EngineSync` → `EngineBridge` → engine state. A control that only repaints a label is not wired.
+2. **Every new handler has `>= 1` real production caller** — `UiRouter::addCommand()` id, `UiCommand` id, or FSM hook. Declared-but-uncalled is a P0-class wiring gap, not "future work": `Arranger::afterSwitch()` sat declared at `src/engine/seq/Arranger.h:87` with no call site (BL-01) until `src/engine/Engine.cpp:1042` called it; `track.exchange` was the mirror case — its UI was replaced, zero callers remained, so the command and its gesture were deleted (§3.4).
+3. **Every wave is certified by a post-merge multi-model re-audit** (OpenCode, D1..D7 dimensions) before it closes. Pre-merge review alone does not close a wave; the verdict goes in the `ATLAS-SYNC` line.
+
+### 3.4 Closed Decision — `track.exchange` retired (PR-H2)
+
+**Decision: closed, do not reopen.** `track.exchange` was **intentionally disabled** and replaced by the **complete custom edit bar**: the HOME SHIFT overlay **COPY / PASTE / DUP / DEL / UNDO / REDO**, covering **both tracks and racks** (`src/gui/screens/home/HomeScreen.cpp:10,101,548`). Edits flow through the domain commands `track.copy` / `track.copyTo` / `track.copyToScenes` (`src/app/views/FrameArea.cpp:849,856,875`, issued from `HomeScreen.cpp:717,732`), undoable as `edit::Exchange` sub-tree swaps (`src/edit/Commands.h:219,309`).
+
+The **residual dead gesture was removed in PR-H2 Pase 1** (`3d4a28cb`): `TrackGrid::swapSelection()` (`HomeScreen.cpp:595-601`) no longer arms a two-tap exchange — `sourceTrack_`/`sourceScene_` are inert, the "Tap the destination track" toast and the `host_->command({"track.exchange", ...})` call are gone, and selecting a TRACK SETTING tile only focuses that track for strip editing. `src/gui/core/ScreenHost.h:59` now documents `track.copy` as the `UiCommand` exemplar. Result: **one edit path, one writer set, zero dead gesture** (`SSOT-W1` + `SSOT-W3` satisfied).
+
+---
+
+## 4. Anti-Patch PR Checklist
+
+Include this in every PR description that touches state; all boxes checked before review. (Enforcement lives in atlas 05 §5 — the five ownership rules SOR / COCM / APR / TPR / ISS in §5.1 plus the three wiring rules `SSOT-W1..W3` in §5.2.)
 
 - [ ] **Owner identified** for every mutated field (Section 1 table) — one owner, no exceptions
 - [ ] **No direct cross-owner field writes** — all cross-owner traffic via the listed channel (`CommandBus`, `EngineBridge`, `UiFeed` SeqLock, `EventQueue`, `SystemSnapshot`)
@@ -126,13 +171,16 @@ Include this in every PR description that touches state; all boxes checked befor
 - [ ] **Async completions generation-guarded** (`bus.generation()` stamp + discard)
 - [ ] **Global-vs-Focused gated on `isGlobalRackView(shell_)`** in BOTH `PadModes`/`InputRouter` and `LampModel` — no bare `focusedScene() < 0`
 - [ ] **Pool-backed objects declare `footprintBytes()`** and stay inside `DevicePool`/`FxSlotBank`/governor accounting
+- [ ] **`SSOT-W1` One-Writer:** grep proves exactly `1` productive writer per `ControlId::*`, `SettingsValues` key and `UiRouter::addCommand()` id, and `0` duplicated `last*` shadows
+- [ ] **`SSOT-W2` Async-Feed Dirty Gate:** every new `UiFeed`/`UiState` field consumed by the GUI has its explicit comparison in `Shell::dirty()` or `<Screen>::dirty()`
+- [ ] **`SSOT-W3` End-to-End Reachable:** every new control reaches the backend; every new handler has `>= 1` production caller; the post-merge multi-model re-audit verdict is in the closing `ATLAS-SYNC` line
 - [ ] `check-deps.py` = 0, `rt-lint.py` = 0, `lint-specifics.py` = 0
 - [ ] `npm test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass; sp16-hal `ctest` when HAL files changed
-- [ ] **ATLAS-SYNC line** included in the closing report
+- [ ] **ATLAS-SYNC line** included in the closing report, with the `SSOT-W3` post-merge re-audit verdict
 
 ---
 
-## 4. WSL2 (`D:\`, `ulimit -c 0`) + 16/16 CI Verification Workflow
+## 5. WSL2 (`D:\`, `ulimit -c 0`) + 16/16 CI Verification Workflow
 
 **No builds on the repo's host drive.** All native compilation, tests, benchmarks, cross-compiles, and mutation sandboxes run **out-of-tree inside WSL2** (Ubuntu-24.04 backed by `D:\WSL`) under `$SP16_BUILD_ROOT` (`$HOME/builds/livesp16/<preset>` or `/mnt/d/sp16-work/`). Use the git-excluded `CMakeUserPresets.json` `wsl-*` presets: `wsl-headless` (ASan/UBSan + `APP_RT_CHECKS=ON`), `wsl-headless-noasan`, `wsl-linux-gcc`, `wsl-linux-clang`, `wsl-linux-release`, `wsl-unit-armel`, `wsl-armel-headless`. **Before any sanitizer/QEMU/mutation run: `ulimit -c 0`** so host crash dumps are never populated.
 
@@ -149,7 +197,7 @@ The full verification loop for a state-touching PR:
 
 ---
 
-## 5. Quick Reference Card
+## 6. Quick Reference Card
 
 | I'm adding… | Owner | Channel | Exemplar to copy |
 | :--- | :--- | :--- | :--- |
@@ -159,5 +207,8 @@ The full verification loop for a state-touching PR:
 | An async UI load | 4 (UI) issuing to 1 | `bus.generation()` stamp + discard | `Browse.cpp:434,446` |
 | A pad/LED mode | 4 → 1 commands | `isGlobalRackView(shell_)` in PadModes AND LampModel | `PadModes.cpp:273-376` + `LampModel.cpp:158-183` |
 | A cross-thread table the audio thread reads | builder thread → RT reader | immutable snapshot + atomic publish + quiesced retire under `ScopedAudioCall` | `Instance.h:353-372` + `InstanceProcess.cpp:54-63,160` |
+| A UI control / edit command | 4 → 1 | one `addCommand()` id → `CommandBus` → `EngineSync`/`EngineBridge`; grep proves 1 writer + 1 caller | `track.copy` `FrameArea.cpp:849` → `HomeScreen.cpp:717` |
+| A GUI-visible feed field | 2/3 → 4 | explicit compare in `Shell::dirty()` or `<Screen>::dirty()` | `idleSleep` `Shell.cpp:836,839` · `midiIn/OutAtMs` `StatusRow.cpp:172-173` |
+| A `last*` publish cache | the one writer that owns the value | never re-cached in a second module (that is a shadow) | `lastMasterLimiter_`/`lastInputLatency_` in `FrameArea.cpp` |
 
-**When in doubt:** re-read atlas 05 §4 (the ten closed gaps are the ten ways state goes wrong), then ask the one question: *who owns this state?*
+**When in doubt:** re-read atlas 05 §4 (the ten closed gaps are the ten ways state goes wrong), then ask the one question: *who owns this state?* Then run the `SSOT-W1..W3` greps and the `dirty()` read in Section 3 — ownership without wiring is still a broken control.

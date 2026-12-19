@@ -84,4 +84,8 @@ inline constexpr bool kSequenceFollowDefault = false;
 // PR-D2 (D-16): DEVELOPER MODE — fail-closed OFF by default; gates desktop/diagnostic UTILITY pages.
 inline constexpr std::string_view kDeveloperModeKey = "system.developerMode";
 inline constexpr bool kDeveloperModeDefault = false;
+// Live sampling input latency compensation in frames (0..8192, default 0): synced to ControlId::SamplingLatency.
+inline constexpr std::string_view kLiveInputLatencyKey = "live.inputLatency";
+inline constexpr int kLiveInputLatencyDefault = 0;
+inline constexpr int kLiveInputLatencyMax = 8192;
 } // namespace domain::system

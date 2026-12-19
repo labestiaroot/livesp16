@@ -56,7 +56,7 @@ public:
 
 // An edit a screen asks the application for that is not a parameter value (v1 called the model's commands directly):
 // the app's domain layer applies it to the model and reports refusals with a toast. Ids are the domain's command keys
-// (e.g. "track.exchange": a = scene 0–15, b / c = the tracks 0–15).
+// (e.g. "track.copy": a = scene 0–15, b = track 0–15, c = 1).
 struct UiCommand
 {
     std::string_view id;

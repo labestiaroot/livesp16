@@ -357,6 +357,19 @@ public:
             if (c_.engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, masterLimiter))
                 lastMasterLimiter_ = masterLimiter;
         }
+        const float rawLatency = c_.settings != nullptr
+                                     ? c_.settings->get(domain::system::kLiveInputLatencyKey, 0)
+                                     : static_cast<float>(domain::system::kLiveInputLatencyDefault);
+        const int inputLatency = std::isfinite(rawLatency)
+                                     ? std::clamp(static_cast<int>(std::lround(rawLatency)), 0,
+                                                  domain::system::kLiveInputLatencyMax)
+                                     : domain::system::kLiveInputLatencyDefault;
+        if (! lastInputLatency_ || *lastInputLatency_ != inputLatency)
+        {
+            if (c_.engine->bridge().control(engine::bridge::ControlId::SamplingLatency,
+                                            static_cast<float>(inputLatency)))
+                lastInputLatency_ = inputLatency;
+        }
     }
 
 private:
@@ -373,6 +386,7 @@ private:
     bool loopSelected_ = false;
     std::optional<bool> lastLimiter_;
     std::optional<bool> lastMasterLimiter_;
+    std::optional<int> lastInputLatency_;
 };
 
 class XyFxCommand final : public edit::Command

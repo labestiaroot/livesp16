@@ -7,17 +7,21 @@
 #include "app/UiSync.h"
 
 #include "edit/CommandBus.h"
+#include "engine/EngineEvent.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/sequence/SequenceView.h"
 #include "hal/Platform.h"
 #include "model/Project.h"
+#include "params/Params.h"
 #include "platform/shared/display/MemorySurface.h"
 
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
+#include <limits>
+#include <vector>
 
 using hal::Control;
 using Kind = hal::ControlEvent::Kind;
@@ -1258,4 +1262,131 @@ TEST_CASE("PR-1 E2E: InputRouter -> SurfaceHost -> Shell BACK unwinds popup -> M
     r.tap(Control::Back);
     r.frame();
     CHECK(r.screen() == "home");
+}
+
+TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiParam with NaN and bounds rejection",
+          "[app][surface][dd-p1-01]")
+{
+    app::EngineHost engine(2, 0, 44100.0);
+    edit::CommandBus bus;
+    app::GuiHost gui(bus, &engine, "");
+    std::vector<engine::EngineEvent> forwarded;
+    gui.surface().engineEvent = [&forwarded](const engine::EngineEvent& ev) { forwarded.push_back(ev); };
+
+    // Initial frame clears the startup changed_ flag.
+    gui.surface().frame(100.0, nullptr);
+    const double initialIn = gui.shell().state().midiInAtMs;
+    const double initialOut = gui.shell().state().midiOutAtMs;
+
+    // 1. MidiActivity step == 0 (IN) updates only midiInAtMs and forwards the event.
+    {
+        engine::EngineEvent ev {};
+        ev.kind = engine::EngineEvent::Kind::MidiActivity;
+        ev.step = 0;
+        ev.track = 1;
+        REQUIRE(engine.engine().events().pushEvent(ev));
+        CHECK(gui.surface().frame(250.0, nullptr));
+        CHECK(gui.shell().state().midiInAtMs == 250.0);
+        CHECK(gui.shell().state().midiOutAtMs == initialOut);
+        REQUIRE(forwarded.size() == 1);
+        CHECK(forwarded[0].kind == engine::EngineEvent::Kind::MidiActivity);
+        CHECK(forwarded[0].step == 0);
+    }
+
+    // 2. MidiActivity step == 1 (OUT) updates only midiOutAtMs and forwards the event.
+    {
+        engine::EngineEvent ev {};
+        ev.kind = engine::EngineEvent::Kind::MidiActivity;
+        ev.step = 1;
+        ev.track = 2;
+        REQUIRE(engine.engine().events().pushEvent(ev));
+        CHECK(gui.surface().frame(420.0, nullptr));
+        CHECK(gui.shell().state().midiInAtMs == 250.0);
+        CHECK(gui.shell().state().midiOutAtMs == 420.0);
+        REQUIRE(forwarded.size() == 2);
+        CHECK(forwarded[1].kind == engine::EngineEvent::Kind::MidiActivity);
+        CHECK(forwarded[1].step == 1);
+    }
+
+    // 3. MidiActivity with unknown direction leaves both timestamps intact.
+    {
+        engine::EngineEvent ev {};
+        ev.kind = engine::EngineEvent::Kind::MidiActivity;
+        ev.step = 2;
+        ev.track = 0;
+        REQUIRE(engine.engine().events().pushEvent(ev));
+        gui.surface().frame(600.0, nullptr);
+        CHECK(gui.shell().state().midiInAtMs == 250.0);
+        CHECK(gui.shell().state().midiOutAtMs == 420.0);
+        CHECK(gui.shell().state().midiInAtMs != initialIn);
+    }
+
+    // 4. Valid MidiParam (Track-scope TrackVolume) updates the model via CommandBus.
+    const int volId = static_cast<int>(params::ParamId::TrackVolume);
+    REQUIRE(bus.project().scenes[1].tracks[2].volume == 100);
+    REQUIRE_FALSE(bus.canUndo());
+    {
+        engine::EngineEvent ev {};
+        ev.kind = engine::EngineEvent::Kind::MidiParam;
+        ev.value = static_cast<std::int16_t>(volId);
+        ev.step = 1;
+        ev.track = 2;
+        ev.amount = 64.0f;
+        REQUIRE(engine.engine().events().pushEvent(ev));
+        CHECK(gui.surface().frame(700.0, nullptr));
+        CHECK(bus.project().scenes[1].tracks[2].volume == 64);
+        CHECK(bus.canUndo());
+        REQUIRE(forwarded.back().kind == engine::EngineEvent::Kind::MidiParam);
+    }
+
+    // 5. Reject NaN / +Inf / -Inf, invalid ParamId, out-of-range scene/track, and duplicate value without corruption.
+    const auto pushParam = [&](std::int16_t id, std::uint8_t scene, std::uint8_t track, float amount) {
+        engine::EngineEvent ev {};
+        ev.kind = engine::EngineEvent::Kind::MidiParam;
+        ev.value = id;
+        ev.step = scene;
+        ev.track = track;
+        ev.amount = amount;
+        REQUIRE(engine.engine().events().pushEvent(ev));
+    };
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, std::numeric_limits<float>::quiet_NaN());
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, std::numeric_limits<float>::signaling_NaN());
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, std::numeric_limits<float>::infinity());
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, -std::numeric_limits<float>::infinity());
+    pushParam(-1, 1, 2, 10.0f);
+    pushParam(static_cast<std::int16_t>(params::kParamCount), 1, 2, 10.0f);
+    pushParam(static_cast<std::int16_t>(volId), static_cast<std::uint8_t>(base::kScenes), 2, 10.0f);
+    pushParam(static_cast<std::int16_t>(volId), 1, static_cast<std::uint8_t>(base::kTracks), 10.0f);
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, 64.0f); // identical to current value
+    gui.surface().frame(720.0, nullptr);
+    CHECK(bus.project().scenes[1].tracks[2].volume == 64);
+    CHECK(bus.project().scenes[0].tracks[0].volume == 100);
+    CHECK(bus.project().scenes[1].tracks[0].volume == 100);
+    // Only the single valid SetParam(64) command entered CommandBus undo history.
+    REQUIRE(bus.undo());
+    CHECK(bus.project().scenes[1].tracks[2].volume == 100);
+    CHECK_FALSE(bus.canUndo());
+
+    // 6. Non-Track scope parameter is ignored without pushing an undo entry.
+    int nonTrackId = -1;
+    for (const auto& sp : params::catalogue())
+    {
+        if (sp.scope != params::ParamScope::Track)
+        {
+            nonTrackId = static_cast<int>(sp.id);
+            break;
+        }
+    }
+    REQUIRE(nonTrackId >= 0);
+    pushParam(static_cast<std::int16_t>(nonTrackId), 0, 0, 42.0f);
+    gui.surface().frame(740.0, nullptr);
+    CHECK_FALSE(bus.canUndo());
+
+    // 7. Out-of-range finite amount clamps strictly within TrackVolume bounds [0, 127].
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, 250.0f);
+    gui.surface().frame(760.0, nullptr);
+    CHECK(bus.project().scenes[1].tracks[2].volume == 127);
+    pushParam(static_cast<std::int16_t>(volId), 1, 2, -25.0f);
+    gui.surface().frame(780.0, nullptr);
+    CHECK(bus.project().scenes[1].tracks[2].volume == 0);
 }

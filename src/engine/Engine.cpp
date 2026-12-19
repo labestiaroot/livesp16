@@ -1033,6 +1033,7 @@ void Engine::stepTransport() noexcept
             preview_.stop();
             break;
     }
+    chain_.setSuspended(arranger_.engaged());
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
     const double tempoBefore = transport_.bpm();

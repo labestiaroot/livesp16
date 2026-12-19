@@ -648,12 +648,40 @@ void EngineBridge::applySwitch(Engine& e, const SwitchMsg& m) noexcept
     auto& sw = e.switcher();
     switch (m.op)
     {
-        case SwitchOp::Request: sw.request(m.scene, m.pattern, m.flag); break;
-        case SwitchOp::RequestAtPassEnd: sw.requestAtPassEnd(m.scene, m.pattern); break;
-        case SwitchOp::RequestForScope: sw.requestForScope(m.scope, m.scene, m.track, m.pattern); break;
+        case SwitchOp::Request:
+            if (e.arranger().refusesSwitch(0.0f))
+            {
+                ignored_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            sw.request(m.scene, m.pattern, m.flag);
+            break;
+        case SwitchOp::RequestAtPassEnd:
+            if (e.arranger().refusesSwitch(0.0f))
+            {
+                ignored_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            sw.requestAtPassEnd(m.scene, m.pattern);
+            break;
+        case SwitchOp::RequestForScope:
+            if (e.arranger().refusesSwitch(0.0f))
+            {
+                ignored_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            sw.requestForScope(m.scope, m.scene, m.track, m.pattern);
+            break;
         case SwitchOp::CancelScope: sw.cancelScoped(m.scope, m.scene, m.track); break;
         case SwitchOp::Cancel: sw.cancel(); break;
-        case SwitchOp::Queue: sw.applyQueue(m.value); break;
+        case SwitchOp::Queue:
+            if (e.arranger().refusesSwitch(m.value))
+            {
+                ignored_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            sw.applyQueue(m.value);
+            break;
         case SwitchOp::Switchable: sw.setSwitchable(m.flag); break;
         case SwitchOp::Unit: sw.setUnit(static_cast<seq::SwitchUnit>(m.value)); break;
         case SwitchOp::Continue: sw.setContinue(m.flag); break;
