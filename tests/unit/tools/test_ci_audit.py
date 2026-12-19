@@ -911,14 +911,15 @@ class WorkflowInvariantsTests(unittest.TestCase):
             "clang-compile-gate",
             "armel-build",
             "armel-qemu",
+            "relsan-build",
             "relsan",
             "tsan",
             "clang-tidy",
-            "rt-audit",
             "build",
             "lint",
             "bench",
             "sdk",
+            "ci-gate",
         )
         for job_id in blocking_jobs:
             self.assertIn(job_id, jobs, f"Missing blocking job '{job_id}' in ci.yml")
@@ -934,6 +935,45 @@ class WorkflowInvariantsTests(unittest.TestCase):
                     True,
                     f"Blocking job '{job_id}' step '{step_name}' must not set continue-on-error: true",
                 )
+
+        # Standalone rt-audit job was folded into build (linux-clang) and bench (linux-release)
+        self.assertNotIn("rt-audit", jobs, "Standalone rt-audit job must be removed from ci.yml")
+
+        build_rt_steps = [
+            s for s in jobs["build"].get("steps", [])
+            if "./scripts/ci-audit.sh --rt-audit build/linux-clang" in str(s.get("run", ""))
+        ]
+        self.assertEqual(
+            len(build_rt_steps),
+            1,
+            "build job must run './scripts/ci-audit.sh --rt-audit build/linux-clang'",
+        )
+        self.assertIsNot(build_rt_steps[0].get("continue-on-error", False), True)
+        build_rt_uploads = [
+            s for s in jobs["build"].get("steps", [])
+            if s.get("with", {}).get("name") == "diag-rt-audit-linux-clang"
+        ]
+        self.assertEqual(len(build_rt_uploads), 1, "build job must upload 'diag-rt-audit-linux-clang'")
+        self.assertIn("always()", str(build_rt_uploads[0].get("if", "")))
+        self.assertIsNot(build_rt_uploads[0].get("continue-on-error", False), True)
+
+        bench_rt_steps = [
+            s for s in jobs["bench"].get("steps", [])
+            if "./scripts/ci-audit.sh --rt-audit build/linux-release" in str(s.get("run", ""))
+        ]
+        self.assertEqual(
+            len(bench_rt_steps),
+            1,
+            "bench job must run './scripts/ci-audit.sh --rt-audit build/linux-release'",
+        )
+        self.assertIsNot(bench_rt_steps[0].get("continue-on-error", False), True)
+        bench_rt_uploads = [
+            s for s in jobs["bench"].get("steps", [])
+            if s.get("with", {}).get("name") == "diag-rt-audit-linux-release"
+        ]
+        self.assertEqual(len(bench_rt_uploads), 1, "bench job must upload 'diag-rt-audit-linux-release'")
+        self.assertEqual(bench_rt_uploads[0].get("if"), "always()")
+        self.assertIsNot(bench_rt_uploads[0].get("continue-on-error", False), True)
 
         # armel-build RT-audit step must exist and remain strictly blocking
         armel_rt_steps = [
@@ -971,20 +1011,18 @@ class WorkflowInvariantsTests(unittest.TestCase):
                     "sdk",
                     "armel-build",
                     "armel-qemu",
-                    "rt-audit",
                     "clang-tidy",
                     "relsan",
                     "tsan",
                 ]
             ),
-            "publish-nightly must gate on all blocking jobs (clang-tidy included)",
+            "publish-nightly must gate on all 9 blocking jobs (clang-tidy included)",
         )
-        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 10)
+        self.assertEqual(len(jobs["publish-nightly"].get("needs", [])), 9)
 
         # Artifact uploads remain active on always() for promoted + diagnostic jobs
         artifact_jobs = {
             "tsan": "diag-tsan",
-            "rt-audit": "diag-rt-audit",
             "clang-tidy": "diag-clang-tidy",
             "relsan": "relsan-log-shard-${{ matrix.shard }}",
         }

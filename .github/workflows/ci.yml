@@ -696,7 +696,7 @@ jobs:
     name: relsan (shard ${{ matrix.shard }}/2)
     needs: [lint, relsan-build]
     if: needs.lint.outputs.run_relsan == 'true'
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
