@@ -4,6 +4,9 @@ app_module(engine
     SOURCES
         DspBudgetGovernor.cpp
         Engine.cpp
+        EngineCommands.cpp
+        EngineSetup.cpp
+        EngineTracks.cpp
         afs/AnalogFilterSlot.cpp
         fx/FxModel.cpp
         fx/SidechainGraph.cpp
@@ -13,6 +16,8 @@ app_module(engine
         bridge/EngineBridge.cpp
         bridge/ParamApply.cpp
         fx/FxSlotBank.cpp
+        fx/FxSlotBankLifecycle.cpp
+        fx/FxSlotBankParams.cpp
         midi_rt/ClockFollower.cpp
         midi_rt/ClockOut.cpp
         midi_rt/InQueue.cpp
@@ -25,6 +30,9 @@ app_module(engine
         mix/InputMonitor.cpp
         mix/Metronome.cpp
         mix/Mixer.cpp
+        mix/MixerCold.cpp
+        mix/MixerProcess.cpp
+        mix/MixerRack.cpp
         mix/OutputRouter.cpp
         mix/OutputRouterStage.cpp
         mix/StripKernels.cpp
@@ -58,6 +66,8 @@ app_module(engine
         taps/Threshold.cpp
         transport/Transport.cpp
         voice/GlobalVoicePool.cpp
+        voice/GlobalVoicePoolCold.cpp
+        voice/GlobalVoicePoolSteal.cpp
         voice/InterpKernels.cpp
         voice/Interpolators.cpp
         voice/PlaybackParams.cpp
