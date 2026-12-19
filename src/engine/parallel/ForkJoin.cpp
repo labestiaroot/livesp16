@@ -25,21 +25,30 @@ void ForkJoin::workerLoop() noexcept
 #endif
     std::uint32_t seen = go_.load(std::memory_order_acquire);
     done_.store(seen, std::memory_order_release);
-    worker_.store(true, std::memory_order_release);
-    while (! stop_.load(std::memory_order_acquire))
+    if (! stop_.load(std::memory_order_acquire))
     {
-        const std::uint32_t g = go_.load(std::memory_order_acquire);
-        if (g == seen)
+        worker_.store(true, std::memory_order_release);
+        while (! stop_.load(std::memory_order_acquire))
         {
-            base::os::waitWhileEqual(go_, seen);
-            continue;
+            const std::uint32_t g = go_.load(std::memory_order_acquire);
+            // stop() sets stop_ = true (release) before incrementing go_ (acq_rel), so re-checking stop_ after
+            // acquiring go_ guarantees a wake from stop() never invokes a null or stale job_.
+            if (stop_.load(std::memory_order_acquire))
+                break;
+            if (g == seen)
+            {
+                base::os::waitWhileEqual(go_, seen);
+                continue;
+            }
+            seen = g;
+            if (job_ != nullptr)
+                job_(ctx_, mask_);
+            done_.store(seen, std::memory_order_release);
+            base::os::wakeOne(done_);
         }
-        seen = g;
-        job_(ctx_, mask_);
-        done_.store(seen, std::memory_order_release);
+        worker_.store(false, std::memory_order_release);
         base::os::wakeOne(done_);
     }
-    worker_.store(false, std::memory_order_release);
 }
 
 void ForkJoin::stop() noexcept
