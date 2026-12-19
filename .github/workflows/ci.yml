@@ -41,16 +41,35 @@ jobs:
     name: layers and lint
     timeout-minutes: 10
     runs-on: ubuntu-24.04
+    outputs:
+      run_cpp: ${{ steps.path-gates.outputs.run_cpp }}
+      run_bench: ${{ steps.path-gates.outputs.run_bench }}
+      run_rt_tsan: ${{ steps.path-gates.outputs.run_rt_tsan }}
+      run_relsan: ${{ steps.path-gates.outputs.run_relsan }}
+      run_armel_build: ${{ steps.path-gates.outputs.run_armel_build }}
+      run_armel_qemu: ${{ steps.path-gates.outputs.run_armel_qemu }}
+      run_sdk: ${{ steps.path-gates.outputs.run_sdk }}
+      run_clang_tidy: ${{ steps.path-gates.outputs.run_clang_tidy }}
     steps:
       - uses: actions/checkout@v5
       - name: Static lints and release tool self-tests (scripts/ci-audit.sh --lint)
         run: |
           ./scripts/ci-audit.sh --lint
           python3 tools/release/test_release_tools.py
+          if [ -d tests/ci ]; then python3 -m unittest discover -s tests/ci -p 'test_*.py' -v; fi
+      - name: Detect changed domains for CI path filtering
+        id: path-gates
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/ci-path-gates.py
 
   clang-compile-gate:
     name: clang-compile-gate (fast-fail)
     needs: [lint]
+    if: needs.lint.outputs.run_cpp == 'true'
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     container:
@@ -66,14 +85,18 @@ jobs:
           key: linux-clang-gate
           restore-keys: |
             linux-clang-
-          max-size: 1G
+          max-size: 2G
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --build --preset linux-clang --target livesp16 --parallel
           ccache -s
@@ -81,6 +104,7 @@ jobs:
   build:
     name: ${{ matrix.preset }}
     needs: [lint, clang-compile-gate]
+    if: needs.lint.outputs.run_cpp == 'true'
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -98,10 +122,15 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.preset }}
-          max-size: 1G
+          restore-keys: |
+            ${{ matrix.preset }}-
+            ${{ matrix.preset }}
+          max-size: 2G
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
           PRESET: ${{ matrix.preset }}
         run: |
           extra=""
@@ -115,6 +144,8 @@ jobs:
       - name: Build
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
           PRESET: ${{ matrix.preset }}
         run: |
           cmake --build --preset "$PRESET"
@@ -131,10 +162,36 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
           PRESET: ${{ matrix.preset }}
         run: scripts/smoke-boot.sh "build/${PRESET}/src/app/livesp16" --display=none
+      - name: Run ELF RT audit (linux-clang)
+        if: matrix.preset == 'linux-clang'
+        run: |
+          rc=0
+          {
+            echo "=== rt-audit build/linux-clang ==="
+            ./scripts/ci-audit.sh --rt-audit build/linux-clang || rc=$?
+          } > diag-rt-audit-linux-clang.log 2>&1
+          cat diag-rt-audit-linux-clang.log
+          exit "$rc"
+      - name: Summarize ELF RT audit (linux-clang)
+        if: always() && matrix.preset == 'linux-clang'
+        run: |
+          {
+            echo "### ELF RT audit (linux-clang)"
+            echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit-linux-clang.log 2>/dev/null || echo 0)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload ELF RT audit log (linux-clang)
+        if: always() && matrix.preset == 'linux-clang'
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-rt-audit-linux-clang
+          path: diag-rt-audit-linux-clang.log
+          retention-days: 14
+          if-no-files-found: warn
 
   bench:
     name: benchmarks (linux-release, regression gate)
     needs: [lint, clang-compile-gate]
+    if: needs.lint.outputs.run_bench == 'true'
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     container:
@@ -148,13 +205,18 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-release
-          max-size: 1G
+          restore-keys: |
+            linux-release-
+            linux-release
+          max-size: 2G
       - name: Build & run HEAD benchmarks (2 passes)
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin -j"$(nproc)"
+          cmake --build --preset linux-release --target bench_fx bench_engine bench_decode bench_plugin livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
           ccache -s
           rm -rf build/bench-head-1 build/bench-head-2 build/bench-base-1 build/bench-base-2
           mkdir -p build/bench-head-1 build/bench-head-2
@@ -162,10 +224,36 @@ jobs:
             ./build/linux-release/tests/"$b" 1 build/bench-head-1
             ./build/linux-release/tests/"$b" 1 build/bench-head-2
           done
+      - name: Run ELF RT audit (linux-release)
+        run: |
+          rc=0
+          {
+            echo "=== rt-audit build/linux-release ==="
+            ./scripts/ci-audit.sh --rt-audit build/linux-release || rc=$?
+          } > diag-rt-audit-linux-release.log 2>&1
+          cat diag-rt-audit-linux-release.log
+          exit "$rc"
+      - name: Summarize ELF RT audit (linux-release)
+        if: always()
+        run: |
+          {
+            echo "### ELF RT audit (linux-release)"
+            echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit-linux-release.log 2>/dev/null || echo 0)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload ELF RT audit log (linux-release)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diag-rt-audit-linux-release
+          path: diag-rt-audit-linux-release.log
+          retention-days: 14
+          if-no-files-found: warn
       - name: Build & run BASE benchmarks on same VM (PR only, 2 passes)
         if: github.event_name == 'pull_request'
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           trap 'git checkout -f - >/dev/null 2>&1 || true' EXIT
@@ -249,6 +337,7 @@ jobs:
   sdk:
     name: CLAP SDK example
     needs: [lint]
+    if: needs.lint.outputs.run_sdk == 'true'
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     container:
@@ -267,7 +356,8 @@ jobs:
 
   armel-build:
     name: armel-build (unit-armel + armel-headless)
-    needs: [lint, clang-compile-gate]
+    needs: [lint]
+    if: needs.lint.outputs.run_armel_build == 'true'
     timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
@@ -283,7 +373,10 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: unit-armel
-          max-size: 1G
+          restore-keys: |
+            unit-armel-
+            unit-armel
+          max-size: 2G
       - name: Cross-build unit-armel, inspect flags (H-4), and verify glibc / app-info
         env:
           HOST_WORKSPACE: ${{ github.workspace }}
@@ -293,7 +386,8 @@ jobs:
           docker run --rm -v "${HOST_WORKSPACE}":/w -v "$CCACHE_HOST_DIR":/ccache -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/w -e CCACHE_NOHASHDIR=1 \
-            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=1G \
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=2G \
+            -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=6 \
             ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown -R \$HOST_UID:\$HOST_GID build/unit-armel deliverables /ccache 2>/dev/null || true" EXIT
             cmake --preset unit-armel -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -312,6 +406,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Cross-build armel-headless and verify glibc
+        if: needs.lint.outputs.run_armel_qemu == 'true'
         run: |
           CCACHE_HOST_DIR="$(ccache --get-config cache_dir)"
           mkdir -p "$CCACHE_HOST_DIR"
@@ -319,18 +414,22 @@ jobs:
       - name: ELF RT audit (unit-armel + armel-headless)
         env:
           HOST_WORKSPACE: ${{ github.workspace }}
+          RUN_ARMEL_QEMU: ${{ needs.lint.outputs.run_armel_qemu }}
         run: |
           docker run --rm -v "${HOST_WORKSPACE}":/w -w /w \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e RUN_ARMEL_QEMU="$RUN_ARMEL_QEMU" \
             ghcr.io/labestiaroot/livesp16-toolchain:v2-gcc13 sh -ec '
             trap "chown \$HOST_UID:\$HOST_GID /w/diag-rt-audit-armel.log 2>/dev/null || true" EXIT
             rc=0
             {
               echo "=== rt-audit build/unit-armel ==="
               ./scripts/ci-audit.sh --rt-audit build/unit-armel || rc=$?
-              echo ""
-              echo "=== rt-audit build/armel-headless ==="
-              ./scripts/ci-audit.sh --rt-audit build/armel-headless || rc=$?
+              if [ "$RUN_ARMEL_QEMU" = "true" ]; then
+                echo ""
+                echo "=== rt-audit build/armel-headless ==="
+                ./scripts/ci-audit.sh --rt-audit build/armel-headless || rc=$?
+              fi
             } > /w/diag-rt-audit-armel.log 2>&1
             cat /w/diag-rt-audit-armel.log
             exit "$rc"'
@@ -356,10 +455,12 @@ jobs:
           path: deliverables/unit-armel/livesp16
           if-no-files-found: error
       - name: Pack armel-headless tests for QEMU shards
+        if: needs.lint.outputs.run_armel_qemu == 'true'
         run: |
           tar --exclude='CMakeFiles' --exclude='*.o' --exclude='*.a' -czf armel-headless-tests.tar.gz build/armel-headless
           ls -lh armel-headless-tests.tar.gz
       - name: Upload armel-headless tests
+        if: needs.lint.outputs.run_armel_qemu == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: armel-headless-tests
@@ -388,7 +489,8 @@ jobs:
 
   armel-qemu:
     name: armel-qemu (NEON parity shard ${{ matrix.shard }}/2)
-    needs: [armel-build]
+    needs: [lint, armel-build]
+    if: needs.lint.outputs.run_armel_qemu == 'true'
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -420,6 +522,7 @@ jobs:
   tsan:
     name: tsan
     needs: [lint, clang-compile-gate]
+    if: needs.lint.outputs.run_rt_tsan == 'true'
     timeout-minutes: 45
     runs-on: ubuntu-24.04
     steps:
@@ -429,13 +532,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxi-dev libegl-dev libgles-dev ccache
       - name: Restore ccache (headless-tsan)
-        uses: hendrikmuhs/ccache-action@v1
+        uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: headless-tsan
-          max-size: 1G
+          restore-keys: |
+            headless-tsan-
+            headless-tsan
+          max-size: 2G
       - name: Configure and build headless-tsan
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           sudo sysctl -w vm.mmap_rnd_bits=28 || true
           cmake --preset headless-tsan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -467,68 +575,10 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  rt-audit:
-    name: rt-audit
-    needs: [lint, clang-compile-gate]
-    timeout-minutes: 25
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Restore ccache (linux-clang)
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: linux-clang
-          max-size: 1G
-      - name: Restore ccache (linux-release)
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: linux-release
-          max-size: 1G
-      - name: Configure and build RT audit targets (linux-clang + linux-release)
-        env:
-          CCACHE_COMPILERCHECK: content
-        run: |
-          cmake --preset linux-clang -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build --preset linux-clang --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
-          cmake --preset linux-release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build --preset linux-release --target livesp16 app_engine app_dsp app_fx app_plugin app_midi app_sync -j"$(nproc)"
-          ccache -s
-      - name: Run ELF RT audit (linux-clang + linux-release)
-        run: |
-          rc=0
-          {
-            echo "=== rt-audit build/linux-clang ==="
-            ./scripts/ci-audit.sh --rt-audit build/linux-clang || rc=$?
-            echo ""
-            echo "=== rt-audit build/linux-release ==="
-            ./scripts/ci-audit.sh --rt-audit build/linux-release || rc=$?
-          } > diag-rt-audit.log 2>&1
-          cat diag-rt-audit.log
-          exit "$rc"
-      - name: Summarize RT audit
-        if: always()
-        run: |
-          {
-            echo "### ELF RT audit"
-            echo "- Findings lines: $(grep -c "^  - \[" diag-rt-audit.log 2>/dev/null || echo 0)"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload RT audit log
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: diag-rt-audit
-          path: diag-rt-audit.log
-          retention-days: 14
-          if-no-files-found: warn
-
   clang-tidy:
     name: clang-tidy
     needs: [lint, clang-compile-gate]
+    if: always() && needs.lint.result == 'success' && (needs.clang-compile-gate.result == 'success' || needs.clang-compile-gate.result == 'skipped') && needs.lint.outputs.run_clang_tidy == 'true'
     timeout-minutes: 35
     runs-on: ubuntu-24.04
     container:
@@ -544,15 +594,25 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-linux-clang
-          max-size: 1G
+          restore-keys: |
+            clang-tidy-linux-clang-
+            clang-tidy-linux-clang
+            linux-clang-
+          max-size: 2G
       - name: Restore ccache (clang-tidy-headless)
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: clang-tidy-headless
-          max-size: 1G
+          restore-keys: |
+            clang-tidy-headless-
+            clang-tidy-headless
+            headless-
+          max-size: 2G
       - name: Configure and generate headers (linux-clang + headless)
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset linux-clang -DAPP_BUILD_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-clang --target livesp16 -j"$(nproc)"
@@ -588,14 +648,11 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  relsan:
-    name: relsan (shard ${{ matrix.shard }}/2)
+  relsan-build:
+    name: relsan-build
     needs: [lint, clang-compile-gate]
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    if: needs.lint.outputs.run_relsan == 'true'
+    timeout-minutes: 35
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
@@ -611,16 +668,54 @@ jobs:
           restore-keys: |
             headless-relsan-
             headless-relsan
-          max-size: 1G
+          max-size: 2G
       - name: Configure and build headless-relsan
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           cmake --preset headless-relsan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           grep -q "^APP_SANITIZERS:BOOL=ON$" build/headless-relsan/CMakeCache.txt
           grep -q "^APP_RT_CHECKS:BOOL=ON$" build/headless-relsan/CMakeCache.txt
           cmake --build --preset headless-relsan -j"$(nproc)"
           ccache -s
+      - name: Pack headless-relsan tests for RelSan shards
+        run: |
+          tar --exclude='CMakeFiles' --exclude='*.o' --exclude='*.a' -czf relsan-tests.tar.gz build/headless-relsan
+          ls -lh relsan-tests.tar.gz
+      - name: Upload relsan-tests
+        uses: actions/upload-artifact@v6
+        with:
+          name: relsan-tests
+          path: relsan-tests.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  relsan:
+    name: relsan (shard ${{ matrix.shard }}/2)
+    needs: [lint, relsan-build]
+    if: needs.lint.outputs.run_relsan == 'true'
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download relsan-tests
+        uses: actions/download-artifact@v6
+        with:
+          name: relsan-tests
+          path: .
+      - name: Extract relsan-tests
+        run: tar -xzf relsan-tests.tar.gz
       - name: Run RelWithDebInfo ASan+UBSan+RT unit tests (shard ${{ matrix.shard }}/2)
         env:
           UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
@@ -646,7 +741,7 @@ jobs:
 
   diff-coverage:
     name: diff-coverage (llvm-cov)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.lint.outputs.run_cpp == 'true'
     needs: [lint, clang-compile-gate]
     timeout-minutes: 20
     runs-on: ubuntu-24.04
@@ -679,11 +774,13 @@ jobs:
           restore-keys: |
             linux-clang-cov-
             linux-clang-
-          max-size: 1G
+          max-size: 2G
       - name: Configure, build, and test linux-clang (llvm-cov)
         if: steps.changes.outputs.has_src == 'true'
         env:
           CCACHE_COMPILERCHECK: content
+          CCACHE_COMPRESS: "1"
+          CCACHE_COMPRESSLEVEL: "6"
         run: |
           if ! ls /usr/lib/llvm-*/lib/clang/*/lib/linux/libclang_rt.profile-*.a >/dev/null 2>&1; then
             apt-get update && apt-get install -y --no-install-recommends libclang-rt-18-dev
@@ -725,7 +822,7 @@ jobs:
   publish-nightly:
     name: publish nightly pre-release
     timeout-minutes: 15
-    needs: [lint, build, bench, sdk, armel-build, armel-qemu, rt-audit, clang-tidy, relsan, tsan]
+    needs: [lint, build, bench, sdk, armel-build, armel-qemu, clang-tidy, relsan, tsan]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/two-layer')
     permissions:
       contents: write
@@ -906,3 +1003,74 @@ jobs:
               --title "${RELEASE_TITLE}" \
               --notes-file nightly-notes.md
           fi
+
+  ci-gate:
+    name: ci-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [lint, clang-compile-gate, build, bench, sdk, armel-build, armel-qemu, clang-tidy, relsan-build, relsan, tsan, diff-coverage]
+    if: always()
+    steps:
+      - name: Verify all required and non-skipped CI jobs succeeded
+        env:
+          RES_LINT: ${{ needs.lint.result }}
+          RES_CLANG_COMPILE_GATE: ${{ needs.clang-compile-gate.result }}
+          RES_BUILD: ${{ needs.build.result }}
+          RES_BENCH: ${{ needs.bench.result }}
+          RES_SDK: ${{ needs.sdk.result }}
+          RES_ARMEL_BUILD: ${{ needs.armel-build.result }}
+          RES_ARMEL_QEMU: ${{ needs.armel-qemu.result }}
+          RES_CLANG_TIDY: ${{ needs.clang-tidy.result }}
+          RES_RELSAN_BUILD: ${{ needs.relsan-build.result }}
+          RES_RELSAN: ${{ needs.relsan.result }}
+          RES_TSAN: ${{ needs.tsan.result }}
+          RES_DIFF_COVERAGE: ${{ needs.diff-coverage.result }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          jobs = [
+              ("lint", os.environ.get("RES_LINT", "")),
+              ("clang-compile-gate", os.environ.get("RES_CLANG_COMPILE_GATE", "")),
+              ("build", os.environ.get("RES_BUILD", "")),
+              ("bench", os.environ.get("RES_BENCH", "")),
+              ("sdk", os.environ.get("RES_SDK", "")),
+              ("armel-build", os.environ.get("RES_ARMEL_BUILD", "")),
+              ("armel-qemu", os.environ.get("RES_ARMEL_QEMU", "")),
+              ("clang-tidy", os.environ.get("RES_CLANG_TIDY", "")),
+              ("relsan-build", os.environ.get("RES_RELSAN_BUILD", "")),
+              ("relsan", os.environ.get("RES_RELSAN", "")),
+              ("tsan", os.environ.get("RES_TSAN", "")),
+              ("diff-coverage", os.environ.get("RES_DIFF_COVERAGE", "")),
+          ]
+
+          failures = []
+          for name, res in jobs:
+              allowed = ("success",) if name == "lint" else ("success", "skipped")
+              if res not in allowed:
+                  failures.append((name, res or "<empty>", allowed))
+              print(f"{name}: {res or '<empty>'}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("### CI Gate Summary\n\n")
+                  fh.write("| Job | Result | Status |\n")
+                  fh.write("| :--- | :--- | :--- |\n")
+                  for name, res in jobs:
+                      allowed = ("success",) if name == "lint" else ("success", "skipped")
+                      status = "PASS" if res in allowed else "FAIL"
+                      fh.write(f"| `{name}` | `{res or '<empty>'}` | {status} |\n")
+                  fh.write("\n")
+
+          if failures:
+              print("ci-gate FAILED:", file=sys.stderr)
+              for name, res, allowed in failures:
+                  print(
+                      f"  - job '{name}' has result '{res}' (expected one of {allowed})",
+                      file=sys.stderr,
+                  )
+              sys.exit(1)
+          print("ci-gate: all jobs passed or were cleanly skipped")
+          PY
