@@ -507,3 +507,179 @@ TEST_CASE("PR-BL08: SettingsValues browse.* persistence round-trip, ephemeral ke
 
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("DD-P1-02: live.inputLatency clamps 0..8192, rejects NaN/Inf, persists, and syncs via FrameArea to SamplingStage",
+          "[app][utility][dd-p1-02][input-latency]")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::path(APP_ARTIFACT_DIR) / "app" / "dd-p1-02-input-latency";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const auto file = dir / "settings.txt";
+
+    const auto readRaw = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        std::ostringstream oss;
+        oss << in.rdbuf();
+        return oss.str();
+    };
+    const auto countTmpFiles = [](const fs::path& d) {
+        int count = 0;
+        std::error_code iterEc;
+        for (const auto& entry : fs::directory_iterator(d, iterEc))
+            if (entry.path().extension() == ".tmp")
+                ++count;
+        return count;
+    };
+
+    // 1. Default 0, spec metadata, bounds clamping, NaN/Inf rejection, and persistence round-trip.
+    {
+        app::SettingsValues sv(file);
+        const auto* sp = sv.spec(domain::system::kLiveInputLatencyKey);
+        REQUIRE(sp != nullptr);
+        CHECK(sp->label == "INPUT LATENCY");
+        CHECK(sp->kind == gui::ColumnSpec::Kind::Integer);
+        CHECK(sp->minValue == 0.0f);
+        CHECK(sp->maxValue == static_cast<float>(domain::system::kLiveInputLatencyMax));
+        CHECK(sv.get(domain::system::kLiveInputLatencyKey, 0) == 0.0f);
+
+        sv.set(domain::system::kLiveInputLatencyKey, 0, 512.0f);
+        CHECK(sv.get(domain::system::kLiveInputLatencyKey, 0) == 512.0f);
+        REQUIRE(sv.save());
+        CHECK(countTmpFiles(dir) == 0);
+
+        const std::string rawBefore = readRaw(file);
+        const auto revBefore = sv.revision();
+        for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
+                                std::numeric_limits<float>::signaling_NaN(),
+                                std::numeric_limits<float>::infinity(),
+                                -std::numeric_limits<float>::infinity()})
+        {
+            sv.set(domain::system::kLiveInputLatencyKey, 0, bad);
+            CHECK(sv.get(domain::system::kLiveInputLatencyKey, 0) == 512.0f);
+        }
+        CHECK(sv.revision() == revBefore);
+        CHECK(readRaw(file) == rawBefore);
+        CHECK(countTmpFiles(dir) == 0);
+
+        sv.set(domain::system::kLiveInputLatencyKey, 0, -100.0f);
+        CHECK(sv.get(domain::system::kLiveInputLatencyKey, 0) == 0.0f);
+        sv.set(domain::system::kLiveInputLatencyKey, 0, 99999.0f);
+        CHECK(sv.get(domain::system::kLiveInputLatencyKey, 0) == static_cast<float>(domain::system::kLiveInputLatencyMax));
+        sv.set(domain::system::kLiveInputLatencyKey, 0, 512.0f);
+        REQUIRE(sv.save());
+        CHECK(countTmpFiles(dir) == 0);
+    }
+    {
+        app::SettingsValues reloaded(file);
+        CHECK(reloaded.get(domain::system::kLiveInputLatencyKey, 0) == 512.0f);
+    }
+
+    // 2. Corrupt file lines skip NaN/+Inf/-Inf and clamp finite out-of-range values to [0, 8192].
+    {
+        const auto corruptFile = dir / "corrupt-latency.txt";
+        {
+            std::ofstream out(corruptFile, std::ios::trunc);
+            out << "live.inputLatency 0 nan\n"
+                << "live.inputLatency 0 +inf\n"
+                << "live.inputLatency 0 -inf\n";
+        }
+        app::SettingsValues loaded(corruptFile);
+        CHECK(loaded.get(domain::system::kLiveInputLatencyKey, 0) == 0.0f);
+    }
+    {
+        const auto clampLowFile = dir / "clamp-low.txt";
+        {
+            std::ofstream out(clampLowFile, std::ios::trunc);
+            out << "live.inputLatency 0 -25\n";
+        }
+        app::SettingsValues loaded(clampLowFile);
+        CHECK(loaded.get(domain::system::kLiveInputLatencyKey, 0) == 0.0f);
+    }
+    {
+        const auto clampHighFile = dir / "clamp-high.txt";
+        {
+            std::ofstream out(clampHighFile, std::ios::trunc);
+            out << "live.inputLatency 0 12000\n";
+        }
+        app::SettingsValues loaded(clampHighFile);
+        CHECK(loaded.get(domain::system::kLiveInputLatencyKey, 0) == static_cast<float>(domain::system::kLiveInputLatencyMax));
+    }
+
+    // 3. FrameArea syncs live.inputLatency -> ControlId::SamplingLatency -> SamplingStage::setInputLatency.
+    {
+        app::EngineHost engine(2, 0, 44100.0);
+        edit::CommandBus bus;
+        app::SettingsValues settings;
+        app::AppContext ctx;
+        ctx.bus = &bus;
+        ctx.engine = &engine;
+        ctx.settings = &settings;
+        app::UiRouter router;
+        app::registerFrameArea(router, ctx);
+
+        router.frame(1000.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames);
+
+        settings.set(domain::system::kLiveInputLatencyKey, 0, 512.0f);
+        router.frame(1100.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 512);
+
+        // Non-finite writes do not alter SettingsValues or the synced SamplingStage latency.
+        for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
+                                std::numeric_limits<float>::signaling_NaN(),
+                                std::numeric_limits<float>::infinity(),
+                                -std::numeric_limits<float>::infinity()})
+            settings.set(domain::system::kLiveInputLatencyKey, 0, bad);
+        router.frame(1200.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 512);
+
+        // Bounds: max (8192), above max (clamped to 8192), below min (clamped to 0), rounding (123.6 -> 124).
+        settings.set(domain::system::kLiveInputLatencyKey, 0, 8192.0f);
+        router.frame(1300.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 8192);
+
+        settings.set(domain::system::kLiveInputLatencyKey, 0, 99999.0f);
+        router.frame(1400.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 8192);
+
+        settings.set(domain::system::kLiveInputLatencyKey, 0, -50.0f);
+        router.frame(1500.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames);
+
+        settings.set(domain::system::kLiveInputLatencyKey, 0, 123.6f);
+        router.frame(1600.0);
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 124);
+
+        // Direct bridge SamplingLatency messages also clamp inside [0, 8192].
+        REQUIRE(engine.bridge().control(engine::bridge::ControlId::SamplingLatency, 12000.0f));
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 8192);
+
+        REQUIRE(engine.bridge().control(engine::bridge::ControlId::SamplingLatency, -25.0f));
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames);
+
+        // RESAMPLE reports zero latency regardless of configured input latency.
+        REQUIRE(engine.bridge().control(engine::bridge::ControlId::SamplingLatency, 512.0f));
+        REQUIRE(engine.bridge().control(engine::bridge::ControlId::SamplingSource,
+                                        static_cast<float>(engine::taps::kSourceResample)));
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == 0);
+
+        REQUIRE(engine.bridge().control(engine::bridge::ControlId::SamplingSource,
+                                        static_cast<float>(engine::taps::kSourceLineIn)));
+        engine.engine().processBlock();
+        CHECK(engine.engine().sampling().latency() == engine::kBlockFrames + 512);
+    }
+
+    fs::remove_all(dir, ec);
+}
