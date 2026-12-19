@@ -190,7 +190,7 @@ Closure evidence for the P1 rows below is cited inline in the corresponding PR r
 | P1-04 | `src/engine/seq/ScenePatternSwitcher` | `setPatternLength`/`setPatternMuteSolo` missing `patternVersion_` bump | **CLOSED — PR #121:** `ScenePatternSwitcher.cpp:245,256` |
 | P1-05 | `src/engine/.../UiFeed` | `UiFeed.bpm` vs `syncBpm` divergence | **OPEN (non-P0, display-only):** `UiSync.cpp:220-221` prefers `feed->syncBpm` under an active sync badge vs `FrameArea.cpp:641` mirror |
 | P1-06 | `src/sync/ProDjLink.h` | `beatNs` latency mismatch in ProDjLink follower | **OPEN (non-P0)** |
-| P1-07 | `src/engine/seq/` | `Pattern.trackMutes` shadow state duplicates mixer mutes | **OPEN (non-P0)** |
+| P1-07 | `src/engine/seq/PatternData.h`, `src/engine/mix/MixerCold.cpp` | `Pattern.trackMutes/trackSolos` vs Mixer strip-mute boundary (two gate levels, not a shadow) | **DOCUMENTED (non-P0) — see P1-07 entry below** |
 | P1-08 | `src/engine/.../FrameOps` | `FrameOps::afsOf` ignores scene index | **CLOSED — PR #121:** `FrameOps.cpp:20` + `FrameOps.h:17-23` (project single-owner AFS store contract) |
 | P1-09 | `src/platform/imx6/audio/CodecGroup.cpp` | `CodecGroup::stats()` omits `auxDrops_`/`captureGaps_` | **CLOSED — PR #117:** `CodecGroup.cpp:956-957`, `Audio.h:113-114`, `Telemetry.h:40-41,122`, `Bootstrap.cpp:913-938` |
 | P1-10 | `src/gui/screens/trackmenu/TrackPanel`, `src/gui/screens/effects/EffectPanel` | Static process-globals in TrackPanel/EffectPanel | **OPEN (non-P0, scheduled hygiene)** |
@@ -198,6 +198,14 @@ Closure evidence for the P1 rows below is cited inline in the corresponding PR r
 | P1-12 | `src/domain/...` | Dual writers on `sequenceFollow`/`developerMode`/`dark` and `analogLoop->setLimiter` | **CLOSED — PR #121/#122:** `SurfaceHost.cpp:318` (single writer), `SurfaceHost.cpp:219-223` (`mixer.toggleLayer` command owns `mixerLayer`) |
 | P1-13 | `src/engine/fx/FxProcessor.cpp` | `FxProcessor::refreshIdle()` ownership vs `FxSlotBank` (partially resolved PR #96) | **CLOSED — PR #119:** single pending-wake verdict (`FxProcessor.cpp:457`) consumed by `FxSlotBank` |
 | P1-14 | `src/app/UiSync.cpp` | Single `UiSync` 80% badge owner (partially resolved PR #96) | **PARTIAL (non-P0):** no P0 impact; tracked with W9 UX follow-up |
+
+#### P1-07 — `Pattern.trackMutes` / `trackSolos` vs Mixer-mute (track strip mute) boundary
+
+**Source of truth (1:1):** `src/engine/seq/PatternData.h:45-51` (comment). Effective-gate implementation: `src/engine/mix/MixerCold.cpp:403-437` (`Mixer::updateGates`).
+
+- **Two distinct gate levels — not a shadow.** `PatternData.trackMutes` / `trackSolos` are per-pattern mute/solo masks (`SCN-011/012`, bit `t` = track `t`). This is one gate level only, **never a shadow of the Mixer's strip mute**. Nothing writes these masks from the mixer side.
+- **Flow (pattern → mixer).** `model::Pattern::trackMutes/trackSolos` → `SceneImage` → `ScenePatternSwitcher` → `Mixer::setPatternMuteSoloForRack(rack, mute, solo, frame)` (`Mixer.h:167`, `MixerCold.cpp:483-493`), stored as `patternMute_` / `patternSolo_` (per scene/rack).
+- **Precedence / effective gate (Mixer-owned).** The Mixer receives the active pattern's masks and ORs them with the live strip mute/solo in `Mixer::updateGates()` — a track sounds only when it is **muted at neither level** and, if **any solo is set at either level**, it is **soloed at either level** (`MIX-003` / `SCN-012` / `OQ-11`). In code: `mute = patternMute | stripMuteEffective`; `solo = patternSolo | stripSolo`; `soloMask = (solo != 0) ? solo : 0xFFFF`; audible = `(~mute & soloMask & ~stopSteps) | (~lockMute & stopSteps)`. The Mixer owns the resulting effective gate (mute ramp / `audible_`); pattern masks are inputs, not the gate.
 
 ### Resolved False Positive
 
