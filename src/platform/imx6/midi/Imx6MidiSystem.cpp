@@ -17,6 +17,10 @@ namespace
 {
 namespace alsa = shared::linux_alsa;
 
+// The USB-B gadget switch is a short script, not a render: a bound well under the old 30 s stall keeps the message
+// thread responsive, and a timeout kills the script's whole process group (io::runCommand).
+constexpr int kUsbSwitchTimeoutMs = 5000;
+
 std::string cardIdOf(const std::string& device) // "hw:CARD=<id>,DEV=…"
 {
     const auto at = device.find("CARD=");
@@ -110,6 +114,8 @@ private:
 };
 } // namespace
 
+Imx6MidiSystem::~Imx6MidiSystem() { cancelUsbDeviceModeSwitch(); }
+
 std::vector<hal::MidiPortInfo> Imx6MidiSystem::list()
 {
     std::vector<hal::MidiPortInfo> out;
@@ -145,11 +151,16 @@ base::Result<void> Imx6MidiSystem::setUsbDeviceMode(hal::UsbDeviceMode mode)
     const auto argv = io::usbGadgetCommand(mode, now, ::access(io::kUsbGadgetScript, X_OK) == 0);
     if (argv.empty())
         return R::failure("The USB port cannot be switched", std::string(io::kUsbGadgetScript) + " missing");
-    const int status = io::runCommand(argv, "/root/pdj", 30000);
+    usbSwitchCancel_.store(false, std::memory_order_release);
+    const int status = io::runCommand(argv, "/root/pdj", kUsbSwitchTimeoutMs, &usbSwitchCancel_);
     const auto after = io::probeUsbGadget();
     APP_LOG_INFO("midi", "usb-b: %s %s → status %d", argv[0].c_str(), argv.size() > 1 ? argv[1].c_str() : "", status);
+    if (status == io::kAbandoned)
+        return R::failure("The USB port switch was cancelled", "shutdown");
     if (after != mode)
-        return R::failure("The USB port did not switch", "status " + std::to_string(status));
+        return R::failure("The USB port did not switch",
+                          status == -1 ? "timed out after " + std::to_string(kUsbSwitchTimeoutMs) + " ms"
+                                       : "status " + std::to_string(status));
     return {};
 }
 } // namespace platform::imx6

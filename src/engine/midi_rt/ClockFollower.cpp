@@ -18,6 +18,7 @@ void ClockFollower::reset() noexcept
     residualAvg_ = 0.0;
     residualVar_ = 1.0e-6 * sampleRate_ * sampleRate_; // (1 ms)²: no jitter measured yet
     ticks_ = 0;
+    runTicks_ = 0;
     display_ = 0.0;
     outsideSince_ = -1;
     posBase_ = pendingPpq_ = 0.0;
@@ -38,6 +39,7 @@ void ClockFollower::restart(double t) noexcept
     residualAvg_ = 0.0;
     lastRaw_ = last_ = t;
     period_ = 0.0;
+    runTicks_ = 1; // this tick starts a new run: the display's 24-tick bound counts from here
 }
 
 void ClockFollower::adoptPosition(double quarters) noexcept
@@ -98,6 +100,7 @@ void ClockFollower::onTick(double t) noexcept
         restart(t); // first tick, after a pause of the clock, or the timeline jumped (device restart)
         return;
     }
+    ++runTicks_;
     if (t < lastRaw_)
         t = lastRaw_; // never before the previous tick (two ticks in one read, an anchor re-sync)
     if (period_ > 0.0)
@@ -157,7 +160,7 @@ bool ClockFollower::lost(std::int64_t now) const noexcept
 void ClockFollower::updateDisplay(std::int64_t now) noexcept
 {
     const double est = tempo();
-    if (est <= 0.0 || ticks_ < 24)
+    if (est <= 0.0 || runTicks_ < 24) // since the last restart, not the lifetime count
     {
         if (ticks_ == 0)
             display_ = 0.0;

@@ -43,7 +43,10 @@ public:
             byte(b, timeNs, sink);
     }
 
-    std::uint64_t dropped() const noexcept { return dropped_; } // stray data, undefined status
+    // Every malformed / unexpected byte that was discarded (stray data, undefined status, a message cut short):
+    // PortManager publishes this as PortStats::parseDropped.
+    std::uint64_t dropped() const noexcept { return dropped_; }
+    std::uint64_t parseDropped() const noexcept { return dropped_; } // the PortStats name
     std::uint64_t sysexAborted() const noexcept { return aborted_; }
 
 private:

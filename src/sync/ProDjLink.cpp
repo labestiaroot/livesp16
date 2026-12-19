@@ -130,10 +130,18 @@ bool ProDjLinkFollower::onPacket(const Packet& p, std::int64_t at) noexcept
     const double bpm = p.effectiveBpm();
     if (! (bpm > 0.0))
         return invalidate() || changed; // no track loaded
+    // The latency-compensated beat time: calibrated against the audio (beat) period, never negative and never after
+    // arrival (at < latency is a bogus arrival).
+    const auto beatNs = [&]() noexcept
+    {
+        const std::int64_t periodNs = static_cast<std::int64_t>(60'000'000'000.0 / bpm);
+        const std::int64_t lat = latencyNs_ > periodNs ? periodNs : latencyNs_;
+        return at > lat ? at - lat : std::int64_t {0};
+    };
     if (p.kind == PacketKind::Beat)
     {
         grid_.valid = true;
-        grid_.beatNs = at - latencyNs_;
+        grid_.beatNs = beatNs();
         grid_.beatInBar = p.beatInBar > 0 ? p.beatInBar : 1;
         grid_.bpm = bpm;
         grid_.mode = mode_;
@@ -144,7 +152,7 @@ bool ProDjLinkFollower::onPacket(const Packet& p, std::int64_t at) noexcept
         // Between beats: the tempo (a pitch move); BPM SYNC needs no beat at all.
         if (! grid_.valid && mode_ == engine::midi_rt::BeatGrid::Bpm)
         {
-            grid_ = engine::midi_rt::BeatGrid {true, at, 1, bpm, mode_};
+            grid_ = engine::midi_rt::BeatGrid {true, beatNs(), 1, bpm, mode_}; // the same latency compensation
             return true;
         }
         if (grid_.valid && (grid_.bpm != bpm || grid_.mode != mode_))

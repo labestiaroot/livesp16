@@ -35,6 +35,7 @@ void MidiStage::prepare(double sampleRate) noexcept
     outSched_.reset();
     clockOut_.prepare(sampleRate_);
     pendingStart_ = Pending::None;
+    pendingStartAt_ = 0;
     resumePpq_ = -1.0;
     lostHandled_ = false;
     bankPending_ = true;
@@ -136,6 +137,7 @@ void MidiStage::updateFollowing() noexcept
         followPort_ = syncPort(); // another master (DIN ↔ USB): its ticks start a fresh fit
         follower_.reset();
         pendingStart_ = Pending::None;
+        pendingStartAt_ = 0;
         resumePpq_ = -1.0;
         lostHandled_ = false;
     }
@@ -276,8 +278,9 @@ MidiStats MidiStage::stats() const noexcept
     s.ccsIn = ccsIn_;
     s.ticksIn = ticksIn_;
     s.sent = outSched_.sent();
-    s.dropped = outSched_.dropped() + queue_.dropped() + hub_.inDropped() + hub_.outDropped();
+    s.dropped = outSched_.dropped() + queue_.dropped() + hub_.inDropped() + hub_.outDropped() + hub_.writerDropped();
     s.ignored = ignored_;
+    s.burstTruncations = outSched_.burstTruncations();
     return s;
 }
 } // namespace engine::midi_rt

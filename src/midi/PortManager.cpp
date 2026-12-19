@@ -24,8 +24,8 @@ struct PortManager::Slot
     Parser parser;
     Writer writer;
     base::os::Thread reader, writerThread;
-    std::atomic<std::uint64_t> bytesIn {0}, messagesIn {0}, parseDropped {0}, sysexAborted {0}, inDropped {0}, merged {0},
-        mergeDropped {0}, written {0}, bytesOut {0}, late {0}, stale {0}, writerDropped {0};
+    std::atomic<std::uint64_t> bytesIn {0}, messagesIn {0}, parseDropped {0}, sysexAborted {0}, inDropped {0},
+        tapDropped {0}, merged {0}, mergeDropped {0}, written {0}, bytesOut {0}, late {0}, stale {0}, writerDropped {0};
     std::atomic<std::int64_t> worstLate {0};
     std::atomic<bool> lost {false}, hardwareThru {false};
     base::rt::SpscQueue<TapMessage, kTapQueue> tap; // reader → takeTapped() (PortOptions::tap)
@@ -182,6 +182,7 @@ PortStats PortManager::stats(int slot) const noexcept
     st.parseDropped = s.parseDropped.load();
     st.sysexAborted = s.sysexAborted.load();
     st.inDropped = s.inDropped.load();
+    st.tapDropped = s.tapDropped.load();
     st.merged = s.merged.load();
     st.mergeDropped = s.mergeDropped.load();
     st.written = s.written.load();
@@ -323,7 +324,12 @@ void PortManager::readerLoop(Slot& s) noexcept
             else
                 ok = hub_.pushIn(s.index, e);
             if (! ok)
-                s.inDropped.fetch_add(1, std::memory_order_relaxed);
+            {
+                if (s.options.tap)
+                    s.tapDropped.fetch_add(1, std::memory_order_relaxed); // the controller queue, not MIDI-in, overflowed
+                else
+                    s.inDropped.fetch_add(1, std::memory_order_relaxed);
+            }
         }
         forward(s, m);
     };
@@ -378,10 +384,10 @@ void PortManager::writerLoop(Slot& s) noexcept
         MidiOutEvent e;
         while (hub_.popOut(s.index, e))
         {
-            const bool ok = anchor.valid ? s.writer.push(e, anchor)
-                                         : s.writer.pushAt(base::os::monotonicNs(), {e.bytes.data(), e.size});
-            if (! ok)
-                s.writerDropped.fetch_add(1, std::memory_order_relaxed);
+            if (anchor.valid)
+                (void) s.writer.push(e, anchor);
+            else
+                (void) s.writer.pushAt(base::os::monotonicNs(), {e.bytes.data(), e.size});
         }
         // Merged input, due on arrival; one input's SysEx at a time. A SysEx that ends in this pass frees the
         // inputs held behind it: their chunks were popped already, nothing would wake the loop for them, so the pass
@@ -424,6 +430,13 @@ void PortManager::writerLoop(Slot& s) noexcept
         s.late.store(s.writer.late(), std::memory_order_relaxed);
         s.stale.store(s.writer.staleClocks(), std::memory_order_relaxed);
         s.worstLate.store(s.writer.worstLatenessNs(), std::memory_order_relaxed);
+        // The writer's own count (heap / SysEx buffer full): the push result above is the same drop, so it is not
+        // added twice. Never lost to a later overwrite. Publish the delta to the hub so MidiStage::stats() sees it.
+        const auto wd = s.writer.dropped();
+        const auto prev = s.writerDropped.load(std::memory_order_relaxed);
+        if (wd > prev)
+            hub_.addWriterDropped(wd - prev);
+        s.writerDropped.store(wd, std::memory_order_relaxed);
         if (s.port->lost())
             s.lost.store(true, std::memory_order_relaxed);
 

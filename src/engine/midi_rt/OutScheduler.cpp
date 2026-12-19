@@ -14,6 +14,7 @@ void OutScheduler::reset() noexcept
     numEvents_ = numOffs_ = 0;
     for (auto& s : sounding_)
         s = {};
+    burstTruncations_ = 0;
 }
 
 void OutScheduler::push(const MidiOutEvent& e) noexcept
@@ -21,6 +22,7 @@ void OutScheduler::push(const MidiOutEvent& e) noexcept
     if (numEvents_ == kMaxBlockEvents)
     {
         ++dropped_;
+        ++burstTruncations_; // the burst did not fit this block: observable, not silent
         return;
     }
     events_[static_cast<std::size_t>(numEvents_++)] = e;
@@ -82,6 +84,7 @@ void OutScheduler::note(int port, int ch, int note, int vel, std::int64_t t, std
         message(port, u8(0x80 | ch), u8(note), 0, 3, t);
         setSounding(port, ch, note, false);
         ++dropped_;
+        ++burstTruncations_;
         return;
     }
     offs_[static_cast<std::size_t>(numOffs_++)] = {t + (length < 1 ? 1 : length), u8(port), u8(ch), u8(note),

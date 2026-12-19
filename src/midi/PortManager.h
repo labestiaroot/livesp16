@@ -57,8 +57,10 @@ struct TapMessage
 
 struct PortStats
 {
-    std::uint64_t bytesIn = 0, messagesIn = 0, parseDropped = 0, sysexAborted = 0, inDropped = 0, merged = 0,
-                  mergeDropped = 0;
+    // inDropped: MIDI-in messages lost (engine queue full); tapDropped: a tapped input's messages lost (tap queue
+    // full) — kept apart so a controller port's overflow never looks like a real MIDI-in drop.
+    std::uint64_t bytesIn = 0, messagesIn = 0, parseDropped = 0, sysexAborted = 0, inDropped = 0, tapDropped = 0,
+                  merged = 0, mergeDropped = 0;
     std::uint64_t written = 0, bytesOut = 0, late = 0, staleClocks = 0, writerDropped = 0;
     std::int64_t worstLatenessNs = 0;
     bool lost = false, hardwareThru = false;

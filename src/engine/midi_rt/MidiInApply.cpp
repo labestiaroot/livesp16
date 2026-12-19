@@ -49,6 +49,16 @@ void MidiStage::processIn(const BlockContext& ctx) noexcept
 {
     blockStart_ = static_cast<std::int64_t>(ctx.blockIndex) * kBlockFrames;
     updateFollowing();
+    // An armed Start / Continue whose first tick never came: the master died (or was unplugged) between FA / FB and
+    // F8. Abandon it after the clock-loss bound so the start state cannot wedge forever, and a tick arriving much
+    // later cannot start the transport unexpectedly (the next FA / FB arms it again).
+    if (pendingStart_ != Pending::None &&
+        blockStart_ - pendingStartAt_ > static_cast<std::int64_t>(kPendingStartTimeoutS * sampleRate_))
+    {
+        pendingStart_ = Pending::None;
+        pendingStartAt_ = 0;
+        resumePpq_ = -1.0;
+    }
     auto* tr = engine_ != nullptr ? &engine_->transport() : nullptr;
     // IN START/STOP disabled: the unit starts itself; stopped, its next start places the clock afresh (adopted onto
     // the tick grid where it starts).
@@ -144,6 +154,7 @@ void MidiStage::realtime(const DueEvent& d) noexcept
                 }
                 tr.transport().startAt(q + nudgeOffset_, at, follower_.tempo());
                 pendingStart_ = Pending::None;
+                pendingStartAt_ = 0;
                 resumePpq_ = -1.0;
             }
             return;
@@ -158,6 +169,7 @@ void MidiStage::realtime(const DueEvent& d) noexcept
                 follower_.setNextTickPosition(0.0); // the next tick is beat 0
                 startPpq_ = 0.0;
                 pendingStart_ = Pending::Start;
+                pendingStartAt_ = blockStart_;
             }
             else
                 tr.command(TransportCmd {TransportCmd::Play, 0.0});
@@ -175,6 +187,7 @@ void MidiStage::realtime(const DueEvent& d) noexcept
                 resumePpq_ = -1.0;
                 follower_.setNextTickPosition(startPpq_);
                 pendingStart_ = Pending::Continue;
+                pendingStartAt_ = blockStart_;
             }
             else
                 tr.command(TransportCmd {TransportCmd::Continue, 0.0});
@@ -187,6 +200,7 @@ void MidiStage::realtime(const DueEvent& d) noexcept
             else if (following_ && follower_.positionKnown())
                 resumePpq_ = follower_.lastTickPpq() + 1.0 / base::kPpqn;
             pendingStart_ = Pending::None;
+            pendingStartAt_ = 0;
             follower_.clearPosition();
             tr.command(TransportCmd {TransportCmd::Stop, 0.0});
             return;

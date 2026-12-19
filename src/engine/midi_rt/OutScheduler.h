@@ -56,6 +56,7 @@ public:
     }
     int soundingCount() const noexcept;
     std::uint64_t dropped() const noexcept { return dropped_; } // block full / hub full
+    std::uint64_t burstTruncations() const noexcept { return burstTruncations_; } // a burst that did not fit the block
     std::uint64_t sent() const noexcept { return sent_; }
     int pendingCount() const noexcept { return numEvents_; } // the block's messages before endBlock() (tests)
     const MidiOutEvent* pendingBegin() const noexcept { return events_.data(); }
@@ -82,6 +83,6 @@ private:
     std::array<PendingOff, kMaxPendingOffs> offs_;
     int numEvents_ = 0, numOffs_ = 0;
     std::array<std::array<std::uint32_t, 4>, kMaxPorts * kChannels> sounding_ {};
-    std::uint64_t dropped_ = 0, sent_ = 0;
+    std::uint64_t dropped_ = 0, sent_ = 0, burstTruncations_ = 0;
 };
 } // namespace engine::midi_rt

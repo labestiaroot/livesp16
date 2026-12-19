@@ -86,7 +86,8 @@ public:
     bool locked() const noexcept { return run_ >= kLockTicks && period_ > 0.0; }
     double framesPerTick() const noexcept { return period_; }
     double lastTickTime() const noexcept { return last_; }    // fitted
-    std::int64_t ticks() const noexcept { return ticks_; }
+    std::int64_t ticks() const noexcept { return ticks_; }       // lifetime, across restarts
+    std::int64_t runTicks() const noexcept { return runTicks_; }  // since the last restart() (the display's bound)
     std::uint64_t reacquisitions() const noexcept { return reacquire_; }
     double jitterFrames() const noexcept;                     // RMS deviation of the ticks from the line
     bool hasPosition() const noexcept { return hasPosition_ && locked(); } // and ppqAt() can extrapolate
@@ -112,7 +113,8 @@ private:
     std::int64_t index_ = 0, origin_ = 0; // newest tick's index (= ticks counted); index of the fit's x = 0
     double lastRaw_ = 0.0, last_ = 0.0, period_ = 0.0;
     double residualAvg_ = 0.0, residualVar_ = 0.0;
-    std::int64_t ticks_ = 0;
+    std::int64_t ticks_ = 0;    // lifetime count (has the clock ever ticked? source changes reset it)
+    std::int64_t runTicks_ = 0; // ticks since the last restart(): the display shows nothing before 24 of them
     double display_ = 0.0;
     std::int64_t outsideSince_ = -1;
     double posBase_ = 0.0, pendingPpq_ = 0.0; // position of tick posIndex_; of the next tick when pending_
