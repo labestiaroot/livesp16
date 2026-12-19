@@ -6,7 +6,7 @@
 
 namespace app
 {
-SettingsValues::SettingsValues(std::filesystem::path file) : machine_(std::move(file)) {}
+SettingsValues::SettingsValues(std::filesystem::path file, bool deferWrites) : machine_(std::move(file), deferWrites) {}
 
 const gui::ColumnSpec* SettingsValues::spec(params::SettingId id) const
 {

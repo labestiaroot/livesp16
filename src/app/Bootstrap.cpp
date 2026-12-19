@@ -266,7 +266,7 @@ int run(hal::PlatformSettings settings)
     const auto settingsFile = paths.data.empty() || get(settings, "document", "1") == "0"
                                   ? std::filesystem::path {}
                                   : std::filesystem::path(paths.data) / "System" / "settings.txt"; // document=0: none
-    SettingsValues utility(settingsFile);
+    SettingsValues utility(settingsFile, /*deferWrites=*/true);
     // PR-D2 D-16 / H-3: enforce fail-closed developerMode lock-off whenever environment/CLI disables dev mode.
     if (app::isDevModeDisabled(settings))
         utility.setDevModeLockedOff(true);
@@ -871,6 +871,7 @@ int run(hal::PlatformSettings settings)
             if (extAudio)
                 extAudio->frame(nowMs);
             utilitySync.frame();
+            utility.flushIfDue(nowMs);
             if (const auto rev = utility.revision(); rev != lastLimiterRev)
             {
                 lastLimiterRev = rev;
@@ -1059,6 +1060,7 @@ int run(hal::PlatformSettings settings)
         if (plugins)
             plugins->detach(*document); // the plug-in host goes before the document
     }
+    utility.flush();
 
     if (auto* s = platform.strip())
         s->stop();

@@ -96,5 +96,6 @@ private:
     std::shared_ptr<Job> job_;
     bool enabled_ = true;
     int writes_ = 0;
+    double spawnBackoffMs_ = 0.0;
 };
 } // namespace services::store

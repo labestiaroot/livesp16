@@ -34,10 +34,7 @@ std::unique_ptr<SetParam> SetParam::raw(params::ParamId id, base::Scope scope, d
 
 void SetParam::apply(model::Project& project)
 {
-    if (raw_)
-        params::setRaw(project, id_, scope_, value_);
-    else
-        params::set(project, id_, scope_, value_);
+    changed_ = raw_ ? params::setRaw(project, id_, scope_, value_) : params::set(project, id_, scope_, value_);
 }
 
 std::unique_ptr<Command> SetParam::inverse(const model::Project& before) const
@@ -375,8 +372,7 @@ bool SetProjectAfs::absorbs(const Command& newer) const
 
 void SetProjectAfs::collectChanges(ChangeSet& changes) const
 {
-    changes.add(StructuralChange {Structure::Name, base::Scope::project(), {}});
-    changes.add(StructuralChange {Structure::Effect, base::Scope::project(), {}});
+    changes.add(StructuralChange {Structure::Afs, base::Scope::project(), {}});
 }
 
 // ---- exchange slots
@@ -491,6 +487,8 @@ std::unique_ptr<Command> applyAndInvert(Command& cmd, model::Project& project)
         return static_cast<CommandGroup&>(cmd).applyWithInverse(project);
     auto inv = cmd.inverse(project);
     cmd.apply(project);
+    if (cmd.kind() == CommandKind::SetParam && ! static_cast<const SetParam&>(cmd).changed())
+        return nullptr;
     return inv;
 }
 } // namespace edit

@@ -48,6 +48,7 @@ public:
     base::Scope scope() const noexcept { return scope_; }
     double value() const noexcept { return value_; }
     bool isRaw() const noexcept { return raw_; }
+    bool changed() const noexcept { return changed_; }
 
     std::string_view label() const override { return params::spec(id_).label; }
     void apply(model::Project&) override;
@@ -62,6 +63,7 @@ private:
     double value_;
     Coalesce coalesce_;
     bool raw_ = false;
+    bool changed_ = false;
 };
 
 // Where a step lives.

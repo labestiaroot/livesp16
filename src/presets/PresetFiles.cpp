@@ -658,12 +658,34 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
             if (sourceNow.empty())
             {
                 // Source gone: the first rename step ran; complete the newest leftover, drop the rest.
+                struct StaleEntry
+                {
+                    std::string path;
+                    fs::file_time_type mtime;
+                };
+                std::vector<StaleEntry> ranked;
+                ranked.reserve(stale.size());
+                for (const auto& p : stale)
+                {
+                    std::error_code tEc;
+                    auto t = fs::last_write_time(p, tEc);
+                    if (tEc)
+                        t = fs::file_time_type::min();
+                    ranked.push_back({p, t});
+                }
+                std::sort(ranked.begin(), ranked.end(),
+                          [](const StaleEntry& a, const StaleEntry& b)
+                          {
+                              if (a.mtime != b.mtime)
+                                  return a.mtime > b.mtime;
+                              return a.path > b.path;
+                          });
                 std::error_code promoteEc;
-                fs::rename(stale.front(), dir + "/" + wanted, promoteEc);
-                for (std::size_t i = 1; i < stale.size(); ++i)
+                fs::rename(ranked.front().path, dir + "/" + wanted, promoteEc);
+                for (std::size_t i = 1; i < ranked.size(); ++i)
                 {
                     std::error_code dropEc;
-                    fs::remove(stale[i], dropEc);
+                    fs::remove(ranked[i].path, dropEc);
                 }
                 if (! promoteEc)
                 {
