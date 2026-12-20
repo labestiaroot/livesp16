@@ -359,7 +359,44 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
     checkDevStage("utility.display", true, params::SettingId::UiScale, "ui.scale");
     checkDevStage("utility.audio", true, params::SettingId::AudioHybrid, "audio.hybrid");
     checkDevStage("utility.audio", true, params::SettingId::AudioParityMode, "audio.parityMode");
+    checkDevStage("utility.sync", false, params::SettingId::SettingsLinkStartStop, "settings.linkStartStop");
     CHECK(sawDevStageCount >= 2); // at least the visibly reachable DEV STAGE rows rendered the exact text
+
+    // PR-F6: utility.system enables project.resume and settings.autosave; utility.sync marks settings.linkStartStop
+    // as DEV STAGE and renders exact valueText "DEV STAGE".
+    {
+        const auto sysRows = u::buildRows("utility.system", rig.settings, nullptr, false);
+        const auto* resumeRow = findRowById(sysRows, params::SettingId::ProjectResume);
+        REQUIRE(resumeRow != nullptr);
+        CHECK(resumeRow->disabled == false);
+        CHECK(resumeRow->devStage == false);
+
+        const auto* autosaveRow = findRowById(sysRows, params::SettingId::SettingsAutosave);
+        REQUIRE(autosaveRow != nullptr);
+        CHECK(autosaveRow->disabled == false);
+        CHECK(autosaveRow->devStage == false);
+
+        auto syncBody = rig.open("utility.sync", false);
+        REQUIRE(syncBody != nullptr);
+        const auto syncRows = u::buildRows("utility.sync", rig.settings, nullptr, false);
+        const auto* linkRow = findRowById(syncRows, params::SettingId::SettingsLinkStartStop);
+        REQUIRE(linkRow != nullptr);
+        CHECK(linkRow->devStage == true);
+        CHECK(linkRow->disabled == false);
+
+        gui::DrawList dl;
+        gui::FocusState focus;
+        focus.screen = "utility.sync";
+        const auto& pal = gui::theme::palette();
+        const gui::TextMeasure measure = [](gui::TextStyleId, std::string_view) { return 0.0f; };
+        gui::UiContext ctx {pal, measure, 0.0, focus, gui::theme::defaultStyle()};
+        syncBody->build(dl, ctx);
+        bool sawLinkDevStage = false;
+        for (const auto& cmd : dl.commands())
+            if (cmd.op == gui::DrawCmd::Op::Text && dl.textOf(cmd) == "DEV STAGE")
+                sawLinkDevStage = true;
+        CHECK(sawLinkDevStage);
+    }
 
     // output channel map rows: exist, stay disabled (not DEV STAGE), and remain non-selectable.
     {

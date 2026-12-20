@@ -248,7 +248,7 @@ int run(hal::PlatformSettings settings)
     bool idleInhibited = false;         // the screensaver is held off while the transport runs (plan §13.2 Power)
     double volumesAtMs = 0.0;
     std::uint64_t lastLimiterRev = utility.revision();
-    bool consoleOn = false;
+    const bool consoleOn = boot::get(settings, "console") == "1" && ! app::isDevModeDisabled(settings);
     bool standbyByKey = false; // the request came from the POWER key (not AUTO STANDBY)
     // Everything a standby writes, each write checked: the plug-in states into the project, the unsaved changes and
     // the resume state (Document::prepareStandby), the preferences.

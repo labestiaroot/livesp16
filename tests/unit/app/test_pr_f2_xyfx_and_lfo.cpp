@@ -314,17 +314,127 @@ TEST_CASE("PR-F2: LFO setSyncTable dispatch updates model and engine", "[app][lf
 
     CHECK(r.p().scenes[0].tracks[0].lfo.syncTable == model::lfo::SyncTable::Musical);
     CHECK(r.host.engine().lfos().params(0, 0).syncTable == model::lfo::SyncTable::Musical);
-    CHECK(r.host.engine().lfos().syncTable() == model::lfo::SyncTable::Musical);
+    CHECK(r.p().scenes[1].tracks[0].lfo.syncTable == model::lfo::SyncTable::Steps);
+    CHECK(r.host.engine().lfos().params(1, 0).syncTable == model::lfo::SyncTable::Steps);
 
     // undo/redo
     REQUIRE(r.b().undo());
     r.run(4);
     CHECK(r.p().scenes[0].tracks[0].lfo.syncTable == model::lfo::SyncTable::Steps);
     CHECK(r.host.engine().lfos().params(0, 0).syncTable == model::lfo::SyncTable::Steps);
+    CHECK(r.p().scenes[1].tracks[0].lfo.syncTable == model::lfo::SyncTable::Steps);
+    CHECK(r.host.engine().lfos().params(1, 0).syncTable == model::lfo::SyncTable::Steps);
 
     REQUIRE(r.b().redo());
     r.run(4);
     CHECK(r.p().scenes[0].tracks[0].lfo.syncTable == model::lfo::SyncTable::Musical);
+    CHECK(r.host.engine().lfos().params(0, 0).syncTable == model::lfo::SyncTable::Musical);
+    CHECK(r.p().scenes[1].tracks[0].lfo.syncTable == model::lfo::SyncTable::Steps);
+    CHECK(r.host.engine().lfos().params(1, 0).syncTable == model::lfo::SyncTable::Steps);
+}
+
+TEST_CASE("PR-F2: XyFx looperSpeed encoder steps across [-2.0x..+2.0x] without wedging and respects xParam",
+          "[app][xyfx][pr-f2]")
+{
+    const int looperFx = engine::fxbank::xyIndexOf("LOOPER");
+    REQUIRE(looperFx >= 0);
+
+    XyRig r;
+    r.run(4);
+    REQUIRE(r.cmd("xyfx.effect", looperFx));
+    REQUIRE(r.cmd("xyfx.looperSpeed", 50));
+    r.run(4);
+
+    app::GuiHost gui(r.b(), &r.host, "");
+    REQUIRE(gui.shell().open("xyfx"));
+    double now = 1000.0;
+    gui::DrawList dl;
+    gui.shell().frame(dl, now);
+    gui.shell().state().sessionMemory.xyFx.advanced = true;
+
+    auto* owner = dynamic_cast<gui::StripOwner*>(gui.shell().body());
+    REQUIRE(owner != nullptr);
+    const auto* spec = owner->stripSpec("xyfx.looperSpeed");
+    REQUIRE(spec != nullptr);
+
+    auto refresh = [&] {
+        r.run(4);
+        gui.shell().frame(dl, now += 16.0);
+    };
+
+    // Step up from 1.0x (50%) to +2.0x (100%).
+    float prevRate = r.host.engine().xyFx().looperRate();
+    CHECK(prevRate == Catch::Approx(1.0f));
+    for (int step = 0; step < 5; ++step)
+    {
+        REQUIRE(owner->stripTurn(5, *spec, 10, false));
+        refresh();
+        const float rate = r.host.engine().xyFx().looperRate();
+        CHECK(rate > prevRate);
+        prevRate = rate;
+    }
+    CHECK(r.p().xyFx.y == Catch::Approx(1.0f));
+    CHECK(prevRate == Catch::Approx(2.0f));
+
+    // Must unwedge cleanly downward from +2.00x.
+    REQUIRE(owner->stripTurn(5, *spec, -1, false));
+    refresh();
+    CHECK(r.p().xyFx.y == Catch::Approx(0.99f));
+    CHECK(r.host.engine().xyFx().looperRate() < 2.0f);
+
+    // Step down across the full range to -2.0x (0%).
+    prevRate = r.host.engine().xyFx().looperRate();
+    for (int step = 0; step < 9; ++step)
+    {
+        REQUIRE(owner->stripTurn(5, *spec, -10, false));
+        refresh();
+        const float rate = r.host.engine().xyFx().looperRate();
+        CHECK(rate < prevRate);
+        prevRate = rate;
+    }
+    REQUIRE(owner->stripTurn(5, *spec, -9, false));
+    refresh();
+    CHECK(r.p().xyFx.y == Catch::Approx(0.0f));
+    CHECK(r.host.engine().xyFx().looperRate() == Catch::Approx(-2.0f));
+
+    // Must unwedge cleanly upward from -2.00x.
+    REQUIRE(owner->stripTurn(5, *spec, 1, false));
+    refresh();
+    CHECK(r.p().xyFx.y == Catch::Approx(0.01f));
+    CHECK(r.host.engine().xyFx().looperRate() > -2.0f);
+
+    // When xParam == kLooperSpeed, xyfx.looperSpeed updates p.xyFx.x instead of overwriting yParam/y.
+    XyRig rx;
+    rx.run(4);
+    REQUIRE(rx.cmd("xyfx.effect", looperFx));
+    REQUIRE(rx.cmd("xyfx.yParam", 5));
+    REQUIRE(rx.cmd("xyfx.y", 25));
+    REQUIRE(rx.cmd("xyfx.xParam", engine::fxbank::kLooperSpeed));
+    rx.run(4);
+    REQUIRE(rx.cmd("xyfx.looperSpeed", 75));
+    rx.run(4);
+    CHECK(rx.p().xyFx.xParam == engine::fxbank::kLooperSpeed);
+    CHECK(rx.p().xyFx.x == Catch::Approx(0.75f));
+    CHECK(rx.host.engine().xyFx().x() == Catch::Approx(0.75f));
+    CHECK(rx.p().xyFx.yParam == 5);
+    CHECK(rx.p().xyFx.y == Catch::Approx(0.25f));
+
+    app::GuiHost guiX(rx.b(), &rx.host, "");
+    REQUIRE(guiX.shell().open("xyfx"));
+    double nowX = 2000.0;
+    gui::DrawList dlX;
+    guiX.shell().frame(dlX, nowX);
+    guiX.shell().state().sessionMemory.xyFx.advanced = true;
+    auto* ownerX = dynamic_cast<gui::StripOwner*>(guiX.shell().body());
+    REQUIRE(ownerX != nullptr);
+    const auto* specX = ownerX->stripSpec("xyfx.looperSpeed");
+    REQUIRE(specX != nullptr);
+    REQUIRE(ownerX->stripTurn(5, *specX, -5, false));
+    rx.run(4);
+    CHECK(rx.p().xyFx.x == Catch::Approx(0.70f));
+    CHECK(rx.host.engine().xyFx().x() == Catch::Approx(0.70f));
+    CHECK(rx.p().xyFx.yParam == 5);
+    CHECK(rx.p().xyFx.y == Catch::Approx(0.25f));
 }
 
 TEST_CASE("PR-F2: LFO syncTable serialization round-trip and EngineSync replay", "[app][lfo][pr-f2]")

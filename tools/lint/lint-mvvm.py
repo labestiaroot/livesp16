@@ -47,11 +47,36 @@ METER_BUS_STR_RE = re.compile(r'\bMeter\s*::\s*bus\s*\(\s*"')
 METER_BUS_OPEN_EOL_RE = re.compile(r'\bMeter\s*::\s*bus\s*\(\s*$')
 
 TOKEN_RE = re.compile(
-    r"::|->|<=|>=|<<|>>|[A-Za-z_]\w*|\d+(?:\.\d+)?[A-Za-z0-9_']*|[{}()\[\]<>;=,:*&]"
+    r"::|->|<=|>=|<<|>>|\.\.\.|[A-Za-z_]\w*|\d+(?:\.\d+)?[A-Za-z0-9_']*|[{}()\[\]<>;=,:*&.+\-/%|^~!?]"
 )
 
 RAW_STR_START_RE = re.compile(r'R"([A-Za-z0-9_{}\[\]#<>%:;.?*+\-/^&|~!=,\']*)\(')
 LITERAL_TOKENS = {"true", "false", "nullptr", "NULL"}
+IDENT_RE = re.compile(r"^[A-Za-z_]\w*$")
+PARAM_TYPE_KEYWORDS = {
+    "const",
+    "volatile",
+    "struct",
+    "class",
+    "union",
+    "enum",
+    "typename",
+    "unsigned",
+    "signed",
+    "short",
+    "long",
+    "void",
+    "bool",
+    "char",
+    "wchar_t",
+    "char8_t",
+    "char16_t",
+    "char32_t",
+    "int",
+    "float",
+    "double",
+    "auto",
+}
 
 
 def strip_sources(lines: list[str]) -> tuple[list[str], list[str]]:
@@ -191,11 +216,274 @@ def looks_like_literal_init(inner: list[str]) -> bool:
     if not inner:
         return False
     first = inner[0]
+    if first in ("+", "-") and len(inner) > 1:
+        first = inner[1]
     if first in ('""', "''") or first in LITERAL_TOKENS:
         return True
     if first[0].isdigit():
         return True
     return False
+
+
+def _find_matching_angle(tokens: list[str], start: int) -> int:
+    """Return index of matching '>' (or '>>' closing this '<'), or -1."""
+    depth = 0
+    p_depth = 0
+    b_depth = 0
+    c_depth = 0
+    for idx in range(start, len(tokens)):
+        tok = tokens[idx]
+        if tok == "(":
+            p_depth += 1
+        elif tok == ")":
+            if p_depth > 0:
+                p_depth -= 1
+        elif tok == "[":
+            b_depth += 1
+        elif tok == "]":
+            if b_depth > 0:
+                b_depth -= 1
+        elif tok == "{":
+            c_depth += 1
+        elif tok == "}":
+            if c_depth > 0:
+                c_depth -= 1
+        elif p_depth == 0 and b_depth == 0 and c_depth == 0:
+            if tok == "<":
+                depth += 1
+            elif tok == ">":
+                depth -= 1
+                if depth <= 0:
+                    return idx
+            elif tok == ">>":
+                depth -= 2
+                if depth <= 0:
+                    return idx
+    return -1
+
+
+def _find_matching_str(
+    tokens: list[str], start: int, open_ch: str, close_ch: str
+) -> int:
+    """Return index of matching close_ch for open_ch at start in token strings."""
+    depth = 0
+    for idx in range(start, len(tokens)):
+        tok = tokens[idx]
+        if tok == open_ch:
+            depth += 1
+        elif tok == close_ch:
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _split_top_level_commas(tokens: list[str]) -> list[list[str]]:
+    """Split a parenthesized token list on top-level commas."""
+    items: list[list[str]] = []
+    cur: list[str] = []
+    p_depth = 0
+    b_depth = 0
+    c_depth = 0
+    a_depth = 0
+    for tok in tokens:
+        if tok == "(":
+            p_depth += 1
+        elif tok == ")":
+            if p_depth > 0:
+                p_depth -= 1
+        elif tok == "[":
+            b_depth += 1
+        elif tok == "]":
+            if b_depth > 0:
+                b_depth -= 1
+        elif tok == "{":
+            c_depth += 1
+        elif tok == "}":
+            if c_depth > 0:
+                c_depth -= 1
+        elif p_depth == 0 and b_depth == 0 and c_depth == 0:
+            if tok == "<":
+                a_depth += 1
+            elif tok == ">":
+                if a_depth > 0:
+                    a_depth -= 1
+            elif tok == ">>":
+                if a_depth > 0:
+                    a_depth = max(0, a_depth - 2)
+            elif tok == "," and a_depth == 0:
+                items.append(cur)
+                cur = []
+                continue
+        cur.append(tok)
+    items.append(cur)
+    return items
+
+
+def _is_type_like_atom(atom: list[str]) -> bool:
+    """Heuristic for whether a single-atom prefix of && looks like a C++ type."""
+    if len(atom) > 1:
+        return True
+    name = atom[0]
+    return name[0].isupper() or name.endswith("_t")
+
+
+def _item_looks_like_param(item: list[str]) -> bool:
+    """Return True if a single comma-separated item looks like a C++ parameter."""
+    if not item:
+        return False
+    if item == ["..."]:
+        return True
+
+    # Check for top-level '=' (default parameter value).
+    p_depth = 0
+    b_depth = 0
+    c_depth = 0
+    a_depth = 0
+    for idx, tok in enumerate(item):
+        if tok == "(":
+            p_depth += 1
+        elif tok == ")":
+            if p_depth > 0:
+                p_depth -= 1
+        elif tok == "[":
+            b_depth += 1
+        elif tok == "]":
+            if b_depth > 0:
+                b_depth -= 1
+        elif tok == "{":
+            c_depth += 1
+        elif tok == "}":
+            if c_depth > 0:
+                c_depth -= 1
+        elif p_depth == 0 and b_depth == 0 and c_depth == 0:
+            if tok == "<":
+                a_depth += 1
+            elif tok == ">":
+                if a_depth > 0:
+                    a_depth -= 1
+            elif tok == ">>":
+                if a_depth > 0:
+                    a_depth = max(0, a_depth - 2)
+            elif tok == "=" and a_depth == 0:
+                return _item_looks_like_param(item[:idx])
+
+    # Parse item into top-level structural chunks.
+    chunks: list[tuple[str, list[str]]] = []
+    idx = 0
+    n = len(item)
+    while idx < n:
+        tok = item[idx]
+        if tok == "(":
+            end = _find_matching_str(item, idx, "(", ")")
+            if end < 0:
+                chunks.append(("OP", [tok]))
+                idx += 1
+            else:
+                chunks.append(("PAREN", item[idx + 1 : end]))
+                idx = end + 1
+        elif tok == "[":
+            end = _find_matching_str(item, idx, "[", "]")
+            if end < 0:
+                chunks.append(("OP", [tok]))
+                idx += 1
+            else:
+                chunks.append(("BRACKET", item[idx + 1 : end]))
+                idx = end + 1
+        elif tok == "{":
+            end = _find_matching_str(item, idx, "{", "}")
+            if end < 0:
+                chunks.append(("OP", [tok]))
+                idx += 1
+            else:
+                chunks.append(("BRACE", item[idx + 1 : end]))
+                idx = end + 1
+        elif tok in PARAM_TYPE_KEYWORDS:
+            chunks.append(("KW", [tok]))
+            idx += 1
+        elif IDENT_RE.match(tok):
+            atom = [tok]
+            idx += 1
+            while idx < n:
+                if (
+                    item[idx] == "::"
+                    and idx + 1 < n
+                    and IDENT_RE.match(item[idx + 1])
+                ):
+                    atom.extend(["::", item[idx + 1]])
+                    idx += 2
+                elif item[idx] == "<":
+                    end_a = _find_matching_angle(item, idx)
+                    if end_a < 0:
+                        break
+                    atom.extend(item[idx : end_a + 1])
+                    idx = end_a + 1
+                else:
+                    break
+            chunks.append(("ATOM", atom))
+        else:
+            chunks.append(("OP", [tok]))
+            idx += 1
+
+    cn = len(chunks)
+    for cidx, (kind, payload) in enumerate(chunks):
+        if kind == "KW":
+            kw = payload[0]
+            if kw == "void":
+                return True
+            if cidx + 1 < cn:
+                next_kind, next_payload = chunks[cidx + 1]
+                if next_kind in ("PAREN", "BRACE"):
+                    if (
+                        next_kind == "PAREN"
+                        and next_payload
+                        and next_payload[0] in ("*", "&")
+                    ):
+                        return True
+                    continue
+            return True
+
+        if kind == "ATOM":
+            if cidx + 1 < cn:
+                next_kind, next_payload = chunks[cidx + 1]
+                if next_kind == "ATOM":
+                    return True
+                if (
+                    next_kind == "PAREN"
+                    and next_payload
+                    and (next_payload[0] in ("*", "&") or "::" in next_payload)
+                    and cidx + 2 < cn
+                    and chunks[cidx + 2][0] in ("PAREN", "BRACKET")
+                ):
+                    return True
+
+        if kind == "OP" and payload[0] in ("*", "&") and cidx > 0:
+            prev_kind, prev_payload = chunks[cidx - 1]
+            if prev_kind not in ("ATOM", "KW"):
+                continue
+            # Trailing '*' or '&' (e.g., `Foo*`, `Foo&`) is a parameter declarator.
+            if cidx == cn - 1:
+                return True
+            next_kind, next_payload = chunks[cidx + 1]
+            if payload[0] == "&" and next_kind == "OP" and next_payload[0] == "&":
+                # Rvalue ref `Type&& name` vs logical AND `flag1 && flag2`.
+                if cidx + 2 == cn - 1 and chunks[cidx + 2][0] == "ATOM":
+                    if _is_type_like_atom(prev_payload):
+                        return True
+                elif cidx + 1 == cn - 1:
+                    return True
+                continue
+            if next_kind == "ATOM":
+                return True
+
+    return False
+
+
+def looks_like_param_list(inner: list[str]) -> bool:
+    """Return True if parenthesized tokens resemble a C++ function parameter list."""
+    if not inner:
+        return True
+    return any(_item_looks_like_param(item) for item in _split_top_level_commas(inner))
 
 
 def check_rule1_mutable_statics(
@@ -238,9 +526,11 @@ def check_rule1_mutable_statics(
                 if b_depth == 0:
                     break
                 b_depth -= 1
-            elif btok == ">":
+            elif btok == ">" and p_depth == 0 and b_depth == 0:
                 a_depth += 1
-            elif btok == "<":
+            elif btok == ">>" and p_depth == 0 and b_depth == 0:
+                a_depth += 2
+            elif btok == "<" and p_depth == 0 and b_depth == 0:
                 if a_depth > 0:
                     a_depth -= 1
             elif p_depth == 0 and b_depth == 0 and a_depth == 0:
@@ -349,7 +639,10 @@ def check_rule1_mutable_statics(
                         found_end = True
                         break
                     if k < n and tokens[k][1] == ";":
-                        if saw_fn_qual or not looks_like_literal_init(inner):
+                        if saw_fn_qual or (
+                            not looks_like_literal_init(inner)
+                            and looks_like_param_list(inner)
+                        ):
                             is_variable = False
                         else:
                             is_variable = True
@@ -362,12 +655,7 @@ def check_rule1_mutable_statics(
                     last_ident = jtok
                     decl_line = jline
             else:
-                if jtok == "<":
-                    a_depth += 1
-                elif jtok == ">":
-                    if a_depth > 0:
-                        a_depth -= 1
-                elif jtok == "(":
+                if jtok == "(":
                     p_depth += 1
                 elif jtok == ")":
                     if p_depth > 0:
@@ -377,6 +665,15 @@ def check_rule1_mutable_statics(
                 elif jtok == "]":
                     if b_depth > 0:
                         b_depth -= 1
+                elif p_depth == 0 and b_depth == 0:
+                    if jtok == "<":
+                        a_depth += 1
+                    elif jtok == ">":
+                        if a_depth > 0:
+                            a_depth -= 1
+                    elif jtok == ">>":
+                        if a_depth > 0:
+                            a_depth = max(0, a_depth - 2)
             j += 1
 
         if found_end and is_variable and not has_const:

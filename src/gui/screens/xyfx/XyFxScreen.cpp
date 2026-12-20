@@ -34,6 +34,8 @@ constexpr RectF kFxPrev {624.0f, 176.0f, 56.0f, 44.0f};
 constexpr RectF kFxNext {1184.0f, 176.0f, 56.0f, 44.0f};
 constexpr RectF kFxName {688.0f, 176.0f, 488.0f, 44.0f};
 
+constexpr int kLooperSpeedKnob = 2; // SPEED: the third looper knob
+
 constexpr RectF kHoldBtn {624.0f, 252.0f, 136.0f, 48.0f};
 constexpr RectF kLatchBtn {772.0f, 252.0f, 136.0f, 48.0f};
 constexpr RectF kStripBtn {920.0f, 252.0f, 136.0f, 48.0f};
@@ -86,6 +88,28 @@ constexpr int resolvedTracks(int tracks) noexcept
 constexpr bool trackOn(int tracks, int track1) noexcept
 {
     return ((resolvedTracks(tracks) >> (track1 - 1)) & 1) != 0;
+}
+
+// The looper SPEED as the strip shows it: the knob's own position when SPEED sits on X or Y, else the speed inverted
+// back to the knob range (a 0.47 half-span with a small deadband at 1x).
+int looperSpeedPct(const viewmodel::XyFxView& m) noexcept
+{
+    float norm = 0.5f;
+    if (m.xParam == kLooperSpeedKnob)
+        norm = m.x;
+    else if (m.yParam == kLooperSpeedKnob)
+        norm = m.y;
+    else
+    {
+        const float r = std::clamp(m.looperSpeed, -2.0f, 2.0f);
+        if (r < 1.0f)
+            norm = ((r + 2.0f) / 3.0f) * 0.47f;
+        else if (r > 1.0f)
+            norm = 0.53f + (r - 1.0f) * 0.47f;
+        else
+            norm = 0.5f;
+    }
+    return std::clamp(static_cast<int>(std::lround(std::clamp(norm, 0.0f, 1.0f) * 100.0f)), 0, 100);
 }
 
 std::string_view tracksName(int tracks, char* buf, std::size_t n) noexcept
@@ -343,7 +367,7 @@ public:
             c.valueText = copyText(4, tracksName(m.tracks, buf, sizeof(buf)));
             break;
         case 5:
-            c.value = std::clamp(m.looperSpeed, -2.0f, 2.0f) * 100.0f;
+            c.value = static_cast<float>(looperSpeedPct(m));
             std::snprintf(buf, sizeof(buf), "%.2fx", static_cast<double>(m.looperSpeed));
             c.valueText = copyText(5, buf);
             break;
@@ -407,8 +431,7 @@ public:
             host_->command({"xyfx.tracks", std::clamp(resolvedTracks(m.tracks) + detents, 0, 0xffff)});
             return true;
         case 5:
-            host_->command({"xyfx.looperSpeed",
-                            std::clamp(static_cast<int>(std::lround(m.looperSpeed * 100.0f)) + detents, 0, 100)});
+            host_->command({"xyfx.looperSpeed", std::clamp(looperSpeedPct(m) + detents, 0, 100)});
             return true;
         default:
             return false;
@@ -663,8 +686,7 @@ private:
             case 5: host_->command({"xyfx.limiter", m.limiter ? 0 : 1}); break;
             case 6: host_->command({"xyfx.tracks", std::clamp(resolvedTracks(m.tracks) + step, 0, 0xffff)}); break;
             case 7:
-                host_->command({"xyfx.looperSpeed",
-                                std::clamp(static_cast<int>(std::lround(m.looperSpeed * 100.0f)) + step, 0, 100)});
+                host_->command({"xyfx.looperSpeed", std::clamp(looperSpeedPct(m) + step, 0, 100)});
                 break;
             default: break;
             }

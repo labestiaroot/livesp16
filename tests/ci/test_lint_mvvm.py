@@ -92,11 +92,23 @@ class TestRule1MutableStatic(LintMvvmTestCase):
 
         self.assert_finding(self.run_lint(), "zero-mutable-static")
 
+    def test_nested_template_mutable_static_is_flagged(self) -> None:
+        self.write(FOO_SCREEN, "static std::vector<std::vector<int>> cache;\n")
+
+        self.assert_finding(self.run_lint(), "zero-mutable-static")
+
+    def test_parenthesized_non_literal_static_is_flagged(self) -> None:
+        self.write(FOO_SCREEN, "static int x(kDefault);\n")
+
+        self.assert_finding(self.run_lint(), "zero-mutable-static")
+
     def test_allowed_static_forms_pass(self) -> None:
         cases = {
             "constexpr": "static constexpr int kFoo = 1;\n",
             "const_pointer": 'static const char* const kBar = "x";\n',
             "function": "static void helper() {}\n",
+            "function_with_param": "static void helper(int x) {}\n",
+            "function_decl_const_ref": "static int fn(const int& a);\n",
             "static_assert": "static_assert(true);\n",
             "static_cast": "int converted = static_cast<int>(1.0f);\n",
             "mvvm_ok_override": (

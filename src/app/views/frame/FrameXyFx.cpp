@@ -84,8 +84,13 @@ public:
             p.xyFx.tracks = std::clamp(static_cast<int>(value_ + 0.5f), base::xy::kGroupB, base::xy::kAllTracks);
             break;
         case Field::LooperSpeed:
-            p.xyFx.yParam = engine::fxbank::kLooperSpeed;
-            p.xyFx.y = std::clamp(value_, 0.0f, 1.0f);
+            if (p.xyFx.xParam == engine::fxbank::kLooperSpeed)
+                p.xyFx.x = std::clamp(value_, 0.0f, 1.0f);
+            else
+            {
+                p.xyFx.yParam = engine::fxbank::kLooperSpeed;
+                p.xyFx.y = std::clamp(value_, 0.0f, 1.0f);
+            }
             break;
         }
     }

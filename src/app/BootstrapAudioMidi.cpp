@@ -119,11 +119,13 @@ void bootstrapAudioMidi(hal::Platform& platform,
     {
         const bool resumeDefault = utility.get("project.resume", 0) >= 0.5f;
         const bool autosaveDefault = utility.get("settings.autosave", 0) >= 0.5f;
+        // AUTOSAVE: 0 = OFF, 1 = 60 s, 2 = 300 s.
+        const int autosaveMode = static_cast<int>(std::lround(utility.get("settings.autosave", 0)));
         Document::Config dc;
         dc.dataDir = paths.data;
         dc.resume = boot::get(settings, "resume", resumeDefault ? "1" : "0") != "0";
         dc.autosave = boot::get(settings, "autosave", autosaveDefault ? "1" : "0") != "0";
-        dc.autosaveIdleMs = boot::getNumber(settings, "autosave_interval", 60.0) * 1000.0;
+        dc.autosaveIdleMs = boot::getNumber(settings, "autosave_interval", autosaveMode == 2 ? 300.0 : 60.0) * 1000.0;
         dc.threads = &map;
         document = std::make_unique<Document>(std::move(dc));
         engineHook(document->bus());
