@@ -237,7 +237,7 @@ void SettingsBody::push()
     case SettingsRow::Kind::Action:
         if (! row.opens.empty())
         {
-            memory()[{host_, page_}] = focus_;
+            host_->state().sessionMemory.settingsBody[{host_, page_}] = focus_;
             host_->open(row.opens);
         }
         else

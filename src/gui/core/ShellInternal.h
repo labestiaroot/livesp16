@@ -2,20 +2,21 @@
 
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
+#include "params/Ids.h"
 
 #include <string_view>
 
 namespace gui::shell_detail
 {
 // Fixed-area targets (PR-D2 D-03): [MIXER], [BUSES], [SONG], [UTILITY].
-inline constexpr std::string_view kDeviceMatrix = "device.matrix";
+inline const std::string_view kDeviceMatrix = params::routeName(params::RouteId::DeviceMatrix);
 inline constexpr std::string_view kDeviceFx = "device.fx";
-inline constexpr std::string_view kProject = "project";
-inline constexpr std::string_view kArranger = "arranger";
-inline constexpr std::string_view kBpmQuantize = "bpmQuantize";
+inline const std::string_view kProject = params::routeName(params::RouteId::Project);
+inline const std::string_view kArranger = params::routeName(params::RouteId::Arranger);
+inline const std::string_view kBpmQuantize = params::routeName(params::RouteId::BpmQuantize);
 inline constexpr std::string_view kTrackType = "track.type";
-inline constexpr std::string_view kUtility = "utility";
-inline constexpr std::string_view kMixer = "mixer";
+inline const std::string_view kUtility = params::routeName(params::RouteId::Utility);
+inline const std::string_view kMixer = params::routeName(params::RouteId::Mixer);
 inline constexpr std::string_view kTrackSetting = "trackSetting";
 
 inline constexpr int kMaxPopupDepth = 2;     // UID-914 (a Message may stack above, errors only)

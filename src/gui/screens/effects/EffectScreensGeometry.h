@@ -205,7 +205,4 @@ inline void knobGlyph(DrawList& dl, const tk::Palette& p, float cx, float cy, fl
     glyph::line(dl, cx + 8 * pc, cy + 8 * ps, cx + 22 * pc, cy + 22 * ps, 3, p.text1);
 }
 
-// The bus page MASTER/SEND FX opens on: the page last shown (SEND A first).
-FxSlot& busPage() noexcept;
-bool& busSendB() noexcept;
 } // namespace gui::screens::effects_detail

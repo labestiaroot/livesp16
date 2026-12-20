@@ -181,8 +181,11 @@ void EffectPanel::selectBusPage(FxSlot page)
     slot_ = page;
     if (page == FxSlot::Master)
         sendB_ = false;
-    busPage() = page;
-    busSendB() = sendB_;
+    if (host_ != nullptr)
+    {
+        host_->state().sessionMemory.effects.busPage = page;
+        host_->state().sessionMemory.effects.sendB = sendB_;
+    }
     const int idx = page == FxSlot::Master ? 1 : (sendB_ ? 2 : 0);
     host_->command({"mixer.busPage", idx}); // MIXER's view follows the page
     bound_ = false;

@@ -77,17 +77,6 @@ constexpr std::size_t kMissingShown = 6; // MISSING SAMPLES lists six names, the
 constexpr const char* kHint = "1\xE2\x80\x93"
                               "64 characters; not / \\ : * ? \" < > |";
 
-struct Memory
-{
-    int lastRow = 0;
-    ProjectSort sort = ProjectSort::Modified;
-};
-Memory& memory()
-{
-    static Memory m;
-    return m;
-}
-
 void toast(ScreenHost& shell, std::string_view text)
 {
     ToastRequest t;
@@ -296,6 +285,9 @@ void notYet(ScreenHost& shell, std::string_view what)
 class ProjectList final : public Widget
 {
 public:
+    using Memory = gui::UiSessionMemory::Project;
+    Memory& memory() const noexcept { return shell_->state().sessionMemory.project; }
+
     explicit ProjectList(const BodyArgs& a) noexcept : shell_(a.host) {}
     RectF bounds() const noexcept override { return kModalInner; }
     int focus() const noexcept { return memory().lastRow; }
@@ -429,6 +421,9 @@ private:
 class ProjectTable final : public Widget
 {
 public:
+    using Memory = gui::UiSessionMemory::Project;
+    Memory& memory() const noexcept { return shell_->state().sessionMemory.project; }
+
     static constexpr int kVisible = 10;
     // `importing`: IMPORT SCENE's chooser of scene files (.scn) instead of the projects.
     ProjectTable(const BodyArgs& a, bool deleting, bool importing = false)

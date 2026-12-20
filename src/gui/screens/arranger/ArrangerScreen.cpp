@@ -112,17 +112,21 @@ const RowColumn kRowColumns[] = {
     {"arrangement.row.rackMask", column("RACKS", ColumnSpec::Kind::Integer, 0, 65535, 1, 1, &formatRowRackMask), 0},
 };
 
-int& rememberedFocus()
-{
-    static int f = 0; // rt-ok: message thread; the focus row survives leaving the screen (v1)
-    return f;
-}
+// remembered focus lives in UiSessionMemory (per UiState).
 
 class ArrangerBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
-    explicit ArrangerBody(const BodyArgs& a) : host_(a.host) { focus_ = rememberedFocus(); }
-    ~ArrangerBody() override { rememberedFocus() = focus_; }
+    explicit ArrangerBody(const BodyArgs& a) : host_(a.host)
+    {
+        if (host_ != nullptr)
+            focus_ = host_->state().sessionMemory.arrangerFocus;
+    }
+    ~ArrangerBody() override
+    {
+        if (host_ != nullptr)
+            host_->state().sessionMemory.arrangerFocus = focus_;
+    }
     RectF bounds() const noexcept override { return {224, L::contentTop, 936, L::contentH}; }
 
     DataTableModel model(double nowMs) const
@@ -682,6 +686,6 @@ void registerArranger(ScreenRegistry& screens, BodyRegistry& bodies)
                                       {"arrangement.row.scene", "arrangement.row.pattern", "arrangement.row.repeat",
                                        "arrangement.row.bpm", "project.headphoneVolume", "project.masterVolume"},
                                       1u << 4},
-                            .meter = "master"});
+                            .meter = params::MeterBusId::Master});
 }
 } // namespace gui::screens

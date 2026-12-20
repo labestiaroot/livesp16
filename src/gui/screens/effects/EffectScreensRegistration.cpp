@@ -10,17 +10,6 @@ namespace gui::screens
 {
 namespace effects_detail
 {
-FxSlot& busPage() noexcept
-{
-    static FxSlot page = FxSlot::Send; // rt-ok: message-thread UI memory (v1 fx::busPage)
-    return page;
-}
-
-bool& busSendB() noexcept
-{
-    static bool sendB = false; // rt-ok: message-thread UI memory (Send B page)
-    return sendB;
-}
 } // namespace effects_detail
 
 namespace
@@ -34,12 +23,14 @@ std::unique_ptr<Widget> makeEffectPanel(const ScreenSpec& s, const BodyArgs& a)
     {
         if (const auto* v = a.host->viewAs<MixerView>("mixer"))
         {
-            busPage() = v->busPage == 1 ? FxSlot::Master : FxSlot::Send;
-            busSendB() = v->busPage == 2;
+            a.host->state().sessionMemory.effects.busPage = v->busPage == 1 ? FxSlot::Master : FxSlot::Send;
+            a.host->state().sessionMemory.effects.sendB = v->busPage == 2;
         }
     }
-    const auto slot = s.id == "track.fx2" ? FxSlot::Fx2 : s.id == "mixer.busFx" ? busPage() : FxSlot::Fx1;
-    const bool sendB = s.id == "mixer.busFx" && busSendB();
+    const auto slot = s.id == "track.fx2" ? FxSlot::Fx2 : s.id == "mixer.busFx"
+                          ? (a.host != nullptr ? a.host->state().sessionMemory.effects.busPage : FxSlot::Send)
+                          : FxSlot::Fx1;
+    const bool sendB = s.id == "mixer.busFx" && (a.host != nullptr ? a.host->state().sessionMemory.effects.sendB : false);
     return std::make_unique<EffectPanel>(a, slot, sendB, false);
 }
 } // namespace

@@ -12,6 +12,7 @@
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenSpec.h"
 #include "gui/core/Widget.h"
+#include "params/Ids.h"
 
 #include <cstdint>
 #include <memory>
@@ -68,6 +69,7 @@ class ScreenHost
 public:
     virtual ~ScreenHost() = default;
     virtual bool open(std::string_view id) = 0;
+    bool open(params::RouteId id) { return open(params::routeName(id)); }
     virtual void back() = 0;
     virtual void home() = 0;
     virtual void selectTrack(int track1Based) = 0;
@@ -112,7 +114,7 @@ public:
 struct BodyArgs
 {
     RectF bounds {};          // canvas lpx, the template's content (or meter) rect
-    std::string_view binds {}; // the meter's bus ("master", "send")
+    std::string_view binds {}; // the meter's bus ("master", "send") / popup id
     ScreenHost* host = nullptr;
 };
 using BodyFactory = std::unique_ptr<Widget> (*)(const ScreenSpec&, const BodyArgs&);

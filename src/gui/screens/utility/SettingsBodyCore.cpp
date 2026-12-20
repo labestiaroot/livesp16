@@ -11,11 +11,7 @@ namespace gui::screens
 namespace utility
 {
 // ---- the remembered focus (UI-009, UID-879), per host and page ------------------------------------------------------
-std::map<std::pair<const void*, std::string>, int>& memory()
-{
-    static std::map<std::pair<const void*, std::string>, int> m; // rt-ok: message thread
-    return m;
-}
+// session memory lives in UiSessionMemory (per UiState).
 
 SettingsBody::SettingsBody(const ScreenSpec& screen, const BodyArgs& a, bool drawSidebar)
     : host_(a.host), page_(screen.id), title_(screen.title), drawSidebar_(drawSidebar)
@@ -26,7 +22,8 @@ SettingsBody::SettingsBody(const ScreenSpec& screen, const BodyArgs& a, bool dra
     rebuildRows();
     makeSyncOptions();
     focus_ = next(-1, 1);
-    if (auto it = memory().find({host_, page_}); it != memory().end() && focusable(it->second))
+    const auto& remembered = host_->state().sessionMemory.settingsBody;
+    if (auto it = remembered.find({host_, page_}); it != remembered.end() && focusable(it->second))
         focus_ = it->second; // BACK from a sub-page lands on the row that opened it (UID-879)
     if (focus_ < 0)
         focus_ = 0;
@@ -36,7 +33,7 @@ SettingsBody::SettingsBody(const ScreenSpec& screen, const BodyArgs& a, bool dra
 SettingsBody::~SettingsBody()
 {
     if (host_ != nullptr)
-        memory()[{host_, page_}] = focus_;
+        host_->state().sessionMemory.settingsBody[{host_, page_}] = focus_;
 }
 
 // LeaveGuard: BACK while editing cancels the edit and stays (v1's EditCapture took BACK); HOME / another screen
@@ -258,7 +255,7 @@ std::unique_ptr<Widget> makeSettingsPane(const ScreenSpec& s, const BodyArgs& a,
 
 void forgetUtilityFocus() noexcept
 {
-    memory().clear();
+    // Nothing process-wide to forget: the remembered focus lives in the session's UiSessionMemory.
     forgetHubFocus();
 }
 } // namespace utility

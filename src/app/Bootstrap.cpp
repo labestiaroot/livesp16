@@ -161,7 +161,7 @@ int run(hal::PlatformSettings settings)
     base::os::TerminationRequests termination;
     auto& log = base::Log::instance();
     log.setLevel(levelFrom(get(settings, "log_level", "info")));
-    static const char* crashContext = "start-up";
+    const char* crashContext = "start-up";
     base::os::installCrashReporter(2, &crashContext);
 
     auto created = hal::createPlatform(settings);
@@ -200,10 +200,10 @@ int run(hal::PlatformSettings settings)
             APP_LOG_WARN("app", "could not open mirror log: %s", mirrorLogPath.c_str());
     }
 
-    static std::atomic<const char*> activeScreenId {"none"};
-    static char screenBuf[2][64] {};
-    static int screenSlot = 0;
-    static const char* prevScreenData = nullptr;
+    std::atomic<const char*> activeScreenId {"none"};
+    char screenBuf[2][64] {};
+    int screenSlot = 0;
+    const char* prevScreenData = nullptr;
     activeScreenId.store("none", std::memory_order_release);
     prevScreenData = nullptr;
 
