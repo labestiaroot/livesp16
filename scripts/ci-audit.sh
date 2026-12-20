@@ -36,10 +36,23 @@ resolve_build_dir() {
 run_lint() {
   echo "== ci-audit: --lint =="
   python3 "$REPO_ROOT/tools/lint/check-deps.py"
+  python3 "$REPO_ROOT/tools/lint/check-include-cycles.py"
   python3 "$REPO_ROOT/tools/lint/lint-specifics.py"
   python3 "$REPO_ROOT/tools/lint/rt-lint.py"
   python3 "$REPO_ROOT/tools/lint/lint-mvvm.py"
   python3 "$REPO_ROOT/tools/release/test_release_tools.py"
+  local -a sh_files=()
+  mapfile -t sh_files < <(find "$REPO_ROOT/scripts" "$REPO_ROOT/toolchain" -type f -name '*.sh' | LC_ALL=C sort)
+  if [ "${#sh_files[@]}" -gt 0 ]; then
+    if command -v shellcheck >/dev/null 2>&1; then
+      shellcheck -S warning "${sh_files[@]}"
+    elif [ "${CI_AUDIT_REQUIRE_SHELLCHECK:-0}" = "1" ]; then
+      echo "ci-audit: shellcheck required (CI_AUDIT_REQUIRE_SHELLCHECK=1) but not found" >&2
+      exit 1
+    else
+      echo "ci-audit: warning: shellcheck not found; skipping shellcheck -S warning" >&2
+    fi
+  fi
   echo "ci-audit: --lint PASS"
 }
 

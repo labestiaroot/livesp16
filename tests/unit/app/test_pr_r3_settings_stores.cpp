@@ -11,7 +11,10 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -19,11 +22,15 @@
 
 namespace
 {
-std::filesystem::path scratchRoot()
+// Each call gets its own leaf directory under the shared parent so parallel CTest cases never
+// delete each other's files; the parent is created but never removed here.
+std::filesystem::path scratchRoot(const char* tag)
 {
-    const std::filesystem::path dir = std::filesystem::path(APP_ARTIFACT_DIR) / "pr_r3_settings_stores";
+    static std::atomic<uint64_t> counter{0};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto unique = std::string(tag) + "-" + std::to_string(counter.fetch_add(1)) + "-" + std::to_string(stamp);
+    const std::filesystem::path dir = std::filesystem::path(APP_ARTIFACT_DIR) / "pr_r3_settings_stores" / unique;
     std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
     return dir;
 }
@@ -192,7 +199,7 @@ TEST_CASE("MachinePrefsStore: defaults, setClamped is un-clamped, text/list, rev
 
 TEST_CASE("MachinePrefsStore: file load maps legacy aliases, ignores invalid/unknown lines and clamps", "[app][pr-r3]")
 {
-    const auto dir = scratchRoot();
+    const auto dir = scratchRoot("prefs_file_load");
     const auto file = dir / "prefs.txt";
     {
         std::ofstream out(file);
@@ -221,7 +228,7 @@ TEST_CASE("MachinePrefsStore: file load maps legacy aliases, ignores invalid/unk
 
 TEST_CASE("MachinePrefsStore: save round-trip, per-store isolation and text clear", "[app][pr-r3]")
 {
-    const auto dir = scratchRoot();
+    const auto dir = scratchRoot("prefs_save_roundtrip");
     const auto file = dir / "rt.txt";
     {
         app::MachinePrefsStore m(file);

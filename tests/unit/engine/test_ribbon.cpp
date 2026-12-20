@@ -125,7 +125,7 @@ struct Pending
             if (! take(e))
                 kept.push_back(e);
         const int n = static_cast<int>(events.size() - kept.size());
-        events = kept;
+        events = std::move(kept);
         return n;
     }
 };

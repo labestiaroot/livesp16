@@ -137,7 +137,8 @@ def check(path):
                 d = data[desc:desc + descsz]
                 magic, fmt, header = struct.unpack_from("<4sHH", d, 0)
                 w, h, pf = struct.unpack_from("<HHI", d, 120)
-                text = lambda a, b: d[a:b].split(b"\0")[0].decode("utf-8")
+                def text(a, b):
+                    return d[a:b].split(b"\0")[0].decode("utf-8")
                 if magic != b"AINF" or fmt != 1 or header != 128 or pf != 1 or w != h or w & (w - 1) \
                         or not 16 <= w <= 256 or descsz < header + w * h * 4:
                     sys.exit(f"{path}: a malformed app-info note")

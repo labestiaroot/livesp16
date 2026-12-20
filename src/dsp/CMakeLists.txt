@@ -19,3 +19,4 @@ app_module(dsp
         stretch/StretchKernels.cpp
         stretch/WsolaStretcher.cpp
     DEPS app::base)
+app_rt_stack_limit(app_dsp 16384)

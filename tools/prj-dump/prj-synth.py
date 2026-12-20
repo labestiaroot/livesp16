@@ -51,7 +51,6 @@ Standard library only.
 import argparse
 import json
 import math
-import os
 import pathlib
 import random
 import struct
@@ -337,8 +336,10 @@ def build(desc, name):
     ribbon.children.append(P.Node("PitchSetting", [("topCent", P.I(1200)), ("bottomCent", P.I(-1200))] if obs else
                                   [("topValue", P.I(1200)), ("bottomValue", P.I(-1200))]))
     proj.children.append(ribbon)
-    port = lambda t: P.Node(t, [("bUseClock", P.B(False)), ("bUseStartStop", P.B(False)), ("bUseNoteCC", P.B(True)),
-                                ("bUseSongPosition", P.B(False)), ("channelNo", P.A(P.I(c) for c in range(16)))])
+    def port(t):
+        return P.Node(t, [("bUseClock", P.B(False)), ("bUseStartStop", P.B(False)), ("bUseNoteCC", P.B(True)),
+                          ("bUseSongPosition", P.B(False)), ("channelNo", P.A(P.I(c) for c in range(16)))])
+
     proj.children.append(P.Node("MidiSettingData", [], [port("Input"), port("Output")]))
     for e in desc.get("removeProps", []):
         find(proj, e["path"]).remove(e["name"])

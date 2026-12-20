@@ -13,3 +13,4 @@ app_module(fx
         ${APP_FX_KNOBS}
         ${APP_FX_EFFECTS}
     DEPS app::dsp app::params app::base)
+app_rt_stack_limit(app_fx 16384)

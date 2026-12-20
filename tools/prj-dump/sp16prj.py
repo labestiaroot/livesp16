@@ -42,13 +42,34 @@ class V:
         return f"V({self.kind}, {self.value!r})"
 
 
-def I(v): return V("int", int(v))
-def B(v): return V("bool", bool(v))
-def D(v): return V("double", float(v))
-def S(v): return V("string", str(v))
-def L(v): return V("int64", int(v))
-def A(items): return V("array", list(items))
-def BIN(b): return V("binary", bytes(b))
+def I(v):  # noqa: E743
+    return V("int", int(v))
+
+
+def B(v):
+    return V("bool", bool(v))
+
+
+def D(v):
+    return V("double", float(v))
+
+
+def S(v):
+    return V("string", str(v))
+
+
+def L(v):
+    return V("int64", int(v))
+
+
+def A(items):
+    return V("array", list(items))
+
+
+def BIN(b):
+    return V("binary", bytes(b))
+
+
 VOID = V("void")
 
 
@@ -58,20 +79,34 @@ def from_json(x):
         return x
     if isinstance(x, dict) and len(x) == 1:
         (k, v), = x.items()
-        if k == "int": return I(v)
-        if k == "int64": return L(v)
-        if k == "double": return D(v)
-        if k == "bool": return B(v)
-        if k == "string": return S(v)
-        if k == "binary": return BIN(base64.b64decode(v))
-        if k == "array": return A(from_json(e) for e in v)
-        if k in ("void", "undefined"): return V(k)
-    if isinstance(x, bool): return B(x)
-    if isinstance(x, int): return I(x)
-    if isinstance(x, float): return D(x)
-    if isinstance(x, str): return S(x)
-    if isinstance(x, list): return A(from_json(e) for e in x)
-    if x is None: return VOID
+        if k == "int":
+            return I(v)
+        if k == "int64":
+            return L(v)
+        if k == "double":
+            return D(v)
+        if k == "bool":
+            return B(v)
+        if k == "string":
+            return S(v)
+        if k == "binary":
+            return BIN(base64.b64decode(v))
+        if k == "array":
+            return A(from_json(e) for e in v)
+        if k in ("void", "undefined"):
+            return V(k)
+    if isinstance(x, bool):
+        return B(x)
+    if isinstance(x, int):
+        return I(x)
+    if isinstance(x, float):
+        return D(x)
+    if isinstance(x, str):
+        return S(x)
+    if isinstance(x, list):
+        return A(from_json(e) for e in x)
+    if x is None:
+        return VOID
     raise ValueError(f"cannot type {x!r}")
 
 
@@ -119,16 +154,23 @@ def cint(v):
 
 def enc_var(v):
     k = v.kind
-    if k == "void": return cint(0)
-    if k == "undefined": return cint(1) + b"\x09"
-    if k == "int": return cint(5) + b"\x01" + struct.pack("<i", v.value)
-    if k == "bool": return cint(1) + (b"\x02" if v.value else b"\x03")
-    if k == "double": return cint(9) + b"\x04" + struct.pack("<d", v.value)
-    if k == "int64": return cint(9) + b"\x06" + struct.pack("<q", v.value)
+    if k == "void":
+        return cint(0)
+    if k == "undefined":
+        return cint(1) + b"\x09"
+    if k == "int":
+        return cint(5) + b"\x01" + struct.pack("<i", v.value)
+    if k == "bool":
+        return cint(1) + (b"\x02" if v.value else b"\x03")
+    if k == "double":
+        return cint(9) + b"\x04" + struct.pack("<d", v.value)
+    if k == "int64":
+        return cint(9) + b"\x06" + struct.pack("<q", v.value)
     if k == "string":
         p = v.value.encode("utf-8") + b"\x00"
         return cint(len(p) + 1) + b"\x05" + p
-    if k == "binary": return cint(len(v.value) + 1) + b"\x08" + v.value
+    if k == "binary":
+        return cint(len(v.value) + 1) + b"\x08" + v.value
     if k == "array":
         p = cint(len(v.value)) + b"".join(enc_var(e) for e in v.value)
         return cint(len(p) + 1) + b"\x07" + p
@@ -181,13 +223,20 @@ class Reader:
             return VOID
         m = self.take(1)[0]
         body = n - 1
-        if m == 1: return I(struct.unpack("<i", self.take(4))[0])
-        if m in (2, 3): return B(m == 2)
-        if m == 4: return D(struct.unpack("<d", self.take(8))[0])
-        if m == 6: return L(struct.unpack("<q", self.take(8))[0])
-        if m == 5: return S(self.take(body).rstrip(b"\x00").decode("utf-8", "replace"))
-        if m == 8: return BIN(self.take(body))
-        if m == 9: return V("undefined")
+        if m == 1:
+            return I(struct.unpack("<i", self.take(4))[0])
+        if m in (2, 3):
+            return B(m == 2)
+        if m == 4:
+            return D(struct.unpack("<d", self.take(8))[0])
+        if m == 6:
+            return L(struct.unpack("<q", self.take(8))[0])
+        if m == 5:
+            return S(self.take(body).rstrip(b"\x00").decode("utf-8", "replace"))
+        if m == 8:
+            return BIN(self.take(body))
+        if m == 9:
+            return V("undefined")
         if m == 7:
             sub = Reader(self.d, self.p, self.p + body)
             items = [sub.var() for _ in range(sub.cint())]
@@ -295,9 +344,12 @@ def wav_dat(bar, bpm, sample_num):
 # ---------------------------------------------------------------------------------------------- JSON view
 def to_json(v):
     k = v.kind
-    if k in ("void", "undefined"): return {k: None}
-    if k == "binary": return {"binary": base64.b64encode(v.value).decode("ascii"), "bytes": len(v.value)}
-    if k == "array": return {"array": [to_json(e) for e in v.value]}
+    if k in ("void", "undefined"):
+        return {k: None}
+    if k == "binary":
+        return {"binary": base64.b64encode(v.value).decode("ascii"), "bytes": len(v.value)}
+    if k == "array":
+        return {"array": [to_json(e) for e in v.value]}
     return {k: v.value}
 
 

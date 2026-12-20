@@ -54,11 +54,52 @@ jobs:
       run_clang_tidy: ${{ steps.path-gates.outputs.run_clang_tidy }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Static lints and release tool self-tests (scripts/ci-audit.sh --lint)
+        env:
+          CI_AUDIT_REQUIRE_SHELLCHECK: "1"
         run: |
           ./scripts/ci-audit.sh --lint
           python3 tools/release/test_release_tools.py
           if [ -d tests/ci ]; then python3 -m unittest discover -s tests/ci -p 'test_*.py' -v; fi
+      - name: Python lint (ruff)
+        run: |
+          python3 -m pip install --user --break-system-packages --quiet ruff
+          "$HOME/.local/bin/ruff" check --select E,F,W --ignore E501 tools/ tests/ci/
+      - name: C++ clang-format check (changed hunks)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t changed_cpp < <(
+            git diff --name-only --diff-filter=ACMR "${BASE_SHA}...HEAD" -- src/ tests/ \
+              | grep -E '\.(cpp|h)$' || true
+          )
+          if [ "${#changed_cpp[@]}" -eq 0 ]; then
+            echo "clang-format: no changed C++ files under src/ or tests/"
+            exit 0
+          fi
+          if ! command -v git-clang-format >/dev/null 2>&1 || ! command -v clang-format >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends clang-format
+          fi
+          echo "clang-format: checking changed hunks in ${#changed_cpp[@]} file(s)"
+          set +e
+          diff_out="$(git-clang-format --commit "${BASE_SHA}" --diff --extensions cpp,h -- "${changed_cpp[@]}" 2>&1)"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            printf '%s\n' "$diff_out"
+            exit "$rc"
+          fi
+          if [ -n "$diff_out" ] \
+            && [ "$diff_out" != "no modified files to format" ] \
+            && [ "$diff_out" != "clang-format did not modify any files" ]; then
+            printf '%s\n' "$diff_out"
+            exit 1
+          fi
+          echo "clang-format (changed hunks): ok"
       - name: Detect changed domains for CI path filtering
         id: path-gates
         env:
