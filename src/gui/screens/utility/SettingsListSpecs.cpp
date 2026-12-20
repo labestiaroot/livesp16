@@ -42,7 +42,7 @@ constexpr RowSpec kSyncRows[] = {
     // the SOURCE picker, inputs only). AUDIO IN OFFSET is listed while AUDIO IN is the SYNC SOURCE.
     {kAction, "AUDIO IN SOURCE", {}, "action:sync.audioSource", "sync.audioSource"},
     {kValue, "AUDIO IN OFFSET", "sync.audioOffset", {}, "needs:sync.audio"},
-    {kValue, "LINK SETTING", "settings.linkStartStop", {}, "needs:sync.link", false, true},
+    {kValue, "LINK SETTING", "settings.linkStartStop", {}, "needs:sync.link", false, false, true},
 };
 constexpr SectionSpec kSync[] = {{{}, kSyncRows}};
 
@@ -113,9 +113,8 @@ constexpr RowSpec kSystemRows[] = {
     {kAction, "EXIT TO BOOTMENU", {}, "action:system.exitBootmenu", "needs:bootmenu"},
     {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard", true},
     {kValue, "SIXTEEN EXTENSIONS", "ext.enabled", {}, {}, true}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
-    // PR-C0b pins these rows as honestly disabled (the value itself is read by app/Bootstrap's document config).
-    {kValue, "RESUME", "project.resume", {}, {}, false, true},
-    {kValue, "AUTOSAVE", "settings.autosave", {}, {}, false, true},
+    {kValue, "RESUME", "project.resume"},
+    {kValue, "AUTOSAVE", "settings.autosave"},
 };
 constexpr SectionSpec kSystem[] = {{{}, kSystemRows}};
 

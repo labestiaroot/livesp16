@@ -7,10 +7,10 @@
 //     the target with the `lfo.setDestination` command (lfo/Commands.md).
 //   - A destination whose effect left its slot (LFO-013, UID-739): the stored name in text-3 with ⚠ (warn), rail and
 //     column; the engine applies nothing.
-//   - SHAPE popup `lfo.shape` (a glyph per row, UID-735); SETTING popup `lfo.setting` (Mode, Trigger On, Random Start).
+//   - SHAPE popup `lfo.shape` (a glyph per row, UID-735); SETTING popup `lfo.setting` (Mode, Trigger On, Random Start,
+//     SYNC TABLE).
 //   - SYNC on: SPEED shows the division of the active SYNC TABLE (STEPS: the manual's step counts; MUSICAL: v1's
-//     musical divisions) and column 1 steps division by division; the window is 2 bars. The rail's SYNC TABLE item
-//     shows the active table and toggles it (lfo.setSyncTable); off: Hz over a 4 s window.
+//     musical divisions) and column 1 steps division by division; the window is 2 bars; off: Hz over a 4 s window.
 //   - Step held: the locked SPEED / DEPTH / PHASE waveform as a mod dashed overlay.
 //   - NONE: waveform at 40 % + NO DESTINATION; TRACK MENU BYPASS (lfo.bypass): 40 % + BYPASS badge.
 //   - Live value (UID-738) while the transport runs: the UI's reconstruction with the engine's laws from the UI clock
