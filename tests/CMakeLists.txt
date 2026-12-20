@@ -229,3 +229,6 @@ app_harness_bench(bench_decode DEPS app::services)
 app_harness_bench(bench_plugin DEPS app::plugin)
 add_dependencies(bench_plugin clap_behaviour_fixture sp16_example_synth)
 target_compile_definitions(bench_plugin PRIVATE CLAP_FIXTURE_DIR="${APP_CLAP_FIXTURE_DIR}")
+
+# Fuzzing (tests/fuzz): the corpus regression suite always; the libFuzzer targets with APP_FUZZERS=ON.
+add_subdirectory(fuzz)
