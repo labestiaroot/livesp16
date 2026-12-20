@@ -1,5 +1,6 @@
 ﻿#include "gui/screens/xyfx/XyFxScreen.h"
 
+#include "base/Limits.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
@@ -68,7 +69,7 @@ constexpr bool inside(const RectF& r, float x, float y) noexcept
 constexpr int popcount16(int v) noexcept
 {
     int n = 0;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < base::kTracks; ++i)
         n += (v >> i) & 1;
     return n;
 }
@@ -439,7 +440,7 @@ private:
         char tracksBuf[24];
         const auto tracks = tracksName(m.tracks, tracksBuf, sizeof(tracksBuf));
         dl.text(kPad.x + kPad.w - 16.0f, kPad.y + 24.0f, Align::Right, TextStyleId::Caption, p.text3, tracks);
-        for (int t = 0; t < 16; ++t)
+        for (int t = 0; t < base::kTracks; ++t)
         {
             const auto r = trackCell(t);
             const bool on = trackOn(m.tracks, t + 1);
@@ -614,7 +615,7 @@ private:
 
     bool handleAdvTap(float x, float y, const viewmodel::XyFxView& m)
     {
-        for (int t = 0; t < 16; ++t)
+        for (int t = 0; t < base::kTracks; ++t)
             if (inside(trackCell(t), x, y))
             {
                 host_->command({"xyfx.tracks", resolvedTracks(m.tracks) ^ (1 << t)});
