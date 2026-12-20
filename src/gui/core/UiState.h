@@ -6,6 +6,7 @@
 #pragma once
 
 #include "base/Limits.h"
+#include "gui/core/UiSessionMemory.h"
 #include "viewmodel/UiStateView.h"
 
 #include <array>
@@ -112,6 +113,8 @@ struct UiState
     enum class PadMuteView : std::uint8_t { None, Mute, Solo } padMuteView = PadMuteView::None;
     // Which THRU / sampling SOURCE the running devices deliver: the view "audio.inputs" (gui/popups/InputSourcesView.h);
     // a THRU track's `missing` is set by the app from it.
+
+    UiSessionMemory sessionMemory {};
 
     std::uint16_t effectiveStepHeldMask() const noexcept
     {

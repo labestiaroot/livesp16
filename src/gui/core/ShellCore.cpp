@@ -167,7 +167,7 @@ void Shell::enterScreen(double nowMs)
     presetOwner_ = dynamic_cast<PresetOwner*>(body_.get());
     selectionKeeper_ = dynamic_cast<SelectionKeeper*>(body_.get());
     meter_.reset();
-    if (! s.meter.empty())
+    if (s.meter != params::MeterBusId::Count_)
         meter_ = std::make_unique<Meter>(rects.meter, s.meter, &state_, &feeds_);
     touchOwner_ = TouchOwner::None;
     dragColumn_ = -1;

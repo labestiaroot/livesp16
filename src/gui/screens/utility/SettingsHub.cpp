@@ -20,11 +20,7 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-std::map<const void*, int>& memory()
-{
-    static std::map<const void*, int> m; // rt-ok: message thread
-    return m;
-}
+// session memory lives in UiSessionMemory (per UiState).
 
 ScreenSpec categorySpec(int idx) noexcept
 {
@@ -47,7 +43,8 @@ public:
     {
         if (host_ != nullptr)
         {
-            if (auto it = memory().find(host_); it != memory().end())
+            auto& mem = host_->state().sessionMemory.settingsHub;
+            if (auto it = mem.find(host_); it != mem.end())
                 active_ = std::clamp(it->second, 0, kCategoryCount - 1);
         }
         rebuildPane();
@@ -55,7 +52,7 @@ public:
     ~HubBody() override
     {
         if (host_ != nullptr)
-            memory()[host_] = active_;
+            host_->state().sessionMemory.settingsHub[host_] = active_;
     }
 
     RectF bounds() const noexcept override { return kModalInner; }
@@ -105,7 +102,7 @@ private:
             return;
         active_ = idx;
         if (host_ != nullptr)
-            memory()[host_] = active_;
+            host_->state().sessionMemory.settingsHub[host_] = active_;
         rebuildPane();
     }
 
@@ -128,6 +125,6 @@ std::unique_ptr<Widget> makeSettingsHub(const ScreenSpec& s, const BodyArgs& a)
 
 void forgetHubFocus() noexcept
 {
-    memory().clear();
+    // Nothing process-wide to forget: the remembered category lives in the session's UiSessionMemory.
 }
 } // namespace gui::screens::utility

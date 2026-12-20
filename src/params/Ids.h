@@ -151,6 +151,7 @@ inline constexpr std::size_t kMeterBusCount = static_cast<std::size_t>(MeterBusI
 
 std::string_view toString(SettingId id) noexcept;
 std::string_view toString(RouteId id) noexcept;
+inline std::string_view routeName(RouteId id) noexcept { return toString(id); }
 std::string_view toString(MeterBusId id) noexcept;
 
 std::optional<SettingId> settingIdFromString(std::string_view s) noexcept;

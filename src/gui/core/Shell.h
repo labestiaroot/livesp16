@@ -90,6 +90,7 @@ public:
     void setDspLoadSource(std::function<DspLoad()> source) { dspLoad_ = std::move(source); }
 
     // ScreenHost
+    using ScreenHost::open;
     bool open(std::string_view id) override;
     void back() override;
     void home() override;

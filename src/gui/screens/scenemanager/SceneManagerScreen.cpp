@@ -116,32 +116,7 @@ constexpr RailItemSpec kTabs[] = {{RailItemSpec::Kind::Button, "PATTERN"},
                                   {RailItemSpec::Kind::Button, "TRACK"}};
 
 // --- session state (remembered while the app runs, UID-600 "remembered per project session") ----------------------
-struct Clipboard
-{
-    enum class Kind : std::uint8_t
-    {
-        None,
-        Scene,
-        Pattern,
-        Sequence,
-        Track
-    } kind = Kind::None;
-    int scene = 0, pattern = 0, track = 0; // 0-based source
-    std::uint16_t trackMask = 0;           // Sequence: the tracks copied
-    int firstStep = 0, steps = 0;          // Sequence: the range copied
-    bool withSequence = false;             // Track
-};
-struct Memory
-{
-    int tab = 0;
-    bool includeSequence = true;
-    Clipboard clip;
-};
-Memory& memory()
-{
-    static Memory m;
-    return m;
-}
+using Clipboard = gui::UiSessionMemory::Clipboard;
 
 void toast(ScreenHost& shell, std::string_view text)
 {
@@ -320,6 +295,9 @@ private:
 class SceneManagerBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
+    using Memory = gui::UiSessionMemory::SceneManager;
+    Memory& memory() const noexcept { return state_->sessionMemory.sceneManager; }
+
     explicit SceneManagerBody(const BodyArgs& a)
         : shell_(a.host), state_(a.host != nullptr ? &a.host->state() : nullptr)
     {

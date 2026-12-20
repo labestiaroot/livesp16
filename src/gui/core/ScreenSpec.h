@@ -6,6 +6,8 @@
 // Descriptors hold string_views and spans: register only data with static storage (literals, namespace-scope arrays).
 #pragma once
 
+#include "params/Ids.h"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -57,7 +59,7 @@ struct ScreenSpec
     std::span<const RailItemSpec> rail; // ≤ 4 (5 compact, 6 dense)
     std::string_view bodyComponent;     // the screen body's factory key
     StripSpec strip;
-    std::string_view meter {};
+    params::MeterBusId meter {params::MeterBusId::Count_};
     std::string_view featureFlag {};
     bool modal = false; // PR-D2 D-12/D-13: centered floating modal over dimmed live surface
 };

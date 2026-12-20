@@ -109,24 +109,12 @@ constexpr int trackAtFocus(int f) noexcept // focus 0–15 → slot 1–16 in pa
     return 13 - 4 * (f / 4) + f % 4;
 }
 
-// The screen's choices for the session (OUT1-2 MASTER on by default; kept while the app runs).
-struct Memory
-{
-    std::uint8_t mix = 1;
-    std::uint16_t racks = 0;
-    std::uint16_t tracks = 0;
-    int layer = 0; // 0 = RACKS, 1 = TRACKS
-    int mode = 0, destination = 0, focus = 0;
-};
-Memory& memory()
-{
-    static Memory m;
-    return m;
-}
-
 class RenderAudio final : public Widget, public StripOwner
 {
 public:
+    using Memory = gui::UiSessionMemory::Render;
+    Memory& memory() const noexcept { return shell_->state().sessionMemory.render; }
+
     explicit RenderAudio(const BodyArgs& a) noexcept : shell_(a.host)
     {
         if (const auto* h = renderHost())
