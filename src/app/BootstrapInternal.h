@@ -23,6 +23,7 @@
 #include "app/StripLive.h"
 #include "app/SystemMonitor.h"
 #include "app/Telemetry.h"
+#include "app/TestTone.h"
 #include "app/UtilitySync.h"
 #include "audio/bridge/MasterRateConverter.h"
 #include "base/Log.h"
@@ -135,6 +136,7 @@ void bootstrapAudioMidi(hal::Platform& platform,
                         const std::filesystem::path& settingsFile,
                         std::unique_ptr<hal::AudioDevice>& audio,
                         hal::AudioFormat& format,
+                        std::unique_ptr<TestTone>& testTone,
                         std::unique_ptr<audio::MasterRateConverter>& converter,
                         std::unique_ptr<EngineHost>& engine,
                         SampleHost& samples,

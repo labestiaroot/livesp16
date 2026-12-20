@@ -163,6 +163,7 @@ int run(hal::PlatformSettings settings)
     if (platform.caps().analogLoop && ! boot::hasSavedSetting(settingsFile, "audio.bufferSize"))
         utility.set("audio.bufferSize", 0, 1.0f);
 
+    std::unique_ptr<TestTone> testTone;
     std::unique_ptr<hal::AudioDevice> audio;
     hal::AudioFormat format{};
     std::unique_ptr<audio::MasterRateConverter> converter;
@@ -180,9 +181,9 @@ int run(hal::PlatformSettings settings)
     std::unique_ptr<PluginHost> plugins;
     int requestedPeriodFrames = 0;
 
-    bootstrapAudioMidi(platform, settings, utility, map, paths, settingsFile, audio, format, converter, engine, samples,
-                      document, scratchBus, busPtr, extAudio, midi, keys, keysSaved, plugins, clapLibraries,
-                      requestedPeriodFrames);
+    bootstrapAudioMidi(platform, settings, utility, map, paths, settingsFile, audio, format, testTone, converter, engine,
+                       samples, document, scratchBus, busPtr, extAudio, midi, keys, keysSaved, plugins, clapLibraries,
+                       requestedPeriodFrames);
 
     crashContext = "running";
     const bool guiEnabled = boot::get(settings, "gui", "1") != "0";
@@ -462,6 +463,7 @@ int run(hal::PlatformSettings settings)
     extAudio.reset(); // the master is stopped: the bridges can go, then the secondaries close
     plugins.reset();  // nothing renders them now
     converter.reset();
+    testTone.reset();
     gui.reset();
     midi.reset(); // the port threads end before the engine's MIDI hub goes
     samples.detach();

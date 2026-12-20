@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace app
 {
@@ -26,6 +27,7 @@ void bootstrapAudioMidi(hal::Platform& platform,
                         const std::filesystem::path& settingsFile,
                         std::unique_ptr<hal::AudioDevice>& audio,
                         hal::AudioFormat& format,
+                        std::unique_ptr<TestTone>& testTone,
                         std::unique_ptr<audio::MasterRateConverter>& converter,
                         std::unique_ptr<EngineHost>& engine,
                         SampleHost& samples,
@@ -65,7 +67,8 @@ void bootstrapAudioMidi(hal::Platform& platform,
     requestedPeriodFrames = request.periodFrames;
     // The device callback: the engine, or a sine for a quick output check (test_tone=<Hz>).
     const double toneHz = boot::getNumber(settings, "test_tone", 0.0);
-    TestTone tone(toneHz);
+    if (toneHz > 0.0)
+        testTone = std::make_unique<TestTone>(toneHz);
 
     if (auto opened = platform.audio().open(request))
     {
@@ -149,7 +152,7 @@ void bootstrapAudioMidi(hal::Platform& platform,
 
     if (audio)
     {
-        hal::AudioCallback& callback = toneHz > 0  ? static_cast<hal::AudioCallback&>(tone)
+        hal::AudioCallback& callback = testTone    ? static_cast<hal::AudioCallback&>(*testTone)
                                        : converter ? static_cast<hal::AudioCallback&>(*converter)
                                                    : *engine;
         if (auto started = audio->start(callback))
@@ -206,7 +209,12 @@ void bootstrapAudioMidi(hal::Platform& platform,
             std::error_code ec;
             std::filesystem::create_directories(folder, ec);
             o.installFolder = folder.string();
-            o.searchPaths.insert(o.searchPaths.begin(), o.installFolder);
+            std::vector<std::string> searchPaths;
+            searchPaths.reserve(o.searchPaths.size() + 1);
+            searchPaths.push_back(o.installFolder);
+            for (auto& existing : o.searchPaths)
+                searchPaths.push_back(std::move(existing));
+            o.searchPaths = std::move(searchPaths);
             o.presetsFolder = (std::filesystem::path(root) / "Presets" / "Plugins").string();
         }
         if (! settingsFile.empty())
