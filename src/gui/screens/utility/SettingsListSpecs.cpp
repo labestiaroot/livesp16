@@ -37,6 +37,7 @@ constexpr RowSpec kSyncRows[] = {
     {kValue, "MASTER PLAYER", "pdjl.master", {}, "needs:sync.pdjl"},
     {kValue, "PRO DJ LINK SYNC SETTING", "pdjl.syncMode", {}, "needs:sync.pdjl"},
     {kValue, "ALLOW ALL PLAYERS", "pdjl.allowAllPlayers", {}, "needs:sync.pdjl"},
+    {kValue, "PDJL LATENCY", "pdjl.latency", {}, "needs:sync.pdjl", true},
     // AUDIO IN SOURCE (v2): the input AUDIO INPUT BPM and the AUDIO IN sync hear, whatever the SYNC SOURCE (push:
     // the SOURCE picker, inputs only). AUDIO IN OFFSET is listed while AUDIO IN is the SYNC SOURCE.
     {kAction, "AUDIO IN SOURCE", {}, "action:sync.audioSource", "sync.audioSource"},
@@ -78,7 +79,7 @@ constexpr RowSpec kPadRows[] = {
     {kValue, "VELOCITY", "pads.velocity"},
     {kValue, "CURVE", "pads.velocityCurve"},
     {kValue, "THRESHOLD", "pads.threshold"},
-    {kValue, "SENSITIVITY", "pads.sensitivity", {}, {}, false, true},
+    {kValue, "SENSITIVITY", "pads.sensitivity", {}, {}, false, false, true},
     {kValue, "MODE SELECT RESPONSE", "pads.modeSelectResponse"},
     {kValue, "PAD/BUTTON BRIGHTNESS", "lamps.brightness"},
     {kValue, "MUTE LED BRIGHTNESS", "lamps.mutedBrightness"}, // own: how bright a muted pad stays (OFF = dark)
@@ -100,7 +101,7 @@ constexpr RowSpec kDisplayRows[] = {
     {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
     {kValue, "THEME", "ui.theme", {}, {}, false, true},
-    {kValue, "UI SCALE", "ui.scale", {}, {}, true, true},
+    {kValue, "UI SCALE", "ui.scale", {}, {}, true, false, true},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
 
@@ -112,6 +113,7 @@ constexpr RowSpec kSystemRows[] = {
     {kAction, "EXIT TO BOOTMENU", {}, "action:system.exitBootmenu", "needs:bootmenu"},
     {kAction, "KEYBOARD MAP", {}, "utility.keyboardMap", "needs:keyboard", true},
     {kValue, "SIXTEEN EXTENSIONS", "ext.enabled", {}, {}, true}, // lint-ok: v1's preference key of SIXTEEN EXTENSIONS
+    // PR-C0b pins these rows as honestly disabled (the value itself is read by app/Bootstrap's document config).
     {kValue, "RESUME", "project.resume", {}, {}, false, true},
     {kValue, "AUTOSAVE", "settings.autosave", {}, {}, false, true},
 };
@@ -125,7 +127,9 @@ constexpr SectionSpec kInfoPage[] = {{{}, kInformation}};
 constexpr RowSpec kAllPorts[] = {
     {kValue, "CLOCK LOSS", "midi.clockLoss"},
     {kValue, "CLOCK WHILE STOPPED", "midi.clockWhileStopped"},
-    {kValue, "OUTPUT LATENCY", "midi.outLatency", {}, {}, false, true},
+    // Output latency compensation is wired (app/MidiHost → engine OutScheduler); it is editable while a MIDI output
+    // port exists. Without one, the row keeps v1's greyed frame (the snapshot golden has no port).
+    {kValue, "OUTPUT LATENCY", "midi.outLatency", {}, "needs:midi.port"},
 };
 constexpr SectionSpec kMidiPorts[] = {{"ALL PORTS", kAllPorts}};
 
@@ -152,8 +156,10 @@ constexpr RowSpec kAudioDev[] = {
     {kInfo, "SAMPLE RATE", {}, {}, "audio.format", true},
     {kInfo, "INPUT CHANNELS", {}, {}, "audio.inputs", true},
     {kInfo, "FILTER", {}, {}, "audio.filter", true},
-    {kValue, "HYBRID", "audio.hybrid", {}, {}, true, true},
-    {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true, true},
+    {kValue, "OUTPUT TRIM", "audio.outputTrim", {}, {}, true},
+    {kValue, "SAMPLING PRE-ROLL", "sampling.preRoll", {}, {}, true},
+    {kValue, "HYBRID", "audio.hybrid", {}, {}, true, false, true},
+    {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true, false, true},
 };
 constexpr SectionSpec kAudioDevice[] = {
     {"ENGINE", kAudioEngine},
@@ -164,6 +170,8 @@ constexpr SectionSpec kAudioDevice[] = {
 constexpr RowSpec kPorts[] = {
     {kValue, "AFS SEND", "audio.out.afsSend"},
     {kValue, "AFS RETURN", "audio.in.afsReturn"},
+    // Kept visible but non-selectable: no backend consumer yet. The v1 golden frame of this page is frozen
+    // (tests/snapshot/test_utility.cpp), so these rows stay "disabled" instead of carrying the DEV STAGE value.
     {kValue, "MAIN", "audio.out.main", {}, {}, false, true},
     {kValue, "ASSIGN 3/4", "audio.out.assign34", {}, {}, false, true},
     {kValue, "ASSIGN 5/6", "audio.out.assign56", {}, {}, false, true},
@@ -210,6 +218,7 @@ bool isProjectSettingId(params::SettingId id) noexcept
     case params::SettingId::PdjlMaster:
     case params::SettingId::PdjlSyncMode:
     case params::SettingId::PdjlAllowAllPlayers:
+    case params::SettingId::PdjlLatency:
     case params::SettingId::SyncAudioOffset:
     case params::SettingId::SyncAudioSource:
     case params::SettingId::PadsVelocity:
@@ -246,8 +255,10 @@ bool isProjectSettingId(params::SettingId id) noexcept
     case params::SettingId::AudioBufferSize:
     case params::SettingId::AudioParityMode:
     case params::SettingId::AudioMasterLimiter:
+    case params::SettingId::AudioOutputTrim:
     case params::SettingId::AudioHwLimiter:
     case params::SettingId::LiveInputLatency:
+    case params::SettingId::SamplingPreRoll:
     case params::SettingId::AudioStretchBackend:
     case params::SettingId::AudioOutMain:
     case params::SettingId::AudioOutAssign34:

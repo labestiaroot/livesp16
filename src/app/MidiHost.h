@@ -17,9 +17,8 @@
 //              sync.audioOffset; app/AudioBeatSync). AUDIO IN SOURCE (sync.audioSource) is the input the engine's
 //              input tap takes, for the AUDIO IN sync and AUDIO INPUT BPM alike, whatever the SYNC SOURCE.
 //
-// Open: OUTPUT LATENCY (midi.outLatency) is not applied — the writers use the device's measured lead (plan §9.1);
-// LINK SETTING (Ableton Link) does not exist. Controller ports (setTapped) bypass the engine's MIDI IN. Message
-// thread only; the port and listener threads are the modules'.
+// Open: LINK SETTING (Ableton Link) does not exist. Controller ports (setTapped) bypass the engine's MIDI IN.
+// Message thread only; the port and listener threads are the modules'.
 #pragma once
 
 #include "app/AudioBeatSync.h"
@@ -105,9 +104,11 @@ public:
         bool pdjl = false;
         int pdjlMaster = 0, pdjlMode = 2;
         bool pdjlAllowAllPlayers = false;
+        int pdjlLatencyMs = 0;
         bool audioSync = false;
         int audioOffsetMs = 0;
         int audioSource = 0; // AUDIO IN SOURCE (sync.audioSource): the engine's input tap
+        int outLatencyMs = 0; // midi.outLatency: outbound MIDI compensation (ms)
         friend bool operator== (const Config&, const Config&) noexcept;
     };
     Config wanted() const;

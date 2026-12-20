@@ -33,6 +33,7 @@ void MidiStage::prepare(double sampleRate) noexcept
     queue_.prepare();
     follower_.prepare(sampleRate_);
     outSched_.reset();
+    setOutLatencyMs(outLatencyMs_); // the compensation in frames depends on the rate
     clockOut_.prepare(sampleRate_);
     pendingStart_ = Pending::None;
     pendingStartAt_ = 0;
@@ -95,6 +96,15 @@ void MidiStage::setCcResend(CcResend r) noexcept
     for (auto& port : ccCache_)
         for (auto& ch : port)
             ch.fill(-1);
+}
+
+void MidiStage::setOutLatencyMs(int ms) noexcept
+{
+    outLatencyMs_ = std::clamp(ms, 0, 200); // ≤ 200 ms: far beyond any port's lead, and bounded as frames below
+    const long long frames =
+        static_cast<long long>(std::llround((static_cast<double>(outLatencyMs_) / 1000.0) * sampleRate_));
+    outLatencyFrames_ = static_cast<int>(std::clamp<long long>(frames, 0, 32768));
+    outSched_.setLatencyFrames(outLatencyFrames_);
 }
 
 void MidiStage::setGatedRacksMask(std::uint16_t mask) noexcept

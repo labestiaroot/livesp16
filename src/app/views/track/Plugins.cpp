@@ -114,5 +114,15 @@ void registerPlugins(UiRouter& r, Shared& sh)
     auto part = std::make_shared<Part>(sh);
     r.addView(params::RouteId::PluginSelect, [part] { return static_cast<const void*>(part->fill()); });
     r.addCommand("plugin.select", [part](const gui::UiCommand& c) { return part->choose(c); });
+    r.addCommand("plugin.rescan",
+                 [part](const gui::UiCommand&)
+                 {
+                     if (auto* host = part->sh.ctx.plugins)
+                     {
+                         host->rescan();
+                         return true;
+                     }
+                     return false;
+                 });
 }
 } // namespace app::track

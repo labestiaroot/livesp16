@@ -20,7 +20,7 @@ int put(char* buf, int n, const char* fmt, ...)
 {
     std::va_list args;
     va_start(args, fmt);
-    const int r = std::vsnprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), fmt, args);
+    const int r = std::vsnprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), fmt, args); // NOLINT(clang-analyzer-valist.Uninitialized)
     va_end(args);
     return r;
 }
@@ -199,6 +199,7 @@ const std::span<const Setting> settingsTable() noexcept
         choice(S::PdjlMaster, lPdjlMaster, 0),
         choice(S::PdjlSyncMode, lPdjlSync, 2),
         choice(S::PdjlAllowAllPlayers, lOffOn, 0, Kind::Bool),
+        integer(S::PdjlLatency, 0, 1000, 0, &formatMs),
         integer(S::SyncAudioOffset, -50, 50, 0, &formatOffsetMs), // v2: AUDIO IN (app/AudioBeatSync)
         // v2: the input AUDIO INPUT BPM and the AUDIO IN sync hear (an input code, model/InputCodes.h; 0 = LINE IN).
         integer(S::SyncAudioSource, 0, 51, 0),
@@ -242,8 +243,10 @@ const std::span<const Setting> settingsTable() noexcept
         choice(S::AudioBufferSize, lBuffer, 2),
         choice(S::AudioParityMode, lOffOn, 0),
         choice(S::AudioMasterLimiter, lOffOn, 0, Kind::Bool),
+        integer(S::AudioOutputTrim, 0, 1023, 1023),
         choice(S::AudioHwLimiter, lOffOn, 1, Kind::Bool),
         integer(S::LiveInputLatency, 0, 8192, 0, &formatSamples),
+        integer(S::SamplingPreRoll, 0, 100, 0, &formatMs),
         choice(S::AudioStretchBackend, lStretch, 0),
         // ---- OUTPUT CHANNEL MAP (MIX-032): the interface channel pair of each port
         choice(S::AudioOutMain, lPairs, 1),
@@ -291,6 +294,7 @@ const Setting* findSetting(params::SettingId id) noexcept
     case params::SettingId::PdjlMaster:
     case params::SettingId::PdjlSyncMode:
     case params::SettingId::PdjlAllowAllPlayers:
+    case params::SettingId::PdjlLatency:
     case params::SettingId::SyncAudioOffset:
     case params::SettingId::SyncAudioSource:
     case params::SettingId::PadsVelocity:
@@ -327,8 +331,10 @@ const Setting* findSetting(params::SettingId id) noexcept
     case params::SettingId::AudioBufferSize:
     case params::SettingId::AudioParityMode:
     case params::SettingId::AudioMasterLimiter:
+    case params::SettingId::AudioOutputTrim:
     case params::SettingId::AudioHwLimiter:
     case params::SettingId::LiveInputLatency:
+    case params::SettingId::SamplingPreRoll:
     case params::SettingId::AudioStretchBackend:
     case params::SettingId::AudioOutMain:
     case params::SettingId::AudioOutAssign34:

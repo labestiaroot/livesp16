@@ -141,6 +141,7 @@ enum class ControlId : std::uint8_t
     MidiClockLoss,        // value = midi_rt::ClockLoss
     MidiClockWhileStopped, // flag
     MidiCcResend,         // value = midi_rt::CcResend
+    MidiOutLatency,       // value = ms (output MIDI latency compensation)
     MidiNudgeReset,       // RESET of the sync nudge offset (A p.72)
     MidiBankProgram,      // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
     PreviewGain,          // value = the BROWSE preview's linear gain (PREVIEW VOLUME)

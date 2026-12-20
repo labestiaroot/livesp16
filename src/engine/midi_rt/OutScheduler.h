@@ -31,6 +31,7 @@ public:
 
     void attach(MidiHub* hub) noexcept { hub_ = hub; }
     void reset() noexcept; // forget everything (prepare)
+    void setLatencyFrames(int frames) noexcept { latencyFrames_ = frames < 0 ? 0 : frames; }
 
     // The block whose messages are collected: [blockStart, blockStart + 64).
     void beginBlock(std::int64_t blockStart) noexcept { blockStart_ = blockStart; }
@@ -84,5 +85,6 @@ private:
     int numEvents_ = 0, numOffs_ = 0;
     std::array<std::array<std::uint32_t, 4>, kMaxPorts * kChannels> sounding_ {};
     std::uint64_t dropped_ = 0, sent_ = 0, burstTruncations_ = 0;
+    int latencyFrames_ = 0;
 };
 } // namespace engine::midi_rt

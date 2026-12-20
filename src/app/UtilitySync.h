@@ -56,6 +56,8 @@ public:
         bool arrangementLoop = false; // arrangement.loop: 0=STOP, 1=LOOP
         int nudgeAmount = 3;       // transport.nudgeAmount: 1..10%
         int midiCcResend = 0;      // midi.ccResend: 0=EveryTrigger, 1=OnChange
+        int outputTrim = 1023;     // audio.outputTrim: 0..1023
+        int samplingPreRoll = 0;   // sampling.preRoll: 0..100 ms
         friend bool operator== (const Config&, const Config&) = default;
     };
     Config wanted() const;

@@ -107,6 +107,7 @@ void SettingsBody::write(const SettingsRow& row, float v)
             case params::SettingId::PdjlMaster:
             case params::SettingId::PdjlSyncMode:
             case params::SettingId::PdjlAllowAllPlayers:
+            case params::SettingId::PdjlLatency:
             case params::SettingId::SyncAudioOffset:
             case params::SettingId::SyncAudioSource:
             case params::SettingId::PadsVelocity:
@@ -140,8 +141,10 @@ void SettingsBody::write(const SettingsRow& row, float v)
             case params::SettingId::AudioBufferSize:
             case params::SettingId::AudioParityMode:
             case params::SettingId::AudioMasterLimiter:
+            case params::SettingId::AudioOutputTrim:
             case params::SettingId::AudioHwLimiter:
             case params::SettingId::LiveInputLatency:
+            case params::SettingId::SamplingPreRoll:
             case params::SettingId::AudioStretchBackend:
             case params::SettingId::AudioOutMain:
             case params::SettingId::AudioOutAssign34:

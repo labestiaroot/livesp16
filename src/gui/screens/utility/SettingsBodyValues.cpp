@@ -116,7 +116,7 @@ int SettingsBody::interfaceIndex() const
 
 bool SettingsBody::available(const SettingsRow& row) const
 {
-    if (row.disabled)
+    if (row.disabled || row.devStage)
         return false;
     switch (row.kind)
     {
@@ -133,6 +133,11 @@ bool SettingsBody::available(const SettingsRow& row) const
             return false;
         if (row.needs == "sync.link")
             return false; // SYNC SOURCE has no LINK option yet (SYN-014, P2)
+        if (row.needs == "midi.port")
+        {
+            const auto* v = view();
+            return v != nullptr && ! v->midiPorts.empty(); // MIDI output latency needs a MIDI output port
+        }
         return true;
     }
     return false;
@@ -238,6 +243,8 @@ int SettingsBody::valueText(const SettingsRow& row, float v, char* buf, int n) c
 {
     buf[0] = 0;
     const auto size = static_cast<std::size_t>(n);
+    if (row.devStage)
+        return std::snprintf(buf, size, "DEV STAGE");
     if (row.kind == SettingsRow::Kind::Info || row.kind == SettingsRow::Kind::Action)
         return infoText(row.info, buf, n);
     if (row.kind != SettingsRow::Kind::Value)
