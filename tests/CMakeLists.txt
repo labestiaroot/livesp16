@@ -232,3 +232,6 @@ target_compile_definitions(bench_plugin PRIVATE CLAP_FIXTURE_DIR="${APP_CLAP_FIX
 
 # Fuzzing (tests/fuzz): the corpus regression suite always; the libFuzzer targets with APP_FUZZERS=ON.
 add_subdirectory(fuzz)
+
+# Chaos & ARMv7 weak-memory litmus suite (PR-T3): bounded multi-thread stress, TSan-clean by design.
+add_subdirectory(chaos)
