@@ -55,6 +55,12 @@ function(app_target_defaults target)
     endif()
 endfunction()
 
+function(app_rt_stack_limit target max_bytes)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT APP_SANITIZERS AND NOT APP_TSAN)
+        target_compile_options(${target} PRIVATE -Wstack-usage=${max_bytes})
+    endif()
+endfunction()
+
 function(app_module name)
     cmake_parse_arguments(M "" "" "SOURCES;DEPS;LIBS" ${ARGN})
     add_library(app_${name} STATIC ${M_SOURCES})

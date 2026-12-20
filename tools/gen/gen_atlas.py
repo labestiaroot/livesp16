@@ -122,9 +122,9 @@ def rasterise(face: Face, ch: str, px: float, tracking: float):
     ink = probe.getbbox()
     if ink is None:
         return None, 0.0, 0.0, advance
-    l, t, r, b = ink[0] - em, ink[1] - 2 * em, ink[2] - em, ink[3] - 2 * em
-    x0, y0 = math.floor(l / SS - 1), math.floor(t / SS - 1)
-    x1, y1 = math.ceil(r / SS + 1), math.ceil(b / SS + 1)
+    left, top, right, bottom = ink[0] - em, ink[1] - 2 * em, ink[2] - em, ink[3] - 2 * em
+    x0, y0 = math.floor(left / SS - 1), math.floor(top / SS - 1)
+    x1, y1 = math.ceil(right / SS + 1), math.ceil(bottom / SS + 1)
     w, h = max(1, x1 - x0), max(1, y1 - y0)
     canvas = Image.new("L", (w * SS, h * SS), 0)
     ImageDraw.Draw(canvas).text((-x0 * SS, -y0 * SS), ch, font=big, fill=255, anchor="ls")

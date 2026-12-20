@@ -8,3 +8,4 @@ app_module(midi
         Profiles.cpp
         Writer.cpp
     DEPS app::engine app::hal app::base)
+app_rt_stack_limit(app_midi 16384)

@@ -16,7 +16,7 @@ import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 FONTS = ROOT / "resources" / "fonts"
@@ -321,11 +321,13 @@ def write_logo(out, theme=None):
     d1 = line_path("SP16:", left_x - b1[0] * size_1, baseline_1, size_1, scale_1, BRAND_LINE1_TRACKING)
     d2 = line_path("LIVE", left_x - b2[0] * size_2, baseline_2, size_2, scale_2, BRAND_LINE2_TRACKING)
 
-    hexc = lambda c: "#%02X%02X%02X" % c
+    def hexc(c):
+        return "#%02X%02X%02X" % c
+
     svg = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" '
         f'viewBox="0 0 {BRAND_CANVAS} {BRAND_CANVAS}" role="img" aria-label="SP16:LIVE">',
-        f'<title>SP16:LIVE</title>',
+        '<title>SP16:LIVE</title>',
         f'<rect width="{BRAND_CANVAS}" height="{BRAND_CANVAS}" rx="{BRAND_RX}" fill="{hexc(BRAND_BLACK)}"/>',
         f'<path fill="{hexc(BRAND_WHITE)}" d="{d1}"/>',
         f'<path fill="{hexc(BRAND_WHITE)}" d="{d2}"/>',

@@ -80,3 +80,4 @@ app_module(engine
         voice/stretch/StretchMode.cpp
         voice/stretch/VoiceStretch.cpp
     DEPS app::fx app::params app::model app::dsp app::base)
+app_rt_stack_limit(app_engine 16384)

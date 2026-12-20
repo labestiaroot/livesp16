@@ -378,7 +378,6 @@ def build_bars_atlas_sheet(title: str, shot_names, screens_dir: Path, shot_meta,
         ("mixer-afs", "Rail: AFS"),
     ]
 
-    canvas_w = max(pad * 2 + cols * card_w + (cols - 1) * gap, pad * 2 + 1600 + 24 + 800)
     # Use a 2-column layout for the 800x* 1:1/1.4x crops: scale 1.45x -> 1160px wide so 2 cols fit in ~2472px
     grid_w = pad * 2 + cols * card_w + (cols - 1) * gap  # 2528 px
     crop_col_w = (grid_w - pad * 2 - gap) // 2  # ~1227 px
