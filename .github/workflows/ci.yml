@@ -57,6 +57,8 @@ jobs:
         with:
           fetch-depth: 0
       - name: Static lints and release tool self-tests (scripts/ci-audit.sh --lint)
+        env:
+          CI_AUDIT_REQUIRE_SHELLCHECK: "1"
         run: |
           ./scripts/ci-audit.sh --lint
           python3 tools/release/test_release_tools.py
