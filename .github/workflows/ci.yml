@@ -1048,6 +1048,32 @@ jobs:
               --notes-file nightly-notes.md
           fi
 
+  fuzz-nightly:
+    name: fuzz-nightly (libFuzzer)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure and build fuzz-clang
+        run: |
+          cmake --preset fuzz-clang
+          cmake --build --preset fuzz-clang
+      - name: Run libFuzzer targets
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          ulimit -c 0
+          ./build/fuzz-clang/tests/fuzz/fuzz_audio_file tests/fuzz/corpus/audio_file -max_total_time=60 -print_final_stats=1
+          ./build/fuzz-clang/tests/fuzz/fuzz_cbor_and_model tests/fuzz/corpus/cbor_and_model -max_total_time=60 -print_final_stats=1
+          ./build/fuzz-clang/tests/fuzz/fuzz_midi_parser tests/fuzz/corpus/midi_parser -max_total_time=60 -print_final_stats=1
+          ./build/fuzz-clang/tests/fuzz/fuzz_pdjl_packet tests/fuzz/corpus/pdjl_packet -max_total_time=60 -print_final_stats=1
+
   ci-gate:
     name: ci-gate
     runs-on: ubuntu-24.04

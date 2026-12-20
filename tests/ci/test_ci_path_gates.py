@@ -601,9 +601,17 @@ class TestCiWorkflowStructure(unittest.TestCase):
 
         ci_gate_needs = set(_normalize_needs(ci_gate.get("needs")))
         expected_ci_jobs = {
-            name for name in self.jobs.keys() if name not in ("ci-gate", "publish-nightly")
+            name for name in self.jobs.keys() if name not in ("ci-gate", "publish-nightly", "fuzz-nightly")
         }
         self.assertEqual(ci_gate_needs, expected_ci_jobs)
+
+    def test_fuzz_nightly_job_gated_to_schedule_or_dispatch(self) -> None:
+        self.assertIn("fuzz-nightly", self.jobs)
+        ci_gate_needs = set(_normalize_needs(self.jobs["ci-gate"].get("needs")))
+        self.assertNotIn("fuzz-nightly", ci_gate_needs)
+        condition = str(self.jobs["fuzz-nightly"].get("if", ""))
+        self.assertIn("schedule", condition)
+        self.assertIn("workflow_dispatch", condition)
 
     def test_ccache_action_v1_2_and_compression_configured(self) -> None:
         unpinned_v1 = re.findall(r"hendrikmuhs/ccache-action@v1(?!\.2\b)[^\s]*", self.workflow_raw)
