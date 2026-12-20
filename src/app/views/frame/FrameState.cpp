@@ -351,6 +351,23 @@ const viewmodel::XyFxView* FrameState::xyFxView()
         xyFx.strip = x.stripEnabled();
         xyFx.bypass = x.bypassed();
         xyFx.output = x.output();
+        xyFx.outputName = viewmodel::xyOutputName(xyFx.output);
+        xyFx.xParam = x.xParam();
+        xyFx.yParam = x.yParam();
+        xyFx.knobCount = engine::fxbank::kXyKnobs;
+        xyFx.axisOff = engine::fxbank::kXyAxisOff;
+        xyFx.release = x.releaseMs();
+        xyFx.releaseMax = engine::fxbank::kXyReleaseMaxMs;
+        xyFx.optionIndex = std::clamp(project().xyFx.optionIndex, 0, engine::fxbank::XyFx::kOptions - 1);
+        xyFx.option = x.option(eff, xyFx.optionIndex);
+        xyFx.optionCount = std::clamp(x.optionCount(eff), 0, engine::fxbank::XyFx::kOptions);
+        for (int i = 0; i < engine::fxbank::XyFx::kOptions; ++i)
+            xyFx.optionValues[static_cast<std::size_t>(i)] = x.option(eff, i);
+        xyFx.reverse = x.reversed();
+        xyFx.limiter = x.limiter();
+        xyFx.tracks = x.tracks();
+        xyFx.looper = engine::fxbank::kXyFxEffects[eff].looper;
+        xyFx.looperSpeed = x.looperRate();
         xyFx.active = x.running() || x.engaged();
         xyFx.running = x.running();
     }

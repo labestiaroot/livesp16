@@ -69,6 +69,7 @@ bool lfo(Engine& e, Where w, ParamId id, float v) noexcept
         case ParamId::LfoTriggerMode: p.mode = static_cast<model::LfoTriggerMode>(clampTo<int>(v, 0, 2)); break;
         case ParamId::LfoTriggerOn: p.triggerOn = static_cast<model::LfoTriggerOn>(clampTo<int>(v, 0, 2)); break;
         case ParamId::LfoSync: p.sync = on(v); break;
+        case ParamId::LfoSyncTable: p.syncTable = static_cast<model::lfo::SyncTable>(clampTo<int>(v, 0, 1)); break;
         case ParamId::LfoBypass: p.bypass = on(v); break;
         default: return false;
     }
@@ -141,6 +142,7 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         case ParamId::LfoTriggerMode:
         case ParamId::LfoTriggerOn:
         case ParamId::LfoSync:
+        case ParamId::LfoSyncTable:
         case ParamId::LfoBypass: return t.ok && lfo(e, t, id, v);
 
         // ---- sequencer and ratchets

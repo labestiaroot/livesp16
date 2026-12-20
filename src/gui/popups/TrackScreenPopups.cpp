@@ -107,7 +107,7 @@ std::unique_ptr<PopupWidget> settingOf(ScreenHost& h, std::string_view title, st
 constexpr SettingKey kEnvSetting[] = {
     {"ATTACK CURVE", "env.attackCurve"}, {"RELEASE CURVE", "env.releaseCurve"}, {"RETRIGGER", "env.retrigger"}};
 constexpr SettingKey kLfoSetting[] = {
-    {"MODE", "lfo.triggerMode"}, {"TRIGGER ON", "lfo.triggerOn"}, {"RANDOM START", "lfo.randomSeeds"}};
+    {"MODE", "lfo.triggerMode"}, {"TRIGGER ON", "lfo.triggerOn"}, {"RANDOM START", "lfo.randomSeeds"}, {"SYNC TABLE", "lfo.syncTable"}};
 
 std::unique_ptr<PopupWidget> makeEnvSetting(const PopupSpec& s, ScreenHost& h)
 {

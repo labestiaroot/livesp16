@@ -42,6 +42,7 @@ LfoParams LfoParams::fromModel(const model::Lfo& l, params::ParamId dest) noexce
     p.triggerOn = l.triggerOn;
     p.sync = l.sync;
     p.bypass = l.bypass;
+    p.syncTable = l.syncTable;
     p.destination = dest;
     return p;
 }
@@ -81,6 +82,9 @@ void LfoStage::setSyncTable(model::lfo::SyncTable t) noexcept
     if (t != table_)
     {
         table_ = t;
+        for (auto& scene : params_)
+            for (auto& p : scene)
+                p.syncTable = t;
         dirty_ = 0xFFFF;
     }
 }
@@ -125,7 +129,7 @@ void LfoStage::configure(int track, const LfoParams& p) noexcept
     const float phase = (lk.mask & 4u) != 0 ? lk.value[2] : static_cast<float>(p.phase);
     l.setShape(p.shape);
     if (p.sync)
-        l.setSyncQuarters(model::lfo::syncQuarters(speed, table_));
+        l.setSyncQuarters(model::lfo::syncQuarters(speed, p.syncTable));
     else
     {
         l.setSyncQuarters(0.0);

@@ -8,6 +8,7 @@
 #include "app/views/track/FxKeys.h"
 #include "app/views/track/TrackShared.h"
 
+#include "app/EngineHost.h"
 #include "domain/ModelSlots.h"
 #include "edit/CommandBus.h"
 #include "edit/SetValue.h"
@@ -170,6 +171,23 @@ void registerLfo(UiRouter& r, Shared& sh)
         if (next == now)
             return false;
         part->sh.bus().execute(edit::makeSetValue("LFO DESTINATION", domain::lfoValue(scene, track), std::move(next),
+                                                  edit::Coalesce::Yes));
+        return true;
+    });
+    r.addCommand("lfo.setSyncTable", [part](const gui::UiCommand& c) {
+        const int scene = part->sh.scene(), track = part->sh.track();
+        const auto& now = part->sh.project().scenes[static_cast<std::size_t>(scene)]
+                              .tracks[static_cast<std::size_t>(track)]
+                              .lfo;
+        auto next = now;
+        next.syncTable = c.a != 0 ? model::lfo::SyncTable::Musical : model::lfo::SyncTable::Steps;
+        if (next == now)
+            return false;
+        // The stage's table is global: set it first, then the model change reinstalls the scene image (per track values).
+        if (part->sh.ctx.engine != nullptr)
+            part->sh.ctx.engine->bridge().control(engine::bridge::ControlId::LfoSyncTable,
+                                                 c.a != 0 ? 1.0f : 0.0f);
+        part->sh.bus().execute(edit::makeSetValue("LFO SYNC TABLE", domain::lfoValue(scene, track), std::move(next),
                                                   edit::Coalesce::Yes));
         return true;
     });

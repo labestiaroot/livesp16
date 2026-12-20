@@ -202,6 +202,9 @@ public:
 
     // Inspection (tests / UI).
     int routedTracks() const noexcept { return routedTracks_; }
+    int tracks() const noexcept { return tracks_; }
+    int xParam() const noexcept { return xParam_; }
+    int yParam() const noexcept { return yParam_; }
     int output() const noexcept { return output_; }
     int routedOutput() const noexcept { return routedOutput_; }
     bool stripEnabled() const noexcept { return strip_; }
@@ -225,12 +228,18 @@ public:
     float knobDefault(int effect, int k) const noexcept { return defaults_[static_cast<std::size_t>(effect)].knobs[k]; }
     bool secondRunning() const noexcept { return running_ && pair() && ! procs_[1].disabled(); }
     int option(int effect, int which) const noexcept { return defaults_[static_cast<std::size_t>(effect)].options[which]; }
+    int optionCount(int effect) const noexcept
+    {
+        const int e = effect < 0 ? 0 : (effect >= kXyFxCount ? kXyFxCount - 1 : effect);
+        return defaults_[static_cast<std::size_t>(e)].optionCount;
+    }
     float releaseMs() const noexcept { return releaseMs_; }
     bool limiter() const noexcept { return limiter_; }
     float limiterGain() const noexcept { return limGain_; }
     std::int64_t loopAnchor() const noexcept { return anchor_; }
     int loopFrames() const noexcept { return loopLen_; }
     std::int64_t frame() const noexcept { return frame_; }
+    float looperRate() const noexcept { return ::engine::fxbank::looperSpeed(looperAxis(kLooperSpeed, 0.5f)); }
 
 private:
     struct Defaults

@@ -373,5 +373,9 @@ APP_PARAM(RibbonPitchBottom, APP_ON(Project, RibbonSettings, pitchBottomCents, r
 APP_PARAM(PluginBypass, APP_ON(Track, PluginInstrument, bypass, plugin.bypass),
     .key = "plugin.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "PLUGIN", .type = ParamType::Bool,
     .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+// ---- LFO SYNC TABLE (SPEED's division table in SYNC)
+APP_PARAM(LfoSyncTable, APP_ON(Track, Lfo, syncTable, lfo.syncTable),
+    .key = "lfo.syncTable", .label = "SYNC TABLE", .shortLabel = "SYNCTBL", .group = "LFO", .type = ParamType::Enum,
+    .minValue = 0, .maxValue = 1, .enumLabels = kSyncTableLabels, .scope = ParamScope::Track)
 
 // clang-format on

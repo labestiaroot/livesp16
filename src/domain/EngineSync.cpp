@@ -163,6 +163,29 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
     ok = bridge_.control(engine::bridge::ControlId::Xy, s.bypassed ? 1.0f : 0.0f, false,
                          static_cast<int>(engine::fxbank::XyField::Bypass)) &&
          ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.xParam), false,
+                         static_cast<int>(engine::fxbank::XyField::XParam)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.yParam), false,
+                         static_cast<int>(engine::fxbank::XyField::YParam)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.release, false,
+                         static_cast<int>(engine::fxbank::XyField::Release)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.reverse ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Reverse)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, s.limiter ? 1.0f : 0.0f, false,
+                         static_cast<int>(engine::fxbank::XyField::Limiter)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.tracks), false,
+                         static_cast<int>(engine::fxbank::XyField::Tracks)) &&
+         ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.option), false,
+                         static_cast<int>(engine::fxbank::XyField::Option),
+                         std::clamp(s.effect, 0, engine::fxbank::kXyFxCount - 1) * engine::fxbank::XyFx::kOptions +
+                             std::clamp(s.optionIndex, 0, engine::fxbank::XyFx::kOptions - 1)) &&
+         ok;
     return ok;
 }
 
@@ -280,6 +303,22 @@ void EngineSync::installProject(const model::Project& project, const std::functi
                     static_cast<int>(engine::fxbank::XyField::Strip));
     bridge_.control(engine::bridge::ControlId::Xy, xs.bypassed ? 1.0f : 0.0f, false,
                     static_cast<int>(engine::fxbank::XyField::Bypass));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.xParam), false,
+                    static_cast<int>(engine::fxbank::XyField::XParam));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.yParam), false,
+                    static_cast<int>(engine::fxbank::XyField::YParam));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.release, false,
+                    static_cast<int>(engine::fxbank::XyField::Release));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.reverse ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Reverse));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.limiter ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Limiter));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.tracks), false,
+                    static_cast<int>(engine::fxbank::XyField::Tracks));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.option), false,
+                    static_cast<int>(engine::fxbank::XyField::Option),
+                    std::clamp(xs.effect, 0, engine::fxbank::kXyFxCount - 1) * engine::fxbank::XyFx::kOptions +
+                        std::clamp(xs.optionIndex, 0, engine::fxbank::XyFx::kOptions - 1));
     bridge_.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f);
 }
 

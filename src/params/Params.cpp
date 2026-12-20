@@ -36,6 +36,7 @@ constexpr std::string_view kLfoShapeLabels[] = {"SINE",   "TRIANGLE", "SAW UP", 
                                                 "SQUARE", "RANDOM",   "PULSE25", "PULSE12"};
 constexpr std::string_view kLfoModeLabels[] = {"FREE", "TRIGGER", "ONE SHOT"};
 constexpr std::string_view kLfoTriggerOnLabels[] = {"PAD", "STEP", "PAD & STEP"};
+constexpr std::string_view kSyncTableLabels[] = {"STEPS", "MUSICAL"};
 constexpr std::string_view kAssignModeLabels[] = {"M + 6CH", "8CH"};
 constexpr std::string_view kFxModeLabels[] = {"BOTH", "SEND", "MASTER"};
 constexpr std::string_view kQuantizeLabels[] = {"OFF", "STEP", "BEAT", "BAR", "PATTERN"};
