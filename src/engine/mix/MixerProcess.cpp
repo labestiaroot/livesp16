@@ -41,6 +41,8 @@ SoftLimiter::SoftLimiter() noexcept
 
 float SoftLimiter::shape(float x) const noexcept
 {
+    if (! std::isfinite(x))
+        return 0.0f; // NaN / inf never pass through the limiter (PR-F0)
     const float a = x < 0.0f ? -x : x;
     if (! (a > threshold_))
         return x;

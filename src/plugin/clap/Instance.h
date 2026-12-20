@@ -272,9 +272,13 @@ public:
     void resetNow() noexcept;
     std::uint64_t droppedEvents() const noexcept
     {
-        return events_.dropped() + out_.dropped() + droppedNotes_ + droppedFromAudio_;
+        return events_.dropped() + out_.dropped() + droppedNotes_ +
+               droppedFromAudio_.load(std::memory_order_relaxed);
     }
-    std::uint64_t droppedOutputEvents() const noexcept { return out_.dropped() + droppedFromAudio_; }
+    std::uint64_t droppedOutputEvents() const noexcept
+    {
+        return out_.dropped() + droppedFromAudio_.load(std::memory_order_relaxed);
+    }
 
 private:
     friend struct HostCallbacks;
@@ -441,7 +445,7 @@ private:
     std::uint32_t tailFrames_ = 0;
     std::int64_t steadyTime_ = 0;
     std::uint64_t droppedNotes_ = 0;
-    std::uint64_t droppedFromAudio_ = 0;
+    std::atomic<std::uint64_t> droppedFromAudio_ {0}; // fromAudio_ drops (PR-F0)
     // Buffers of every port (activate() sizes them).
     std::vector<std::vector<float>> scratch_;
     std::vector<std::vector<float*>> inPtrs_, outPtrs_;

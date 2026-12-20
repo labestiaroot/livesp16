@@ -77,8 +77,9 @@ struct UiState
     std::uint16_t sleepingRacksMask{0};
     std::uint8_t busSleepMask{0};
     int focusedScene = -1;       // -1 = State 0 Global in SceneView; 0..15 = State 1 focused Scene 1..16
-    int previewRack = -1;        // UI-only Global Selector cursor (0..15), zero audio commands; UiSync shows its
-                                 // tracks when focusedScene < 0 so turning the knob refreshes TRACKS immediately.
+    int previewRack = -1;        // UI-only Global Selector cursor (0..15), zero audio commands; DD-P1-06: synced to
+                                 // ControlId::FocusedRack via RackCursorView; UiSync shows its tracks when focusedScene
+                                 // < 0 so turning the knob refreshes TRACKS immediately.
     int patternScope = 0;        // 0 = Global, 1 = Scene, 2 = Track
     int activeDeviceCount = 0;
     bool xyFxActive = false;

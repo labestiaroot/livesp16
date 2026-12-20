@@ -123,8 +123,10 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             p.hasContent = look.hasContent;
             p.rgb = ledColour(look.colour);
             p.lastHitMs = isCurrentScene ? pads_.lastTrackHitMs(pad) : -1e12;
+            // PR-F0: paintTrackPads paints the track pads, so the step activity is checked for the track `pad`
+            // (PadMode::Play returns the track's own pad), not against a SLICE / SCALE pad of the step.
             if (isCurrentScene && feed.playing && feed.playStep >= 0 &&
-                perf_.stepPad(targetScene, pat, pad, feed.playStep, activePadMode) == pad)
+                perf_.stepPad(targetScene, pat, pad, feed.playStep, domain::PadMode::Play) == pad)
                 p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
             p.selected = pad == selected;
             p.muted = look.muted;
