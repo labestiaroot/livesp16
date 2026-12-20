@@ -4,6 +4,7 @@
 
 #include "base/Limits.h"
 #include "model/Enums.h"
+#include "model/LfoLaw.h"
 #include "model/Unknown.h"
 
 #include <array>
@@ -215,6 +216,7 @@ struct Lfo // LfoData
     bool sync = false;
     int randomSeedCount = 0;
     bool bypass = false;
+    lfo::SyncTable syncTable = lfo::SyncTable::Steps; // SYNC SPEED's division table
     Unknown unknown {};
     friend bool operator== (const Lfo&, const Lfo&) = default;
 };

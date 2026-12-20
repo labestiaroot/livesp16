@@ -4,9 +4,11 @@
 #include "app/EngineHost.h"
 #include "app/views/Areas.h"
 #include "app/views/frame/FrameParts.h"
+#include "base/XyTracks.h"
 #include "engine/fx/XyFx.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace app
@@ -18,8 +20,30 @@ using gui::UiCommand;
 class XyFxCommand final : public edit::Command
 {
 public:
-    enum class Field : int { Effect, X, Y, Hold, Latch, Mix, Strip, Output, Bypass };
-    XyFxCommand(Field f, float value) noexcept : Command(edit::CommandKind::Other), field_(f), value_(value) {}
+    enum class Field : int
+    {
+        Effect,
+        X,
+        Y,
+        Hold,
+        Latch,
+        Mix,
+        Strip,
+        Output,
+        Bypass,
+        XParam,
+        YParam,
+        Release,
+        Option,
+        Reverse,
+        Limiter,
+        Tracks,
+        LooperSpeed
+    };
+    XyFxCommand(Field f, float value, int index = 0) noexcept
+        : Command(edit::CommandKind::Other), field_(f), value_(value), index_(index)
+    {
+    }
     std::string_view label() const override { return "XY FX"; }
     void apply(model::Project& p) override
     {
@@ -39,6 +63,30 @@ public:
             p.xyFx.bypassed = value_ >= 0.5f;
             p.xyFx.active = value_ < 0.5f;
             break;
+        case Field::XParam:
+            p.xyFx.xParam = std::clamp(static_cast<int>(value_ + 0.5f), engine::fxbank::kXyAxisOff,
+                                      engine::fxbank::kXyKnobs - 1);
+            break;
+        case Field::YParam:
+            p.xyFx.yParam = std::clamp(static_cast<int>(value_ + 0.5f), engine::fxbank::kXyAxisOff,
+                                      engine::fxbank::kXyKnobs - 1);
+            break;
+        case Field::Release:
+            p.xyFx.release = std::clamp(value_, 0.0f, engine::fxbank::kXyReleaseMaxMs);
+            break;
+        case Field::Option:
+            p.xyFx.option = static_cast<int>(value_ + 0.5f);
+            p.xyFx.optionIndex = std::clamp(index_, 0, engine::fxbank::XyFx::kOptions - 1);
+            break;
+        case Field::Reverse: p.xyFx.reverse = value_ >= 0.5f; break;
+        case Field::Limiter: p.xyFx.limiter = value_ >= 0.5f; break;
+        case Field::Tracks:
+            p.xyFx.tracks = std::clamp(static_cast<int>(value_ + 0.5f), base::xy::kGroupB, base::xy::kAllTracks);
+            break;
+        case Field::LooperSpeed:
+            p.xyFx.yParam = engine::fxbank::kLooperSpeed;
+            p.xyFx.y = std::clamp(value_, 0.0f, 1.0f);
+            break;
         }
     }
     std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
@@ -51,7 +99,14 @@ public:
 private:
     Field field_;
     float value_;
+    int index_;
 };
+
+void sendXy(FrameState& s, engine::fxbank::XyField field, float value, int b = 0)
+{
+    if (s.ctx.engine != nullptr)
+        s.ctx.engine->bridge().control(engine::bridge::ControlId::Xy, value, false, static_cast<int>(field), b);
+}
 } // namespace
 
 void registerFrameXyFx(UiRouter& r, const std::shared_ptr<FrameState>& s)
@@ -60,80 +115,116 @@ void registerFrameXyFx(UiRouter& r, const std::shared_ptr<FrameState>& s)
     r.addCommand("xyfx.effect", [s](const UiCommand& c) {
         const int v = std::clamp(c.a, 0, engine::fxbank::kXyFxCount - 1);
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Effect, static_cast<float>(v)));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, static_cast<float>(v), false,
-                                            static_cast<int>(engine::fxbank::XyField::Effect));
+        sendXy(*s, engine::fxbank::XyField::Effect, static_cast<float>(v));
         return true;
     });
     r.addCommand("xyfx.x", [s](const UiCommand& c) {
         const float v = std::clamp(static_cast<float>(c.a) / 100.0f, 0.0f, 1.0f);
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::X, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::X));
+        sendXy(*s, engine::fxbank::XyField::X, v);
         return true;
     });
     r.addCommand("xyfx.y", [s](const UiCommand& c) {
         const float v = std::clamp(static_cast<float>(c.a) / 100.0f, 0.0f, 1.0f);
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Y, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Y));
+        sendXy(*s, engine::fxbank::XyField::Y, v);
         return true;
     });
     r.addCommand("xyfx.touch", [s](const UiCommand& c) {
-        const float v = c.a != 0 ? 1.0f : 0.0f;
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Touch));
+        sendXy(*s, engine::fxbank::XyField::Touch, c.a != 0 ? 1.0f : 0.0f);
         return true;
     });
     r.addCommand("xyfx.hold", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Hold, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Hold));
+        sendXy(*s, engine::fxbank::XyField::Hold, v);
         return true;
     });
     r.addCommand("xyfx.latch", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Latch, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Latch));
+        sendXy(*s, engine::fxbank::XyField::Latch, v);
         return true;
     });
     r.addCommand("xyfx.mix", [s](const UiCommand& c) {
         const float v = std::clamp(static_cast<float>(c.a) / 100.0f, 0.0f, 1.0f);
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Mix, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v * 100.0f, false,
-                                            static_cast<int>(engine::fxbank::XyField::Mix));
+        sendXy(*s, engine::fxbank::XyField::Mix, v * 100.0f);
         return true;
     });
     r.addCommand("xyfx.strip", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Strip, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Strip));
+        sendXy(*s, engine::fxbank::XyField::Strip, v);
         return true;
     });
     r.addCommand("xyfx.output", [s](const UiCommand& c) {
-        const float v = static_cast<float>(std::clamp(c.a, 0, 15));
-        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Output, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Output));
+        const int v = std::clamp(c.a, 0, 15);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Output, static_cast<float>(v)));
+        sendXy(*s, engine::fxbank::XyField::Output, static_cast<float>(v));
         return true;
     });
     r.addCommand("xyfx.bypass", [s](const UiCommand& c) {
         const float v = c.a != 0 ? 1.0f : 0.0f;
         s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Bypass, v));
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Xy, v, false,
-                                            static_cast<int>(engine::fxbank::XyField::Bypass));
+        sendXy(*s, engine::fxbank::XyField::Bypass, v);
+        return true;
+    });
+    r.addCommand("xyfx.xParam", [s](const UiCommand& c) {
+        const int v = std::clamp(c.a, engine::fxbank::kXyAxisOff, engine::fxbank::kXyKnobs - 1);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::XParam, static_cast<float>(v)));
+        sendXy(*s, engine::fxbank::XyField::XParam, static_cast<float>(v));
+        return true;
+    });
+    r.addCommand("xyfx.yParam", [s](const UiCommand& c) {
+        const int v = std::clamp(c.a, engine::fxbank::kXyAxisOff, engine::fxbank::kXyKnobs - 1);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::YParam, static_cast<float>(v)));
+        sendXy(*s, engine::fxbank::XyField::YParam, static_cast<float>(v));
+        return true;
+    });
+    r.addCommand("xyfx.release", [s](const UiCommand& c) {
+        const float v = std::clamp(static_cast<float>(c.a), 0.0f, engine::fxbank::kXyReleaseMaxMs);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Release, v));
+        sendXy(*s, engine::fxbank::XyField::Release, v);
+        return true;
+    });
+    r.addCommand("xyfx.option", [s](const UiCommand& c) {
+        const int index = std::clamp(c.b, 0, engine::fxbank::XyFx::kOptions - 1);
+        const int effect = std::clamp(s->project().xyFx.effect, 0, engine::fxbank::kXyFxCount - 1);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Option, static_cast<float>(c.a), index));
+        sendXy(*s, engine::fxbank::XyField::Option, static_cast<float>(c.a),
+               effect * engine::fxbank::XyFx::kOptions + index);
+        return true;
+    });
+    r.addCommand("xyfx.reverse", [s](const UiCommand& c) {
+        const float v = c.a != 0 ? 1.0f : 0.0f;
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Reverse, v));
+        sendXy(*s, engine::fxbank::XyField::Reverse, v);
+        return true;
+    });
+    r.addCommand("xyfx.limiter", [s](const UiCommand& c) {
+        const float v = c.a != 0 ? 1.0f : 0.0f;
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Limiter, v));
+        sendXy(*s, engine::fxbank::XyField::Limiter, v);
+        return true;
+    });
+    r.addCommand("xyfx.tracks", [s](const UiCommand& c) {
+        const int v = std::clamp(c.a, base::xy::kGroupB, base::xy::kAllTracks);
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::Tracks, static_cast<float>(v)));
+        sendXy(*s, engine::fxbank::XyField::Tracks, static_cast<float>(v));
+        return true;
+    });
+    r.addCommand("xyfx.looperSpeed", [s](const UiCommand& c) {
+        const float v = std::clamp(static_cast<float>(c.a) / 100.0f, 0.0f, 1.0f);
+        const bool onX = s->project().xyFx.xParam == engine::fxbank::kLooperSpeed;
+        if (! onX && s->project().xyFx.yParam != engine::fxbank::kLooperSpeed)
+        {
+            s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::YParam,
+                                                 static_cast<float>(engine::fxbank::kLooperSpeed)));
+            sendXy(*s, engine::fxbank::XyField::YParam, static_cast<float>(engine::fxbank::kLooperSpeed));
+        }
+        s->run(std::make_unique<XyFxCommand>(XyFxCommand::Field::LooperSpeed, v));
+        sendXy(*s, onX ? engine::fxbank::XyField::X : engine::fxbank::XyField::Y, v);
         return true;
     });
 }

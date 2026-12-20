@@ -3,6 +3,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
 #include "viewmodel/XyFxView.h"
@@ -15,6 +16,11 @@
 
 namespace gui::screens::xyfx
 {
+inline constexpr StripSpec kXyStrip {"XY FX", {"xyfx.effect", "xyfx.x", "xyfx.y", "xyfx.mix", "xyfx.hold", "xyfx.output"}};
+inline constexpr StripSpec kXyAdvStrip {
+    "XY FX ADV",
+    {"xyfx.xParam", "xyfx.yParam", "xyfx.release", "xyfx.option", "xyfx.tracks", "xyfx.looperSpeed"}};
+
 namespace
 {
 namespace tk = ::gui::tokens;
@@ -40,11 +46,73 @@ constexpr RectF kOutDown {624.0f, 408.0f, 56.0f, 44.0f};
 constexpr RectF kOutUp {1184.0f, 408.0f, 56.0f, 44.0f};
 constexpr RectF kOutBox {688.0f, 408.0f, 488.0f, 44.0f};
 
-constexpr RectF kHint {624.0f, 484.0f, 616.0f, 140.0f};
+constexpr RectF kHint {624.0f, 484.0f, 616.0f, 100.0f};
+constexpr RectF kPagePerform {624.0f, 592.0f, 152.0f, 48.0f};
+constexpr RectF kPageAdvanced {788.0f, 592.0f, 152.0f, 48.0f};
+
+constexpr RectF advMinus(int row) noexcept { return {624.0f, 176.0f + 52.0f * static_cast<float>(row), 56.0f, 44.0f}; }
+constexpr RectF advValue(int row) noexcept { return {688.0f, 176.0f + 52.0f * static_cast<float>(row), 488.0f, 44.0f}; }
+constexpr RectF advPlus(int row) noexcept { return {1184.0f, 176.0f + 52.0f * static_cast<float>(row), 56.0f, 44.0f}; }
+
+constexpr RectF trackCell(int i) noexcept
+{
+    return {40.0f + static_cast<float>(i & 3) * 134.0f, 168.0f + static_cast<float>(i >> 2) * 90.0f, 130.0f, 84.0f};
+}
+constexpr RectF trackMode(int i) noexcept { return {40.0f + static_cast<float>(i) * 134.0f, 544.0f, 130.0f, 44.0f}; }
 
 constexpr bool inside(const RectF& r, float x, float y) noexcept
 {
     return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+constexpr int popcount16(int v) noexcept
+{
+    int n = 0;
+    for (int i = 0; i < 16; ++i)
+        n += (v >> i) & 1;
+    return n;
+}
+
+constexpr int resolvedTracks(int tracks) noexcept
+{
+    if (tracks == -1 || tracks == -2)
+        return 0xffff;
+    if (tracks == -3)
+        return 0;
+    return std::clamp(tracks, 0, 0xffff);
+}
+
+constexpr bool trackOn(int tracks, int track1) noexcept
+{
+    return ((resolvedTracks(tracks) >> (track1 - 1)) & 1) != 0;
+}
+
+std::string_view tracksName(int tracks, char* buf, std::size_t n) noexcept
+{
+    switch (tracks)
+    {
+    case -1: return "OUTPUT";
+    case -2: return "GROUP A";
+    case -3: return "GROUP B";
+    case 0: return "BYPASS";
+    default: break;
+    }
+    std::snprintf(buf, n, "%d/16 TRACKS", popcount16(std::clamp(tracks, 0, 0xffff)));
+    return buf;
+}
+
+std::string_view knobName(int knob, bool looper, char* buf, std::size_t n) noexcept
+{
+    if (knob < 0)
+        return knob == -2 ? std::string_view("OFF") : std::string_view("AUTO");
+    if (looper)
+    {
+        static constexpr std::array<std::string_view, 3> names {"LENGTH", "DIRECTION", "SPEED"};
+        if (knob < 3)
+            return names[static_cast<std::size_t>(knob)];
+    }
+    std::snprintf(buf, n, "KNOB %d", knob + 1);
+    return buf;
 }
 
 class XyFxBody final : public Widget, public StripOwner
@@ -62,6 +130,12 @@ public:
         const auto& m = v != nullptr ? *v : empty;
 
         dl.fill(kBody, p.bg);
+        if (advanced())
+        {
+            buildAdvanced(dl, p, m);
+            return;
+        }
+
         dl.fill(kPad, p.surface2, tk::radiusM);
         dl.stroke(kPad, m.bypass ? p.border : (m.active ? p.accent : p.border), m.active && !m.bypass ? 2.0f : 1.0f, tk::radiusM);
 
@@ -114,19 +188,19 @@ public:
         drawButton(dl, p, kOutUp, "+");
         dl.fill(kOutBox, p.surface2, tk::radiusS);
         dl.stroke(kOutBox, p.border, 1.0f, tk::radiusS);
-        char outTxt[32];
-        std::snprintf(outTxt, sizeof(outTxt), "OUTPUT / ROUTING  %d", std::clamp(m.output, 0, 15));
+        const std::string_view out = m.outputName.empty() ? viewmodel::xyOutputName(m.output) : m.outputName;
+        char outTxt[64];
+        std::snprintf(outTxt, sizeof(outTxt), "OUTPUT / ROUTING  %.*s", static_cast<int>(out.size()), out.data());
         dl.text(kOutBox.x + kOutBox.w * 0.5f, kOutBox.y + kOutBox.h * 0.5f, Align::Centre, TextStyleId::Body, p.text1,
                 outTxt);
 
         dl.fill(kHint, p.surface1, tk::radiusM);
         dl.stroke(kHint, p.border, 1.0f, tk::radiusM);
-        dl.text(kHint.x + 16.0f, kHint.y + 28.0f, Align::Left, TextStyleId::Caption, p.text2,
+        dl.text(kHint.x + 16.0f, kHint.y + 24.0f, Align::Left, TextStyleId::Caption, p.text2,
                 "Touch pad: drag to move X/Y. Release posts touch off.");
-        dl.text(kHint.x + 16.0f, kHint.y + 58.0f, Align::Left, TextStyleId::Caption, p.text2,
-                "Knobs: Effect / X / Y / Wet / Hold / Output.");
-        dl.text(kHint.x + 16.0f, kHint.y + 88.0f, Align::Left, TextStyleId::Caption, p.text3,
+        dl.text(kHint.x + 16.0f, kHint.y + 48.0f, Align::Left, TextStyleId::Caption, p.text3,
                 "Bypass suppresses XY FX processing safely.");
+        drawPageTabs(dl, p);
     }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
@@ -143,7 +217,7 @@ public:
             const float y = touch::y(e);
             if (e.value == touch::kDown || e.value == touch::kDrag)
             {
-                if (padActive_ || (e.value == touch::kDown && inside(kPad, x, y)))
+                if (! advanced() && (padActive_ || (e.value == touch::kDown && inside(kPad, x, y))))
                 {
                     padActive_ = true;
                     sendPad(x, y, true);
@@ -176,12 +250,24 @@ public:
         static const ColumnSpec kMix {"WET", ColumnSpec::Kind::Integer, 0.0f, 100.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
         static const ColumnSpec kHold {"HOLD", ColumnSpec::Kind::Enum, 0.0f, 1.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
         static const ColumnSpec kOut {"OUTPUT", ColumnSpec::Kind::Integer, 0.0f, 15.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kXParam {"X KNOB", ColumnSpec::Kind::Integer, -2.0f, 11.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kYParam {"Y KNOB", ColumnSpec::Kind::Integer, -2.0f, 11.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kRelease {"RELEASE", ColumnSpec::Kind::Integer, 0.0f, 4000.0f, false, false, 10.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kOption {"OPTION", ColumnSpec::Kind::Integer, 0.0f, 127.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kTracks {"TRACKS", ColumnSpec::Kind::Integer, -3.0f, 65535.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
+        static const ColumnSpec kLooper {"LOOP SPD", ColumnSpec::Kind::Integer, 0.0f, 100.0f, false, false, 1.0f, 1.0f, nullptr, nullptr};
         if (key == "xyfx.effect") return &kEffect;
         if (key == "xyfx.x") return &kX;
         if (key == "xyfx.y") return &kY;
         if (key == "xyfx.mix") return &kMix;
         if (key == "xyfx.hold") return &kHold;
         if (key == "xyfx.output") return &kOut;
+        if (key == "xyfx.xParam") return &kXParam;
+        if (key == "xyfx.yParam") return &kYParam;
+        if (key == "xyfx.release") return &kRelease;
+        if (key == "xyfx.option") return &kOption;
+        if (key == "xyfx.tracks") return &kTracks;
+        if (key == "xyfx.looperSpeed") return &kLooper;
         return nullptr;
     }
 
@@ -190,39 +276,74 @@ public:
         const auto* v = host_ != nullptr ? host_->viewAs<viewmodel::XyFxView>("xyfx") : nullptr;
         viewmodel::XyFxView empty {};
         const auto& m = v != nullptr ? *v : empty;
-        char buf[32];
+        char buf[40];
+        if (! advanced())
+        {
+            switch (column0)
+            {
+            case 0:
+                c.value = static_cast<float>(m.effect);
+                {
+                    const std::string_view name = m.effectName.empty() ? std::string_view("FX") : m.effectName;
+                    std::snprintf(buf, sizeof(buf), "%.*s", static_cast<int>(std::min<std::size_t>(name.size(), 12u)),
+                                  name.data());
+                }
+                c.valueText = copyText(0, buf);
+                break;
+            case 1:
+                c.value = std::clamp(m.x, 0.0f, 1.0f) * 100.0f;
+                std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
+                c.valueText = copyText(1, buf);
+                break;
+            case 2:
+                c.value = std::clamp(m.y, 0.0f, 1.0f) * 100.0f;
+                std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
+                c.valueText = copyText(2, buf);
+                break;
+            case 3:
+                c.value = std::clamp(m.mix, 0.0f, 1.0f) * 100.0f;
+                std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
+                c.valueText = copyText(3, buf);
+                break;
+            case 4:
+                c.value = m.hold ? 1.0f : 0.0f;
+                c.valueText = m.hold ? "ON" : "OFF";
+                break;
+            case 5:
+                c.value = static_cast<float>(m.output);
+                c.valueText = m.outputName.empty() ? viewmodel::xyOutputName(m.output) : m.outputName;
+                break;
+            default: break;
+            }
+            return;
+        }
         switch (column0)
         {
         case 0:
-            c.value = static_cast<float>(m.effect);
-            {
-                const std::string_view name = m.effectName.empty() ? std::string_view("FX") : m.effectName;
-                std::snprintf(buf, sizeof(buf), "%.*s", static_cast<int>(std::min<std::size_t>(name.size(), 12u)), name.data());
-            }
-            c.valueText = copyText(0, buf);
+            c.value = static_cast<float>(m.xParam);
+            c.valueText = copyText(0, knobName(m.xParam, m.looper, buf, sizeof(buf)));
             break;
         case 1:
-            c.value = std::clamp(m.x, 0.0f, 1.0f) * 100.0f;
-            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
-            c.valueText = copyText(1, buf);
+            c.value = static_cast<float>(m.yParam);
+            c.valueText = copyText(1, knobName(m.yParam, m.looper, buf, sizeof(buf)));
             break;
         case 2:
-            c.value = std::clamp(m.y, 0.0f, 1.0f) * 100.0f;
-            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
+            c.value = m.release;
+            std::snprintf(buf, sizeof(buf), "%d ms", static_cast<int>(std::lround(m.release)));
             c.valueText = copyText(2, buf);
             break;
         case 3:
-            c.value = std::clamp(m.mix, 0.0f, 1.0f) * 100.0f;
-            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(c.value)));
+            c.value = static_cast<float>(m.option);
+            std::snprintf(buf, sizeof(buf), "O%d %d", m.optionIndex + 1, m.option);
             c.valueText = copyText(3, buf);
             break;
         case 4:
-            c.value = m.hold ? 1.0f : 0.0f;
-            c.valueText = m.hold ? "ON" : "OFF";
+            c.value = static_cast<float>(m.tracks);
+            c.valueText = copyText(4, tracksName(m.tracks, buf, sizeof(buf)));
             break;
         case 5:
-            c.value = static_cast<float>(m.output);
-            std::snprintf(buf, sizeof(buf), "%d", std::clamp(m.output, 0, 15));
+            c.value = std::clamp(m.looperSpeed, -2.0f, 2.0f) * 100.0f;
+            std::snprintf(buf, sizeof(buf), "%.2fx", static_cast<double>(m.looperSpeed));
             c.valueText = copyText(5, buf);
             break;
         default: break;
@@ -236,29 +357,57 @@ public:
         const auto* v = host_->viewAs<viewmodel::XyFxView>("xyfx");
         viewmodel::XyFxView empty {};
         const auto& m = v != nullptr ? *v : empty;
+        if (! advanced())
+        {
+            switch (column0)
+            {
+            case 0:
+            {
+                const int count = std::max(1, m.effectCount);
+                const int next = ((m.effect + detents) % count + count) % count;
+                host_->command({"xyfx.effect", next});
+                return true;
+            }
+            case 1:
+                host_->command({"xyfx.x", std::clamp(static_cast<int>(std::lround(m.x * 100.0f)) + detents, 0, 100)});
+                return true;
+            case 2:
+                host_->command({"xyfx.y", std::clamp(static_cast<int>(std::lround(m.y * 100.0f)) + detents, 0, 100)});
+                return true;
+            case 3:
+                host_->command({"xyfx.mix", std::clamp(static_cast<int>(std::lround(m.mix * 100.0f)) + detents, 0, 100)});
+                return true;
+            case 4:
+                host_->command({"xyfx.hold", m.hold ? 0 : 1});
+                return true;
+            case 5:
+                host_->command({"xyfx.output", std::clamp(m.output + detents, 0, 15)});
+                return true;
+            default:
+                return false;
+            }
+        }
         switch (column0)
         {
         case 0:
-        {
-            const int count = std::max(1, m.effectCount);
-            const int next = (m.effect + (detents > 0 ? 1 : -1) % count + count) % count;
-            host_->command({"xyfx.effect", next});
+            host_->command({"xyfx.xParam", std::clamp(m.xParam + detents, m.axisOff, m.knobCount - 1)});
             return true;
-        }
         case 1:
-            host_->command({"xyfx.x", std::clamp(static_cast<int>(std::lround(m.x * 100.0f)) + detents, 0, 100)});
+            host_->command({"xyfx.yParam", std::clamp(m.yParam + detents, m.axisOff, m.knobCount - 1)});
             return true;
         case 2:
-            host_->command({"xyfx.y", std::clamp(static_cast<int>(std::lround(m.y * 100.0f)) + detents, 0, 100)});
+            host_->command({"xyfx.release", std::clamp(static_cast<int>(std::lround(m.release)) + detents * 10, 0,
+                                                      static_cast<int>(m.releaseMax))});
             return true;
         case 3:
-            host_->command({"xyfx.mix", std::clamp(static_cast<int>(std::lround(m.mix * 100.0f)) + detents, 0, 100)});
+            host_->command({"xyfx.option", std::clamp(m.option + detents, 0, 127), optionIndex()});
             return true;
         case 4:
-            host_->command({"xyfx.hold", m.hold ? 0 : 1});
+            host_->command({"xyfx.tracks", std::clamp(resolvedTracks(m.tracks) + detents, 0, 0xffff)});
             return true;
         case 5:
-            host_->command({"xyfx.output", std::clamp(m.output + (detents > 0 ? 1 : -1), 0, 15)});
+            host_->command({"xyfx.looperSpeed",
+                            std::clamp(static_cast<int>(std::lround(m.looperSpeed * 100.0f)) + detents, 0, 100)});
             return true;
         default:
             return false;
@@ -266,6 +415,111 @@ public:
     }
 
 private:
+    bool advanced() const
+    {
+        return host_ != nullptr && host_->state().sessionMemory.xyFx.advanced;
+    }
+    int optionIndex() const
+    {
+        return host_ != nullptr ? host_->state().sessionMemory.xyFx.optionIndex : 0;
+    }
+    void setAdvanced(bool on)
+    {
+        if (host_ == nullptr)
+            return;
+        host_->state().sessionMemory.xyFx.advanced = on;
+        host_->bindStrip(on ? &kXyAdvStrip : &kXyStrip);
+    }
+
+    void buildAdvanced(DrawList& dl, const tk::Palette& p, const viewmodel::XyFxView& m) const
+    {
+        dl.fill(kPad, p.surface2, tk::radiusM);
+        dl.stroke(kPad, p.border, 1.0f, tk::radiusM);
+        dl.text(kPad.x + 16.0f, kPad.y + 24.0f, Align::Left, TextStyleId::Caption, p.text2, "INPUT TRACKS");
+        char tracksBuf[24];
+        const auto tracks = tracksName(m.tracks, tracksBuf, sizeof(tracksBuf));
+        dl.text(kPad.x + kPad.w - 16.0f, kPad.y + 24.0f, Align::Right, TextStyleId::Caption, p.text3, tracks);
+        for (int t = 0; t < 16; ++t)
+        {
+            const auto r = trackCell(t);
+            const bool on = trackOn(m.tracks, t + 1);
+            dl.fill(r, on ? p.accentWeak : p.surface1, tk::radiusS);
+            dl.stroke(r, on ? p.accent : p.border, on ? 2.0f : 1.0f, tk::radiusS);
+            char num[8];
+            std::snprintf(num, sizeof(num), "%d", t + 1);
+            dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f, Align::Centre, TextStyleId::BodyStrong, on ? p.text1 : p.text3,
+                    num);
+        }
+        static constexpr std::array<std::string_view, 4> kModes {"OUTPUT", "ALL", "GROUP A", "GROUP B"};
+        static constexpr std::array<int, 4> kModeValues {-1, 0xffff, -2, -3};
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto r = trackMode(i);
+            const bool on = m.tracks == kModeValues[static_cast<std::size_t>(i)];
+            dl.fill(r, on ? p.accentWeak : p.surface3, tk::radiusS);
+            dl.stroke(r, on ? p.accent : p.border, on ? 2.0f : 1.0f, tk::radiusS);
+            dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f, Align::Centre, TextStyleId::BodyStrong, on ? p.text1 : p.text2,
+                    kModes[static_cast<std::size_t>(i)]);
+        }
+
+        char v0[24], v1[24];
+        for (int row = 0; row < 8; ++row)
+        {
+            drawButton(dl, p, advMinus(row), "-");
+            drawButton(dl, p, advPlus(row), "+");
+            dl.fill(advValue(row), p.surface2, tk::radiusS);
+            dl.stroke(advValue(row), p.border, 1.0f, tk::radiusS);
+            char text[80];
+            switch (row)
+            {
+            case 0:
+                std::snprintf(text, sizeof(text), "X KNOB  %.*s",
+                              static_cast<int>(knobName(m.xParam, m.looper, v0, sizeof(v0)).size()),
+                              knobName(m.xParam, m.looper, v0, sizeof(v0)).data());
+                break;
+            case 1:
+                std::snprintf(text, sizeof(text), "Y KNOB  %.*s",
+                              static_cast<int>(knobName(m.yParam, m.looper, v1, sizeof(v1)).size()),
+                              knobName(m.yParam, m.looper, v1, sizeof(v1)).data());
+                break;
+            case 2:
+                std::snprintf(text, sizeof(text), "RELEASE  %d ms", static_cast<int>(std::lround(m.release)));
+                break;
+            case 3:
+                std::snprintf(text, sizeof(text), "OPTION %d/%d  %d", m.optionIndex + 1, m.optionCount, m.option);
+                break;
+            case 4: std::snprintf(text, sizeof(text), "REVERSE  %s", m.reverse ? "ON" : "OFF"); break;
+            case 5: std::snprintf(text, sizeof(text), "LIMITER  %s", m.limiter ? "ON" : "OFF"); break;
+            case 6:
+                std::snprintf(text, sizeof(text), "TRACKS  %.*s",
+                              static_cast<int>(tracksName(m.tracks, tracksBuf, sizeof(tracksBuf)).size()),
+                              tracksName(m.tracks, tracksBuf, sizeof(tracksBuf)).data());
+                break;
+            case 7:
+                std::snprintf(text, sizeof(text), "LOOPER SPEED  %.2fx", static_cast<double>(m.looperSpeed));
+                break;
+            default: break;
+            }
+            const auto r = advValue(row);
+            dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f, Align::Centre, TextStyleId::Body, p.text1, text);
+        }
+        drawPageTabs(dl, p);
+    }
+
+    void drawPageTabs(DrawList& dl, const tk::Palette& p) const
+    {
+        const bool adv = advanced();
+        drawTab(dl, p, kPagePerform, "PERFORM", ! adv);
+        drawTab(dl, p, kPageAdvanced, "ADVANCED", adv);
+    }
+
+    static void drawTab(DrawList& dl, const tk::Palette& p, const RectF& r, std::string_view label, bool on)
+    {
+        dl.fill(r, on ? p.accentWeak : p.surface2, tk::radiusS);
+        dl.stroke(r, on ? p.accent : p.border, on ? 2.0f : 1.0f, tk::radiusS);
+        dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f, Align::Centre, TextStyleId::BodyStrong, on ? p.text1 : p.text2, label);
+    }
+
     static void drawButton(DrawList& dl, const tk::Palette& p, const RectF& r, std::string_view label)
     {
         dl.fill(r, p.surface3, tk::radiusS);
@@ -283,10 +537,11 @@ private:
         dl.text(r.x + r.w * 0.5f, r.y + r.h * 0.5f, Align::Centre, TextStyleId::BodyStrong, fg, label);
     }
 
-    const char* copyText(int slot, const char* text) const
+    const char* copyText(int slot, std::string_view text) const
     {
         auto& dst = text_[static_cast<std::size_t>(slot)];
-        std::snprintf(dst.data(), dst.size(), "%s", text);
+        std::snprintf(dst.data(), dst.size(), "%.*s", static_cast<int>(std::min<std::size_t>(text.size(), dst.size() - 1)),
+                      text.data());
         return dst.data();
     }
 
@@ -307,6 +562,18 @@ private:
 
     bool handleTap(float x, float y, const viewmodel::XyFxView& m)
     {
+        if (inside(kPagePerform, x, y))
+        {
+            setAdvanced(false);
+            return true;
+        }
+        if (inside(kPageAdvanced, x, y))
+        {
+            setAdvanced(true);
+            return true;
+        }
+        if (advanced())
+            return handleAdvTap(x, y, m);
         if (inside(kFxPrev, x, y))
         {
             const int count = std::max(1, m.effectCount);
@@ -345,6 +612,66 @@ private:
         return false;
     }
 
+    bool handleAdvTap(float x, float y, const viewmodel::XyFxView& m)
+    {
+        for (int t = 0; t < 16; ++t)
+            if (inside(trackCell(t), x, y))
+            {
+                host_->command({"xyfx.tracks", resolvedTracks(m.tracks) ^ (1 << t)});
+                return true;
+            }
+        static constexpr std::array<int, 4> kModeValues {-1, 0xffff, -2, -3};
+        for (int i = 0; i < 4; ++i)
+            if (inside(trackMode(i), x, y))
+            {
+                host_->command({"xyfx.tracks", kModeValues[static_cast<std::size_t>(i)]});
+                return true;
+            }
+        for (int row = 0; row < 8; ++row)
+        {
+            const bool minus = inside(advMinus(row), x, y);
+            const bool plus = inside(advPlus(row), x, y);
+            const bool value = inside(advValue(row), x, y);
+            if (! minus && ! plus && ! value)
+                continue;
+            const int step = minus ? -1 : 1;
+            switch (row)
+            {
+            case 0:
+                host_->command({"xyfx.xParam", std::clamp(m.xParam + step, m.axisOff, m.knobCount - 1)});
+                break;
+            case 1:
+                host_->command({"xyfx.yParam", std::clamp(m.yParam + step, m.axisOff, m.knobCount - 1)});
+                break;
+            case 2:
+                host_->command({"xyfx.release",
+                                std::clamp(static_cast<int>(std::lround(m.release)) + step * 10, 0,
+                                           static_cast<int>(m.releaseMax))});
+                break;
+            case 3:
+                if (value && m.optionCount > 1)
+                {
+                    const int next = (m.optionIndex + 1) % m.optionCount;
+                    host_->state().sessionMemory.xyFx.optionIndex = next;
+                    host_->command({"xyfx.option", m.optionValues[static_cast<std::size_t>(next)], next});
+                }
+                else
+                    host_->command({"xyfx.option", std::clamp(m.option + step, 0, 127), m.optionIndex});
+                break;
+            case 4: host_->command({"xyfx.reverse", m.reverse ? 0 : 1}); break;
+            case 5: host_->command({"xyfx.limiter", m.limiter ? 0 : 1}); break;
+            case 6: host_->command({"xyfx.tracks", std::clamp(resolvedTracks(m.tracks) + step, 0, 0xffff)}); break;
+            case 7:
+                host_->command({"xyfx.looperSpeed",
+                                std::clamp(static_cast<int>(std::lround(m.looperSpeed * 100.0f)) + step, 0, 100)});
+                break;
+            default: break;
+            }
+            return true;
+        }
+        return false;
+    }
+
     ScreenHost* host_ = nullptr;
     bool padActive_ = false;
     bool touchSent_ = false;
@@ -353,13 +680,11 @@ private:
 
 } // namespace
 
-inline constexpr StripSpec kXyStrip {"XY FX", {"xyfx.effect", "xyfx.x", "xyfx.y", "xyfx.mix", "xyfx.hold", "xyfx.output"}};
-
 std::unique_ptr<Widget> makeXyFx(const ScreenSpec&, const BodyArgs& a)
 {
     auto w = std::make_unique<XyFxBody>(a);
     if (a.host != nullptr)
-        a.host->bindStrip(&kXyStrip);
+        a.host->bindStrip(a.host->state().sessionMemory.xyFx.advanced ? &kXyAdvStrip : &kXyStrip);
     return w;
 }
 } // namespace gui::screens::xyfx

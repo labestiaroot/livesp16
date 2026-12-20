@@ -137,6 +137,12 @@ struct XyFxState
     bool stripEnabled = false;
     bool active = false;
     bool bypassed = false;
+    int xParam = -1, yParam = -1; // the knobs the X / Y axes drive (-1 = the effect's own)
+    float release = 0.0f;         // wet release, ms (0–4000)
+    int option = 0, optionIndex = 0; // the option value and which option of the effect it is
+    bool reverse = false;
+    bool limiter = true;
+    int tracks = -1; // input mask (0 = bypass; -1 output, -2 group A, -3 group B)
     Unknown unknown {};
     friend bool operator== (const XyFxState&, const XyFxState&) = default;
 };

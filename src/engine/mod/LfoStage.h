@@ -53,6 +53,7 @@ struct LfoParams // [scene][track]; the catalogue's defaults
     model::LfoTriggerMode mode = model::LfoTriggerMode::Retrigger;
     model::LfoTriggerOn triggerOn = model::LfoTriggerOn::Pad;
     bool sync = false, bypass = false;
+    model::lfo::SyncTable syncTable = model::lfo::SyncTable::Steps;
     params::ParamId destination = kNoDest;
 
     // The model's values; `dest` = its destination key resolved by the caller (message thread).

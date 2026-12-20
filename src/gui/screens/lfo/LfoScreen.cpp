@@ -8,8 +8,9 @@
 //   - A destination whose effect left its slot (LFO-013, UID-739): the stored name in text-3 with ⚠ (warn), rail and
 //     column; the engine applies nothing.
 //   - SHAPE popup `lfo.shape` (a glyph per row, UID-735); SETTING popup `lfo.setting` (Mode, Trigger On, Random Start).
-//   - SYNC on: SPEED shows the division (model::lfo steps table) and column 1 steps division by division; the window is
-//     2 bars; off: Hz over a 4 s window.
+//   - SYNC on: SPEED shows the division of the active SYNC TABLE (STEPS: the manual's step counts; MUSICAL: v1's
+//     musical divisions) and column 1 steps division by division; the window is 2 bars. The rail's SYNC TABLE item
+//     shows the active table and toggles it (lfo.setSyncTable); off: Hz over a 4 s window.
 //   - Step held: the locked SPEED / DEPTH / PHASE waveform as a mod dashed overlay.
 //   - NONE: waveform at 40 % + NO DESTINATION; TRACK MENU BYPASS (lfo.bypass): 40 % + BYPASS badge.
 //   - Live value (UID-738) while the transport runs: the UI's reconstruction with the engine's laws from the UI clock
@@ -41,10 +42,9 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 namespace lfo = ::params::display::lfo;
-constexpr int kRailDestination = 0, kRailShape = 1, kRailSetting = 2;
+constexpr int kRailDestination = 0, kRailShape = 1, kRailSetting = 2, kRailTable = 3;
 constexpr int kColSpeed = 0, kColDestination = 3;
 constexpr int kModeFree = 0, kModeOneShot = 2;
-constexpr auto kSyncTable = lfo::SyncTable::Steps;
 
 // PR-D2 D-12/D-13: Centered floating modal over dimmed surface (inner {104,188,1072,464} above KnobStrip).
 constexpr RectF kModalInner {104, 188, 1072, 464};
@@ -100,6 +100,8 @@ public:
     {
         if (host_ != nullptr && index == kRailDestination)
             st.value = destinationName();
+        if (host_ != nullptr && index == kRailTable)
+            st.value = syncTable() == lfo::SyncTable::Musical ? "MUSICAL" : "STEPS";
     }
     bool railRect(int index, const RailItemSpec&, RectF& rect) const override
     {
@@ -147,6 +149,9 @@ public:
         case kRailSetting:
             host_->open("lfo.setting"); // Mode, Trigger On, Random Start (UID-736)
             return true;
+        case kRailTable:
+            host_->command({"lfo.setSyncTable", syncTable() == lfo::SyncTable::Musical ? 0 : 1});
+            return true;
         default:
             return false; // SYNC: the shell toggles lfo.sync
         }
@@ -162,7 +167,7 @@ public:
         if (host_ == nullptr || c.spec == nullptr)
             return;
         if (column == kColSpeed && sync())
-            c.valueText = lfo::divisions(kSyncTable)[static_cast<std::size_t>(lfo::syncDivisionIndex(c.value, kSyncTable))]
+            c.valueText = lfo::divisions(syncTable())[static_cast<std::size_t>(lfo::syncDivisionIndex(c.value, syncTable()))]
                               .label;
         else if (column == kColDestination)
         {
@@ -182,9 +187,9 @@ public:
         const int t = host_->state().selectedTrack;
         if (column == kColSpeed && sync())
         {
-            const auto n = static_cast<int>(lfo::divisions(kSyncTable).size());
-            const int i = lfo::syncDivisionIndex(param("lfo.speed", 21), kSyncTable);
-            setTrackParam(*host_, "lfo.speed", t, lfo::syncDivisionKnob(std::clamp(i + detents, 0, n - 1), kSyncTable));
+            const auto n = static_cast<int>(lfo::divisions(syncTable()).size());
+            const int i = lfo::syncDivisionIndex(param("lfo.speed", 21), syncTable());
+            setTrackParam(*host_, "lfo.speed", t, lfo::syncDivisionKnob(std::clamp(i + detents, 0, n - 1), syncTable()));
             return true;
         }
         if (column == kColDestination)
@@ -206,6 +211,10 @@ private:
         return trackParam(*host_, key, host_->state().selectedTrack, fallback);
     }
     bool sync() const { return param("lfo.sync", 0) >= 0.5f; }
+    lfo::SyncTable syncTable() const
+    {
+        return param("lfo.syncTable", 0) >= 0.5f ? lfo::SyncTable::Musical : lfo::SyncTable::Steps;
+    }
     bool hasDestination() const
     {
         const auto* v = targets();
@@ -224,14 +233,15 @@ private:
     double bpm() const { return std::max(20.0, std::strtod(host_->state().bpm.text, nullptr)); }
 
     // The view of one set of SPEED / DEPTH / PHASE values (the base or a held step's locks).
-    static LfoView viewOf(float speed, float depth, float phase, int shape, bool syncOn, int randomStart, int mode)
+    static LfoView viewOf(float speed, float depth, float phase, int shape, bool syncOn, int randomStart, int mode,
+                          lfo::SyncTable table)
     {
         LfoView v;
         v.shape = shape;
         v.depth01 = lfo::depth01(depth);
         v.phase01 = lfo::phase01(phase);
         v.cycles = syncOn ? static_cast<float>(static_cast<double>(LfoGraph::kWindowQuarters) /
-                                               lfo::syncQuarters(speed, kSyncTable))
+                                               lfo::syncQuarters(speed, table))
                           : lfo::speedHz(speed) * LfoGraph::kWindowSeconds;
         v.seed = lfo::seedOf(randomStart);
         v.oneShot = mode == kModeOneShot;
@@ -248,7 +258,7 @@ private:
         const int mode = static_cast<int>(std::lround(param("lfo.triggerMode", 1)));
         const int random = static_cast<int>(std::lround(param("lfo.randomSeeds", 0)));
         const bool syncOn = sync();
-        const auto base = viewOf(speed, depth, phase, shape, syncOn, random, mode);
+        const auto base = viewOf(speed, depth, phase, shape, syncOn, random, mode, syncTable());
         graph_.setShape(base.shape, base.depth01, base.phase01, syncOn, bpm(), base.cycles, base.seed, base.oneShot);
         graph_.setStyle(theme::trackColour(padColour(h, t)), static_cast<int>(std::lround(depth)), ! hasDestination(),
                         param("lfo.bypass", 0) >= 0.5f);
@@ -263,7 +273,7 @@ private:
         }
         if (locked)
         {
-            const auto v = viewOf(lv[0], lv[1], lv[2], shape, syncOn, random, mode);
+            const auto v = viewOf(lv[0], lv[1], lv[2], shape, syncOn, random, mode, syncTable());
             graph_.setLocked(&v);
         }
         else
@@ -288,7 +298,7 @@ private:
             graph_.setLive(0, 0, false);
             return;
         }
-        const double quarters = lfo::syncQuarters(speed, kSyncTable);
+        const double quarters = lfo::syncQuarters(speed, syncTable());
         double e = syncOn ? (nowMs - anchorMs_) / 60000.0 * bpm() / quarters
                           : static_cast<double>(lfo::speedHz(speed)) * (nowMs - anchorMs_) / 1000.0;
         e = std::max(0.0, e);
@@ -313,7 +323,8 @@ std::unique_ptr<Widget> makeLfoGraph(const ScreenSpec&, const BodyArgs& a)
 constexpr RailItemSpec kLfoRail[] = {{RailItemSpec::Kind::Option, "DESTINATION", {}, "lfo.destination"},
                                      {RailItemSpec::Kind::Option, "SHAPE", {}, "lfo.shape"},
                                      {RailItemSpec::Kind::Button, "SETTING"},
-                                     {RailItemSpec::Kind::Toggle, "SYNC", {}, "lfo.sync"}};
+                                     {RailItemSpec::Kind::Toggle, "SYNC", {}, "lfo.sync"},
+                                     {RailItemSpec::Kind::Option, "SYNC TABLE"}};
 } // namespace
 
 void registerLfo(ScreenRegistry& screens, BodyRegistry& bodies)

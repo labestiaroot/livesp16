@@ -57,6 +57,12 @@ struct UiSessionMemory
         bool sendB = false;
     } effects;
 
+    struct XyFx
+    {
+        bool advanced = false; // the XY FX screen's second page (advanced XyFields)
+        int optionIndex = 0;
+    } xyFx;
+
     std::map<const void*, int> settingsHub;
     std::map<std::pair<const void*, std::string>, int> settingsBody;
 };
