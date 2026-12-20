@@ -102,6 +102,24 @@
         "CMAKE_BUILD_TYPE": "Release",
         "APP_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "fuzz-clang",
+      "inherits": "base",
+      "displayName": "Headless (libFuzzer), Clang, RelWithDebInfo + ASan/UBSan",
+      "description": "Build libFuzzer targets with Clang (-fsanitize=fuzzer-no-link,address,undefined)",
+      "binaryDir": "${sourceDir}/build/fuzz-clang",
+      "cacheVariables": {
+        "APP_PLATFORM": "headless",
+        "APP_BUILD_TESTS": "ON",
+        "APP_FUZZERS": "ON",
+        "APP_SANITIZERS": "OFF",
+        "APP_TSAN": "OFF",
+        "APP_RT_CHECKS": "OFF",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
     }
   ],
   "buildPresets": [
@@ -136,6 +154,16 @@
     {
       "name": "armel-headless",
       "configurePreset": "armel-headless"
+    },
+    {
+      "name": "fuzz-clang",
+      "configurePreset": "fuzz-clang",
+      "targets": [
+        "fuzz_audio_file",
+        "fuzz_cbor_and_model",
+        "fuzz_midi_parser",
+        "fuzz_pdjl_packet"
+      ]
     }
   ],
   "testPresets": [
