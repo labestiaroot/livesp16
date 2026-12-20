@@ -72,6 +72,8 @@ UtilitySync::Config UtilitySync::wanted() const
     c.arrangementLoop = settings_.get(params::SettingId::ArrangementLoop, 0) >= 0.5f;
     c.nudgeAmount = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::TransportNudgeAmount, 0))), 1, 10);
     c.midiCcResend = settings_.get(params::SettingId::MidiCcResend, 0) >= 0.5f ? 1 : 0;
+    c.outputTrim = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::AudioOutputTrim, 0))), 0, 1023);
+    c.samplingPreRoll = std::clamp(static_cast<int>(std::lround(settings_.get(params::SettingId::SamplingPreRoll, 0))), 0, 100);
     return c;
 }
 
@@ -167,6 +169,10 @@ void UtilitySync::frame()
         post(ControlId::NudgeAmount, static_cast<float>(c.nudgeAmount));
     if (all || c.midiCcResend != old.midiCcResend)
         post(ControlId::MidiCcResend, static_cast<float>(c.midiCcResend));
+    if (all || c.outputTrim != old.outputTrim)
+        post(ControlId::OutputTrim, static_cast<float>(c.outputTrim));
+    if (all || c.samplingPreRoll != old.samplingPreRoll)
+        post(ControlId::SamplingPreRoll, static_cast<float>(c.samplingPreRoll));
     if (ok)
     {
         applied_ = c;

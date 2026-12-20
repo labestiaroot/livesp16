@@ -92,6 +92,7 @@ public:
     void setClockLoss(ClockLoss l) noexcept { clockLoss_ = l; }
     void setClockWhileStopped(bool on) noexcept { clockWhileStopped_ = on; }
     void setCcResend(CcResend r) noexcept;
+    void setOutLatencyMs(int ms) noexcept;
     void resetNudge() noexcept { nudgeOffset_ = 0.0; } // RESET (A p.72)
     void requestBankProgram() noexcept { bankPending_ = true; } // popup confirm, type change, project load
     void setGatedRacksMask(std::uint16_t mask) noexcept;
@@ -200,6 +201,7 @@ private:
     // ON CHANGE cache: the last value sent per port / channel / controller (−1 = unknown; invalidated on a scene
     // change, a Start and a reconnect). PB and AT use controllers 128 and 129.
     std::array<std::array<std::array<std::int16_t, 130>, kChannels>, kMaxPorts> ccCache_ {};
+    int outLatencyMs_ = 0, outLatencyFrames_ = 0; // midi.outLatency: frames follow the sample rate (prepare)
     std::uint64_t notesIn_ = 0, ccsIn_ = 0, ticksIn_ = 0, ignored_ = 0;
 };
 } // namespace engine::midi_rt

@@ -74,6 +74,7 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
             SettingsRow r;
             r.label = std::string(spec.label);
             r.disabled = spec.disabled;
+            r.devStage = spec.devStage;
             switch (spec.kind)
             {
             case RowSpec::Kind::Value:
@@ -81,6 +82,8 @@ void addSections(std::span<const SectionSpec> sections, std::vector<SettingsRow>
                 r.bind = resolve(spec.binds, values);
                 if (spec.info == "needs:sync.link")
                     r.needs = "sync.link";
+                else if (spec.info == "needs:midi.port")
+                    r.needs = "midi.port";
                 break;
             case RowSpec::Kind::Action:
                 r.kind = SettingsRow::Kind::Action;

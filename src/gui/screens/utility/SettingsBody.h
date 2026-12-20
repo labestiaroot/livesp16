@@ -62,6 +62,7 @@ struct RowSpec
     std::string_view info{};  // Action / Info: the value source, or "needs:<condition>"
     bool devOnly = false;     // PR-D2 D-16: hidden unless state.developerMode == true
     bool disabled = false;    // PR-C0b: visibly greyed out and non-selectable / non-editable (unimplemented backend)
+    bool devStage = false;    // not-yet-implemented backend: kept visible, greyed, non-selectable, shows DEV STAGE
 };
 
 struct SectionSpec
@@ -116,8 +117,9 @@ struct SettingsRow
     std::string opens;    // Action: the screen it opens
     std::string action;   // Action without a screen
     std::string info;     // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed "=…"
-    std::string needs{};  // "sync.link": disabled unless SYNC SOURCE = LINK
+    std::string needs{};   // "sync.link": disabled unless SYNC SOURCE = LINK
     bool disabled = false; // PR-C0b: declaratively disabled (visibly greyed out, non-selectable / non-editable)
+    bool devStage = false; // not-yet-implemented backend: kept visible, greyed, non-selectable, shows DEV STAGE
     int track = 0;         // CHANNEL MAPPING: the track colour tick
 };
 

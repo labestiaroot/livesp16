@@ -47,8 +47,9 @@ bool operator== (const MidiHost::Config& a, const MidiHost::Config& b) noexcept
            a.clockLoss == b.clockLoss && a.clockWhileStopped == b.clockWhileStopped &&
            sameRouting(a.routing, b.routing, a.own, b.own) && a.portIn == b.portIn && a.offsetNs == b.offsetNs &&
            a.tap == b.tap && a.pdjl == b.pdjl && a.pdjlMaster == b.pdjlMaster && a.pdjlMode == b.pdjlMode &&
-           a.pdjlAllowAllPlayers == b.pdjlAllowAllPlayers &&
-           a.audioSync == b.audioSync && a.audioOffsetMs == b.audioOffsetMs && a.audioSource == b.audioSource;
+           a.pdjlAllowAllPlayers == b.pdjlAllowAllPlayers && a.pdjlLatencyMs == b.pdjlLatencyMs &&
+           a.audioSync == b.audioSync && a.audioOffsetMs == b.audioOffsetMs && a.audioSource == b.audioSource &&
+           a.outLatencyMs == b.outLatencyMs;
 }
 
 MidiHost::MidiHost(hal::MidiSystem& system, EngineHost& engine, const base::threads::ThreadMap& map,
@@ -238,6 +239,8 @@ MidiHost::Config MidiHost::wanted() const
     c.pdjlMaster = intOf(settings_, "pdjl.master");
     c.pdjlMode = intOf(settings_, "pdjl.syncMode");
     c.pdjlAllowAllPlayers = intOf(settings_, domain::system::kPdjlAllowAllPlayersKey) != 0;
+    c.pdjlLatencyMs = std::clamp(intOf(settings_, "pdjl.latency"), 0, 1000);
+    c.outLatencyMs = std::clamp(intOf(settings_, "midi.outLatency"), 0, 200);
 
     // MIDI OUT MODE (A.2): DIN and USB by the manual's table, the further ports carry the unit's output and merge or
     // THRU the DIN (A) or USB (B) input as their PORT MODE says.
@@ -312,6 +315,8 @@ void MidiHost::apply(const Config& c)
         post(ControlId::MidiClockLoss, static_cast<float>(c.clockLoss));
     if (all || c.clockWhileStopped != old.clockWhileStopped)
         post(ControlId::MidiClockWhileStopped, 0, c.clockWhileStopped);
+    if (all || c.outLatencyMs != old.outLatencyMs)
+        post(ControlId::MidiOutLatency, static_cast<float>(c.outLatencyMs));
     if (all || c.routing.unitOut != old.routing.unitOut)
         post(ControlId::MidiUnitOutPorts, static_cast<float>(c.routing.unitOut));
     if (all || ! sameRouting(c.routing, old.routing, c.own, old.own))
@@ -329,6 +334,7 @@ void MidiHost::apply(const Config& c)
     pdjl_->setMaster(static_cast<pdjl::MasterChoice>(std::clamp(c.pdjlMaster, 0, 4)));
     pdjl_->setMode(static_cast<mrt::BeatGrid::Mode>(std::clamp(c.pdjlMode, 0, 2)));
     pdjl_->setAllowAllPlayers(c.pdjlAllowAllPlayers);
+    pdjl_->setLatencyNs(static_cast<std::int64_t>(std::clamp(c.pdjlLatencyMs, 0, 1000)) * 1'000'000);
     if (c.pdjl && ! pdjl_->running() && (all || ! old.pdjl)) // a failed start is tried again when chosen again
     {
         if (auto r = pdjl_->start(); ! r)

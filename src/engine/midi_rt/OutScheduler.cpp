@@ -33,12 +33,27 @@ void OutScheduler::message(int port, std::uint8_t b0, std::uint8_t b1, std::uint
 {
     if (port < 0 || port >= kMaxPorts || size < 1 || size > 3)
         return;
+    // midi.outLatency: send every message early by the configured lead, so it reaches the device on time. Clamp
+    // to the block start (never into the past); the fraction drops only where the frame is clamped. No allocation.
+    std::int64_t at = frame < blockStart_ ? blockStart_ : frame;
+    std::int16_t fr = frame < blockStart_ ? std::int16_t {0} : frac;
+    if (latencyFrames_ > 0)
+    {
+        const std::int64_t shifted = at - static_cast<std::int64_t>(latencyFrames_);
+        if (shifted < blockStart_)
+        {
+            at = blockStart_;
+            fr = 0;
+        }
+        else
+            at = shifted;
+    }
     MidiOutEvent e;
     e.port = u8(port);
     e.size = u8(size);
     e.bytes = {b0, b1, b2};
-    e.frame = frame < blockStart_ ? blockStart_ : frame;
-    e.frac = frame < blockStart_ ? std::int16_t {0} : frac;
+    e.frame = at;
+    e.frac = fr;
     push(e);
 }
 

@@ -36,6 +36,7 @@ enum class SettingId : std::uint16_t
     PdjlMaster,
     PdjlSyncMode,
     PdjlAllowAllPlayers,
+    PdjlLatency,
     SyncAudioOffset,
     SyncAudioSource,
     // Pads, metronome, lamps
@@ -76,8 +77,10 @@ enum class SettingId : std::uint16_t
     AudioBufferSize,
     AudioParityMode,
     AudioMasterLimiter,
+    AudioOutputTrim,
     AudioHwLimiter,
     LiveInputLatency,
+    SamplingPreRoll,
     AudioStretchBackend,
     // Output channel map
     AudioOutMain,

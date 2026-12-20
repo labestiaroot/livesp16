@@ -227,11 +227,18 @@ ListRequest selectPluginList(ScreenHost& h)
         labels->push_back("NO .CLAP PLUG-INS IN " + std::string(view->folder.empty() ? "Plugins/" : view->folder));
         req.items.push_back({labels->back(), {}, {}, -2, false});
     }
+    if (view != nullptr)
+        req.items.push_back({"RESCAN PLUGINS", {}, {}, -3});
     req.current = view != nullptr && view->current >= 0 ? view->current + 1 : 0;
     const int scene0 = h.state().activeScene();
     const int track0 = (h.state().selectedTrack - 1) & (base::kTracks - 1);
     req.onChoose = [&h, labels, scene0, track0](int, const ListItem& it)
     {
+        if (it.value == -3)
+        {
+            h.command({"plugin.rescan"});
+            return;
+        }
         if (it.value >= -1)
             h.command({"plugin.select", scene0, track0, it.value});
     };

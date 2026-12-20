@@ -360,10 +360,12 @@ int run(hal::PlatformSettings settings)
     };
     if (get(settings, "document", "1") != "0" && ! paths.data.empty())
     {
+        const bool resumeDefault = utility.get("project.resume", 0) >= 0.5f;
+        const bool autosaveDefault = utility.get("settings.autosave", 0) >= 0.5f;
         Document::Config dc;
         dc.dataDir = paths.data;
-        dc.resume = get(settings, "resume", "1") != "0";
-        dc.autosave = get(settings, "autosave", "1") != "0";
+        dc.resume = get(settings, "resume", resumeDefault ? "1" : "0") != "0";
+        dc.autosave = get(settings, "autosave", autosaveDefault ? "1" : "0") != "0";
         dc.autosaveIdleMs = getNumber(settings, "autosave_interval", 60.0) * 1000.0;
         dc.threads = &map;
         document = std::make_unique<Document>(std::move(dc));
