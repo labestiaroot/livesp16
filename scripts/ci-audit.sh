@@ -38,6 +38,7 @@ run_lint() {
   python3 "$REPO_ROOT/tools/lint/check-deps.py"
   python3 "$REPO_ROOT/tools/lint/lint-specifics.py"
   python3 "$REPO_ROOT/tools/lint/rt-lint.py"
+  python3 "$REPO_ROOT/tools/lint/lint-mvvm.py"
   python3 "$REPO_ROOT/tools/release/test_release_tools.py"
   echo "ci-audit: --lint PASS"
 }
