@@ -42,7 +42,7 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 namespace lfo = ::params::display::lfo;
-constexpr int kRailDestination = 0, kRailShape = 1, kRailSetting = 2, kRailTable = 3;
+constexpr int kRailDestination = 0, kRailShape = 1, kRailSetting = 2;
 constexpr int kColSpeed = 0, kColDestination = 3;
 constexpr int kModeFree = 0, kModeOneShot = 2;
 
@@ -100,8 +100,6 @@ public:
     {
         if (host_ != nullptr && index == kRailDestination)
             st.value = destinationName();
-        if (host_ != nullptr && index == kRailTable)
-            st.value = syncTable() == lfo::SyncTable::Musical ? "MUSICAL" : "STEPS";
     }
     bool railRect(int index, const RailItemSpec&, RectF& rect) const override
     {
@@ -148,9 +146,6 @@ public:
             return true;
         case kRailSetting:
             host_->open("lfo.setting"); // Mode, Trigger On, Random Start (UID-736)
-            return true;
-        case kRailTable:
-            host_->command({"lfo.setSyncTable", syncTable() == lfo::SyncTable::Musical ? 0 : 1});
             return true;
         default:
             return false; // SYNC: the shell toggles lfo.sync
@@ -323,8 +318,7 @@ std::unique_ptr<Widget> makeLfoGraph(const ScreenSpec&, const BodyArgs& a)
 constexpr RailItemSpec kLfoRail[] = {{RailItemSpec::Kind::Option, "DESTINATION", {}, "lfo.destination"},
                                      {RailItemSpec::Kind::Option, "SHAPE", {}, "lfo.shape"},
                                      {RailItemSpec::Kind::Button, "SETTING"},
-                                     {RailItemSpec::Kind::Toggle, "SYNC", {}, "lfo.sync"},
-                                     {RailItemSpec::Kind::Option, "SYNC TABLE"}};
+                                     {RailItemSpec::Kind::Toggle, "SYNC", {}, "lfo.sync"}};
 } // namespace
 
 void registerLfo(ScreenRegistry& screens, BodyRegistry& bodies)
