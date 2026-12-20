@@ -26,7 +26,7 @@ namespace
 // delete each other's files; the parent is created but never removed here.
 std::filesystem::path scratchRoot(const char* tag)
 {
-    static std::atomic<uint64_t> counter {0};
+    static std::atomic<uint64_t> counter{0};
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto unique = std::string(tag) + "-" + std::to_string(counter.fetch_add(1)) + "-" + std::to_string(stamp);
     const std::filesystem::path dir = std::filesystem::path(APP_ARTIFACT_DIR) / "pr_r3_settings_stores" / unique;
