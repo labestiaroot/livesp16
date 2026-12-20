@@ -225,6 +225,9 @@ float MachinePrefsStore::get(params::SettingId id, std::uint16_t scope, float de
 
 void MachinePrefsStore::setClamped(params::SettingId id, std::uint16_t scope, float value)
 {
+    // PR-F0: an unchanged value is a no-op (no dirty flag, no revision bump, no rewrite).
+    if (const auto it = values_.find({id, scope}); it != values_.end() && it->second == value)
+        return;
     values_[{id, scope}] = value;
     dirty_ = true;
     ++revision_;

@@ -136,7 +136,7 @@ bool Instance::automate(clap_id id, double value, int frame) noexcept
         return false;
     if (! fromAudio_.push({OutputEvents::Param::Value, id, value}))
     {
-        ++droppedFromAudio_;
+        droppedFromAudio_.fetch_add(1, std::memory_order_relaxed);
         rescanParams_.store(true, std::memory_order_release);
     }
     return true;
@@ -238,7 +238,7 @@ void Instance::flushInstead() noexcept
         {
             if (! fromAudio_.push(out_.param(k)))
             {
-                ++droppedFromAudio_;
+                droppedFromAudio_.fetch_add(1, std::memory_order_relaxed);
                 rescanParams_.store(true, std::memory_order_release);
             }
             if (out_.param(k).kind == OutputEvents::Param::Value)
@@ -464,7 +464,7 @@ bool Instance::process(const engine::BlockContext& ctx, const float* inL, const 
     {
         if (! fromAudio_.push(out_.param(k)))
         {
-            ++droppedFromAudio_;
+            droppedFromAudio_.fetch_add(1, std::memory_order_relaxed);
             rescanParams_.store(true, std::memory_order_release);
         }
         if (out_.param(k).kind == OutputEvents::Param::Value)

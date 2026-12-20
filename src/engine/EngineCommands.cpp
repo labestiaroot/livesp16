@@ -2,11 +2,19 @@
 
 #include "fx/FxMode.h"
 
+#include <cmath>
+
 namespace engine
 {
 namespace
 {
 bool validFxSlot(int slot) noexcept { return slot >= 0 && slot < fxbank::kFxSlots; }
+float clamp01(float v) noexcept
+{
+    if (! std::isfinite(v))
+        return 0.0f; // NaN / inf -> 0 (FX-057)
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
 } // namespace
 
 void Engine::setFxType(int s, int slot, int type) noexcept
@@ -99,7 +107,7 @@ void Engine::setFxKnob(int s, int slot, int type, int k, float v01) noexcept
     if (! validFxSlot(slot) || k < 0 || k >= base::kKnobs)
         return;
     s &= kScenes - 1;
-    const float clamped = v01 < 0.0f ? 0.0f : (v01 > 1.0f ? 1.0f : v01);
+    const float clamped = clamp01(v01);
     const auto updateMirror = [&](int sceneIdx) noexcept {
         auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
         if (st.type == type)

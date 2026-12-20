@@ -312,7 +312,14 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
             s->ctx.host->state().previewRack = target;
         }
         if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false, target);
+        {
+            // DD-P1-06: the FocusedRack push goes through the cursor view (focusedScene = -1, the preview target),
+            // the same single source of truth as the scene.focus global branch.
+            const int playingIdx = s->ctx.engine->feed().scene & (base::kScenes - 1);
+            const viewmodel::RackCursorView cursor {-1, target, playingIdx};
+            s->ctx.engine->bridge().control(engine::bridge::ControlId::FocusedRack, 0.0f, false,
+                                            cursor.effectiveRack());
+        }
         if (! s->playing())
         {
             s->queue(target, s->current().second);

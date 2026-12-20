@@ -27,6 +27,7 @@
 #include "base/os/Signals.h"
 #include "base/os/Thread.h"
 #include "base/os/Time.h"
+#include "base/Thresholds.h"
 #include "base/simd/F32x4.h"
 #include "base/threads/Spawn.h"
 #include "domain/SystemSettings.h"
@@ -1018,15 +1019,16 @@ int run(hal::PlatformSettings settings)
                 {
                     case 1:
                         st.cpu.format("DSP %d%%", dspPct);
-                        st.cpuHigh = (dspPct >= 80 || xrunInWindow);
+                        st.cpuHigh = (dspPct >= base::kCpuHighDspPercent || xrunInWindow);
                         break;
                     case 2:
                         st.cpu.format("CPU %d%%", cpuPct);
-                        st.cpuHigh = (cpuPct >= 85);
+                        st.cpuHigh = (cpuPct >= base::kCpuHighCpuPercent);
                         break;
                     case 3:
                         st.cpu.format("DSP %d%% CPU %d%%", dspPct, cpuPct);
-                        st.cpuHigh = (dspPct >= 80 || xrunInWindow || cpuPct >= 85);
+                        st.cpuHigh = (dspPct >= base::kCpuHighDspPercent || xrunInWindow ||
+                                      cpuPct >= base::kCpuHighCpuPercent);
                         break;
                     default:
                         st.cpu.set({});

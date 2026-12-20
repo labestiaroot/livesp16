@@ -1,5 +1,6 @@
 #include "app/UiSync.h"
 
+#include "base/Thresholds.h"
 #include "domain/Performer.h"
 #include "domain/SceneOps.h"
 #include "dsp/GainLaw.h"
@@ -253,10 +254,9 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     st.masterGain = dsp::GainLaw::masterGain(p.settings.masterVolume);
     st.xyFxActive = feed != nullptr && feed->xyFxActive;
 
-    constexpr float kDspBudgetWarnThreshold = 0.80f;
     constexpr float kDspBudgetClearThreshold = 0.70f;
     constexpr std::string_view kDspBudgetNotice = "DSP budget >= 80% \xE2\x80\x94 voice/FX governor active";
-    if (feed != nullptr && std::isfinite(feed->dspLoad) && feed->dspLoad >= kDspBudgetWarnThreshold)
+    if (feed != nullptr && std::isfinite(feed->dspLoad) && feed->dspLoad >= base::kDspBudgetWarnThreshold)
     {
         if (! st.dspBudgetWarned)
         {
