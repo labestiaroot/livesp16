@@ -73,19 +73,21 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
     {
         base::rt::SeqLock<Snapshot> lock(makeSnapshot(0));
         std::atomic<bool> done{false};
+        std::atomic<int> ready{0};
         std::atomic<std::uint64_t> torn{0};
         std::atomic<std::uint64_t> backwards{0};
-        std::atomic<std::uint64_t> reads{0};
+        std::array<std::atomic<std::uint64_t>, 3> reads{};
         std::array<std::thread, 3> readers;
-        for (auto& reader : readers)
-            reader = std::thread(
-                [&lock, &done, &torn, &backwards, &reads]
+        for (std::size_t r = 0; r < readers.size(); ++r)
+            readers[r] = std::thread(
+                [&lock, &done, &ready, &torn, &backwards, &reads, r]
                 {
                     std::uint64_t last = 0;
+                    ready.fetch_add(1, std::memory_order_release);
                     while (! done.load(std::memory_order_acquire))
                     {
                         const Snapshot s = lock.load();
-                        reads.fetch_add(1, std::memory_order_relaxed);
+                        reads[r].fetch_add(1, std::memory_order_relaxed);
                         if (! consistent(s))
                             torn.fetch_add(1, std::memory_order_relaxed);
                         if (s.f1 < last)
@@ -93,6 +95,9 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
                         last = s.f1;
                     }
                 });
+        for (int spin = 0; spin < 1'000'000 && ready.load(std::memory_order_acquire) < 3; ++spin)
+            std::this_thread::yield();
+        REQUIRE(ready.load(std::memory_order_acquire) == 3);
         for (std::uint64_t seq = 1; seq <= 10'000; ++seq)
             lock.store(makeSnapshot(seq));
         done.store(true, std::memory_order_release);
@@ -100,7 +105,11 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
             reader.join();
         CHECK(torn.load() == 0);
         CHECK(backwards.load() == 0);
-        CHECK(reads.load() > 0);
+        for (std::size_t r = 0; r < readers.size(); ++r)
+        {
+            CAPTURE(r);
+            CHECK(reads[r].load() > 0);
+        }
     }
 
     SECTION("Engine::UiFeed: 1 audio writer, 3 readers, 10,000 publications")
@@ -111,20 +120,22 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
         io.frames = engine::kBlockFrames; // no device buffers: the block still runs and publishes
 
         std::atomic<bool> done{false};
+        std::atomic<int> ready{0};
         std::atomic<std::uint64_t> torn{0};
         std::atomic<std::uint64_t> backwards{0};
-        std::atomic<std::uint64_t> reads{0};
+        std::array<std::atomic<std::uint64_t>, 3> reads{};
         std::array<std::thread, 3> readers;
-        for (auto& reader : readers)
-            reader = std::thread(
-                [&eng, &done, &torn, &backwards, &reads]
+        for (std::size_t r = 0; r < readers.size(); ++r)
+            readers[r] = std::thread(
+                [&eng, &done, &ready, &torn, &backwards, &reads, r]
                 {
                     std::uint64_t lastBlocks = 0;
                     std::uint32_t lastTransport = 0;
+                    ready.fetch_add(1, std::memory_order_release);
                     while (! done.load(std::memory_order_acquire))
                     {
                         const engine::UiFeed feed = eng->uiFeed();
-                        reads.fetch_add(1, std::memory_order_relaxed);
+                        reads[r].fetch_add(1, std::memory_order_relaxed);
                         if (feed.blocks < lastBlocks || feed.transportSeq < lastTransport)
                             backwards.fetch_add(1, std::memory_order_relaxed);
                         lastBlocks = feed.blocks;
@@ -143,6 +154,9 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
                             torn.fetch_add(1, std::memory_order_relaxed);
                     }
                 });
+        for (int spin = 0; spin < 1'000'000 && ready.load(std::memory_order_acquire) < 3; ++spin)
+            std::this_thread::yield();
+        REQUIRE(ready.load(std::memory_order_acquire) == 3);
         for (int i = 0; i < 10'000; ++i)
             eng->process(io);
         done.store(true, std::memory_order_release);
@@ -150,7 +164,11 @@ TEST_CASE("chaos.seqlock: SeqLock words and Engine UiFeed snapshots never tear",
             reader.join();
         CHECK(torn.load() == 0);
         CHECK(backwards.load() == 0);
-        CHECK(reads.load() > 0);
+        for (std::size_t r = 0; r < readers.size(); ++r)
+        {
+            CAPTURE(r);
+            CHECK(reads[r].load() > 0);
+        }
     }
 
     SECTION("LogRing: 3 producers while the main thread drains, syncs and closes the sink")
