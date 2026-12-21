@@ -37,8 +37,6 @@ struct FbScreenConfig
     {
         return 2u;
     }
-    if (smem >= onePageBytes)
-        return 1u;
     return 1u;
 }
 

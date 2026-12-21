@@ -54,10 +54,15 @@ void CdcStrip::run() noexcept
         pollfd p {device_.fd(), POLLIN, 0};
         if (::poll(&p, 1, 100) <= 0)
             continue;
+        if ((p.revents & (POLLERR | POLLNVAL | POLLHUP)) != 0 && (p.revents & POLLIN) == 0)
+        {
+            base::os::sleepForNs(10'000'000);
+            continue;
+        }
         const int n = device_.read(frame, kStripFrameBytes);
         if (n != kStripFrameBytes)
         {
-            if (n < 0 || (p.revents & POLLHUP))
+            if (n < 0 || (p.revents & (POLLERR | POLLNVAL | POLLHUP)) != 0)
                 base::os::sleepForNs(10'000'000);
             continue;
         }

@@ -86,6 +86,8 @@ void SpiDevice::close() noexcept
 
 int SpiDevice::read(std::uint8_t* buffer, int bytes) noexcept
 {
+    if (fd_ < 0 || buffer == nullptr || bytes <= 0)
+        return -1;
     const auto n = ::read(fd_, buffer, static_cast<std::size_t>(bytes));
     if (n >= 0)
         return static_cast<int>(n);

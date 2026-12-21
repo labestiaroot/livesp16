@@ -45,6 +45,11 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "note: %d field(s) of a newer build (shown as \"#<tag>\")\n", o.report.unknownFields);
     if (o.readOnly)
         std::fprintf(stderr, "read-only: %s\n", o.readOnlyReason.c_str());
-    std::fputs(services::store::dumpJson(*o.project, options).c_str(), stdout);
+    const std::string json = services::store::dumpJson(*o.project, options);
+    if (std::fputs(json.c_str(), stdout) == EOF || std::fflush(stdout) != 0 || std::ferror(stdout) != 0)
+    {
+        std::fprintf(stderr, "sixteen-dump: write error\n");
+        return 1;
+    }
     return 0;
 }

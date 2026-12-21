@@ -320,7 +320,11 @@ base::Result<void> AlsaPcmDevice::start(hal::AudioCallback& callback)
     quit_.store(false, std::memory_order_relaxed);
     auto t = base::threads::spawn(map_, role_, [this] { run(); });
     if (! t)
+    {
+        callback_->stopped();
+        callback_ = nullptr;
         return t.error();
+    }
     thread_ = std::move(t.value());
     return {};
 }
@@ -401,7 +405,7 @@ bool AlsaPcmDevice::writePeriod(const void* data) noexcept
         }
         return false; // -ENODEV, -EIO, -EBADFD: unplugged or broken
     }
-    return true;
+    return left == 0;
 }
 
 bool AlsaPcmDevice::readPeriod() noexcept
@@ -433,7 +437,7 @@ bool AlsaPcmDevice::readPeriod() noexcept
         }
         return false;
     }
-    return true;
+    return left == 0;
 }
 
 void AlsaPcmDevice::run() noexcept

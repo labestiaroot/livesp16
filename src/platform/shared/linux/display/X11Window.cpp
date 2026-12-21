@@ -215,9 +215,21 @@ public:
                   x_.visual->blue_mask == 0xFF && (image_->byte_order == LSBFirst) == hostLsb &&
                   image_->bytes_per_line == x_.w * 4;
         rgb565_ = image_->bits_per_pixel == 16 && x_.visual->red_mask == 0xF800 && x_.visual->green_mask == 0x07E0 &&
-                  x_.visual->blue_mask == 0x001F && (image_->byte_order == LSBFirst) == hostLsb;
+                  x_.visual->blue_mask == 0x001F && (image_->byte_order == LSBFirst) == hostLsb &&
+                  image_->bytes_per_line >= x_.w * 2 && (image_->bytes_per_line & 1) == 0;
         if (direct_)
             image_->data = reinterpret_cast<char*>(buffer_.data()); // the GUI draws straight into the XImage
+        if (rgb565_)
+        {
+            const std::size_t needBytes =
+                static_cast<std::size_t>(image_->bytes_per_line) * static_cast<std::size_t>(x_.h);
+            const std::size_t needWords = (needBytes + 3u) / 4u;
+            if (needWords > imageWords_.size())
+            {
+                imageWords_.resize(needWords);
+                image_->data = reinterpret_cast<char*>(imageWords_.data());
+            }
+        }
         if (! direct_ && ! rgb565_)
             return base::Result<void>::failure("Unsupported X visual", "depth " + std::to_string(x_.depth));
         fb_.pixels = buffer_.data();
@@ -249,15 +261,19 @@ public:
             if (rgb565_)
             {
                 auto* dst = reinterpret_cast<std::uint16_t*>(imageWords_.data());
+                const auto stridePixels = static_cast<std::size_t>(image_->bytes_per_line) / sizeof(std::uint16_t);
                 for (int y = y0; y < y1; ++y)
+                {
+                    std::uint16_t* dstRow = dst + static_cast<std::size_t>(y) * stridePixels;
+                    const std::uint32_t* srcRow =
+                        buffer_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(x_.w);
                     for (int x = x0; x < x1; ++x)
                     {
-                        const auto i = static_cast<std::size_t>(y) * static_cast<std::size_t>(x_.w) +
-                                       static_cast<std::size_t>(x);
-                        const std::uint32_t p = buffer_[i];
-                        dst[i] =
+                        const std::uint32_t p = srcRow[x];
+                        dstRow[x] =
                             static_cast<std::uint16_t>(((p >> 8) & 0xF800) | ((p >> 5) & 0x07E0) | ((p >> 3) & 0x001F));
                     }
+                }
             }
             XPutImage(x_.dpy, x_.win, x_.gc, image_, x0, y0, x0, y0, static_cast<unsigned>(x1 - x0),
                       static_cast<unsigned>(y1 - y0));

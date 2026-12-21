@@ -210,6 +210,7 @@ private:
 const char* loadedFlavour() noexcept
 {
     auto& d = driver();
+    std::lock_guard g(d.lock);
     return d.flavour.empty() ? nullptr : d.flavour.c_str();
 }
 

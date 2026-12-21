@@ -10,6 +10,8 @@
 
 #include <clap/clap.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -63,15 +65,24 @@ bool paramValue(const clap_plugin_t* p, clap_id id, double* v)
 }
 bool valueToText(const clap_plugin_t*, clap_id id, double v, char* out, std::uint32_t size)
 {
+    if (out == nullptr || size == 0 || ! std::isfinite(v))
+        return false;
     static const char* const kWaves[] = {"Saw", "Square", "Triangle"};
     switch (id)
     {
-        case Wave: std::snprintf(out, size, "%s", kWaves[static_cast<int>(v) % 3]); return true;
+    case Wave:
+    {
+        const int idx = static_cast<int>(std::clamp(v, 0.0, 2.0));
+        std::snprintf(out, size, "%s", kWaves[idx]);
+        return true;
+    }
         case Cutoff: std::snprintf(out, size, "%.0f Hz", v); return true;
         case Attack:
         case Release: std::snprintf(out, size, "%.0f ms", v); return true;
         case Detune: std::snprintf(out, size, "%.1f ct", v); return true;
-        case Octave: std::snprintf(out, size, "%+d", static_cast<int>(v)); return true;
+        case Octave:
+            std::snprintf(out, size, "%+d", static_cast<int>(std::clamp(v, -1e9, 1e9)));
+            return true;
         case Volume:
         case Width: std::snprintf(out, size, "%.0f %%", v * 100.0); return true;
         default: return false;
@@ -231,17 +242,20 @@ const clap_plugin_remote_controls_t kRemoteExt {
 // ---- presets ----
 bool loadPreset(const clap_plugin_t* p, std::uint32_t kind, const char*, const char* key)
 {
-    if (kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN || key == nullptr)
+    if (p == nullptr || p->plugin_data == nullptr || kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN || key == nullptr)
         return false;
     for (const auto& pr : kPresets)
         if (std::strcmp(pr.key, key) == 0)
         {
+            auto& st = self(p);
             for (std::uint32_t k = 0; k < kParamCount; ++k)
-                self(p).core.set(k, pr.values[k]);
-            if (const auto* h = static_cast<const clap_host_preset_load_t*>(
-                    self(p).host->get_extension(self(p).host, CLAP_EXT_PRESET_LOAD)))
-                h->loaded(self(p).host, kind, nullptr, key);
-            self(p).requestRedraw();
+                st.core.set(k, pr.values[k]);
+            if (st.host != nullptr && st.host->get_extension != nullptr)
+                if (const auto* h = static_cast<const clap_host_preset_load_t*>(
+                        st.host->get_extension(st.host, CLAP_EXT_PRESET_LOAD));
+                    h != nullptr && h->loaded != nullptr)
+                    h->loaded(st.host, kind, nullptr, key);
+            st.requestRedraw();
             return true;
         }
     return false;
@@ -250,6 +264,8 @@ const clap_plugin_preset_load_t kPresetExt {loadPreset};
 
 const void* getExtension(const clap_plugin_t*, const char* id)
 {
+    if (id == nullptr)
+        return nullptr;
     const auto is = [id](const char* x) { return std::strcmp(id, x) == 0; };
     if (is(CLAP_EXT_PARAMS))
         return &kParamsExt;
@@ -272,14 +288,22 @@ const void* getExtension(const clap_plugin_t*, const char* id)
 
 clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
 {
+    if (p == nullptr || p->plugin_data == nullptr || pr == nullptr)
+        return CLAP_PROCESS_ERROR;
     auto& s = self(p);
-    if (pr->audio_outputs_count < 1 || pr->audio_outputs[0].channel_count != 2)
+    if (pr->audio_outputs_count < 1 || pr->audio_outputs == nullptr || pr->audio_outputs[0].channel_count != 2 ||
+        pr->audio_outputs[0].data32 == nullptr)
         return CLAP_PROCESS_ERROR;
     float* l = pr->audio_outputs[0].data32[0];
     float* r = pr->audio_outputs[0].data32[1];
-    std::memset(l, 0, pr->frames_count * sizeof(float));
-    std::memset(r, 0, pr->frames_count * sizeof(float));
-    const std::uint32_t n = pr->in_events->size(pr->in_events);
+    if (pr->frames_count > 0)
+    {
+        if (l == nullptr || r == nullptr)
+            return CLAP_PROCESS_ERROR;
+        std::memset(l, 0, pr->frames_count * sizeof(float));
+        std::memset(r, 0, pr->frames_count * sizeof(float));
+    }
+    const std::uint32_t n = pr->in_events != nullptr ? pr->in_events->size(pr->in_events) : 0;
     std::uint32_t frame = 0;
     for (std::uint32_t k = 0; k <= n; ++k)
     {
@@ -293,15 +317,21 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
         if (e != nullptr)
             handleEvent(s, e, pr->out_events);
     }
-    s.core.takeEnded([&](std::int32_t id, int key) {
-        clap_event_note_t end {};
-        end.header = {sizeof(end), pr->frames_count - 1, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_END, 0};
-        end.note_id = id;
-        end.port_index = 0;
-        end.channel = -1;
-        end.key = static_cast<std::int16_t>(key);
-        pr->out_events->try_push(pr->out_events, &end.header);
-    });
+    if (pr->out_events != nullptr)
+    {
+        const std::uint32_t endTime = pr->frames_count > 0 ? pr->frames_count - 1 : 0;
+        s.core.takeEnded(
+            [&](std::int32_t id, int key)
+            {
+                clap_event_note_t end{};
+                end.header = {sizeof(end), endTime, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_END, 0};
+                end.note_id = id;
+                end.port_index = 0;
+                end.channel = -1;
+                end.key = static_cast<std::int16_t>(key);
+                pr->out_events->try_push(pr->out_events, &end.header);
+            });
+    }
     if (s.screenDirty.exchange(false))
         s.requestRedraw();
     return s.core.active() ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
@@ -309,7 +339,7 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
 
 const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t* host, const char* id)
 {
-    if (std::strcmp(id, kPluginId) != 0)
+    if (host == nullptr || id == nullptr || std::strcmp(id, kPluginId) != 0)
         return nullptr;
     auto* s = new (std::nothrow) Plugin {};
     if (s == nullptr)
@@ -317,9 +347,14 @@ const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t* hos
     s->host = host;
     s->plugin.desc = &kDescriptor;
     s->plugin.plugin_data = s;
-    s->plugin.init = [](const clap_plugin_t* pl) {
+    s->plugin.init = [](const clap_plugin_t* pl)
+    {
+        if (pl == nullptr || pl->plugin_data == nullptr)
+            return false;
         auto& st = self(pl);
-        st.hostScreen = static_cast<const sixteen_host_screen_t*>(st.host->get_extension(st.host, SIXTEEN_EXT_SCREEN_HOST));
+        if (st.host != nullptr && st.host->get_extension != nullptr)
+            st.hostScreen =
+                static_cast<const sixteen_host_screen_t*>(st.host->get_extension(st.host, SIXTEEN_EXT_SCREEN_HOST));
         st.core.reset(44100.0);
         return true;
     };
@@ -362,7 +397,7 @@ struct Provider
 const clap_preset_discovery_provider_t* createProvider(const clap_preset_discovery_factory_t*,
                                                        const clap_preset_discovery_indexer_t* indexer, const char* id)
 {
-    if (std::strcmp(id, kProviderDesc.id) != 0)
+    if (indexer == nullptr || id == nullptr || std::strcmp(id, kProviderDesc.id) != 0)
         return nullptr;
     auto* pr = new (std::nothrow) Provider {};
     if (pr == nullptr)
@@ -370,8 +405,13 @@ const clap_preset_discovery_provider_t* createProvider(const clap_preset_discove
     pr->indexer = indexer;
     pr->iface.desc = &kProviderDesc;
     pr->iface.provider_data = pr;
-    pr->iface.init = [](const clap_preset_discovery_provider_t* self_) {
+    pr->iface.init = [](const clap_preset_discovery_provider_t* self_)
+    {
+        if (self_ == nullptr || self_->provider_data == nullptr)
+            return false;
         const auto* ix = static_cast<Provider*>(self_->provider_data)->indexer;
+        if (ix == nullptr || ix->declare_location == nullptr)
+            return false;
         clap_preset_discovery_location_t loc {};
         loc.flags = CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT;
         loc.name = "Built-in";
@@ -407,17 +447,20 @@ const clap_preset_discovery_factory_t kPresetFactory {
 
 void Plugin::requestRedraw()
 {
-    if (hostScreen != nullptr && hostScreen->request_redraw != nullptr)
+    if (host != nullptr && hostScreen != nullptr && hostScreen->request_redraw != nullptr)
         hostScreen->request_redraw(host);
 }
 } // namespace sp16example
 
-extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry {
-    CLAP_VERSION, [](const char*) { return true; }, [] {},
-    [](const char* id) -> const void* {
-        if (std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) == 0)
-            return &sp16example::kFactory;
-        if (std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID) == 0)
-            return &sp16example::kPresetFactory;
-        return nullptr;
-    }};
+extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry{CLAP_VERSION, [](const char*) { return true; }, [] {},
+                                                            [](const char* id) -> const void*
+                                                            {
+                                                                if (id == nullptr)
+                                                                    return nullptr;
+                                                                if (std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) == 0)
+                                                                    return &sp16example::kFactory;
+                                                                if (std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID) ==
+                                                                    0)
+                                                                    return &sp16example::kPresetFactory;
+                                                                return nullptr;
+                                                            }};

@@ -15,7 +15,6 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -25,6 +24,26 @@ namespace platform::imx6
 {
 namespace
 {
+TuningOps withDefaults(TuningOps ops)
+{
+    if (! ops.widenAffinity)
+        ops.widenAffinity = &TuningOps::defaultWidenAffinity;
+    if (! ops.rtLimit)
+        ops.rtLimit = &TuningOps::defaultRtLimit;
+    if (! ops.lockCurrentMemory)
+        ops.lockCurrentMemory = &TuningOps::defaultLockCurrentMemory;
+    if (! ops.schedGetScheduler)
+        ops.schedGetScheduler = &TuningOps::defaultSchedGetScheduler;
+    if (! ops.schedSetScheduler)
+        ops.schedSetScheduler = &TuningOps::defaultSchedSetScheduler;
+    if (! ops.schedSetAffinity)
+        ops.schedSetAffinity = &TuningOps::defaultSchedSetAffinity;
+    if (! ops.monotonicNs)
+        ops.monotonicNs = &TuningOps::defaultMonotonicNs;
+    if (! ops.clkTck)
+        ops.clkTck = &TuningOps::defaultClkTck;
+    return ops;
+}
 std::string readText(const std::string& path)
 {
     std::ifstream in(path);
@@ -72,8 +91,11 @@ bool parseTaskStatTicks(std::string_view text, std::string& commOut, std::uint64
             ++pos;
         if (field == 11 || field == 12)
         {
-            const std::string tok(text.substr(start, pos - start));
-            const std::uint64_t v = std::strtoull(tok.c_str(), nullptr, 10);
+            const std::string_view tok = text.substr(start, pos - start);
+            std::uint64_t v = 0;
+            const auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), v);
+            if (ec != std::errc{} || ptr != tok.data() + tok.size())
+                return false;
             if (field == 11)
                 utime = v;
             else
@@ -86,30 +108,91 @@ bool parseTaskStatTicks(std::string_view text, std::string& commOut, std::uint64
 
 bool parseSwitchCounter(std::string_view text, std::string_view key, std::uint64_t& out) noexcept
 {
-    const std::size_t pos = text.find(key);
-    if (pos == std::string_view::npos)
-        return false;
-    const std::size_t colon = text.find(':', pos + key.size());
-    if (colon == std::string_view::npos)
-        return false;
-    const char* p = text.data() + colon + 1;
-    char* end = nullptr;
-    const std::uint64_t v = std::strtoull(p, &end, 10);
-    if (end == p)
-        return false;
-    out = v;
-    return true;
+    std::size_t pos = 0;
+    while (pos < text.size())
+    {
+        const std::size_t nl = text.find('\n', pos);
+        std::string_view line = nl == std::string_view::npos ? text.substr(pos) : text.substr(pos, nl - pos);
+        pos = nl == std::string_view::npos ? text.size() : nl + 1;
+
+        while (! line.empty() && (line.front() == ' ' || line.front() == '\t'))
+            line.remove_prefix(1);
+        if (! line.starts_with(key))
+            continue;
+        std::string_view rest = line.substr(key.size());
+        while (! rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+            rest.remove_prefix(1);
+        if (rest.empty() || rest.front() != ':')
+            continue;
+        rest.remove_prefix(1);
+        while (! rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+            rest.remove_prefix(1);
+        if (rest.empty())
+            continue;
+        std::uint64_t v = 0;
+        const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), v);
+        if (ec != std::errc{} || ptr == rest.data())
+            continue;
+        out = v;
+        return true;
+    }
+    return false;
 }
 } // namespace
+
+bool TuningOps::defaultWidenAffinity() noexcept
+{
+    return base::os::widenCurrentAffinity();
+}
+
+int TuningOps::defaultRtLimit() noexcept
+{
+    return base::os::realtimePriorityLimit();
+}
+
+bool TuningOps::defaultLockCurrentMemory() noexcept
+{
+    return base::os::lockCurrentMemory();
+}
+
+int TuningOps::defaultSchedGetScheduler(pid_t tid) noexcept
+{
+    return ::sched_getscheduler(tid);
+}
+
+int TuningOps::defaultSchedSetScheduler(pid_t tid, int policy, const struct sched_param* sp) noexcept
+{
+    return ::sched_setscheduler(tid, policy, sp);
+}
+
+int TuningOps::defaultSchedSetAffinity(pid_t pid, std::size_t size, const cpu_set_t* set) noexcept
+{
+    return ::sched_setaffinity(pid, size, set);
+}
+
+std::int64_t TuningOps::defaultMonotonicNs() noexcept
+{
+    return base::os::monotonicNs();
+}
+
+long TuningOps::defaultClkTck() noexcept
+{
+    return ::sysconf(_SC_CLK_TCK);
+}
+
+Imx6Tuning::Imx6Tuning(const hal::PlatformSettings& settings, std::string procRoot, std::string sysRoot, TuningOps ops)
+    : settings_(settings), proc_(std::move(procRoot)), sys_(std::move(sysRoot)), ops_(withDefaults(std::move(ops)))
+{
+}
 
 Imx6Tuning::~Imx6Tuning() { stopWatchdog(); }
 
 hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
 {
     hal::TuningReport r;
-    r.text += base::os::widenCurrentAffinity() ? "cores: every online core\n" : "cores: the mask could not be widened\n";
+    r.text += ops_.widenAffinity() ? "cores: every online core\n" : "cores: the mask could not be widened\n";
     const bool wantRealtime = shared::settingBool(settings_, "realtime", true);
-    const int limit = wantRealtime ? std::min(base::os::realtimePriorityLimit(), 98) : 0;
+    const int limit = wantRealtime ? std::min(ops_.rtLimit(), 98) : 0;
     map.fitToLimit(limit);
     r.realtimeGranted = limit > 0;
     r.realtimeLimit = limit;
@@ -168,7 +251,10 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
                 prev = "1";
             if (writeText(irqPath, mask))
             {
-                movedIrqs_.push_back({line.irq, std::move(prev)});
+                const bool alreadySaved = std::any_of(movedIrqs_.begin(), movedIrqs_.end(),
+                                                      [&](const SavedIrq& s) { return s.irq == line.irq; });
+                if (! alreadySaved)
+                    movedIrqs_.push_back({line.irq, std::move(prev)});
                 if (core == 0)
                     ++pinnedCore0;
                 else
@@ -200,7 +286,7 @@ hal::TuningReport Imx6Tuning::apply(base::threads::ThreadMap& map)
     {
         // ERR-12: SwapTotal=0 and Vivante galcore dma_mmap/remap_pfn_range conflicts with monolithic/future page
         // locking on Linux 3.0.101; lockCurrentMemory() performs surgical r-xp .text mlock via /proc/self/maps.
-        r.text += base::os::lockCurrentMemory() ? "memory locked\n" : "memory lock refused\n";
+        r.text += ops_.lockCurrentMemory() ? "memory locked\n" : "memory lock refused\n";
     }
     const bool watchdogEnabled = r.realtimeGranted && shared::settingBool(settings_, "rt_watchdog", true);
     if (watchdogEnabled)
@@ -253,7 +339,7 @@ int Imx6Tuning::pinInputDriverThreads(std::uint64_t cores) noexcept
         for (int c = 0; c < 64; ++c)
             if ((cores >> c) & 1u)
                 CPU_SET(c, &set);
-        if (::sched_setaffinity(pid, sizeof set, &set) == 0)
+        if (ops_.schedSetAffinity(pid, sizeof set, &set) == 0)
         {
             ++moved;
             APP_LOG_INFO("tuning", "driver thread %s (%s, FIFO %d) pinned", name.c_str(), stat.comm.c_str(),
@@ -276,7 +362,7 @@ void Imx6Tuning::startWatchdog()
         cpu_set_t set;
         CPU_ZERO(&set);
         CPU_SET(0, &set);
-        (void) ::sched_setaffinity(0, sizeof set, &set);
+        (void)ops_.schedSetAffinity(0, sizeof set, &set);
         for (;;)
         {
             std::unique_lock<std::mutex> lk(watchdogMu_);
@@ -303,20 +389,22 @@ void Imx6Tuning::checkRtWatchdog() noexcept
 {
     try
     {
-        const long clkRaw = ::sysconf(_SC_CLK_TCK);
+        std::lock_guard<std::mutex> lk(watchdogMu_);
+        const long clkRaw = ops_.clkTck();
         const double clkTck = clkRaw > 0 ? static_cast<double>(clkRaw) : 100.0;
-        const std::int64_t nowNs = base::os::monotonicNs();
+        const std::int64_t nowNs = ops_.monotonicNs();
         std::unordered_map<int, WatchdogSample> nextSamples;
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(proc_ + "/self/task", ec))
         {
             const auto name = entry.path().filename().string();
-            if (name.empty() || name.find_first_not_of("0123456789") != std::string::npos)
+            if (name.empty())
                 continue;
-            const int tid = std::atoi(name.c_str());
-            if (tid <= 0)
+            int tid = 0;
+            const auto [ptr, ferr] = std::from_chars(name.data(), name.data() + name.size(), tid);
+            if (ferr != std::errc{} || ptr != name.data() + name.size() || tid <= 0)
                 continue;
-            const int policy = ::sched_getscheduler(tid);
+            const int policy = ops_.schedGetScheduler(tid);
             if (policy != SCHED_FIFO && policy != SCHED_RR)
                 continue;
             std::string comm;
@@ -352,7 +440,7 @@ void Imx6Tuning::checkRtWatchdog() noexcept
             {
                 struct sched_param sp {};
                 sp.sched_priority = 0;
-                if (::sched_setscheduler(tid, SCHED_OTHER, &sp) == 0)
+                if (ops_.schedSetScheduler(tid, SCHED_OTHER, &sp) == 0)
                     APP_LOG_WARN("tuning",
                                  "RT watchdog: demoted spinning thread %d (%s) to SCHED_OTHER (cpu=%.1f%%, 0 vol)",
                                  tid, comm.c_str(), cpuPct);
@@ -382,6 +470,10 @@ void Imx6Tuning::restore() noexcept
         APP_LOG_DEBUG("tuning", "restore sched_rt_runtime_us skipped due to transient /proc error");
     }
     stopWatchdog();
+    {
+        std::lock_guard<std::mutex> lk(watchdogMu_);
+        watchdogSamples_.clear();
+    }
     try
     {
         if (! savedGovernor_.empty())

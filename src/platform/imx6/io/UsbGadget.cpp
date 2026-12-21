@@ -10,6 +10,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 
@@ -104,7 +105,11 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
     for (int waited = 0;; waited += 20)
     {
         int status = 0;
-        const pid_t w = ::waitpid(pid, &status, WNOHANG);
+        pid_t w = -1;
+        do
+        {
+            w = ::waitpid(pid, &status, WNOHANG);
+        } while (w < 0 && errno == EINTR);
         if (w == pid)
             return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         if (w < 0)
@@ -114,7 +119,10 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
         if (waited >= timeoutMs)
         {
             ::kill(-pid, SIGKILL);
-            ::waitpid(pid, &status, 0);
+            do
+            {
+                w = ::waitpid(pid, &status, 0);
+            } while (w < 0 && errno == EINTR);
             return -1;
         }
         base::os::sleepForNs(20'000'000);

@@ -29,7 +29,9 @@ struct Layout
 Layout layout(const sixteen_screen_surface_t* s)
 {
     const int slot = s->width / static_cast<int>(kParamCount);
-    return {slot, slot * 2 / 3, 20, s->height - 20};
+    const int top = std::min<int>(20, static_cast<int>(s->height) / 2);
+    const int bottom = std::max(top, static_cast<int>(s->height) - top);
+    return {slot, slot * 2 / 3, top, bottom};
 }
 
 int barHeight(const Plugin& p, uint32_t k, const Layout& l)
@@ -42,6 +44,9 @@ int barHeight(const Plugin& p, uint32_t k, const Layout& l)
 uint32_t render(const void* plugin, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
                 uint32_t maxDirty)
 {
+    if (plugin == nullptr || s == nullptr || s->pixels == nullptr || s->width == 0 || s->height == 0 ||
+        s->stride < s->width)
+        return 0;
     auto& p = self(plugin);
     const Layout l = layout(s);
     if (full)
@@ -58,7 +63,7 @@ uint32_t render(const void* plugin, const sixteen_screen_surface_t* s, bool full
         const int bar = h & 0xffff;
         fill(s, x, l.top, l.barW, l.bottom - l.top, kTrack);
         fill(s, x, l.bottom - bar, l.barW, bar, static_cast<int>(k) == p.selected ? kSelected : kBar);
-        if (n < maxDirty)
+        if (dirty != nullptr && n < maxDirty)
             dirty[n++] = {static_cast<int16_t>(x), static_cast<int16_t>(l.top), static_cast<uint16_t>(l.barW),
                           static_cast<uint16_t>(l.bottom - l.top)};
         else
@@ -66,8 +71,12 @@ uint32_t render(const void* plugin, const sixteen_screen_surface_t* s, bool full
     }
     if (full || overflow)
     {
-        dirty[0] = {0, 0, s->width, s->height};
-        return 1;
+        if (dirty != nullptr && maxDirty > 0)
+        {
+            dirty[0] = {0, 0, s->width, s->height};
+            return 1;
+        }
+        return 0;
     }
     return n;
 }
@@ -78,24 +87,30 @@ void select(Plugin& p, int k)
 }
 } // namespace
 
-const sixteen_plugin_screen_t kScreenExt {
+const sixteen_plugin_screen_t kScreenExt{
     sizeof(sixteen_plugin_screen_t),
     SIXTEEN_SCREEN_VERSION,
     nullptr, // the host's default canvas
-    [](const void* p, uint16_t w, uint16_t h) {
+    [](const void* p, uint16_t w, uint16_t h)
+    {
         self(p).width = w;
         self(p).height = h;
         self(p).drawn.fill(-1);
     },
     [](const void*) {},
     render,
-    [](const void* p, int32_t phase, int32_t x, int32_t) {
-        if (phase != SIXTEEN_TOUCH_DOWN || self(p).width == 0)
+    [](const void* p, int32_t phase, int32_t x, int32_t)
+    {
+        if (p == nullptr || phase != SIXTEEN_TOUCH_DOWN)
             return false;
-        select(self(p), x / (self(p).width / static_cast<int>(kParamCount)));
+        const int colW = self(p).width / static_cast<int>(kParamCount);
+        if (colW <= 0)
+            return false;
+        select(self(p), x / colW);
         return true;
     },
-    [](const void* p, int32_t delta) {
+    [](const void* p, int32_t delta)
+    {
         select(self(p), self(p).selected + delta);
         return true;
     },
