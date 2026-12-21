@@ -30,7 +30,7 @@ fi
 
 rm -rf "$data" "$raw"
 mkdir -p "$data/Samples/SP16LIVE Demo" "$raw"
-python3 tools/demo/synth-samples.py "$data/Samples/SP16LIVE Demo"
+"$python" tools/demo/synth-samples.py "$data/Samples/SP16LIVE Demo"
 "$build/tools/sp16live-demo-project" "$data"
 
 capture() { # <script> <size>

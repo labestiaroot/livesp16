@@ -33,24 +33,39 @@ from pathlib import Path
 
 def read_png(path):
     data = Path(path).read_bytes()
-    if data[:8] != b"\x89PNG\r\n\x1a\n":
+    if len(data) < 8 or data[:8] != b"\x89PNG\r\n\x1a\n":
         sys.exit(f"{path}: not a PNG file")
-    pos, idat, w = 8, bytearray(), 0
+    pos, idat, w, h, bpp = 8, bytearray(), 0, 0, 0
+    seen_ihdr = False
     while pos < len(data):
+        if pos + 8 > len(data):
+            sys.exit(f"{path}: truncated PNG chunk header")
         n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if pos + 12 + n > len(data):
+            sys.exit(f"{path}: truncated PNG chunk {kind!r}")
         body = data[pos + 8:pos + 8 + n]
         pos += 12 + n
         if kind == b"IHDR":
-            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            if n < 13:
+                sys.exit(f"{path}: truncated IHDR chunk")
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body[:13])
             if depth != 8 or ctype not in (2, 6) or interlace:
                 sys.exit(f"{path}: need an 8-bit RGB or RGBA PNG, not interlaced")
             bpp = 4 if ctype == 6 else 3
+            seen_ihdr = True
         elif kind == b"IDAT":
             idat += body
         elif kind == b"IEND":
             break
-    raw = zlib.decompress(bytes(idat))
+    if not seen_ihdr or w == 0 or h == 0:
+        sys.exit(f"{path}: missing IHDR chunk")
+    try:
+        raw = zlib.decompress(bytes(idat))
+    except zlib.error as exc:
+        sys.exit(f"{path}: corrupt PNG data: {exc}")
     stride = w * bpp
+    if len(raw) < h * (stride + 1):
+        sys.exit(f"{path}: truncated PNG image data")
     out = bytearray(w * h * 4)
     prev = bytearray(stride)
     for y in range(h):
@@ -112,39 +127,59 @@ def c_string(value, n, what):
     return "{" + ",".join(str(c) for c in raw.ljust(n, b"\0")) + "}"
 
 
+def _note_text(buf, a, b):
+    return buf[a:b].split(b"\0")[0].decode("utf-8", errors="replace")
+
+
 def check(path):
     """Finds the note as the boot menu does (src/apps.c elf_appinfo): PT_NOTE segments, owner APPINFO, type 1."""
     data = Path(path).read_bytes()
-    if data[:4] != b"\x7fELF" or data[5] != 1:
+    if len(data) < 6 or data[:4] != b"\x7fELF" or data[5] != 1:
         sys.exit(f"{path}: not a little-endian ELF file")
     is64 = data[4] == 2
     if is64:
+        if len(data) < 64:
+            sys.exit(f"{path}: truncated 64-bit ELF header")
         phoff, = struct.unpack_from("<Q", data, 32)
         phentsize, phnum = struct.unpack_from("<HH", data, 54)
+        min_phentsize = 56
     else:
+        if len(data) < 52:
+            sys.exit(f"{path}: truncated 32-bit ELF header")
         phoff, = struct.unpack_from("<I", data, 28)
         phentsize, phnum = struct.unpack_from("<HH", data, 42)
-    for i in range(min(phnum, 32)):
+        min_phentsize = 32
+    if phentsize < min_phentsize:
+        sys.exit(f"{path}: invalid ELF program header size {phentsize}")
+    for i in range(phnum):
         ph = phoff + i * phentsize
+        if ph + phentsize > len(data):
+            break
         if struct.unpack_from("<I", data, ph)[0] != 4:  # PT_NOTE
             continue
         off, size = struct.unpack_from("<QxxxxxxxxxxxxxxxxQ" if is64 else "<IxxxxxxxxI", data, ph + 8 if is64 else ph + 4)
-        pos, end = off, off + size
+        if off > len(data):
+            continue
+        pos, end = off, min(off + size, len(data))
         while pos + 12 <= end:
             namesz, descsz, kind = struct.unpack_from("<III", data, pos)
-            desc = pos + 12 + ((namesz + 3) & ~3)
-            if namesz == 8 and kind == 1 and data[pos + 12:pos + 20] == b"APPINFO\0" and descsz >= 128:
+            name_start = pos + 12
+            desc = name_start + ((namesz + 3) & ~3)
+            if desc > end or descsz > end - desc:
+                break
+            if namesz == 8 and kind == 1 and data[name_start:name_start + 8] == b"APPINFO\0" and descsz >= 128:
                 d = data[desc:desc + descsz]
                 magic, fmt, header = struct.unpack_from("<4sHH", d, 0)
                 w, h, pf = struct.unpack_from("<HHI", d, 120)
-                def text(a, b):
-                    return d[a:b].split(b"\0")[0].decode("utf-8")
                 if magic != b"AINF" or fmt != 1 or header != 128 or pf != 1 or w != h or w & (w - 1) \
                         or not 16 <= w <= 256 or descsz < header + w * h * 4:
                     sys.exit(f"{path}: a malformed app-info note")
-                print(f"app-info: {text(8, 56)} {text(56, 80)} ({text(80, 120)}), icon {w} x {h}")
+                print(f"app-info: {_note_text(d, 8, 56)} {_note_text(d, 56, 80)} ({_note_text(d, 80, 120)}), icon {w} x {h}")
                 return
-            pos = desc + ((descsz + 3) & ~3)
+            next_pos = desc + ((descsz + 3) & ~3)
+            if next_pos <= pos:
+                break
+            pos = next_pos
     sys.exit(f"{path}: no app-info note in its PT_NOTE segments")
 
 

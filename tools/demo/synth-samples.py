@@ -62,6 +62,8 @@ class OnePole:
 
 
 def env_exp(t, decay):
+    if decay <= 0:
+        raise ValueError(f"decay must be > 0, got {decay}")
     return math.exp(-t / decay)
 
 
@@ -295,7 +297,7 @@ def vox_chop():
         phase += 180.0 * vibrato / RATE
         pulse = 1.0 if (phase % 1.0) < 0.08 else 0.0
         s = 0.0
-        for flt, (f, q, g) in zip(filters, formants):
+        for flt, (f, q, g) in zip(filters, formants, strict=True):
             _, band, _ = flt.run(pulse, f, q)
             s += band * g
         amp = min(1.0, t / 0.02) * env_exp(max(0.0, t - 0.25), 0.06)

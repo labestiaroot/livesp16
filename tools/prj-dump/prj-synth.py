@@ -87,7 +87,7 @@ def track_observed(t):
     i01 = lambda v: P.I(1 if v else 0)  # noqa: E731 - MIDI flags are ints 0 / 1 in this schema
     cc1 = [("MidiBypassFlg", i01(False)), ("pitchBendValue", P.I(0)), ("pitchBendActive", i01(False)),
            ("afterTouchValue", P.I(0)), ("afterTouchActive", i01(False))]
-    for k, cc in zip(range(3, 7), (7, 1, 2, 10)):
+    for k, cc in zip(range(3, 7), (7, 1, 2, 10), strict=True):
         cc1 += [(f"param{k}CcNo", P.I(cc)), (f"param{k}Value", P.I(0)), (f"param{k}Active", i01(False))]
     cc2 = [("MidiBypassFlg", i01(False))]
     for k in range(1, 7):
@@ -363,6 +363,40 @@ def write_wav(path, freq, ms, gain, rate=44100):
         w.writeframes(bytes(frames))
 
 
+def sanitize_filename(value: str, label: str = "filename") -> str:
+    if not isinstance(value, str) or not value or not value.strip():
+        raise ValueError(f"Invalid {label}: empty")
+    if value in (".", ".."):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    if "/" in value or "\\" in value or "\x00" in value:
+        raise ValueError(f"Invalid {label} (path separator not allowed): {value!r}")
+    win_p = pathlib.PureWindowsPath(value)
+    if win_p.drive or win_p.is_absolute() or pathlib.PurePosixPath(value).is_absolute():
+        raise ValueError(f"Invalid {label} (drive or absolute path not allowed): {value!r}")
+    if any(".." in part for part in win_p.parts):
+        raise ValueError(f"Invalid {label} ('..' not allowed): {value!r}")
+    return value
+
+
+def sanitize_sample_path(value: str, label: str = "sample filename") -> str:
+    if not isinstance(value, str) or not value or not value.strip():
+        raise ValueError(f"Invalid {label}: {value!r}")
+    if "\x00" in value or "\\" in value:
+        raise ValueError(f"Invalid {label} (NUL or backslash not allowed): {value!r}")
+    if value.startswith("/") or value.endswith("/"):
+        raise ValueError(f"Invalid {label} (leading/trailing '/' not allowed): {value!r}")
+    win_p = pathlib.PureWindowsPath(value)
+    if win_p.drive or win_p.is_absolute() or pathlib.PurePosixPath(value).is_absolute():
+        raise ValueError(f"Invalid {label} (drive or absolute path not allowed): {value!r}")
+    parts = value.split("/")
+    for part in parts:
+        if not part or not part.strip() or part in (".", "..") or ".." in part:
+            raise ValueError(f"Invalid {label} (invalid path segment {part!r}): {value!r}")
+        if pathlib.PureWindowsPath(part).drive:
+            raise ValueError(f"Invalid {label} (drive in segment {part!r}): {value!r}")
+    return "/".join(parts)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("args", nargs="+", metavar="DESC.json OUT_DIR | OUT.prj")
@@ -378,23 +412,33 @@ def main():
     if len(a.args) != 2:
         ap.error("DESC.json OUT_DIR expected")
     desc = json.loads(pathlib.Path(a.args[0]).read_text())
-    name = a.name or desc.get("name", pathlib.Path(a.args[0]).stem)
+    raw_name = a.name if a.name is not None else desc.get("name", pathlib.Path(a.args[0]).stem)
+    name = sanitize_filename(raw_name, "project name")
     root = pathlib.Path(a.args[1]) / ROOT_FOLDER
+    root_resolved = root.resolve()
     for d in ("Projects", "Samples", "System", "RenderedAudio", "Scenes"):
         (root / d).mkdir(parents=True, exist_ok=True)
     tree = build(desc, name)
     data = P.container(tree)
     prj = root / "Projects" / f"{name}.prj"
+    if not prj.resolve().is_relative_to(root_resolved):
+        raise ValueError(f"Project path escapes output root: {prj}")
     prj.write_bytes(data)
     (root / "System" / "data.rsm").write_bytes(data)
+    samples_root_resolved = (root / "Samples").resolve()
     for fname, sd in desc.get("samples", {}).items():
-        dest = root / "Samples" / fname
+        safe_fname = sanitize_sample_path(fname, "sample filename")
+        dest = root / "Samples" / safe_fname
+        if not dest.resolve().is_relative_to(samples_root_resolved):
+            raise ValueError(f"Sample path escapes Samples root: {dest}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         write_wav(dest, sd.get("freq", 100), sd.get("ms", 100), sd.get("gain", 0.8))
         if "dat" in sd:
             d = sd["dat"]
-            pathlib.Path(str(dest) + ".dat").write_bytes(P.wav_dat(d.get("bar", 0.0), d.get("bpm", 0.0),
-                                                                     d.get("sampleNum", 0)))
+            dat_dest = pathlib.Path(str(dest) + ".dat")
+            if not dat_dest.resolve().is_relative_to(samples_root_resolved):
+                raise ValueError(f"Sample dat path escapes Samples root: {dat_dest}")
+            dat_dest.write_bytes(P.wav_dat(d.get("bar", 0.0), d.get("bpm", 0.0), d.get("sampleNum", 0)))
     if a.print:
         print(json.dumps(P.node_json(tree), indent=1))
     print(prj)

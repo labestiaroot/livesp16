@@ -68,6 +68,9 @@ def shadows(value: str, where: str) -> list:
 
 
 def main() -> int:
+    if len(sys.argv) != 3:
+        print(f"usage: {sys.argv[0]} <tokens.json> <out.h>", file=sys.stderr)
+        return 2
     src, dst = map(pathlib.Path, sys.argv[1:3])
     t = json.loads(src.read_text(encoding="utf-8"))
     check_known(t, GROUPS, "top-level")
@@ -109,7 +112,8 @@ def main() -> int:
                      f"{str('tnum' in s.get('features', '')).lower()}}};")
     lines.append("")
     space = need(t, "space", "")
-    lines.append("inline constexpr int space[] = {" + ", ".join(str(space[str(i)]) for i in range(len(space))) + "};")
+    space_keys = [k for k in space if not k.startswith("$")]
+    lines.append("inline constexpr int space[] = {" + ", ".join(str(need(space, str(i), "space")) for i in range(len(space_keys))) + "};")
     radius = need(t, "radius", "")
     check_known(radius, RADII, "radius")
     lines += [f"inline constexpr int radius{ident(k).capitalize()} = {radius[k]};" for k in RADII]
@@ -122,7 +126,9 @@ def main() -> int:
     check_known(elevation, ELEVATIONS, "elevation")
     e1 = shadows(need(need(elevation, "1", "elevation"), "$value", "elevation.1"), "elevation.1")[0]
     e2 = shadows(need(need(elevation, "2", "elevation"), "$value", "elevation.2"), "elevation.2")
-    drop = next(x for x in e2 if x[2] > 0)
+    drop = next((x for x in e2 if x[2] > 0), None)
+    if drop is None:
+        raise SystemExit("tokens: elevation.2 needs a drop shadow with blur > 0")
     ring = next((x for x in e2 if x[2] == 0 and x[3] > 0), None)
     if ring is None:
         raise SystemExit("tokens: elevation.2 needs a 0 0 0 <n>px border ring")

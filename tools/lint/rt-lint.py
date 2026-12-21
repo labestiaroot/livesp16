@@ -25,7 +25,7 @@ RULES = [
     (re.compile(r"\bdelete\b"), "operator delete"),  # `= delete` (deleted functions) is exempt, see main()
     (re.compile(r"\b(malloc|calloc|realloc|free)\s*\("), "C allocation"),
     (re.compile(r"\bmake_(unique|shared)\b"), "allocation (make_unique/make_shared)"),
-    (re.compile(r"\.\s*(push_back|emplace_back|resize|insert|reserve|emplace)\s*\("), "container growth"),
+    (re.compile(r"(?:\.|->)\s*(push_back|emplace_back|resize|insert|reserve|emplace)\s*\("), "container growth"),
     (re.compile(r"\bstd::(string|wstring)\b(?!_view)"), "std::string"),
     (re.compile(r"\bstd::function\b"), "std::function"),
     (re.compile(r"\bstd::(mutex|recursive_mutex|shared_mutex|condition_variable|lock_guard|unique_lock|scoped_lock)\b"), "lock"),
@@ -34,6 +34,17 @@ RULES = [
     (re.compile(r"\bthrow\b"), "throw"),
 ]
 OK = re.compile(r"//\s*rt-ok:\s*\S")
+
+
+def _is_digit_separator(line: str, idx: int) -> bool:
+    if idx <= 0 or idx + 1 >= len(line):
+        return False
+    if line[idx - 1] not in "0123456789abcdefABCDEF" or line[idx + 1] not in "0123456789abcdefABCDEF":
+        return False
+    j = idx - 1
+    while j >= 0 and (line[j].isalnum() or line[j] == "'"):
+        j -= 1
+    return line[j + 1].isdigit()
 
 
 def strip(line: str, state: dict) -> str:
@@ -52,6 +63,10 @@ def strip(line: str, state: dict) -> str:
         if line.startswith("/*", i):
             state["block"], i = True, i + 2
             continue
+        if c == "'" and _is_digit_separator(line, i):
+            out.append(c)
+            i += 1
+            continue
         if c in "\"'":
             j = i + 1
             while j < n and line[j] != c:
@@ -69,8 +84,8 @@ def realtime_files() -> list:
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "src"], cwd=ROOT, capture_output=True,
                                text=True, check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
-        files = [str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*")]
-    return [f for f in files if f.startswith(REALTIME_DIRS) and f.endswith((".h", ".hpp", ".cpp")) and f not in EXCLUDED and (ROOT / f).is_file()]
+        files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob("*")]
+    return [f for f in files if f.startswith(REALTIME_DIRS) and f.endswith((".h", ".hpp", ".c", ".cc", ".cpp", ".inc")) and f not in EXCLUDED and (ROOT / f).is_file()]
 
 
 def main() -> int:

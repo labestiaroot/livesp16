@@ -219,27 +219,46 @@ class Reader:
 
     def var(self):
         n = self.cint()
+        if n < 0:
+            raise ValueError(f"negative var length {n}")
         if n == 0:
             return VOID
+        if self.p + n > self.end:
+            raise ValueError(f"var length {n} exceeds buffer bounds at byte {self.p}")
         m = self.take(1)[0]
         body = n - 1
         if m == 1:
+            if body != 4:
+                raise ValueError(f"int var length {body} != 4")
             return I(struct.unpack("<i", self.take(4))[0])
         if m in (2, 3):
+            if body != 0:
+                raise ValueError(f"bool var length {body} != 0")
             return B(m == 2)
         if m == 4:
+            if body != 8:
+                raise ValueError(f"double var length {body} != 8")
             return D(struct.unpack("<d", self.take(8))[0])
         if m == 6:
+            if body != 8:
+                raise ValueError(f"int64 var length {body} != 8")
             return L(struct.unpack("<q", self.take(8))[0])
         if m == 5:
             return S(self.take(body).rstrip(b"\x00").decode("utf-8", "replace"))
         if m == 8:
             return BIN(self.take(body))
         if m == 9:
+            if body != 0:
+                raise ValueError(f"undefined var length {body} != 0")
             return V("undefined")
         if m == 7:
             sub = Reader(self.d, self.p, self.p + body)
-            items = [sub.var() for _ in range(sub.cint())]
+            count = sub.cint()
+            if count < 0 or count > sub.end - sub.p:
+                raise ValueError(f"invalid array count {count}")
+            items = [sub.var() for _ in range(count)]
+            if sub.p != sub.end:
+                raise ValueError(f"array var has {sub.end - sub.p} trailing byte(s)")
             self.p += body
             return A(items)
         raise ValueError(f"marker {m}")
@@ -248,10 +267,16 @@ class Reader:
         if depth > 64:
             raise ValueError("too deep")
         n = Node(self.cstr())
-        for _ in range(self.cint()):
+        prop_count = self.cint()
+        if prop_count < 0 or prop_count > self.end - self.p:
+            raise ValueError(f"invalid property count {prop_count}")
+        for _ in range(prop_count):
             name = self.cstr()
             n.props.append((name, self.var()))
-        n.children = [self.node(depth + 1) for _ in range(self.cint())]
+        child_count = self.cint()
+        if child_count < 0 or child_count > self.end - self.p:
+            raise ValueError(f"invalid child count {child_count}")
+        n.children = [self.node(depth + 1) for _ in range(child_count)]
         return n
 
 
@@ -312,8 +337,11 @@ def steps_blob(records):
     for k in range(STEPS * TRACKS):
         t, s = divmod(k, STEPS)
         r = records.get((s, t)) or empty_record()
+        if len(r) != 3 + WORDS:
+            raise ValueError(f"step record ({s}, {t}) has {len(r)} fields, expected {3 + WORDS}")
         out += struct.pack("<iii", *r[:3]) + struct.pack("<35I", *r[3:])
-    assert len(out) == STEPS_BYTES
+    if len(out) != STEPS_BYTES:
+        raise ValueError(f"steps blob size {len(out)} != {STEPS_BYTES}")
     return zlib.compress(bytes(out), 6)
 
 
@@ -333,7 +361,12 @@ def decode_steps(blob):
 def sections_blob(records=None):
     recs = [(65536, 0)] * SECTIONS
     for i, r in (records or {}).items():
-        recs[i] = tuple(r)
+        if not isinstance(i, int) or isinstance(i, bool) or not (0 <= i < SECTIONS):
+            raise ValueError(f"section index {i!r} out of range 0..{SECTIONS - 1}")
+        tup = tuple(r)
+        if len(tup) != 2:
+            raise ValueError(f"section record {i} must have 2 elements, got {len(tup)}")
+        recs[i] = tup
     return zlib.compress(b"".join(struct.pack("<ii", a, b) for a, b in recs), 6)
 
 

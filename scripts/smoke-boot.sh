@@ -16,7 +16,13 @@ ch, rate, n = w.getnchannels(), w.getframerate(), w.getnframes()
 data = struct.unpack("<%dh" % (n * ch), w.readframes(n))
 left, right = data[0::ch], data[1::ch]
 steady = left[rate // 10:]  # after the 20 ms fade-in
+if not steady:
+    print(f"smoke-boot: steady slice empty (frames={n}, rate={rate})", file=sys.stderr)
+    sys.exit(1)
 peak = max(abs(x) for x in steady) / 32768
+if peak <= 0:
+    print("smoke-boot: silent audio (peak == 0)", file=sys.stderr)
+    sys.exit(1)
 crossings = sum(1 for a, b in zip(steady, steady[1:]) if a < 0 <= b)
 freq = crossings * rate / len(steady)
 db = 20 * math.log10(peak)

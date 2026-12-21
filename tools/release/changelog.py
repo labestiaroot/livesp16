@@ -21,7 +21,7 @@ def strip_v(version: str) -> str:
 
 
 def extract_section(text: str, version: str) -> str | None:
-    pattern = rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
+    pattern = rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]:|\Z)"
     match = re.search(pattern, text, re.S | re.M)
     if not match:
         return None
@@ -74,11 +74,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::CHANGELOG file not found: {args.file}", file=sys.stderr)
         return 1
 
-    body, resolved = resolve_section(
-        args.file,
-        args.version,
-        allow_base_fallback=args.allow_base_fallback,
-    )
+    try:
+        body, _ = resolve_section(
+            args.file,
+            args.version,
+            allow_base_fallback=args.allow_base_fallback,
+        )
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"::error::Failed to read {args.file}: {exc}", file=sys.stderr)
+        return 1
     if body is None:
         clean = strip_v(args.version.strip())
         print(

@@ -57,8 +57,8 @@ function Require-Command {
 
 function Assert-ValidSlot {
     param([string]$Name)
-    if ($Name -notmatch '^[A-Za-z0-9._-]+$') {
-        throw "Invalid slot name '$Name'. Use only letters, digits, '.', '_', or '-'."
+    if ([string]::IsNullOrEmpty($Name) -or $Name -eq '.' -or $Name -eq '..' -or $Name.Contains('..') -or $Name.StartsWith('-') -or $Name -notmatch '^[A-Za-z0-9._-]+$') {
+        throw "Invalid slot name '$Name'. Use only letters, digits, '.', '_', or '-' (cannot be '.' or '..', contain '..', or start with '-')."
     }
 }
 
@@ -295,7 +295,8 @@ try {
         if ($Eject) {
             $shell = New-Object -ComObject Shell.Application
             $ns = $shell.Namespace(17)
-            $item = $ns.ParseName($DriveRoot)
+            $driveForShell = if ($DriveRoot.EndsWith('\')) { $DriveRoot } else { "$DriveRoot\" }
+            $item = $ns.ParseName($driveForShell)
             if ($item) {
                 $item.InvokeVerb('Eject')
                 Write-Host "[usb] Eject requested for $DriveRoot."
@@ -340,9 +341,10 @@ try {
             $proc.StandardInput.BaseStream.Close()
         }
 
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
         $stdout = $proc.StandardOutput.ReadToEnd()
-        $stderr = $proc.StandardError.ReadToEnd()
         $proc.WaitForExit()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
 
         if ($stdout) { Write-Host $stdout.TrimEnd() }
         if ($stderr) { Write-Host $stderr.TrimEnd() }

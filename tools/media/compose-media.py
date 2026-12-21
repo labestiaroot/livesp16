@@ -288,7 +288,7 @@ def _tt_line_bbox(tt, text, tracking_em):
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def write_logo(out, theme=None):
+def write_logo(out):
     tt = TrueType(FONTS / "Inter-SemiBold.subset.ttf")
     canvas = float(BRAND_CANVAS)
     target_w = float(BRAND_TARGET_W)
@@ -517,7 +517,7 @@ def _fit_pillow_line(font_path, text, size_est, tracking_em, target_w):
     return size, fnt, bb
 
 
-def _compose_brand_icon(theme=None):
+def _compose_brand_icon():
     """Render the 1024x1024 pure-black squircle monochrome white SP16: / LIVE icon master."""
     s = BRAND_CANVAS
     font_path = FONTS / "Inter-SemiBold.subset.ttf"
@@ -585,8 +585,13 @@ def main():
         result = hero(args.raw, args.out)
         banner(args.raw, args.out, theme)
         social(args.raw, args.out, theme)
-    write_logo(args.out, theme)
-    icon_path = icon(ROOT / "resources" / "icons" / "app-icon.png", size=512)
+    default_out = (ROOT / "docs" / "media").resolve()
+    if args.out.resolve() == default_out:
+        icon_target = ROOT / "resources" / "icons" / "app-icon.png"
+    else:
+        icon_target = args.out / "app-icon.png"
+    write_logo(args.out)
+    icon_path = icon(icon_target, size=512)
     if args.brand_only:
         print(f"compose-media: brand-only -> {args.out / 'logo.svg'}, {icon_path}")
     else:

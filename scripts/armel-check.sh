@@ -105,8 +105,13 @@ docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
       ccache -s
     fi
 
-    sh toolchain/check-glibc.sh build/armel-headless/src/app/livesp16 build/armel-headless/tests/tests_*[!.cmake] \
-      build/armel-headless/tests/golden/tests_golden
+    glibc_bins=(build/armel-headless/src/app/livesp16)
+    for t in build/armel-headless/tests/tests_* build/armel-headless/tests/golden/tests_golden; do
+      case "$t" in *.cmake) continue ;; esac
+      [ -f "$t" ] && [ -x "$t" ] || continue
+      glibc_bins+=("$t")
+    done
+    sh toolchain/check-glibc.sh "${glibc_bins[@]}"
   fi
 
   if [ "$ARMEL_MODE" = "build-only" ]; then
@@ -177,6 +182,7 @@ docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
   fi
 
   if [ "$ARMEL_SHARD_INDEX" -eq 1 ]; then
+    mkdir -p /tmp/bench
     "$qemu_bin" -L /opt/sp16/sysroot build/armel-headless/src/app/livesp16 --run_seconds=1 --audio_device=null | tail -1
     # Project open/save under emulation (not the A9 timing: the unit measures that, HIL), the round trip on the ABI.
     "$qemu_bin" -L /opt/sp16/sysroot build/armel-headless/tests/bench_project 1 /tmp/bench || status=1

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import posixpath
 import re
 import sys
 
@@ -43,11 +44,12 @@ MVVM_OK_RE = re.compile(r"//\s*mvvm-ok:\s*\S")
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]((?:engine|app)/[^">]+)[">]'
 )
+INCLUDE_ANY_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 METER_BUS_STR_RE = re.compile(r'\bMeter\s*::\s*bus\s*\(\s*"')
 METER_BUS_OPEN_EOL_RE = re.compile(r'\bMeter\s*::\s*bus\s*\(\s*$')
 
 TOKEN_RE = re.compile(
-    r"::|->|<=|>=|<<|>>|\.\.\.|[A-Za-z_]\w*|\d+(?:\.\d+)?[A-Za-z0-9_']*|[{}()\[\]<>;=,:*&.+\-/%|^~!?]"
+    r"::|->|<=|>=|<<|>>|\.\.\.|[A-Za-z_]\w*|\d[\d']*(?:\.[\d']+)?[A-Za-z0-9_']*|[{}()\[\]<>;=,:*&.+\-/%|^~!?]"
 )
 
 RAW_STR_START_RE = re.compile(r'R"([A-Za-z0-9_{}\[\]#<>%:;.?*+\-/^&|~!=,\']*)\(')
@@ -77,6 +79,17 @@ PARAM_TYPE_KEYWORDS = {
     "double",
     "auto",
 }
+
+
+def _is_digit_separator(raw: str, idx: int) -> bool:
+    if idx <= 0 or idx + 1 >= len(raw):
+        return False
+    if raw[idx - 1] not in "0123456789abcdefABCDEF" or raw[idx + 1] not in "0123456789abcdefABCDEF":
+        return False
+    j = idx - 1
+    while j >= 0 and (raw[j].isalnum() or raw[j] == "'"):
+        j -= 1
+    return raw[j + 1].isdigit()
 
 
 def strip_sources(lines: list[str]) -> tuple[list[str], list[str]]:
@@ -152,6 +165,11 @@ def strip_sources(lines: list[str]) -> tuple[list[str], list[str]]:
                     continue
 
             c = raw[i]
+            if c == "'" and _is_digit_separator(raw, i):
+                cs_out.append(c)
+                co_out.append(c)
+                i += 1
+                continue
             if c in ('"', "'"):
                 j = i + 1
                 while j < n and raw[j] != c:
@@ -507,7 +525,8 @@ def check_rule1_mutable_statics(
 
         # Check backward in the current statement for const/constexpr/constinit
         # (e.g., `const static int x = 0;`).
-        has_const = False
+        has_const_decl = False
+        has_constexpr = False
         b = i - 1
         p_depth = 0
         b_depth = 0
@@ -536,8 +555,12 @@ def check_rule1_mutable_statics(
             elif p_depth == 0 and b_depth == 0 and a_depth == 0:
                 if btok in (";", "{", "}", ":"):
                     break
-                if btok in ("const", "constexpr", "constinit"):
-                    has_const = True
+                if btok == "constexpr":
+                    has_constexpr = True
+                elif btok == "const":
+                    has_const_decl = True
+                elif btok == "*":
+                    has_const_decl = False
             b -= 1
 
         # Scan forward through decl-specifiers and declarator.
@@ -554,8 +577,19 @@ def check_rule1_mutable_statics(
         while j < n:
             jline, jtok = tokens[j]
             if p_depth == 0 and b_depth == 0 and a_depth == 0:
-                if jtok in ("const", "constexpr", "constinit"):
-                    has_const = True
+                if jtok == "constexpr":
+                    has_constexpr = True
+                    j += 1
+                    continue
+                if jtok == "constinit":
+                    j += 1
+                    continue
+                if jtok == "const":
+                    has_const_decl = True
+                    j += 1
+                    continue
+                if jtok == "*":
+                    has_const_decl = False
                     j += 1
                     continue
 
@@ -676,6 +710,7 @@ def check_rule1_mutable_statics(
                             a_depth = max(0, a_depth - 2)
             j += 1
 
+        has_const = has_constexpr or has_const_decl
         if found_end and is_variable and not has_const:
             if (rel, last_ident) not in STATIC_VAR_ALLOWLIST:
                 has_opt_out = MVVM_OK_RE.search(raw_lines[line_no - 1]) or (
@@ -701,7 +736,8 @@ def check_rule2_includes(
     comment_stripped: list[str],
     findings: list[tuple[str, int, str, str]],
 ) -> None:
-    """Flag direct #include of engine/ or app/ headers in src/gui/screens/."""
+    """Flag direct or relative #include of engine/ or app/ headers in src/gui/screens/."""
+    rel_dir = posixpath.dirname(rel)
     for line_no, line in enumerate(comment_stripped, 1):
         m = FORBIDDEN_INCLUDE_RE.match(line)
         if m:
@@ -713,6 +749,25 @@ def check_rule2_includes(
                     f"forbidden direct include '{m.group(1)}' in UI screen",
                 )
             )
+            continue
+        am = INCLUDE_ANY_RE.match(line)
+        if am:
+            inc = am.group(1).replace("\\", "/")
+            if inc.startswith(("./", "../")):
+                resolved = posixpath.normpath(posixpath.join(rel_dir, inc))
+                if (
+                    resolved.startswith(("src/engine/", "src/app/", "engine/", "app/"))
+                    or "../engine/" in inc
+                    or "../app/" in inc
+                ):
+                    findings.append(
+                        (
+                            rel,
+                            line_no,
+                            "no-engine-app-include",
+                            f"forbidden relative include '{inc}' in UI screen",
+                        )
+                    )
 
 
 def check_rule3_god_file(

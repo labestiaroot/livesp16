@@ -32,7 +32,8 @@ CMAKE_PROJECT_RE = re.compile(
 
 def read_cmake_version(cmake_path: Path) -> str:
     text = cmake_path.read_text(encoding="utf-8")
-    match = CMAKE_PROJECT_RE.search(text)
+    uncommented = "\n".join(re.sub(r"#.*$", "", line) for line in text.splitlines())
+    match = CMAKE_PROJECT_RE.search(uncommented)
     if not match:
         raise ValueError(f"Could not find 'project(livesp16 VERSION X.Y.Z ...)' in {cmake_path}")
     return match.group(1)
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         msg = verify_release(args.verify, args.cmake, args.changelog)
         print(msg)
         return 0
-    except ValueError as exc:
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 1
 

@@ -261,7 +261,7 @@ class CiAuditScriptTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Build clean pure DSP kernels + 5 UI-isolated RT libs + plugin + base + main exe
+            # Build clean pure DSP kernels + 6 UI-isolated RT libs + plugin + base + main exe
             dsp_objs = []
             for name, fn_name in (
                 ("Filters.cpp", "process"),
@@ -318,6 +318,16 @@ class CiAuditScriptTests(unittest.TestCase):
             compile_obj("namespace sync { int tick() { return 1; } }\n", src_tmp / "Sync.cpp", sync_obj)
             make_archive([sync_obj], src_build / "sync" / "libapp_sync.a")
 
+            audio_obj = src_build / "audio" / "Audio.cpp.o"
+            compile_obj(
+                "namespace audio { struct Audio { __attribute__((noinline)) float processBlock(float x); }; "
+                "float Audio::processBlock(float x) { return x; } }\n"
+                "float call_audio(float x) { audio::Audio a; return a.processBlock(x); }\n",
+                src_tmp / "Audio.cpp",
+                audio_obj,
+            )
+            make_archive([audio_obj], src_build / "audio" / "libapp_audio.a")
+
             base_obj = src_build / "base" / "Base.cpp.o"
             compile_obj("namespace base { int ok() { return 1; } }\n", src_tmp / "Base.cpp", base_obj)
             make_archive([base_obj], src_build / "base" / "libapp_base.a")
@@ -325,9 +335,10 @@ class CiAuditScriptTests(unittest.TestCase):
             app_cpp = src_tmp / "main.cpp"
             app_cpp.write_text(
                 "float call_process(float); float call_render(float); float call_step(float); "
-                "float call_apply(float); float call_fx(float); float call_eng(float); float call_plug(float);\n"
+                "float call_apply(float); float call_fx(float); float call_eng(float); "
+                "float call_plug(float); float call_audio(float);\n"
                 "int main() { return (int)(call_process(1) + call_render(1) + call_step(1) + "
-                "call_apply(1) + call_fx(1) + call_eng(1) + call_plug(1)); }\n",
+                "call_apply(1) + call_fx(1) + call_eng(1) + call_plug(1) + call_audio(1)); }\n",
                 encoding="utf-8",
             )
             exe = src_build / "app" / "livesp16"
@@ -343,6 +354,7 @@ class CiAuditScriptTests(unittest.TestCase):
                     str(src_build / "plugin" / "libapp_plugin.a"),
                     str(src_build / "midi" / "libapp_midi.a"),
                     str(src_build / "sync" / "libapp_sync.a"),
+                    str(src_build / "audio" / "libapp_audio.a"),
                     str(src_build / "base" / "libapp_base.a"),
                     "-o",
                     str(exe),

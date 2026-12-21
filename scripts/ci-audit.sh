@@ -269,7 +269,7 @@ def check_forbidden_sym(sym: str) -> str | None:
 def fn_namespace_buckets(fn: str) -> list[str]:
     qual = fn.split("(")[0].strip()
     matched = []
-    for bucket in ("engine::", "dsp::", "fx::", "plugin::"):
+    for bucket in ("engine::", "dsp::", "fx::", "plugin::", "audio::"):
         if not re.search(r"(?:^|\s)" + re.escape(bucket), qual):
             continue
         if bucket == "plugin::" and not any(k in qual for k in ("InstanceProcess", "Events", "PluginEffect", "PluginInstrument")):
@@ -282,7 +282,7 @@ def fn_namespace_buckets(fn: str) -> list[str]:
     return matched
 
 violations: list[str] = []
-bucket_counts: dict[str, set[str]] = {"engine::": set(), "dsp::": set(), "fx::": set(), "plugin::": set()}
+bucket_counts: dict[str, set[str]] = {"engine::": set(), "dsp::": set(), "fx::": set(), "plugin::": set(), "audio::": set()}
 
 # 1. Audit RT entrypoints across all 4 buckets.
 if is_lto:
@@ -303,7 +303,7 @@ if is_lto:
                     bucket_counts[b].add(cur_fn)
                 continue
             if cur_buckets:
-                cm = re.search(r"<([^<>]+)>\s*$", line)
+                cm = re.search(r"<(.+)>\s*$", line)
                 if cm:
                     target = cm.group(1)
                     bad = check_forbidden_sym(target)
@@ -311,7 +311,7 @@ if is_lto:
                         violations.append(f"[RT-LTO:{cur_buckets[0]}] {cur_fn} -> forbidden call '{target}' (matched '{bad}')")
 else:
     rt_objs: list[pathlib.Path] = []
-    for mod in ("dsp", "fx", "engine", "plugin"):
+    for mod in ("dsp", "fx", "engine", "plugin", "audio"):
         mod_dir = src_build / mod
         if mod_dir.is_dir():
             rt_objs.extend(sorted(mod_dir.rglob("*.o")))
@@ -394,8 +394,8 @@ else:
 
 print(f"  pure DSP TUs checked: {', '.join(PURE_DSP_TUS)}")
 
-# 3. Audit the 5 UI-isolated RT static libraries.
-UI_ISOLATED_LIBS = ("dsp", "fx", "engine", "midi", "sync")
+# 3. Audit the 6 UI-isolated RT static libraries.
+UI_ISOLATED_LIBS = ("dsp", "fx", "engine", "midi", "sync", "audio")
 for mod in UI_ISOLATED_LIBS:
     lib_path = src_build / mod / f"libapp_{mod}.a"
     if not lib_path.is_file():
@@ -561,6 +561,10 @@ def extract_src_tus(compile_db: pathlib.Path) -> list[str]:
 
 CONFIG_SENTINELS = (
     ".clang-tidy",
+    "src/dsp/.clang-tidy",
+    "src/engine/.clang-tidy",
+    "src/fx/.clang-tidy",
+    "src/midi/.clang-tidy",
     "CMakeLists.txt",
     ".github/workflows/ci.yml",
     ".github/clang-tidy-wave2-excludes.txt",

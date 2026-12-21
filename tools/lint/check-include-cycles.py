@@ -13,10 +13,12 @@ import pathlib
 import re
 import sys
 
+HEADER_SUFFIXES = (".h", ".hpp", ".inc")
 COMMENT_OR_STRING_RE = re.compile(
     r'R"([^\s()\\]{0,16})\([\s\S]*?\)\1"'
-    r'|"(?:\\.|[^"\\])*"'
-    r"|'(?:\\.|[^'\\])*'"
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|\b\d(?:[0-9a-fA-FxXbBoO]|'(?=[0-9a-fA-F]))*"
+    r"|'(?:\\.|[^'\\\n])*'"
     r"|//[^\n]*"
     r"|/\*[\s\S]*?\*/"
 )
@@ -62,7 +64,7 @@ def resolve_include(
             resolved = candidate.resolve()
         except OSError:
             continue
-        if resolved.suffix == ".h" and resolved.is_file() and is_within(resolved, src_dir):
+        if resolved.suffix in HEADER_SUFFIXES and resolved.is_file() and is_within(resolved, src_dir):
             return resolved
     return None
 
@@ -165,7 +167,11 @@ def check_include_cycles(root: pathlib.Path) -> int:
         print(f"check-include-cycles: src directory not found: {src_dir}", file=sys.stderr)
         return 2
 
-    header_paths = [p.resolve() for p in sorted(src_dir.rglob("*.h")) if p.is_file()]
+    header_paths = [
+        p.resolve()
+        for p in sorted(src_dir.rglob("*"))
+        if p.is_file() and p.suffix in HEADER_SUFFIXES
+    ]
     nodes_set = {p.relative_to(root).as_posix() for p in header_paths}
     nodes = sorted(nodes_set)
     adj: dict[str, list[str]] = {node: [] for node in nodes}
