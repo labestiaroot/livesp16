@@ -206,9 +206,8 @@ class TestLintMvvmExpanded(LintMvvmTestCase):
             ("static const char* const kBar = \"x\";\n", False, "const ptr to const"),
             ("static constinit int g = 0;\n", True, "constinit"),
             ("static constexpr const int* p = nullptr;\n", False, "constexpr const ptr"),
-            # Backward scan from static: sees '*' (resets) then sees 'const' (sets) => const.
-            # Actual script behavior: NOT flagged.
-            ("const int* static p = nullptr;\n", False, "backward star then const"),
+            # Backward scan stops counting const once a '*' has been crossed: mutable pointer to const.
+            ("const int* static p = nullptr;\n", True, "backward star then const"),
             ("const static int k = 1;\n", False, "const static int"),
             ("static int x = 1'000;\n", True, "digit sep before static value"),
             ("static int arr[2] = {1,2};\n", True, "array static var"),
@@ -278,10 +277,9 @@ class TestLintMvvmExpanded(LintMvvmTestCase):
                 self.write("src/gui/screens/foo/FooScreen.cpp", src)
                 self.assert_finding(self.run_lint(), "no-engine-app-include")
 
-        # Actual behavior: relative include that does not start with ./ or ../ is not
-        # resolved by the rule-2 relative-include branch, so this slips through.
+        # Relative include containing '..' segments after a subdirectory is normalized and flagged.
         self.write("src/gui/screens/foo/FooScreen.cpp", '#include "sub/../../engine/Thing.h"\n')
-        self.assert_clean(self.run_lint())
+        self.assert_finding(self.run_lint(), "no-engine-app-include")
 
         # clean relative include allowed
         self.write("src/gui/screens/foo/FooScreen.cpp", '#include "FooScreen.h"\n')

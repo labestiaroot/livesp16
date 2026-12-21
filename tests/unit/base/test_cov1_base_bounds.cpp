@@ -304,7 +304,7 @@ TEST_CASE("cov1.base: base::os::parseProcStat handles valid, malformed, partial,
         CHECK(maxVal.aggTotal == std::numeric_limits<std::uint64_t>::max());
 
         const auto over = base::os::parseProcStat("cpu0 99999999999999999999999999 1 2 3\n");
-        CHECK(over.count == 1);
+        CHECK(over.count == 0);
     }
 }
 

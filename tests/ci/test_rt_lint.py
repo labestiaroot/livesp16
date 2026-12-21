@@ -175,6 +175,25 @@ class TestRtLintCliRules(unittest.TestCase):
     def test_empty_rt_ok_not_suppressed(self) -> None:
         self._assert_detected("void* p = new int(1); // rt-ok:\n", "operator new")
 
+    def test_eq_delete_and_delete_expr_same_line_flagged(self) -> None:
+        self._assert_detected(
+            "struct S { S() = delete; }; void f(int* p) { delete p; }\n",
+            "operator delete",
+        )
+
+    def test_operator_delete_eq_delete_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = pathlib.Path(tmpdir)
+            script = _copy_script_to_temp(root)
+            _write(
+                root,
+                "src/engine/E.cpp",
+                "struct S { void operator delete(void*) = delete; void operator delete[](void*) = delete; };\n",
+            )
+            proc = _run_cli(script, ["src/engine/E.cpp"], cwd=root)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertIn("0 findings", proc.stdout)
+
 
 class TestRtLintCliPathsAndModes(unittest.TestCase):
     def test_realtime_contract_excluded_non_rt_dir_and_txt_excluded(self) -> None:

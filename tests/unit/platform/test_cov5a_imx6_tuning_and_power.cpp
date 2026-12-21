@@ -12,6 +12,7 @@
 #include "platform/imx6/io/SpiDevice.h"
 #include "platform/imx6/system/Imx6Power.h"
 #include "platform/imx6/system/Imx6Tuning.h"
+#include "platform/shared/linux/system/LinuxStorage.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -1152,4 +1153,68 @@ TEST_CASE("cov5a power: negative resend cycles clamp and one cycle resends", "[c
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startOne).count();
     CHECK(oneMs >= 240); // 20 ms hold + one 250 ms resend
     link.stop();
+}
+
+TEST_CASE("cov5a regression: parseSwitchCounter trailing garbage and removableVolumes slash dedupe",
+          "[cov5a][tuning][storage][regression]")
+{
+    // (a) parseSwitchCounter rejects a numeric token followed by garbage, but accepts
+    //     trailing ASCII whitespace (space/tab/CR) and a plain newline-terminated value.
+    Scratch s("watchdog-trailing-garbage");
+    CHECK(watchdogDemotionsFor(s.proc, s.sys, "nr_voluntary_switches: 12garbage\n") == 0);
+    CHECK(watchdogDemotionsFor(s.proc, s.sys, "nr_voluntary_switches: 12 \t\r\n") == 1);
+    CHECK(watchdogDemotionsFor(s.proc, s.sys, "nr_voluntary_switches: 12\n") == 1);
+
+    // (b) removableVolumes collapses mount points that differ only by trailing slashes
+    //     (keeping the latest mount's metadata) while preserving distinct siblings.
+    namespace lnx = platform::shared::linux_sys;
+    std::vector<lnx::MountEntry> mounts;
+    {
+        lnx::MountEntry e;
+        e.mountPoint = "/media/usb";
+        e.options = "ro,nodev";
+        e.fileSystem = "vfat";
+        e.source = "block:sda1";
+        mounts.push_back(e);
+    }
+    {
+        lnx::MountEntry e;
+        e.mountPoint = "/media/usb/";
+        e.options = "rw,nodev";
+        e.fileSystem = "vfat";
+        e.source = "block:sda2";
+        mounts.push_back(e);
+    }
+    {
+        lnx::MountEntry e;
+        e.mountPoint = "/media/usb///";
+        e.options = "rw,nosuid";
+        e.fileSystem = "vfat";
+        e.source = "block:sda3";
+        mounts.push_back(e);
+    }
+    {
+        lnx::MountEntry e;
+        e.mountPoint = "/media/usb2";
+        e.options = "rw";
+        e.fileSystem = "ext4";
+        e.source = "block:sdb1";
+        mounts.push_back(e);
+    }
+
+    const auto volumes = lnx::removableVolumes(mounts);
+    REQUIRE(volumes.size() == 2);
+    // Latest metadata for the /media/usb* (slash-variant) group wins.
+    CHECK(volumes[0].mountPoint == "/media/usb///");
+    CHECK(volumes[0].id == "media:/media/usb///");
+    CHECK(volumes[0].label == "usb");
+    CHECK(volumes[0].fileSystem == "vfat");
+    CHECK(volumes[0].removable);
+    CHECK_FALSE(volumes[0].readOnly); // "rw,nosuid" from the latest entry
+    // Distinct sibling preserved.
+    CHECK(volumes[1].mountPoint == "/media/usb2");
+    CHECK(volumes[1].id == "media:/media/usb2");
+    CHECK(volumes[1].fileSystem == "ext4");
+    CHECK(volumes[1].removable);
+    CHECK_FALSE(volumes[1].readOnly);
 }
