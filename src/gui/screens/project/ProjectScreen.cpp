@@ -534,10 +534,7 @@ public:
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
         {
-            if (shell_->state().shift && ! importing_)
-                actions(focus_);
-            else
-                run(focus_);
+            shell_->state().shift && ! importing_ ? actions(focus_) : run(focus_);
             return true;
         }
         if (touch::isTouch(e) && e.value == touch::kDown)
@@ -545,15 +542,18 @@ public:
             const float x = touch::x(e), y = touch::y(e);
             if (contains(kTableHeader, x, y)) // header: NAME / MODIFIED sort (PRJ-005)
             {
-                if (x < 670)
-                    memory().sort = ProjectSort::Name;
-                else if (x < 890)
-                    memory().sort = ProjectSort::Modified;
+                if (x < 890)
+                    memory().sort = x < 670 ? ProjectSort::Name : ProjectSort::Modified;
                 refresh();
                 return true;
             }
-            const int i = first_ + static_cast<int>(std::floor((y - kTableRowY0) / kRowH));
-            if (y < kTableRowY0 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
+            if (! std::isfinite(y) || y < kTableRowY0)
+                return false;
+            const double row = std::floor(static_cast<double>(y - kTableRowY0) / static_cast<double>(kRowH));
+            if (! std::isfinite(row) || row < 0.0 || row >= static_cast<double>(kVisible))
+                return false;
+            const int i = first_ + static_cast<int>(row);
+            if (i < 0 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
                 return false;
             if (i == focus_)
                 run(i);

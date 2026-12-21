@@ -67,7 +67,12 @@ const RingView::Column* RingView::find(std::int64_t index) const noexcept
 
 float RingView::peakAt(std::int64_t frame) const noexcept
 {
-    const auto* c = find(static_cast<std::int64_t>(std::floor(static_cast<double>(frame) / fpc_)));
+    if (fpc_ <= 0.0 || ! std::isfinite(fpc_))
+        return -1.0f;
+    const double col = std::floor(static_cast<double>(frame) / fpc_);
+    if (! std::isfinite(col) || col < 0.0)
+        return -1.0f;
+    const auto* c = find(static_cast<std::int64_t>(col));
     return c != nullptr ? std::max(c->hi, -c->lo) : -1.0f;
 }
 
@@ -133,27 +138,33 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
     const float rad = std::min(ctx.style.cornerRadius, 2.0f);
     dl.fill(kRect, p.surface1, rad);
     dl.stroke(kRect, p.borderStrong, ctx.style.outlineWidth, rad);
-    if (feed_.ring == nullptr || fpc_ <= 0)
+    if (feed_.ring == nullptr || fpc_ <= 0.0 || ! std::isfinite(fpc_))
         return;
     const double bar = fpc_ * kColumns / 8.0;
     // Bar lines (play 35 %) at the transport's bar starts, labelled by their distance from NOW.
-    const double barPos = feed_.ppq / 4.0, frac = barPos - std::floor(barPos);
-    const auto lastBar = now_ - static_cast<std::int64_t>(std::llround(frac * bar));
-    const auto lineInk = theme::withOpacity(p.play, 0.35f);
-    char label[8];
-    for (int b = -7; b <= 2; ++b)
+    double frac = 0.0;
+    std::int64_t lastBar = now_;
+    if (std::isfinite(feed_.ppq))
     {
-        const float x = xOf(lastBar + static_cast<std::int64_t>(std::llround(b * bar)));
-        if (x < kPlotX - 0.5f || x > kPlotX + kPlotW + 0.5f)
-            continue;
-        dl.fill({x - 0.5f, kTop, 1, kBottom - kTop}, lineInk);
-        const bool atNow = std::fabs(x - kNowX) < 1.0f;
-        const float barPx = static_cast<float>(bar / fpc_) * kPitch, d = (x - kNowX) / barPx;
-        const int rel = d < 0 ? -static_cast<int>(std::ceil(-d - 0.01f)) : static_cast<int>(std::ceil(d - 0.01f));
-        if (atNow || x + 30 > kPlotX + kPlotW)
-            continue;
-        std::snprintf(label, sizeof label, "%+d", rel);
-        dl.text(x + 6, kR.y + 20, Align::Left, TextStyleId::Caption, p.text3, label);
+        const double barPos = feed_.ppq / 4.0;
+        frac = barPos - std::floor(barPos);
+        lastBar = now_ - static_cast<std::int64_t>(std::llround(frac * bar));
+        const auto lineInk = theme::withOpacity(p.play, 0.35f);
+        char label[8];
+        for (int b = -7; b <= 2; ++b)
+        {
+            const float x = xOf(lastBar + static_cast<std::int64_t>(std::llround(b * bar)));
+            if (x < kPlotX - 0.5f || x > kPlotX + kPlotW + 0.5f)
+                continue;
+            dl.fill({x - 0.5f, kTop, 1, kBottom - kTop}, lineInk);
+            const bool atNow = std::fabs(x - kNowX) < 1.0f;
+            const float barPx = static_cast<float>(bar / fpc_) * kPitch, d = (x - kNowX) / barPx;
+            const int rel = d < 0 ? -static_cast<int>(std::ceil(-d - 0.01f)) : static_cast<int>(std::ceil(d - 0.01f));
+            if (atNow || x + 30 > kPlotX + kPlotW)
+                continue;
+            std::snprintf(label, sizeof label, "%+d", rel);
+            dl.text(x + 6, kR.y + 20, Align::Left, TextStyleId::Caption, p.text3, label);
+        }
     }
     dl.text(kNowX + 6, kR.y + 20, Align::Left, TextStyleId::Caption, p.text1, "NOW");
     // The input up to NOW: text-2 columns, the take's own columns in the track colour while it records.
