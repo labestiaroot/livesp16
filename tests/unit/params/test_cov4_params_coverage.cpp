@@ -556,10 +556,19 @@ TEST_CASE("cov4 params: Formatters", "[cov4][params][formatters]")
     CHECK(params::formatLabel(&kEnum, 1.0f, nullptr, 0) == 3);
     CHECK(params::formatLabel(&kEnum, 1.0f, nullptr, -5) == 3);
 
-    char tiny[2] = {'X', 'X'};
-    CHECK(params::formatLabel(&kEnum, 0.0f, tiny, static_cast<int>(sizeof(tiny))) == 4);
-    CHECK(tiny[0] == 'Z');
-    CHECK(tiny[1] == '\0');
+    char truncBuf[16]{};
+    truncBuf[0] = 'X';
+    truncBuf[1] = 'X';
+    truncBuf[2] = 'X';
+    const std::string zeroText = "ZERO";
+    volatile std::size_t cap = 2;
+    const std::size_t n = cap;
+    const std::string_view runtimeLabels[] = {zeroText};
+    const params::EnumLabels runtimeEnum{runtimeLabels, 1};
+    CHECK(params::formatLabel(&runtimeEnum, 0.0f, truncBuf, static_cast<int>(n)) == 4);
+    CHECK(truncBuf[0] == 'Z');
+    CHECK(truncBuf[1] == '\0');
+    CHECK(truncBuf[2] == 'X');
 
     static constexpr params::EnumLabels kEmpty{kLabels, 0};
     CHECK(params::formatLabel(&kEmpty, 0.0f, buf, static_cast<int>(sizeof(buf))) == 1);

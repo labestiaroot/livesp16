@@ -1678,3 +1678,169 @@ TEST_CASE("cov2.sidechain.mute_publish_and_bounds: isSourceMuted across taps, pu
     CHECK_FALSE(g.hasSubscribedRackTap(-1));
     CHECK_FALSE(g.hasSubscribedSendTap(base::kSendBuses));
 }
+
+// ============================================================================
+// PR #160 L4 Mutation Killers (M-05, M-06)
+// ============================================================================
+
+TEST_CASE("cov4.l4.m05.trackslot.idle_subscribed_track_publishes_tap_not_silence_fallback", "[engine][cov4][l4]")
+{
+    auto rig = notetest::makeRig();
+    auto b = std::make_unique<engine::BlockBuffers>();
+    SidechainGraph graph;
+    graph.clear();
+
+    FxMap fxMap = emptyFxMap();
+    fxMap[0][0] = 0;
+    fxMap[0][1] = 1;
+    fxMap[0][2] = 2;
+
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes{};
+    // Focused Rack 0 Track 1 consumes Rack 0 Track 2 (idle, !awake, !rampBusy, scSub == true).
+    const int slotFocusedSub = sparseInsertSlot(1, 0);
+    routes[static_cast<std::size_t>(slotFocusedSub)] = {model::BusKind::Track, 0, 2, model::SidechainTap::PostFader};
+    // Never-published upstream Master tap on Send A guarantees SidechainGraph resolves to silence_.data().
+    const int slotNeverPublished = sparseSendASlot(0);
+    routes[static_cast<std::size_t>(slotNeverPublished)] = {model::BusKind::Master, 0, 0,
+                                                            model::SidechainTap::PostFader};
+
+    graph.compileSparse(routes, fxMap, 0);
+    REQUIRE(graph.hasSubscribedTrackTap(0, 2));
+    REQUIRE_FALSE(graph.usesPrevBlockSparse(slotFocusedSub));
+    REQUIRE(graph.usesPrevBlockSparse(slotNeverPublished));
+
+    PatternInstrument inst0;
+    PatternInstrument inst1;
+    inst0.fillConst(0.25f, 0.25f);
+    inst1.fillConst(0.35f, 0.35f);
+    for (int t = 0; t < 2; ++t)
+    {
+        rig->sources.setRackType(0, t, engine::notes::TrackType::Plugin);
+        engine::mix::StripParams sp{};
+        sp.volume = 100u;
+        rig->mixer.setStrip(0, t, sp, 0);
+    }
+    rig->sources.setInstrument(0, 0, &inst0, false);
+    rig->sources.setInstrument(0, 1, &inst1, false);
+    rig->mixer.prepare(voicetest::kRate, engine::kBlockFrames);
+    rig->mixer.setSidechainGraph(&graph);
+    REQUIRE_FALSE(rig->mixer.trackRampsBusy(0, 2));
+
+    ScopedForkJoin sfj;
+    TrackSlots slots;
+    slots.attach(&rig->sources, nullptr, &rig->mixer);
+    slots.setForkJoin(&sfj.fj);
+    slots.setSidechainGraph(&graph);
+    slots.setFocusedRack(0);
+
+    std::array<std::uint16_t, engine::kScenes> awake{};
+    std::array<std::uint16_t, engine::kScenes> keepAlive{};
+    std::array<std::uint16_t, engine::kScenes> ghost{};
+    std::array<std::array<std::uint16_t, engine::kTracks>, engine::kScenes> costs{};
+    awake[0] = 0b0011u; // Track 2 stays idle (bit 2 == 0).
+    costs[0][0] = 10u;  // Split Rack 0 across core (t0) and helper (t1).
+    costs[0][1] = 10u;
+
+    const float* keyL = nullptr;
+    const float* keyR = nullptr;
+    const float* silL = nullptr;
+    const float* silR = nullptr;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+        rig->mixer.beginTracks(*b);
+        slots.processMultiRack(0x1u, *b, awake, keepAlive, ghost, costs);
+        graph.resolveKeySparse(slotFocusedSub, keyL, keyR);
+        graph.resolveKeySparse(slotNeverPublished, silL, silR);
+        graph.endBlock();
+    }
+
+    CHECK(sfj.fj.forks() >= 1u);
+    REQUIRE(keyL != nullptr);
+    REQUIRE(keyR != nullptr);
+    REQUIRE(silL != nullptr);
+    REQUIRE(silR != nullptr);
+    CHECK(silL == silR);
+    // If scSub at TrackSlot.cpp:686 is forced to false, idle Track 2 is omitted from splitNeedMasks,
+    // renderSplitTrack never publishes curValid_ == true, and resolveKeySparse falls back to silence_.data().
+    CHECK(keyL != silL);
+    CHECK(keyR != silR);
+    CHECK(keyL != keyR);
+    for (int i = 0; i < base::kBlockFrames; ++i)
+    {
+        CHECK(keyL[i] == 0.0f);
+        CHECK(keyR[i] == 0.0f);
+    }
+}
+
+TEST_CASE("cov4.l4.m06.sidechain.midblock_recompile_clears_stale_prevValid", "[engine][cov4][l4]")
+{
+    SidechainGraph graph;
+    graph.clear();
+
+    std::array<model::SidechainSource, kFxSlots> activeSources{};
+    activeSources[static_cast<std::size_t>(insertSlot(2, 0))] = {model::BusKind::Track, 2,
+                                                                 model::SidechainTap::PostFader, 0};
+    std::array<model::SidechainSource, kFxSlots> emptySources{};
+
+    alignas(16) std::array<float, base::kBlockFrames> loud{};
+    loud.fill(0.77f);
+    const float* keyL = nullptr;
+    const float* keyR = nullptr;
+
+    // 1. Compile active self-edge (uses N-1).
+    graph.compile(activeSources);
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.usesPrevBlock(insertSlot(2, 0)));
+
+    // 2. Publish 0.77f into the source tap and rotate it into prevValid_.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+        graph.publishTrackTap(2, model::SidechainTap::PostFader, loud.data(), loud.data());
+        graph.endBlock();
+    }
+    // Confirm 0.77f is live in N-1 prior to clearing edges.
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+        graph.resolveKey(insertSlot(2, 0), keyL, keyR);
+        graph.publishTrackTap(2, model::SidechainTap::PostFader, loud.data(), loud.data());
+        graph.endBlock();
+    }
+    REQUIRE(keyL != nullptr);
+    REQUIRE(keyR != nullptr);
+    CHECK(keyL[0] == 0.77f);
+    CHECK(keyR[0] == 0.77f);
+
+    // 3. Compile empty graph (hasActiveEdges transitions true -> false).
+    graph.compile(emptySources);
+    REQUIRE_FALSE(graph.hasActiveEdges());
+
+    // 4. beginBlock() runs SidechainGraph.h:100-104 (must clear prevValid_ / curValid_ immediately).
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.beginBlock();
+    }
+
+    // 5. Mid-block recompile back to active with NO intervening beginBlock().
+    graph.compile(activeSources);
+    REQUIRE(graph.hasActiveEdges());
+    REQUIRE(graph.usesPrevBlock(insertSlot(2, 0)));
+
+    // 6. Resolving the key must return silence (0.0f), never stale 0.77f from ring_.
+    keyL = nullptr;
+    keyR = nullptr;
+    {
+        base::rt::ScopedRealtimeThread rt;
+        graph.resolveKey(insertSlot(2, 0), keyL, keyR);
+    }
+    REQUIRE(keyL != nullptr);
+    REQUIRE(keyR != nullptr);
+    CHECK(keyL == keyR);
+    for (int i = 0; i < base::kBlockFrames; ++i)
+    {
+        CHECK(keyL[i] == 0.0f);
+        CHECK(keyR[i] == 0.0f);
+    }
+}

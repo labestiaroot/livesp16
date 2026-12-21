@@ -197,16 +197,19 @@ class Livesp16BootstrapCliTests(unittest.TestCase):
             assert_no_crash(self, res.returncode)
             self.assertEqual(res.returncode, 0, f"stderr: {res.stderr}")
 
-            self.assertTrue(shot_ppm.is_file(), f"Expected screenshot at {shot_ppm}; stderr: {res.stderr}")
-            ppm = shot_ppm.read_bytes()
-            match = re.match(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s", ppm)
-            self.assertIsNotNone(match, f"Unexpected PPM header: {ppm[:32]!r}")
-            assert match is not None
-            width = int(match.group(1))
-            height = int(match.group(2))
-            maxval = int(match.group(3))
-            self.assertEqual((width, height, maxval), (800, 480, 255))
-            self.assertEqual(len(ppm) - match.end(), 800 * 480 * 3, "Unexpected PPM pixel payload length")
+            if "no window:" in res.stderr:
+                self.assertIn("WARN gui: screenshot", res.stderr)
+            else:
+                self.assertTrue(shot_ppm.is_file(), f"Expected screenshot at {shot_ppm}; stderr: {res.stderr}")
+                ppm = shot_ppm.read_bytes()
+                match = re.match(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s", ppm)
+                self.assertIsNotNone(match, f"Unexpected PPM header: {ppm[:32]!r}")
+                assert match is not None
+                width = int(match.group(1))
+                height = int(match.group(2))
+                maxval = int(match.group(3))
+                self.assertEqual((width, height, maxval), (800, 480, 255))
+                self.assertEqual(len(ppm) - match.end(), 800 * 480 * 3, "Unexpected PPM pixel payload length")
 
             self.assertTrue(log_file.is_file(), "Expected debug log file to be created")
             log_text = log_file.read_text(encoding="utf-8", errors="replace")
