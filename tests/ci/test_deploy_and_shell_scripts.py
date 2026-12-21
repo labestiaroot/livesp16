@@ -222,12 +222,12 @@ class TestDeploySp16Sh(unittest.TestCase):
                     self.assertEqual(res.returncode, 2)
                     self.assertIn(expected, res.stderr)
 
-    def test_slot_validation_and_newline_known_bug(self):
+    def test_slot_validation_rejects_bad_and_newline(self):
         with tempfile.TemporaryDirectory() as tmp:
             script, elf, bin_dir = self._stage(tmp)
             usb = Path(tmp) / "usb"
             usb.mkdir()
-            for bad in (".", "..", "../escape", "a..b", "a/b", "-bad", "", "has space"):
+            for bad in (".", "..", "../escape", "a..b", "a/b", "-bad", "", "has space", "valid\n/evil"):
                 with self.subTest(slot=bad):
                     res = _run(["bash", script, "--mode", "usb", "--source", "local", "--local-path", elf, "--slot", bad])
                     self.assertEqual(res.returncode, 2)
@@ -236,14 +236,13 @@ class TestDeploySp16Sh(unittest.TestCase):
                 res = _run(["bash", script, "--mode", "usb", "--source", "local", "--local-path", elf, "--usb-mount", usb, "--slot", good, "--dry-run"])
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertIn(f"/{good}'", res.stdout)
-            # Known unpatched bug (deploy-sp16.sh:115): grep -Eq matches line 1 of multiline slot.
             _make_ssh_stub(bin_dir)
             res = _run(
                 ["bash", script, "--mode", "ssh", "--source", "local", "--local-path", elf, "--slot", "valid\n/evil", "--host", TEST_NET_IP, "--dry-run"],
                 env=_env_with_bin(bin_dir),
             )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("ctl update valid\n/evil", res.stdout)
+            self.assertEqual(res.returncode, 2, res.stdout)
+            self.assertIn("Error: invalid --slot", res.stderr)
 
     def test_missing_binary_default_local_path_and_elf_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -733,11 +732,14 @@ print("All tests passed (1 assertion in 1 test case)")
             if not had_bench and bench_dir.exists():
                 shutil.rmtree(bench_dir)
 
-    def test_check_glibc_direct_pass_fail_and_nonexistent_known_bug(self):
+    def test_check_glibc_direct_pass_fail_and_missing_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, _, glibc, _, inner_bin = self._stage(tmp)
             sample = root / "sample"
             sample.write_bytes(b"ELF")
+            res_usage = _run(["sh", glibc], env=_env_with_bin(inner_bin))
+            self.assertEqual(res_usage.returncode, 1)
+            self.assertIn("Usage:", res_usage.stderr)
             res_ok = _run(["sh", glibc, sample], env=_env_with_bin(inner_bin, {"MOCK_GLIBC_VERSIONS": "GLIBC_2.2.5,GLIBC_2.13"}))
             self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
             self.assertIn("interpreter: /lib/ld-linux.so.3", res_ok.stdout)
@@ -746,10 +748,20 @@ print("All tests passed (1 assertion in 1 test case)")
             res_bad = _run(["sh", glibc, sample], env=_env_with_bin(inner_bin, {"MOCK_GLIBC_VERSIONS": "GLIBC_2.13,GLIBC_2.17,GLIBC_2.34"}))
             self.assertEqual(res_bad.returncode, 1)
             self.assertIn("GLIBC_2.17", res_bad.stdout)
-            # Known unpatched bug (toolchain/check-glibc.sh:9-23): returns 0 on missing binary.
-            res_missing = _run(["sh", glibc, root / "does-not-exist"], env=_env_with_bin(inner_bin, {"MOCK_MISSING_BIN": "1"}))
-            self.assertEqual(res_missing.returncode, 0)
-            self.assertIn("glibc symbol versions: ok (<= 2.13)", res_missing.stdout)
+            res_missing = _run(
+                ["sh", glibc, root / "nonexistent_arm_bin"],
+                env=_env_with_bin(inner_bin, {"MOCK_MISSING_BIN": "1"}),
+            )
+            self.assertNotEqual(res_missing.returncode, 0)
+            self.assertEqual(res_missing.returncode, 1)
+            self.assertIn("Error: file not found or not readable:", res_missing.stderr)
+            self.assertNotIn("ok (<= 2.13)", res_missing.stdout)
+            res_objdump_fail = _run(
+                ["sh", glibc, sample],
+                env=_env_with_bin(inner_bin, {"MOCK_MISSING_BIN": "1"}),
+            )
+            self.assertEqual(res_objdump_fail.returncode, 1)
+            self.assertIn("Error: arm-linux-gnueabi-objdump failed for:", res_objdump_fail.stderr)
 
 
 class TestSmokeBootSh(unittest.TestCase):

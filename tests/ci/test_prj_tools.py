@@ -250,6 +250,38 @@ class TestPrjSynthAndDump(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.synth.sanitize_filename(bad, "sample")
 
+    def test_sanitize_sample_path_allows_subpaths_and_blocks_escapes(self) -> None:
+        self.assertEqual(self.synth.sanitize_sample_path("kick.wav"), "kick.wav")
+        self.assertEqual(self.synth.sanitize_sample_path("Kit/kick.wav"), "Kit/kick.wav")
+        self.assertEqual(self.synth.sanitize_sample_path("Bank/Kit/kick_01.wav"), "Bank/Kit/kick_01.wav")
+        bad_paths = [
+            "",
+            "   ",
+            None,
+            123,
+            "\x00",
+            "kick\x00.wav",
+            "Kit\\kick.wav",
+            "/abs/a.wav",
+            "Kit/",
+            "../../etc/passwd",
+            "Kit/../x.wav",
+            "Kit/./x.wav",
+            "Kit//a.wav",
+            "Kit/ /a.wav",
+            ".",
+            "..",
+            "foo..bar",
+            "Kit/a..b.wav",
+            "C:relative",
+            "C:/abs/a.wav",
+            "C:\\Windows\\System32\\cmd.exe",
+            "Kit/C:a.wav",
+        ]
+        for bad in bad_paths:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.synth.sanitize_sample_path(bad, "sample filename")
+
     def test_roundtrip_synth_to_dump_all_modes_and_schemas(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
@@ -306,7 +338,8 @@ class TestPrjSynthAndDump(unittest.TestCase):
                 "extraNodes": [{"path": "", "node": {"type": "Mystery", "props": {"a": 1}}}],
                 "removeProps": [{"path": "SceneData0/TrackData0/PlaybackData", "name": "bBypass"}],
                 "samples": {
-                    "kick.wav": {"freq": 60, "ms": 40, "gain": 0.8, "dat": {"bar": 0.25, "bpm": 132.0, "sampleNum": 1}}
+                    "kick.wav": {"freq": 60, "ms": 40, "gain": 0.8, "dat": {"bar": 0.25, "bpm": 132.0, "sampleNum": 1}},
+                    "Kit/kick.wav": {"freq": 80, "ms": 40, "gain": 0.7, "dat": {"bar": 0.5, "bpm": 132.0, "sampleNum": 2}},
                 },
             }
             desc_path = tdir / "desc.json"
@@ -324,9 +357,15 @@ class TestPrjSynthAndDump(unittest.TestCase):
             rsm_path = out_dir / self.synth.ROOT_FOLDER / "System" / "data.rsm"
             wav_path = out_dir / self.synth.ROOT_FOLDER / "Samples" / "kick.wav"
             dat_path = out_dir / self.synth.ROOT_FOLDER / "Samples" / "kick.wav.dat"
+            sub_wav = out_dir / self.synth.ROOT_FOLDER / "Samples" / "Kit" / "kick.wav"
+            sub_dat = out_dir / self.synth.ROOT_FOLDER / "Samples" / "Kit" / "kick.wav.dat"
             self.assertEqual(prj_path.read_bytes(), rsm_path.read_bytes())
             self.assertTrue(dat_path.is_file())
+            self.assertTrue(sub_wav.is_file())
+            self.assertTrue(sub_dat.is_file())
             with wave.open(str(wav_path), "rb") as w:
+                self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, 44100))
+            with wave.open(str(sub_wav), "rb") as w:
                 self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, 44100))
 
             # Deterministic rebuild produces identical bytes
