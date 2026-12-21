@@ -531,6 +531,7 @@ def check_rule1_mutable_statics(
         p_depth = 0
         b_depth = 0
         a_depth = 0
+        saw_star = False
         while b >= 0:
             btok = tokens[b][1]
             if btok == ")":
@@ -558,9 +559,10 @@ def check_rule1_mutable_statics(
                 if btok == "constexpr":
                     has_constexpr = True
                 elif btok == "const":
-                    has_const_decl = True
+                    if not saw_star:
+                        has_const_decl = True
                 elif btok == "*":
-                    has_const_decl = False
+                    saw_star = True
             b -= 1
 
         # Scan forward through decl-specifiers and declarator.
@@ -753,7 +755,7 @@ def check_rule2_includes(
         am = INCLUDE_ANY_RE.match(line)
         if am:
             inc = am.group(1).replace("\\", "/")
-            if inc.startswith(("./", "../")):
+            if inc.startswith(("./", "../")) or ".." in inc.split("/"):
                 resolved = posixpath.normpath(posixpath.join(rel_dir, inc))
                 if (
                     resolved.startswith(("src/engine/", "src/app/", "engine/", "app/"))

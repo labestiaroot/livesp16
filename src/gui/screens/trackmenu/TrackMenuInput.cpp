@@ -221,8 +221,13 @@ void TrackPanel::openRenameDialog()
     {
         if (button != 1 || text.empty() || h == nullptr)
             return;
-        const std::string cmdId = "track.rename." + std::string(text);
-        h->command({cmdId, scene0, track0, 0});
+        std::string cmdId;
+        cmdId.reserve(13 + text.size());
+        cmdId.assign("track.rename.");
+        cmdId.append(text);
+        // ScreenHost::command dispatches synchronously; cmdId stays alive for the full call.
+        const UiCommand cmd{cmdId, scene0, track0, 0};
+        h->command(cmd);
     };
     host_->showDialog(std::move(d));
 }

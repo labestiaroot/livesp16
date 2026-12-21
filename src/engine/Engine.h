@@ -243,6 +243,10 @@ public:
     const fxbank::FxSlotBank& fx() const noexcept { return fx_; }
     fxbank::XyFx& xyFx() noexcept { return xyFx_; }
     const fxbank::XyFx& xyFx() const noexcept { return xyFx_; }
+    void setXyAvailableOutputs(std::uint16_t mask) noexcept
+    {
+        xyAvailableOutputs_.store(mask, std::memory_order_relaxed);
+    }
     fxbank::SpectrumTap& spectrumTap() noexcept { return fx_.spectrumTap(); }
     const fxbank::SpectrumTap& spectrumTap() const noexcept { return fx_.spectrumTap(); }
     fxbank::SidechainGraph& sidechainGraph() noexcept { return *sidechainGraph_; }
@@ -457,6 +461,7 @@ private:
     mod::StripPlugModBus stripModBus_ {};
     fxbank::FxSlotBank fx_;
     fxbank::XyFx xyFx_;
+    std::atomic<std::uint16_t> xyAvailableOutputs_{1};
     mix::Hooks hooks_ {};
     afs::AnalogFilterSlot afs_;
     std::array<afs::AfsConfig, kScenes> afsScenes_ {};

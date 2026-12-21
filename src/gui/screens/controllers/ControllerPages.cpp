@@ -119,7 +119,7 @@ public:
             if (! std::isfinite(y) || y < kListY)
                 return false;
             const double offset = (static_cast<double>(y) - static_cast<double>(kListY)) / static_cast<double>(kRowH);
-            if (! std::isfinite(offset) || offset < 0.0 || offset >= static_cast<double>(rows_.size()))
+            if (! std::isfinite(offset) || offset < 0.0 || offset >= static_cast<double>(kVisible))
                 return false;
             const int i = first_ + static_cast<int>(offset);
             if (i < 0 || i >= static_cast<int>(rows_.size()) || rows_[static_cast<std::size_t>(i)].header)
@@ -147,6 +147,7 @@ protected:
         if (rows_.empty())
         {
             focus_ = -1;
+            first_ = 0;
             return;
         }
         focus_ = std::clamp(focus_, 0, static_cast<int>(rows_.size()) - 1);

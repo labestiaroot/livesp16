@@ -199,6 +199,8 @@ void Engine::processBlock() noexcept
     const bool measure = measureBlockCycles_;
     const std::int64_t startNs = measure ? base::os::monotonicNs() : 0;
     stepDrain();      // 1
+    xyFx_.drainPendingBuffers(ctx_.blockIndex);
+    xyFx_.routeOutput(xyAvailableOutputs_.load(std::memory_order_relaxed), 0);
     stepInputs();     // 2
     stepMidiIn();     // 3
     stepTransport();  // 4–5 (the sync correction runs inside the transport's advance)

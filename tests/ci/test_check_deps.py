@@ -140,6 +140,12 @@ class TestAllowed(unittest.TestCase):
             with self.subTest(os_name=os_name, kind="prefix"):
                 self.assertFalse(self.mod.allowed("platform/shared", f"platform/shared/{os_name}/Foo.h"))
 
+    def test_platform_shared_blocks_cross_os_includes(self) -> None:
+        self.assertFalse(self.mod.allowed("platform/shared/linux", "platform/shared/windows"))
+        self.assertFalse(self.mod.allowed("platform/shared/linux", "platform/shared/windows/WinFile.h"))
+        self.assertFalse(self.mod.allowed("platform/shared/windows", "platform/shared/linux/PosixFile.h"))
+        self.assertTrue(self.mod.allowed("platform/shared/linux", "platform/shared/linux/Local.h"))
+
 
 class TestStripComments(unittest.TestCase):
     @classmethod
@@ -327,6 +333,21 @@ class TestCheckDepsCli(unittest.TestCase):
         # all 5 should be reported
         for os_name in ("linux", "posix", "windows", "macos", "android"):
             self.assertIn(os_name, proc.stdout)
+
+    def test_platform_shared_linux_cannot_include_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = pathlib.Path(tmpdir)
+            script = _copy_script_to_temp(root)
+            _write(root, "src/platform/shared/windows/WinImpl.h", "#pragma once\n")
+            _write(
+                root,
+                "src/platform/shared/linux/LinuxImpl.cpp",
+                '#include "../windows/WinImpl.h"\n',
+            )
+            proc = _run_cli(script, cwd=root)
+        self.assertEqual(proc.returncode, 1, msg=proc.stdout + proc.stderr)
+        self.assertIn("platform/shared/linux/LinuxImpl.cpp:1:", proc.stdout)
+        self.assertIn("platform/shared/windows/WinImpl.h", proc.stdout)
 
     def test_real_repo_passes(self) -> None:
         proc = _run_cli(SCRIPT_PATH, cwd=REPO_ROOT)

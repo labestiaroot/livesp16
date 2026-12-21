@@ -1095,9 +1095,7 @@ TEST_CASE("COV3 ProjectScreen: ProjectTable rendering, sorting, scrolling, touch
     src.pendingComplete = nullptr;
     src.pendingProgress = nullptr;
 
-    // Immediate success with 8 missing samples -> home + MISSING SAMPLES.
-    // (Note: "and 2 more" is pushed as line 7 and silently truncated by Message.cpp:15,57 kMaxLines=6;
-    // see the dedicated [!mayfail] regression TEST_CASE below.)
+    // Immediate success with 8 missing samples -> home + MISSING SAMPLES (5 names + "and 3 more" fits kMaxLines=6).
     src.deferOpen = false;
     src.openOk = true;
     src.openMissing = {"k1.wav", "k2.wav", "k3.wav", "k4.wav", "k5.wav", "k6.wav", "k7.wav", "k8.wav"};
@@ -1106,7 +1104,9 @@ TEST_CASE("COV3 ProjectScreen: ProjectTable rendering, sorting, scrolling, touch
     CHECK(rig.shell->current().id == "home");
     CHECK(hasText(rig.dl, "MISSING SAMPLES"));
     CHECK(hasText(rig.dl, "k1.wav"));
-    CHECK(hasText(rig.dl, "k6.wav"));
+    CHECK(hasText(rig.dl, "k5.wav"));
+    CHECK(! hasText(rig.dl, "k6.wav"));
+    CHECK(hasText(rig.dl, "and 3 more"));
     rig.confirmMessage(0);
 
     // Revision bump refreshes table; SHIFT + push on writable non-current row exercises RENAME / DUPLICATE / DELETE.
@@ -1863,10 +1863,8 @@ TEST_CASE("COV3 ControllerPages: PAD TRIM, MIDI LEARN (refused/waiting/captured/
                       [](const gui::UiCommand& c) { return c.id == "keyboard.cancel"; }));
 }
 
-// [!mayfail]: Known production bug — ProjectScreen.cpp:76 sets kMissingShown = 6 and pushes a 7th line
-// ("and N more") at line 680, which Message.cpp:15,56-57 truncates at kMaxLines = 6.
-TEST_CASE("COV3 BUG: ProjectTable MISSING SAMPLES shows 'and 2 more' overflow summary",
-          "[gui][cov3][project][bug][!mayfail]")
+// Regression: ProjectScreen.cpp caps MISSING SAMPLES at kMissingMaxLines = 6 (5 names + "and N more" when > 6).
+TEST_CASE("COV3: ProjectTable MISSING SAMPLES shows 5 names and 'and 3 more' overflow summary", "[gui][cov3][project]")
 {
     FakeProjectSource src;
     src.entries = {makeEntry("Legacy_V1", 800, 1, false, "", false, true)};
@@ -1884,5 +1882,7 @@ TEST_CASE("COV3 BUG: ProjectTable MISSING SAMPLES shows 'and 2 more' overflow su
     rig.confirmMessage(1);
     CHECK(rig.shell->current().id == "home");
     CHECK(hasText(rig.dl, "MISSING SAMPLES"));
-    CHECK(hasText(rig.dl, "and 2 more"));
+    CHECK(hasText(rig.dl, "k5.wav"));
+    CHECK(! hasText(rig.dl, "k6.wav"));
+    CHECK(hasText(rig.dl, "and 3 more"));
 }

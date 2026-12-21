@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <map>
+#include <memory>
 
 namespace services::interop::sp16
 {
@@ -1070,10 +1071,10 @@ std::optional<LfoTarget> lfoTarget(std::int64_t id)
 Result<Imported> importTree(const Node& root, const ImportOptions& options)
 {
     Imported out;
-    auto ir = ir::read(root, out.report);
-    if (! ir)
-        return ir.error();
-    auto& in = ir.value();
+    auto irPtr = std::make_unique<ir::Project>();
+    if (auto r = ir::readInto(root, *irPtr, out.report); ! r)
+        return r.error();
+    auto& in = *irPtr;
     out.project = model::newProject();
     auto& p = *out.project;
     Ctx c {out.report};

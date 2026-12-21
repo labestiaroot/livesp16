@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gui::screens
@@ -73,7 +74,7 @@ constexpr std::string_view kRowHints[] = {"Start an empty project",
                                           "Save active scene (.scn)",
                                           "Load scene file (.scn)"};
 constexpr int kRowCount = 9;
-constexpr std::size_t kMissingShown = 6; // MISSING SAMPLES lists six names, then "and N more" (≤ 6 body lines)
+constexpr std::size_t kMissingMaxLines = 6; // Message::kMaxLines: <= 6 names verbatim; > 6 shows 5 names + "and N more"
 constexpr const char* kHint = "1\xE2\x80\x93"
                               "64 characters; not / \\ : * ? \" < > |";
 
@@ -135,11 +136,7 @@ void nameDialog(ScreenHost& shell, std::string title, std::string prompt, std::s
 // Runs a save with the blocking Progress and the result Toast (UID-857).
 void runSave(ScreenHost& shell, SaveTarget target, const std::string& name)
 {
-    ProgressRequest pr;
-    pr.title = "SAVING";
-    pr.detail = name;
-    auto* progress = shell.showProgress(std::move(pr));
-    auto live = std::make_shared<Progress*>(progress);
+    auto live = std::make_shared<Progress*>(shell.showProgress({"SAVING", name, false, {}}));
     projectSource(&shell).save(
         target, name,
         [live](float f)
@@ -149,13 +146,9 @@ void runSave(ScreenHost& shell, SaveTarget target, const std::string& name)
         },
         [&shell, live](bool ok, std::string why)
         {
-            if (*live != nullptr)
-                (*live)->done();
-            *live = nullptr;
-            if (ok)
-                toast(shell, "Saved");
-            else
-                error(shell, std::move(why));
+            if (auto* progress = std::exchange(*live, nullptr); progress != nullptr)
+                progress->done();
+            ok ? toast(shell, "Saved") : error(shell, std::move(why));
         });
 }
 
@@ -647,12 +640,13 @@ private:
                 {
                     if (b != 1)
                         return;
-                    ProgressRequest pr;
-                    pr.title = "LOADING";
-                    pr.detail = entry.name;
-                    pr.cancellable = true;
-                    pr.onCancel = [&shell] { projectSource(&shell).cancel(); };
-                    auto live = std::make_shared<Progress*>(shell.showProgress(std::move(pr)));
+                    auto live = std::make_shared<Progress*>(nullptr);
+                    auto onCancel = [&shell, live]
+                    {
+                        *live = nullptr;
+                        projectSource(&shell).cancel();
+                    };
+                    *live = shell.showProgress({"LOADING", entry.name, true, std::move(onCancel)});
                     projectSource(&shell).open(
                         entry,
                         [live](float f)
@@ -662,22 +656,19 @@ private:
                         },
                         [&shell, live](bool ok, std::string why, std::vector<std::string> missing)
                         {
-                            if (*live != nullptr)
-                                (*live)->done();
-                            *live = nullptr;
+                            if (auto* progress = std::exchange(*live, nullptr); progress != nullptr)
+                                progress->done();
                             if (! ok)
-                            {
-                                error(shell, std::move(why));
-                                return;
-                            }
+                                return error(shell, std::move(why));
                             shell.home(); // the saved screen is restored by the project session's Resume (PRJ-023)
                             if (! missing.empty())
                             {
-                                std::vector<std::string> names;
-                                for (std::size_t k = 0; k < missing.size() && k < kMissingShown; ++k)
-                                    names.push_back(missing[k]);
-                                if (missing.size() > kMissingShown)
-                                    names.push_back("and " + std::to_string(missing.size() - kMissingShown) + " more");
+                                const std::size_t shown =
+                                    missing.size() > kMissingMaxLines ? kMissingMaxLines - 1 : missing.size();
+                                std::vector<std::string> names(missing.begin(),
+                                                               missing.begin() + static_cast<std::ptrdiff_t>(shown));
+                                if (missing.size() > shown)
+                                    names.push_back("and " + std::to_string(missing.size() - shown) + " more");
                                 message(shell, glyph::Kind::Caution, "MISSING SAMPLES", std::move(names),
                                         {{"OK", ButtonStyle::Primary}}, -1, {});
                             }

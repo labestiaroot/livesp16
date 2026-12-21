@@ -70,15 +70,15 @@ void EngineHost::poll()
     if (xy.needsHistoryRing())
     {
         auto ring = xy.makeHistoryRing();
-        xy.installHistoryRing(ring.release(), block);
+        xy.queueHistoryRing(ring.release());
     }
     if (xy.needsEchoTank())
     {
         auto tank = xy.makeEchoTank();
-        xy.installEchoTank(tank.release(), block);
+        xy.queueEchoTank(tank.release());
     }
     (void) xy.collectRetired(block);
-    xy.routeOutput(availableOutputs_, 0);
+    engine_->setXyAvailableOutputs(availableOutputs_);
 }
 
 base::Result<void> EngineHost::attachPanel(hal::Panel& panel)

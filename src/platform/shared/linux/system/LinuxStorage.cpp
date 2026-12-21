@@ -70,6 +70,13 @@ bool hasOption(std::string_view options, std::string_view option)
     return false;
 }
 
+std::string_view normalizeMountPoint(std::string_view p) noexcept
+{
+    while (p.size() > 1 && p.back() == '/')
+        p.remove_suffix(1);
+    return p;
+}
+
 bool storageFileSystem(std::string_view fs)
 {
     for (const char* f : {"vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "ext2", "ext3", "ext4", "btrfs", "xfs",
@@ -149,11 +156,13 @@ std::vector<hal::Volume> removableVolumes(const std::vector<MountEntry>& mounts,
         if (! underRoot || ! storageFileSystem(m.fileSystem))
             continue;
         // A newer mount on the same point hides the older one.
-        out.erase(std::remove_if(out.begin(), out.end(), [&](const hal::Volume& v) { return v.mountPoint == m.mountPoint; }),
+        const std::string_view normalized = normalizeMountPoint(m.mountPoint);
+        out.erase(std::remove_if(out.begin(), out.end(),
+                                 [&](const hal::Volume& v) { return normalizeMountPoint(v.mountPoint) == normalized; }),
                   out.end());
         hal::Volume v;
         v.id = "media:" + m.mountPoint;
-        v.label = std::filesystem::path(m.mountPoint).filename().string();
+        v.label = std::filesystem::path(normalized).filename().string();
         v.mountPoint = m.mountPoint;
         v.fileSystem = m.fileSystem;
         v.removable = true;

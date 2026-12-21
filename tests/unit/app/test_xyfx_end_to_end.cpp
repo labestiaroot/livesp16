@@ -561,6 +561,7 @@ TEST_CASE("XY FX supervisor: EngineHost::poll() serves the on-demand buffers, th
         CHECK(xy.needsHistoryRing()); // armed and unserved: no ring reached the audio path
         CHECK(xy.onDemandBytes() == 0u);
         r.host.collect();
+        r.render(1, false);
         CHECK_FALSE(xy.needsHistoryRing());
         CHECK(xy.historyRingBytes() == static_cast<std::size_t>(705600)); // 2.0 s stereo @ 44.1 kHz
         CHECK(xy.onDemandBytes() == static_cast<std::size_t>(705600));
@@ -574,17 +575,19 @@ TEST_CASE("XY FX supervisor: EngineHost::poll() serves the on-demand buffers, th
         CHECK(xy.needsEchoTank());
         CHECK(xy.echoTankBytes() == 0u);
         r.host.collect();
+        r.render(1, false);
         CHECK_FALSE(xy.needsEchoTank());
         CHECK(xy.echoTankBytes() > 0u);
         CHECK(xy.onDemandBytes() == xy.echoTankBytes());
     }
 
-    SECTION("(c) XyField::Output routes through poll(): the field moves, the engine waits, the supervisor routes")
+    SECTION("(c) XyField::Output routes lock-free on the audio thread: processBlock() routes xyfx.output with zero "
+            "race against poll()")
     {
         REQUIRE(r.cmd("xyfx.output", 3)); // OUT 7/8: available on this host
         r.render(2, false);
         CHECK(xy.output() == 3);
-        CHECK(xy.routedOutput() == 0); // nothing routed it yet: the audio path does not route
+        CHECK(xy.routedOutput() == 3); // processBlock() routes xyfx.output with zero race against poll()
         r.host.collect();
         CHECK(xy.routedOutput() == 3);
         r.host.collect(); // idempotent while the field stays put
@@ -608,6 +611,7 @@ TEST_CASE("XY FX supervisor: EngineHost::poll() serves the on-demand buffers, th
         REQUIRE(xy.effect() == looper);
         REQUIRE(xy.needsHistoryRing());
         r.host.collect(); // poll(): the ring is in place before any audio is engaged
+        r.render(1, false);
         CHECK_FALSE(xy.needsHistoryRing());
         CHECK(xy.historyRingBytes() > 0u);
         // Shortest forward loop (X=0, Y=0) so it wraps inside the render window; b=1 does not arm a nudge.
@@ -639,6 +643,7 @@ TEST_CASE("XY FX supervisor: EngineHost::poll() serves the on-demand buffers, th
         REQUIRE(xy.effect() == echo);
         REQUIRE(xy.needsEchoTank());
         r.host.collect(); // poll(): the tank is in place before the capture starts
+        r.render(1, false);
         CHECK_FALSE(xy.needsEchoTank());
         CHECK(xy.echoTankBytes() > 0u);
         REQUIRE(r.cmd("xyfx.touch", 1));

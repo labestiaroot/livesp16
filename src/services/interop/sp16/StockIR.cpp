@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <memory>
 
 namespace services::interop::sp16::ir
 {
@@ -528,12 +529,18 @@ void readRibbon(const Node& n, Ribbon& rb, Reader& r)
 }
 } // namespace
 
-Result<Project> read(const Node& root, MigrationReport& report, std::vector<TableCoverage>* coverage)
+Result<void> readInto(const Node& root, Project& p, MigrationReport& report, std::vector<TableCoverage>* coverage)
 {
     if (root.type != "ProjectData")
-        return Result<Project>::failure("This is not a project (the tree is a " + root.type + ")");
-    Reader r {report, coverage};
-    Project p;
+        return Result<void>::failure("This is not a project (the tree is a " + root.type + ")");
+    p.props = {};
+    for (auto& sc : p.scenes)
+        sc.reset();
+    p.arrangement.reset();
+    p.ribbon.reset();
+    p.midiIn.reset();
+    p.midiOut.reset();
+    Reader r{report, coverage};
     r.props(root, p.props, kProject, "ProjectData", "Project");
     Placement place;
     for (const auto& c : root.children)
@@ -569,7 +576,15 @@ Result<Project> read(const Node& root, MigrationReport& report, std::vector<Tabl
         else
             r.unknownNode(c, "Project");
     }
-    return p;
+    return {};
+}
+
+Result<Project> read(const Node& root, MigrationReport& report, std::vector<TableCoverage>* coverage)
+{
+    auto p = std::make_unique<Project>();
+    if (auto r = readInto(root, *p, report, coverage); ! r)
+        return r.error();
+    return std::move(*p);
 }
 } // namespace services::interop::sp16::ir
 

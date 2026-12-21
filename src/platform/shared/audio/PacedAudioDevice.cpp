@@ -34,6 +34,9 @@ base::Result<void> PacedAudioDevice::start(hal::AudioCallback& callback)
     callback_ = &callback;
     callback.prepare(format_);
     buffers_.allocate(format_.inputChannels, format_.outputChannels, format_.periodFrames);
+    periods_.store(0, std::memory_order_relaxed);
+    xruns_.store(0, std::memory_order_relaxed);
+    late_.store(0, std::memory_order_relaxed);
     quit_.store(false, std::memory_order_relaxed);
     auto thread = base::threads::spawn(map_, role_, [this] { run(); });
     if (! thread)

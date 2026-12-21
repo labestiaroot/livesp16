@@ -106,6 +106,10 @@ int roundInt(float v) noexcept
 
 XyFx::~XyFx()
 {
+    if (XyHistoryRing* pending = pendingRing_.exchange(nullptr, std::memory_order_acq_rel); pending != nullptr)
+        delete pending; // rt-ok: message thread destruction
+    if (XyEchoTank* pending = pendingEchoTank_.exchange(nullptr, std::memory_order_acq_rel); pending != nullptr)
+        delete pending; // rt-ok: message thread destruction
     if (ring_ != nullptr)
     {
         delete ring_; // rt-ok: message thread destruction
@@ -196,6 +200,10 @@ bool XyFx::prepare(double sampleRate, int maxBlock)
         p.setDisabled(true);
     }
     // Hybrid On-Demand contract (ADR-DSP-LIFECYCLE §6.2): 0 B eagerly allocated in prepare().
+    if (XyHistoryRing* pending = pendingRing_.exchange(nullptr, std::memory_order_acq_rel); pending != nullptr)
+        delete pending; // rt-ok: message thread prepare()
+    if (XyEchoTank* pending = pendingEchoTank_.exchange(nullptr, std::memory_order_acq_rel); pending != nullptr)
+        delete pending; // rt-ok: message thread prepare()
     if (ring_ != nullptr)
     {
         delete ring_; // rt-ok: message thread prepare()
@@ -207,6 +215,8 @@ bool XyFx::prepare(double sampleRate, int maxBlock)
         delete echoTankOwned_; // rt-ok: message thread prepare()
         echoTankOwned_ = nullptr;
     }
+    ringInstalled_.store(false, std::memory_order_release);
+    echoTankInstalled_.store(false, std::memory_order_release);
     own_.prepare(sampleRate_);
     frame_ = anchor_ = historyStart_ = 0;
     blockIndex_ = 0;
@@ -223,6 +233,7 @@ bool XyFx::prepare(double sampleRate, int maxBlock)
     gain_ = 0.0f;
     onField(XyField::Release, releaseMs_);
     select(effect_);
+    effectAtomic_.store(effect_, std::memory_order_relaxed);
     return ok;
 }
 
@@ -250,12 +261,43 @@ std::size_t XyFx::collectRetired(std::uint64_t currentBlock)
     return retireQueue_.collect(currentBlock);
 }
 
+void XyFx::queueHistoryRing(XyHistoryRing* ring) noexcept
+{
+    if (XyHistoryRing* prev = pendingRing_.exchange(ring, std::memory_order_acq_rel); prev != nullptr)
+        delete prev; // rt-ok: message thread replaces unconsumed pending ring
+}
+
+void XyFx::queueEchoTank(XyEchoTank* tank) noexcept
+{
+    if (XyEchoTank* prev = pendingEchoTank_.exchange(tank, std::memory_order_acq_rel); prev != nullptr)
+        delete prev; // rt-ok: message thread replaces unconsumed pending tank
+}
+
+void XyFx::drainPendingBuffers(std::uint64_t blockIndex) noexcept
+{
+    if (XyHistoryRing* ring = pendingRing_.exchange(nullptr, std::memory_order_acq_rel); ring != nullptr)
+    {
+        if (xyUsesHistoryRing(effect_))
+            installHistoryRing(ring, blockIndex);
+        else
+            (void)retireQueue_.retireObject(ring, blockIndex);
+    }
+    if (XyEchoTank* tank = pendingEchoTank_.exchange(nullptr, std::memory_order_acq_rel); tank != nullptr)
+    {
+        if (xyUsesEchoTank(effect_))
+            installEchoTank(tank, blockIndex);
+        else
+            (void)retireQueue_.retireObject(tank, blockIndex);
+    }
+}
+
 void XyFx::installHistoryRing(XyHistoryRing* ring, std::uint64_t blockIndex) noexcept
 {
     if (ring == ring_)
         return;
     XyHistoryRing* old = ring_;
     ring_ = ring;
+    ringInstalled_.store(ring_ != nullptr, std::memory_order_release);
     historyStart_ = frame_;
     ringPlace_.reset();
     if (old != nullptr)
@@ -269,6 +311,7 @@ void XyFx::installEchoTank(XyEchoTank* tank, std::uint64_t blockIndex) noexcept
     XyEchoTank* old = echoTankOwned_;
     echoTankOwned_ = tank;
     own_.setEchoTank(tank);
+    echoTankInstalled_.store(own_.echoTank() != nullptr, std::memory_order_release);
     if (old != nullptr)
         (void) retireQueue_.retireObject(old, blockIndex);
 }
@@ -405,6 +448,7 @@ void XyFx::select(int effect) noexcept
         switchBridge_ = gain_ > 0.0f;
     }
     effect_ = next;
+    effectAtomic_.store(effect_, std::memory_order_relaxed);
     // Hybrid On-Demand retirement: deselecting a History / Echo mode retires its buffer off-RT.
     if (! xyUsesHistoryRing(effect_) && ring_ != nullptr)
         detachHistoryRing(blockIndex_);

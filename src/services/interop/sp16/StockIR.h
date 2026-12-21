@@ -286,5 +286,7 @@ void write(const Project& ir, Node& root);
 
 // Pass 1: the tree → IR. Fails only when the root is not ProjectData. `coverage` (optional) receives one entry per
 // table, accumulated over every node read.
+Result<void> readInto(const Node& root, Project& out, MigrationReport& report,
+                      std::vector<TableCoverage>* coverage = nullptr);
 Result<Project> read(const Node& root, MigrationReport& report, std::vector<TableCoverage>* coverage = nullptr);
 } // namespace services::interop::sp16::ir

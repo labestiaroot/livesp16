@@ -15,6 +15,11 @@ int main(int argc, char** argv)
     services::store::DumpOptions options;
     for (int i = 1; i < argc; ++i)
     {
+        if (argv[i] == nullptr || argv[i][0] == '\0')
+        {
+            std::fprintf(stderr, "sixteen-dump: empty bundle path\n");
+            return 1;
+        }
         if (std::strcmp(argv[i], "--full") == 0)
             options.full = true;
         else if (bundle == nullptr && argv[i][0] != '-')

@@ -130,8 +130,10 @@ bool parseSwitchCounter(std::string_view text, std::string_view key, std::uint64
         if (rest.empty())
             continue;
         std::uint64_t v = 0;
-        const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), v);
-        if (ec != std::errc{} || ptr == rest.data())
+        const char* const end = rest.data() + rest.size();
+        const auto [ptr, ec] = std::from_chars(rest.data(), end, v);
+        if (ec != std::errc{} || ptr == rest.data() ||
+            (ptr != end && *ptr != ' ' && *ptr != '\t' && *ptr != '\r' && *ptr != '\n'))
             continue;
         out = v;
         return true;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace platform::shared
 {
@@ -33,8 +34,11 @@ FileAudioDevice::~FileAudioDevice() { stop(); }
 base::Result<void> FileAudioDevice::opened()
 {
     const auto& f = format();
-    if (f.outputChannels <= 0 || f.rate <= 0.0 || f.periodFrames <= 0 || ! std::isfinite(ringSeconds_) ||
-        ringSeconds_ <= 0.0)
+    const bool supportedSampleFormat =
+        sampleFormat_ == WavSampleFormat::Pcm16 || sampleFormat_ == WavSampleFormat::Float32;
+    if (f.outputChannels <= 0 || ! std::isfinite(f.rate) || f.rate <= 0.0 ||
+        f.rate > static_cast<double>(std::numeric_limits<int>::max()) || f.periodFrames <= 0 ||
+        ! std::isfinite(ringSeconds_) || ringSeconds_ <= 0.0 || ! supportedSampleFormat)
         return base::Result<void>::failure("Invalid audio format", path_);
     if (auto r = writer_.open(path_, static_cast<int>(f.rate), f.outputChannels, sampleFormat_); ! r)
         return r;
@@ -102,12 +106,14 @@ std::size_t FileAudioDevice::drain()
     bool ok = false;
     if (sampleFormat_ == WavSampleFormat::Float32)
         ok = writer_.write(std::span<const float>(chunk_.data(), samples));
-    else
+    else if (sampleFormat_ == WavSampleFormat::Pcm16)
     {
         for (std::size_t i = 0; i < samples; ++i)
             pcm_[i] = toS16(chunk_[i]);
         ok = writer_.write(std::span<const std::int16_t>(pcm_.data(), samples));
     }
+    else
+        ok = false;
     if (! ok)
     {
         if (! writeFailed_.exchange(true, std::memory_order_relaxed))

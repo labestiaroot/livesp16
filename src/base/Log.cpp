@@ -234,23 +234,25 @@ void Log::emitRawLocked(LogLevel level, const char* tag, const char* text, std::
         }
     }
 
-    if (allowFallback && (primaryFailed || mirrorFailed) && primary_.file == nullptr && mirror_.file == nullptr
-        && ! fallbackActive_.load(std::memory_order_relaxed) && ! fallbackPath_.empty())
+    const std::string_view fallbackPath = effectiveFallbackPathLocked();
+    if (allowFallback && (primaryFailed || mirrorFailed) && primary_.file == nullptr && mirror_.file == nullptr &&
+        ! fallbackActive_.load(std::memory_order_relaxed) && ! fallbackPath.empty())
     {
         const int failErrno = primaryFailed ? primaryErrno : mirrorErrno;
-        const std::filesystem::path fbPath(fallbackPath_);
+        const std::string fbStr(fallbackPath);
+        const std::filesystem::path fbPath(fbStr);
         const std::filesystem::path parent = fbPath.parent_path();
         if (! parent.empty())
         {
             std::error_code ec;
             std::filesystem::create_directories(parent, ec);
         }
-        if (openSinkLocked(primary_, fallbackPath_, kDefaultMaxFileBytes))
+        if (openSinkLocked(primary_, fbStr, kDefaultMaxFileBytes))
         {
             fallbackActive_.store(true, std::memory_order_release);
             char notice[512];
             std::snprintf(notice, sizeof notice, "log sink write failed (%s); switched to RAM fallback %s",
-                          std::strerror(failErrno), fallbackPath_.c_str());
+                          std::strerror(failErrno), fbStr.c_str());
             emitRawLocked(LogLevel::Warn, "log", notice, ms, /*allowFallback=*/false);
         }
     }
@@ -265,6 +267,11 @@ void Log::syncLocked() noexcept
     dirty_.store(false, std::memory_order_release);
 }
 
+std::string_view Log::effectiveFallbackPathLocked() const noexcept
+{
+    return hasCustomFallbackPath_ ? std::string_view(customFallbackPath_) : std::string_view(kDefaultFallbackPath);
+}
+
 bool Log::openFile(const std::string& path, std::size_t maxBytes)
 {
     std::lock_guard lock(mutex_);
@@ -273,7 +280,7 @@ bool Log::openFile(const std::string& path, std::size_t maxBytes)
     resetDedupLocked();
     ringSeq_.store(0, std::memory_order_release);
     std::memset(ring_, 0, sizeof ring_);
-    if (path != fallbackPath_)
+    if (path != effectiveFallbackPathLocked())
         fallbackActive_.store(false, std::memory_order_release);
     return openSinkLocked(primary_, path, maxBytes);
 }
@@ -287,7 +294,8 @@ bool Log::openMirrorFile(const std::string& path, std::size_t maxBytes)
 void Log::setFallbackPath(const std::string& path)
 {
     std::lock_guard lock(mutex_);
-    fallbackPath_ = path;
+    customFallbackPath_ = path;
+    hasCustomFallbackPath_ = true;
 }
 
 void Log::closeFiles() noexcept
