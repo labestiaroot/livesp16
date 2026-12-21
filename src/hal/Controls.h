@@ -232,6 +232,6 @@ constexpr std::string_view kindName(ControlEvent::Kind k) noexcept
 {
     constexpr std::array<std::string_view, 6> names{"press", "release", "turn", "value", "touch", "pressure"};
     const auto idx = static_cast<std::size_t>(k);
-    return idx < names.size() ? names[idx] : std::string_view{};
+    return idx < names.size() ? names[idx] : std::string_view{""};
 }
 } // namespace hal
