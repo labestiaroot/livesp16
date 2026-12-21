@@ -540,7 +540,7 @@ Result<void> readInto(const Node& root, Project& p, MigrationReport& report, std
     p.ribbon.reset();
     p.midiIn.reset();
     p.midiOut.reset();
-    Reader r {report, coverage};
+    Reader r{report, coverage};
     r.props(root, p.props, kProject, "ProjectData", "Project");
     Placement place;
     for (const auto& c : root.children)
