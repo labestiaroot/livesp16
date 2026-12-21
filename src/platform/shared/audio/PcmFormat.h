@@ -12,6 +12,7 @@
 // −48 dB (S24 as S32) or garbage (S32 as S24). Each PCM keeps the format it was opened with (technical review §1).
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -28,6 +29,9 @@ constexpr const char* pcmName(PcmFormat f) noexcept
 // Round to nearest with saturation, no libm call per sample (the A9 has no single-instruction lrintf in softfp builds).
 inline std::int16_t toS16(float x) noexcept
 {
+    if (! std::isfinite(x))
+        return std::isnan(x) ? static_cast<std::int16_t>(0)
+                             : (x > 0.0f ? static_cast<std::int16_t>(32767) : static_cast<std::int16_t>(-32767));
     x = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
     const float s = x * 32767.0f;
     return static_cast<std::int16_t>(static_cast<int>(s + (s >= 0.0f ? 0.5f : -0.5f)));
@@ -36,6 +40,8 @@ inline std::int16_t toS16(float x) noexcept
 // S24_LE: a sign-extended 24-bit sample in the low three bytes of a 32-bit word (ALSA's S24_LE container).
 inline std::int32_t toS24(float x) noexcept
 {
+    if (! std::isfinite(x))
+        return std::isnan(x) ? 0 : (x > 0.0f ? 8388607 : -8388607);
     x = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
     const float s = x * 8388607.0f;
     return static_cast<std::int32_t>(s + (s >= 0.0f ? 0.5f : -0.5f));
@@ -44,6 +50,8 @@ inline std::int32_t toS24(float x) noexcept
 // S32_LE: the full 32-bit word. 2147483520 is the largest float below 2^31, so a full-scale sample cannot overflow.
 inline std::int32_t toS32(float x) noexcept
 {
+    if (! std::isfinite(x))
+        return std::isnan(x) ? 0 : (x > 0.0f ? 2147483520 : -2147483520);
     x = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
     return static_cast<std::int32_t>(x * 2147483520.0f);
 }

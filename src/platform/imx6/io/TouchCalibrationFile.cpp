@@ -3,9 +3,9 @@
 
 #include "platform/imx6/io/TouchDecoder.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 namespace platform::imx6::io
@@ -28,17 +28,28 @@ std::optional<hal::TouchCalibration> parseTouchCalibration(std::string_view text
 {
     if (! text.starts_with(kHeader))
         return std::nullopt;
-    const std::string body(text.substr(kHeader.size()));
-    const char* p = body.c_str();
+    const std::string_view body = text.substr(kHeader.size());
+    const char* p = body.data();
+    const char* const end = body.data() + body.size();
+    const auto isWs = [](char ch) noexcept { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; };
     float v[6];
     for (float& x : v)
     {
-        char* end = nullptr;
-        x = std::strtof(p, &end);
-        if (end == p || ! std::isfinite(x))
+        while (p < end && isWs(*p))
+            ++p;
+        if (p == end)
             return std::nullopt;
-        p = end;
+        const auto [next, ec] = std::from_chars(p, end, x);
+        if (ec != std::errc{} || next == p || ! std::isfinite(x))
+            return std::nullopt;
+        if (next < end && ! isWs(*next))
+            return std::nullopt;
+        p = next;
     }
+    while (p < end && isWs(*p))
+        ++p;
+    if (p != end)
+        return std::nullopt;
     const hal::TouchCalibration c {v[0], v[1], v[2], v[3], v[4], v[5]};
     if (std::fabs(c.a * c.e - c.b * c.d) < 1e-6f)
         return std::nullopt;

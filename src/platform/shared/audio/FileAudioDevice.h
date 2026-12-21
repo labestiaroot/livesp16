@@ -25,6 +25,7 @@ public:
 
     static hal::AudioDeviceInfo describe(const std::string& path = {});
     std::uint64_t framesWritten() const noexcept { return written_.load(std::memory_order_relaxed); }
+    bool writeFailed() const noexcept { return writeFailed_.load(std::memory_order_relaxed); }
 
 protected:
     base::Result<void> opened() override;
@@ -48,6 +49,7 @@ private:
     std::vector<std::int16_t> pcm_;
     base::os::Thread writerThread_;
     std::atomic<bool> quitWriter_ {false};
+    std::atomic<bool> writeFailed_{false};
     std::atomic<std::uint64_t> written_ {0};
 };
 } // namespace platform::shared

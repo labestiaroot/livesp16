@@ -52,7 +52,7 @@ public:
     double value(std::uint32_t p) const { return p < kParamCount ? values_[p] : 0.0; }
     void set(std::uint32_t p, double v)
     {
-        if (p >= kParamCount)
+        if (p >= kParamCount || ! std::isfinite(v))
             return;
         v = std::clamp(v, kParams[p].min, kParams[p].max);
         values_[p] = kParams[p].stepped ? std::round(v) : v;

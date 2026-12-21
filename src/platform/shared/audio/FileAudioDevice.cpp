@@ -1,10 +1,12 @@
 #include "platform/shared/audio/FileAudioDevice.h"
 
+#include "base/Log.h"
 #include "base/os/Time.h"
 #include "base/threads/Spawn.h"
 #include "platform/shared/audio/PcmFormat.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace platform::shared
 {
@@ -31,6 +33,9 @@ FileAudioDevice::~FileAudioDevice() { stop(); }
 base::Result<void> FileAudioDevice::opened()
 {
     const auto& f = format();
+    if (f.outputChannels <= 0 || f.rate <= 0.0 || f.periodFrames <= 0 || ! std::isfinite(ringSeconds_) ||
+        ringSeconds_ <= 0.0)
+        return base::Result<void>::failure("Invalid audio format", path_);
     if (auto r = writer_.open(path_, static_cast<int>(f.rate), f.outputChannels, sampleFormat_); ! r)
         return r;
     ringFrames_ = std::max<std::size_t>(static_cast<std::size_t>(ringSeconds_ * f.rate),
@@ -41,6 +46,7 @@ base::Result<void> FileAudioDevice::opened()
     head_.store(0, std::memory_order_relaxed);
     tail_.store(0, std::memory_order_relaxed);
     written_.store(0, std::memory_order_relaxed);
+    writeFailed_.store(false, std::memory_order_relaxed);
     quitWriter_.store(false, std::memory_order_relaxed);
     auto t = base::threads::spawn(map_, base::threads::Role::Recorder, [this] { runWriter(); }, "audio-file");
     if (! t)
@@ -90,14 +96,23 @@ std::size_t FileAudioDevice::drain()
     for (std::size_t i = 0; i < frames; ++i)
         std::copy_n(ring_.data() + ((tail + i) % ringFrames_) * channels, channels, chunk_.data() + i * channels);
     tail_.store(head, std::memory_order_release);
+    if (writeFailed_.load(std::memory_order_relaxed))
+        return 0;
     const auto samples = frames * channels;
+    bool ok = false;
     if (sampleFormat_ == WavSampleFormat::Float32)
-        writer_.write(std::span<const float>(chunk_.data(), samples));
+        ok = writer_.write(std::span<const float>(chunk_.data(), samples));
     else
     {
         for (std::size_t i = 0; i < samples; ++i)
             pcm_[i] = toS16(chunk_[i]);
-        writer_.write(std::span<const std::int16_t>(pcm_.data(), samples));
+        ok = writer_.write(std::span<const std::int16_t>(pcm_.data(), samples));
+    }
+    if (! ok)
+    {
+        if (! writeFailed_.exchange(true, std::memory_order_relaxed))
+            APP_LOG_WARN("audio", "file device write failed: %s", path_.c_str());
+        return 0;
     }
     written_.fetch_add(frames, std::memory_order_relaxed);
     return frames;

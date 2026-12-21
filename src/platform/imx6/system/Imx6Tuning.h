@@ -11,8 +11,13 @@
 
 #include "hal/Platform.h"
 
+#include <sched.h>
+#include <sys/types.h>
+
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -21,12 +26,34 @@
 
 namespace platform::imx6
 {
+struct TuningOps
+{
+    static bool defaultWidenAffinity() noexcept;
+    static int defaultRtLimit() noexcept;
+    static bool defaultLockCurrentMemory() noexcept;
+    static int defaultSchedGetScheduler(pid_t tid) noexcept;
+    static int defaultSchedSetScheduler(pid_t tid, int policy, const struct sched_param* sp) noexcept;
+    static int defaultSchedSetAffinity(pid_t pid, std::size_t size, const cpu_set_t* set) noexcept;
+    static std::int64_t defaultMonotonicNs() noexcept;
+    static long defaultClkTck() noexcept;
+
+    std::function<bool()> widenAffinity = &defaultWidenAffinity;
+    std::function<int()> rtLimit = &defaultRtLimit;
+    std::function<bool()> lockCurrentMemory = &defaultLockCurrentMemory;
+    std::function<int(pid_t)> schedGetScheduler = &defaultSchedGetScheduler;
+    std::function<int(pid_t, int, const struct sched_param*)> schedSetScheduler = &defaultSchedSetScheduler;
+    std::function<int(pid_t, std::size_t, const cpu_set_t*)> schedSetAffinity = &defaultSchedSetAffinity;
+    std::function<std::int64_t()> monotonicNs = &defaultMonotonicNs;
+    std::function<long()> clkTck = &defaultClkTck;
+};
+
 class Imx6Tuning final : public hal::SystemTuning
 {
 public:
     explicit Imx6Tuning(const hal::PlatformSettings& settings, std::string procRoot = "/proc",
-                        std::string sysRoot = "/sys")
-        : settings_(settings), proc_(std::move(procRoot)), sys_(std::move(sysRoot))
+                        std::string sysRoot = "/sys", TuningOps ops = {});
+    Imx6Tuning(const hal::PlatformSettings& settings, TuningOps ops)
+        : Imx6Tuning(settings, "/proc", "/sys", std::move(ops))
     {
     }
     ~Imx6Tuning() override;
@@ -61,6 +88,7 @@ private:
     hal::PlatformSettings settings_;
     std::string proc_;
     std::string sys_;
+    TuningOps ops_;
     std::vector<SavedIrq> movedIrqs_;
     std::vector<int> refusedIrqs_;
     std::string savedGovernor_;

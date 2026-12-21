@@ -25,6 +25,7 @@ constexpr std::uint32_t kBits32 = 32;
 constexpr std::int32_t kMinS24 = -8388608;
 constexpr std::int32_t kMaxS24 = 8388607;
 constexpr std::size_t kPackChunkSamples = 2048;
+constexpr std::uint32_t kMaxRiffDataBytes = 0xFFFFFFF0u - 46u;
 
 void put16(unsigned char* p, std::uint32_t v) noexcept
 {
@@ -61,22 +62,24 @@ bool WavWriter::writeHeader(std::uint32_t dataBytes)
     const std::uint32_t fmtSize = isFloat ? kFmtSizeFloat : kFmtSizePcm;
     const std::uint32_t bitsPerSample =
         format_ == WavSampleFormat::Pcm16 ? kBits16 : (format_ == WavSampleFormat::Pcm24 ? kBits24 : kBits32);
+    const std::uint32_t clampedData = std::min(dataBytes, kMaxRiffDataBytes);
+    const std::uint64_t byteRate = static_cast<std::uint64_t>(rate_) * static_cast<std::uint64_t>(bytesPerFrame());
     unsigned char h[46] {};
     putTag(h, "RIFF");
-    put32(h + 4, 4 + (8 + fmtSize) + 8 + dataBytes);
+    put32(h + 4, 4 + (8 + fmtSize) + 8 + clampedData);
     putTag(h + 8, "WAVEfmt ");
     put32(h + 16, fmtSize);
     put16(h + 20, isFloat ? 3 : 1);
     put16(h + 22, static_cast<std::uint32_t>(channels_));
     put32(h + 24, static_cast<std::uint32_t>(rate_));
-    put32(h + 28, static_cast<std::uint32_t>(rate_ * bytesPerFrame()));
+    put32(h + 28, static_cast<std::uint32_t>(std::min<std::uint64_t>(byteRate, 0xFFFFFFFFULL)));
     put16(h + 32, static_cast<std::uint32_t>(bytesPerFrame()));
     put16(h + 34, bitsPerSample);
     std::size_t n = 36;
     if (isFloat)
         n += 2; // cbSize = 0
     putTag(h + n, "data");
-    put32(h + n + 4, dataBytes);
+    put32(h + n + 4, clampedData);
     n += 8;
     return std::fwrite(h, 1, n, file_) == n;
 }
@@ -169,7 +172,8 @@ base::Result<void> WavWriter::close()
         return {};
     bool ok = ! failed_;
     if (std::fseek(file_, 0, SEEK_SET) == 0) // not on a FIFO
-        ok = writeHeader(static_cast<std::uint32_t>(dataBytes_ > 0xFFFFFFF0u ? 0xFFFFFFF0u : dataBytes_)) && ok;
+        ok = writeHeader(static_cast<std::uint32_t>(dataBytes_ > kMaxRiffDataBytes ? kMaxRiffDataBytes : dataBytes_)) &&
+             ok;
     ok = std::fclose(file_) == 0 && ok;
     file_ = nullptr;
     if (! ok)

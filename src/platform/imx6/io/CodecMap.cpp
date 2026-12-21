@@ -256,7 +256,7 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
              std::int16_t* out, TpdfDitherState* dither, bool softClip) noexcept
 {
     constexpr int ch = boards::kMainPcmChannels;
-    if (frames <= 0)
+    if (frames <= 0 || out == nullptr)
         return;
     if (gain == 0.0f)
         dither = nullptr;
@@ -336,6 +336,8 @@ void packTdm(std::span<const float* const> logical, int frames, const boards::Td
 
 void packS24(const float* l, const float* r, int frames, float gain, std::int32_t* out) noexcept
 {
+    if (frames <= 0 || out == nullptr)
+        return;
     int i = 0;
     constexpr int kPrefetchFloatFrames = 16; // 64 bytes ahead (2 Cortex-A9 L1 lines)
 #if CODECMAP_NEON
@@ -373,6 +375,8 @@ void packS24(const float* l, const float* r, int frames, float gain, std::int32_
 
 void unpackS24(const std::int32_t* in, int frames, float* l, float* r, float gain) noexcept
 {
+    if (frames <= 0 || in == nullptr || l == nullptr || r == nullptr)
+        return;
     int i = 0;
     constexpr int kPrefetchS24Frames = 8; // 64 bytes ahead (2 Cortex-A9 L1 lines of stereo S24)
 #if CODECMAP_NEON

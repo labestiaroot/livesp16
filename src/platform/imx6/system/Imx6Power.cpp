@@ -31,12 +31,21 @@ bool isReadOnlyMount(const std::string& opts) noexcept
     return (',' + opts + ',').find(",ro,") != std::string::npos;
 }
 
+std::string normalizeMount(const std::string& path)
+{
+    std::size_t end = path.size();
+    while (end > 1 && path[end - 1] == '/')
+        --end;
+    return path.substr(0, end);
+}
+
 void remountFatReadOnly(const std::string& stickRoot) noexcept
 {
     std::string targetStick = stickRoot;
     if (targetStick.empty())
         if (const auto env = base::os::environment("BOOTMENU_STICK"); env && ! env->empty())
             targetStick = *env;
+    targetStick = normalizeMount(targetStick);
 
     std::ifstream in("/proc/self/mountinfo");
     if (! in)
@@ -48,7 +57,7 @@ void remountFatReadOnly(const std::string& stickRoot) noexcept
     {
         if (isReadOnlyMount(m.options))
             continue;
-        const bool isStick = ! targetStick.empty() && m.mountPoint == targetStick;
+        const bool isStick = ! targetStick.empty() && normalizeMount(m.mountPoint) == targetStick;
         const bool isRemovableFat = m.mountPoint.starts_with("/media/") && isFatLike(m.fileSystem);
         if (! isStick && ! isRemovableFat)
             continue;
