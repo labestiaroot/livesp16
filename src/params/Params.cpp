@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <type_traits>
 
 namespace params
@@ -69,7 +70,7 @@ void fromParam(T& out, double v) noexcept
 {
     if constexpr (IsOptional<T>::value)
     {
-        if (v == 0.0)
+        if (! std::isfinite(v) || v == 0.0)
             out.reset();
         else
         {
@@ -79,13 +80,56 @@ void fromParam(T& out, double v) noexcept
         }
     }
     else if constexpr (std::is_same_v<T, bool>)
-        out = v >= 0.5;
+        out = std::isfinite(v) && v >= 0.5;
     else if constexpr (std::is_enum_v<T>)
-        out = static_cast<T>(static_cast<std::underlying_type_t<T>>(std::llround(v)));
+    {
+        using U = std::underlying_type_t<T>;
+        if (! std::isfinite(v))
+        {
+            out = T{};
+            return;
+        }
+        const double lo = static_cast<double>(std::numeric_limits<U>::min());
+        const double hi = static_cast<double>(std::numeric_limits<U>::max());
+        out = static_cast<T>(static_cast<U>(std::llround(std::clamp(v, lo, hi))));
+    }
     else if constexpr (std::is_integral_v<T>)
-        out = static_cast<T>(std::llround(v));
+    {
+        if (! std::isfinite(v))
+        {
+            out = T{};
+            return;
+        }
+        if constexpr (sizeof(T) < sizeof(long long))
+        {
+            const double lo = static_cast<double>(std::numeric_limits<T>::min());
+            const double hi = static_cast<double>(std::numeric_limits<T>::max());
+            out = static_cast<T>(std::llround(std::clamp(v, lo, hi)));
+        }
+        else if constexpr (std::is_signed_v<T>)
+        {
+            constexpr double kMin = -9223372036854775808.0; // -2^63, exact in IEEE 754 double
+            constexpr double kMax = 9223372036854774784.0;  // 2^63 - 1024, largest double < 2^63
+            if (v <= kMin)
+                out = std::numeric_limits<T>::min();
+            else if (v >= kMax)
+                out = std::numeric_limits<T>::max();
+            else
+                out = static_cast<T>(std::llround(v));
+        }
+        else
+        {
+            constexpr double kMax = 18446744073709549568.0; // 2^64 - 2048, largest double < 2^64
+            if (v <= 0.0)
+                out = 0;
+            else if (v >= kMax)
+                out = std::numeric_limits<T>::max();
+            else
+                out = static_cast<T>(std::round(v));
+        }
+    }
     else
-        out = static_cast<T>(v);
+        out = std::isfinite(v) ? static_cast<T>(v) : T{};
 }
 
 // The param key fields.def gives a member.
@@ -400,7 +444,8 @@ int ParamSpec::format(double v, char* buffer, int size) const noexcept
     else if (type == ParamType::Note)
     {
         const int note = static_cast<int>(v);
-        n = std::snprintf(text, sizeof text, "%s%d", kNotes[note % 12], note / 12);
+        const int pitchClass = ((note % 12) + 12) % 12;
+        n = std::snprintf(text, sizeof text, "%s%d", kNotes[pitchClass], note / 12);
     }
     else if (type == ParamType::Continuous)
     {
@@ -411,23 +456,35 @@ int ParamSpec::format(double v, char* buffer, int size) const noexcept
     }
     else
         n = std::snprintf(text, sizeof text, "%s%lld", sign, static_cast<long long>(v));
+    if (n < 0)
+    {
+        n = 0;
+        text[0] = '\0';
+    }
+    std::size_t used = std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(text) - 1);
     if (! unit.empty() && ! (specialValue && v == *specialValue))
     {
         const char* gap = unit == "%" ? "" : " ";
-        n += std::snprintf(text + n, sizeof text - static_cast<std::size_t>(n), "%s%.*s", gap,
-                           static_cast<int>(unit.size()), unit.data());
+        const int extra =
+            std::snprintf(text + used, sizeof(text) - used, "%s%.*s", gap, static_cast<int>(unit.size()), unit.data());
+        if (extra > 0)
+            used = std::min<std::size_t>(used + static_cast<std::size_t>(extra), sizeof(text) - 1);
     }
     if (buffer != nullptr && size > 0)
     {
-        const int copied = std::min(n, size - 1);
-        std::memcpy(buffer, text, static_cast<std::size_t>(copied));
+        const std::size_t copied = std::min<std::size_t>(used, static_cast<std::size_t>(size - 1));
+        std::memcpy(buffer, text, copied);
         buffer[copied] = '\0';
     }
-    return n;
+    return static_cast<int>(used);
 }
 
 // ---- Lookups
-const ParamSpec& spec(ParamId id) noexcept { return kSpecs[static_cast<std::size_t>(id)]; }
+const ParamSpec& spec(ParamId id) noexcept
+{
+    const auto idx = static_cast<std::size_t>(id);
+    return idx < std::size(kSpecs) ? kSpecs[idx] : kSpecs[0];
+}
 
 std::span<const ParamSpec> catalogue() noexcept { return kSpecs; }
 

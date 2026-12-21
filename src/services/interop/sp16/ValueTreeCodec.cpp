@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace services::interop::sp16
 {
@@ -255,7 +256,7 @@ public:
     }
     void compressed(std::int64_t v)
     {
-        const std::uint64_t mag = v < 0 ? static_cast<std::uint64_t>(-v) : static_cast<std::uint64_t>(v);
+        const std::uint64_t mag = v < 0 ? static_cast<std::uint64_t>(-(v + 1)) + 1u : static_cast<std::uint64_t>(v);
         int n = 0;
         for (std::uint64_t x = mag; x != 0; x >>= 8)
             ++n;
@@ -509,6 +510,8 @@ Result<std::vector<std::byte>> inflateZlib(std::span<const std::byte> in, std::s
     using R = Result<std::vector<std::byte>>;
     if (in.size() < 6) // lint-ok: zlib header + Adler-32 bytes
         return R::failure("The compressed data is too short");
+    if (in.size() > std::numeric_limits<uInt>::max())
+        return R::failure("The compressed data is too large");
     const auto cmf = static_cast<std::uint8_t>(in[0]), flg = static_cast<std::uint8_t>(in[1]);
     if ((cmf & 0x0f) != 8 || (cmf >> 4) > 7 || ((cmf << 8) | flg) % 31 != 0 || (flg & 0x20) != 0) // lint-ok: RFC 1950 CMF/FLG bits
         return R::failure("The compressed data has no valid zlib header");
@@ -536,8 +539,9 @@ Result<std::vector<std::byte>> inflateZlib(std::span<const std::byte> in, std::s
         if (rc == Z_BUF_ERROR && z.avail_in == 0)
             break; // the input ended before the stream did
     }
+    const uInt remainingIn = z.avail_in;
     inflateEnd(&z);
-    if (rc != Z_STREAM_END)
+    if (rc != Z_STREAM_END || remainingIn != 0)
         return R::failure("The compressed data is damaged or truncated (checksum mismatch)");
     std::uint32_t stored = 0;
     for (std::size_t k = in.size() - 4; k < in.size(); ++k)
@@ -549,22 +553,46 @@ Result<std::vector<std::byte>> inflateZlib(std::span<const std::byte> in, std::s
 
 std::vector<std::byte> deflateZlib(std::span<const std::byte> in, int level)
 {
+    if (in.size() > std::numeric_limits<uInt>::max())
+        return {};
     // As JUCE's GZIPCompressorOutputStream (what the firmware wrote with): window 15, memLevel 8, the default
     // strategy, the input in one Z_NO_FLUSH write, then Z_FINISH.
     z_stream z {};
-    deflateInit2(&z, level, Z_DEFLATED, MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    if (deflateInit2(&z, level, Z_DEFLATED, MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+        return {};
     std::vector<std::byte> out(deflateBound(&z, static_cast<uLong>(in.size())) + 64);
     z.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(in.data()));
     z.avail_in = static_cast<uInt>(in.size());
     z.next_out = reinterpret_cast<Bytef*>(out.data());
     z.avail_out = static_cast<uInt>(out.size());
-    deflate(&z, Z_NO_FLUSH);
-    while (deflate(&z, Z_FINISH) == Z_OK)
+    if (! in.empty())
     {
+        const int rc = deflate(&z, Z_NO_FLUSH);
+        if (rc != Z_OK)
+        {
+            deflateEnd(&z);
+            return {};
+        }
+    }
+    for (;;)
+    {
+        const int rc = deflate(&z, Z_FINISH);
+        if (rc == Z_STREAM_END)
+            break;
+        if (rc != Z_OK && (rc != Z_BUF_ERROR || z.avail_out != 0))
+        {
+            deflateEnd(&z);
+            return {};
+        }
         const auto used = out.size() - z.avail_out;
+        if (out.size() > std::numeric_limits<std::size_t>::max() / 2)
+        {
+            deflateEnd(&z);
+            return {};
+        }
         out.resize(out.size() * 2);
         z.next_out = reinterpret_cast<Bytef*>(out.data() + used);
-        z.avail_out = static_cast<uInt>(out.size() - used);
+        z.avail_out = static_cast<uInt>(std::min<std::size_t>(out.size() - used, std::numeric_limits<uInt>::max()));
     }
     out.resize(out.size() - z.avail_out);
     deflateEnd(&z);

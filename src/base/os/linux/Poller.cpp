@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cerrno>
+#include <limits>
 #include <sys/epoll.h>
 #include <unistd.h>
 
@@ -70,7 +71,12 @@ int Poller::wait(std::span<PollReady> ready, std::int64_t timeoutNs) noexcept
     if (max == 0)
         return 0;
     // epoll_wait has millisecond resolution: round up so a short timeout never becomes a busy poll.
-    const int timeoutMs = timeoutNs < 0 ? -1 : static_cast<int>((timeoutNs + 999'999) / 1'000'000);
+    constexpr std::int64_t kMaxTimeoutNs = static_cast<std::int64_t>(std::numeric_limits<int>::max()) * 1'000'000;
+    int timeoutMs = -1;
+    if (timeoutNs >= kMaxTimeoutNs)
+        timeoutMs = std::numeric_limits<int>::max();
+    else if (timeoutNs >= 0)
+        timeoutMs = static_cast<int>((timeoutNs + 999'999) / 1'000'000);
     const int n = ::epoll_wait(handle_, events.data(), max, timeoutMs);
     if (n < 0)
         return errno == EINTR ? 0 : -1;

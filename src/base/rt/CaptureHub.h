@@ -107,7 +107,7 @@ public:
         if (frames == 0)
             return true;
         const std::int64_t h1 = head_.load(std::memory_order_acquire);
-        if (from + frames > h1 || from < h1 + kMaxWrite - capacity_)
+        if (h1 < from || static_cast<std::int64_t>(frames) > h1 - from || from < h1 + kMaxWrite - capacity_)
             return false;
         const auto pos = static_cast<std::size_t>(from % capacity_);
         const auto n = static_cast<std::size_t>(frames);

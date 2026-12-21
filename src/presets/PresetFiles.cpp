@@ -469,6 +469,16 @@ std::string uniqueTmpSuffix()
     std::snprintf(hex, sizeof hex, "%08x", static_cast<unsigned>(random()));
     return std::string(".tmp-") + std::to_string(base::os::processId()) + "-" + hex;
 }
+
+std::string renameSourceTag(std::string_view from)
+{
+    std::string folded;
+    folded.reserve(from.size());
+    for (const char c : from)
+        folded.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c);
+    const auto* b = reinterpret_cast<const std::byte*>(folded.data());
+    return base::Sha256::hex(base::Sha256::of({b, folded.size()})).substr(0, 16);
+}
 } // namespace
 
 base::Result<void> writeAtomically(const std::string& path, std::span<const std::byte> bytes)
@@ -628,6 +638,8 @@ base::Result<void> PresetFiles::remove(const std::string& family, const std::str
 base::Result<bool> PresetFiles::rename(const std::string& family, const std::string& from, const std::string& to) const
 {
     using R = base::Result<bool>;
+    if (auto why = nameError(from); ! why.empty())
+        return R::failure(why, from);
     if (auto why = nameError(to); ! why.empty())
         return R::failure(why, to);
     if (root_.empty())
@@ -637,7 +649,10 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
     if (! lock)
         return R::failure("Cannot lock the preset folder", lock.error().detail);
     const std::string wanted = fileOf(to);
+    const std::string fromMarker = ".from-";
+    const std::string expectedFromSuffix = fromMarker + renameSourceTag(from);
     // Recovery of stale "*.rename*" tmps from an interrupted rename: a tmp whose target name matches.
+    // Tagged tmps (".from-<hash>") only recover for the matching source; existing targets are never overwritten.
     {
         std::error_code scanEc;
         std::vector<std::string> stale;
@@ -647,17 +662,22 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
             if (leaf.size() > wanted.size() && leaf.compare(0, wanted.size(), wanted) == 0 &&
                 leaf.compare(wanted.size(), 7, ".rename") == 0)
             {
+                const auto tagPos = leaf.find(fromMarker, wanted.size() + 7);
+                if (tagPos != std::string::npos && leaf.compare(tagPos, std::string::npos, expectedFromSuffix) != 0)
+                    continue; // belongs to a different source's interrupted rename
                 std::error_code e2;
                 if (it->is_regular_file(e2))
                     stale.push_back(it->path().string());
             }
         }
         const std::string sourceNow = existingFile(dir, from);
+        const std::string targetNow = existingFile(dir, to);
         if (! stale.empty())
         {
-            if (sourceNow.empty())
+            if (sourceNow.empty() && targetNow.empty())
             {
-                // Source gone: the first rename step ran; complete the newest leftover, drop the rest.
+                // Source gone and target absent: the first rename step ran; complete the newest leftover, drop the
+                // rest.
                 struct StaleEntry
                 {
                     std::string path;
@@ -711,7 +731,7 @@ base::Result<bool> PresetFiles::rename(const std::string& family, const std::str
         return true; // nothing to do
     // Through a unique temporary name: FAT treats a change of case alone as the same file.
     const std::string tmp = dir + "/" + fileOf(to) + ".rename-" + std::to_string(base::os::processId()) + "-" +
-                            std::to_string(std::random_device {}());
+                            std::to_string(std::random_device{}()) + expectedFromSuffix;
     std::error_code ec;
     fs::rename(source, tmp, ec);
     if (! ec)

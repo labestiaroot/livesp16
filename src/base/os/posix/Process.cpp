@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -91,7 +92,14 @@ std::optional<int> Child::wait(std::int64_t timeoutNs) noexcept
 {
     if (pid_ <= 0)
         return std::nullopt;
-    const std::int64_t deadline = timeoutNs < 0 ? INT64_MAX : monotonicNs() + timeoutNs;
+    std::int64_t deadline = std::numeric_limits<std::int64_t>::max();
+    if (timeoutNs >= 0)
+    {
+        const std::int64_t now = monotonicNs();
+        deadline = now >= 0 && timeoutNs > std::numeric_limits<std::int64_t>::max() - now
+                       ? std::numeric_limits<std::int64_t>::max()
+                       : now + timeoutNs;
+    }
     for (;;)
     {
         int status = 0;

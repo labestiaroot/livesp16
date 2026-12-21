@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 
 namespace model::scales
 {
@@ -82,17 +83,29 @@ constexpr int degreeCount(std::uint16_t mask) noexcept
 constexpr int degreeSemitones(int degree, std::uint16_t mask) noexcept
 {
     mask = static_cast<std::uint16_t>((mask & 0xFFFu) | 1u);
-    const int n = degreeCount(mask);
-    int octave = degree >= 0 ? degree / n : -((-degree + n - 1) / n); // floor division
-    int k = degree - octave * n;                                       // 0 … n−1
+    const std::int64_t n = degreeCount(mask);
+    const std::int64_t d = degree;
+    const std::int64_t q = d / n;
+    const std::int64_t r = d % n;
+    const std::int64_t octave = r < 0 ? q - 1 : q;
+    std::int64_t k = r < 0 ? r + n : r; // 0 … n−1
+    std::int64_t semi = 0;
     for (int i = 0; i < 12; ++i)
         if ((mask >> i) & 1u)
         {
             if (k == 0)
-                return octave * 12 + i;
+            {
+                semi = i;
+                break;
+            }
             --k;
         }
-    return octave * 12; // unreachable
+    const std::int64_t result = octave * 12 + semi;
+    if (result < std::numeric_limits<int>::min())
+        return std::numeric_limits<int>::min();
+    if (result > std::numeric_limits<int>::max())
+        return std::numeric_limits<int>::max();
+    return static_cast<int>(result);
 }
 
 constexpr int clampInt(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
@@ -117,14 +130,22 @@ constexpr int kNoDegree = -100000;
 constexpr int degreeOf(int semitones, std::uint16_t mask) noexcept
 {
     mask = static_cast<std::uint16_t>((mask & 0xFFFu) | 1u);
-    const int octave = semitones >= 0 ? semitones / 12 : -((-semitones + 11) / 12); // floor division
-    const int within = semitones - octave * 12;                                      // 0 … 11
+    const std::int64_t s = semitones;
+    const std::int64_t q = s / 12;
+    const std::int64_t r = s % 12;
+    const std::int64_t octave = r < 0 ? q - 1 : q;
+    const int within = static_cast<int>(r < 0 ? r + 12 : r); // 0 … 11
     if (((mask >> within) & 1u) == 0)
         return kNoDegree;
     int index = 0;
     for (int i = 0; i < within; ++i)
         index += static_cast<int>((mask >> i) & 1u);
-    return octave * degreeCount(mask) + index;
+    const std::int64_t result = octave * static_cast<std::int64_t>(degreeCount(mask)) + index;
+    if (result < std::numeric_limits<int>::min())
+        return std::numeric_limits<int>::min();
+    if (result > std::numeric_limits<int>::max())
+        return std::numeric_limits<int>::max();
+    return static_cast<int>(result);
 }
 
 // PAD-020: the MIDI note pad `pad` plays on a MIDI track (root note 0–127, scale position = area), 0–127.

@@ -2,6 +2,7 @@
 
 #include <cerrno>
 #include <ctime>
+#include <limits>
 
 namespace base::os
 {
@@ -16,8 +17,17 @@ std::int64_t read(clockid_t id) noexcept
 
 timespec toTimespec(std::int64_t ns) noexcept
 {
+    if (ns <= 0)
+        return timespec{};
     timespec ts {};
-    ts.tv_sec = static_cast<time_t>(ns / 1'000'000'000);
+    const std::int64_t sec = ns / 1'000'000'000;
+    if (sec > static_cast<std::int64_t>(std::numeric_limits<time_t>::max()))
+    {
+        ts.tv_sec = std::numeric_limits<time_t>::max();
+        ts.tv_nsec = 999'999'999;
+        return ts;
+    }
+    ts.tv_sec = static_cast<time_t>(sec);
     ts.tv_nsec = static_cast<long>(ns % 1'000'000'000);
     return ts;
 }
@@ -37,6 +47,12 @@ void sleepUntilNs(std::int64_t deadline) noexcept
 void sleepForNs(std::int64_t duration) noexcept
 {
     if (duration > 0)
-        sleepUntilNs(monotonicNs() + duration);
+    {
+        const std::int64_t now = monotonicNs();
+        const std::int64_t deadline = now >= 0 && duration > std::numeric_limits<std::int64_t>::max() - now
+                                          ? std::numeric_limits<std::int64_t>::max()
+                                          : now + duration;
+        sleepUntilNs(deadline);
+    }
 }
 } // namespace base::os

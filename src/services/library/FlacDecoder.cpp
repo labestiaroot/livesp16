@@ -865,6 +865,71 @@ void hashBlockCanonical(Xxh64& hash, const std::int32_t* const* ch, int srcChann
         }
     }
 }
+void writeInt16Block(const std::int32_t* const* ch, int srcChannels, int bps, int take, std::int16_t* dstL,
+                     std::int16_t* dstR, int outChannels, bool& clipped) noexcept
+{
+    if (srcChannels <= 2)
+    {
+        for (int c = 0; c < outChannels; ++c)
+        {
+            std::int16_t* dst = c == 0 ? dstL : dstR;
+            const std::int32_t* src = ch[c < srcChannels ? c : 0];
+            for (int i = 0; i < take; ++i)
+                dst[i] = scaleToInt16(src[i], bps, clipped);
+        }
+        return;
+    }
+
+    const int evens = (srcChannels + 1) / 2;
+    const int odds = srcChannels / 2;
+    for (int i = 0; i < take; ++i)
+    {
+        std::int64_t l = 0;
+        std::int64_t r = 0;
+        for (int c = 0; c < srcChannels; ++c)
+        {
+            const std::int64_t sample = scaleToInt16(ch[c][i], bps, clipped);
+            (c % 2 == 0 ? l : r) += sample;
+        }
+        dstL[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(l / evens, -32768, 32767));
+        if (dstR != nullptr)
+            dstR[i] = static_cast<std::int16_t>(std::clamp<std::int64_t>(r / odds, -32768, 32767));
+    }
+}
+
+void writeFloatBlock(const std::int32_t* const* ch, int srcChannels, int bps, int take, float* dstL, float* dstR,
+                     int outChannels, bool& clipped) noexcept
+{
+    if (srcChannels <= 2)
+    {
+        for (int c = 0; c < outChannels; ++c)
+        {
+            float* dst = c == 0 ? dstL : dstR;
+            const std::int32_t* src = ch[c < srcChannels ? c : 0];
+            for (int i = 0; i < take; ++i)
+                dst[i] = scaleToFloat(src[i], bps, clipped);
+        }
+        return;
+    }
+
+    const int evens = (srcChannels + 1) / 2;
+    const int odds = srcChannels / 2;
+    const float ge = 1.0f / static_cast<float>(evens);
+    const float go = 1.0f / static_cast<float>(odds);
+    for (int i = 0; i < take; ++i)
+    {
+        float l = 0.0f;
+        float r = 0.0f;
+        for (int c = 0; c < srcChannels; ++c)
+        {
+            const float sample = scaleToFloat(ch[c][i], bps, clipped);
+            (c % 2 == 0 ? l : r) += sample;
+        }
+        dstL[i] = l * ge;
+        if (dstR != nullptr)
+            dstR[i] = r * go;
+    }
+}
 } // namespace
 
 Result<FlacStreamMeta> probeFlacMeta(ByteSource& source)
@@ -987,7 +1052,7 @@ Result<FlacDecodeOutput> decodeFlac(ByteSource& source, const FlacStreamMeta& me
                                     std::uint64_t hashSeed, const std::atomic<bool>* cancel,
                                     std::atomic<float>* progress, double progressScale)
 {
-    if (outChannels < 1 || outChannels > 2 || (out16 == nullptr && outF == nullptr))
+    if (maxFrames < 0 || outChannels < 1 || outChannels > 2 || (out16 == nullptr && outF == nullptr))
         return damaged<FlacDecodeOutput>("invalid FLAC decode target");
 
     return decodeFlacLoop(
@@ -999,47 +1064,15 @@ Result<FlacDecodeOutput> decodeFlac(ByteSource& source, const FlacStreamMeta& me
             const std::int64_t base = out.decodedFrames;
             if (out16 != nullptr)
             {
-                for (int c = 0; c < outChannels; ++c)
-                {
-                    std::int16_t* dst = out16[c] + base;
-                    const std::int32_t* src = ch[c];
-                    for (int i = 0; i < take; ++i)
-                        dst[i] = scaleToInt16(src[i], bps, out.clipped);
-                }
+                std::int16_t* dstL = out16[0] + base;
+                std::int16_t* dstR = outChannels > 1 ? (out16[1] + base) : nullptr;
+                writeInt16Block(ch, srcChannels, bps, take, dstL, dstR, outChannels, out.clipped);
                 return true;
             }
 
-            if (srcChannels <= 2)
-            {
-                for (int c = 0; c < outChannels; ++c)
-                {
-                    float* dst = outF[c] + base;
-                    const std::int32_t* src = ch[c];
-                    for (int i = 0; i < take; ++i)
-                        dst[i] = scaleToFloat(src[i], bps, out.clipped);
-                }
-                return true;
-            }
-
-            const int evens = (srcChannels + 1) / 2;
-            const int odds = srcChannels / 2;
-            const float ge = 1.0f / static_cast<float>(evens);
-            const float go = 1.0f / static_cast<float>(odds);
             float* dstL = outF[0] + base;
             float* dstR = outChannels > 1 ? (outF[1] + base) : nullptr;
-            for (int i = 0; i < take; ++i)
-            {
-                float l = 0.0f;
-                float r = 0.0f;
-                for (int c = 0; c < srcChannels; ++c)
-                {
-                    const float sample = scaleToFloat(ch[c][i], bps, out.clipped);
-                    (c % 2 == 0 ? l : r) += sample;
-                }
-                dstL[i] = l * ge;
-                if (dstR != nullptr)
-                    dstR[i] = r * go;
-            }
+            writeFloatBlock(ch, srcChannels, bps, take, dstL, dstR, outChannels, out.clipped);
             return true;
         });
 }
@@ -1071,52 +1104,20 @@ Result<FlacDecodeOutput> decodeFlacDynamic(ByteSource& source, const FlacStreamM
             if (wantInt16)
             {
                 for (int c = 0; c < outChannels; ++c)
-                {
-                    auto& dst = out16[c];
-                    const std::size_t oldSz = dst.size();
-                    dst.resize(oldSz + static_cast<std::size_t>(take));
-                    const std::int32_t* src = ch[c];
-                    for (int i = 0; i < take; ++i)
-                        dst[oldSz + static_cast<std::size_t>(i)] = scaleToInt16(src[i], bps, out.clipped);
-                }
+                    out16[c].resize(out16[c].size() + static_cast<std::size_t>(take));
+                const std::size_t base = out16[0].size() - static_cast<std::size_t>(take);
+                std::int16_t* dstL = out16[0].data() + base;
+                std::int16_t* dstR = outChannels > 1 ? (out16[1].data() + base) : nullptr;
+                writeInt16Block(ch, srcChannels, bps, take, dstL, dstR, outChannels, out.clipped);
                 return true;
             }
 
             for (int c = 0; c < outChannels; ++c)
                 outF[c].resize(outF[c].size() + static_cast<std::size_t>(take));
             const std::size_t base = outF[0].size() - static_cast<std::size_t>(take);
-
-            if (srcChannels <= 2)
-            {
-                for (int c = 0; c < outChannels; ++c)
-                {
-                    float* dst = outF[c].data() + base;
-                    const std::int32_t* src = ch[c];
-                    for (int i = 0; i < take; ++i)
-                        dst[i] = scaleToFloat(src[i], bps, out.clipped);
-                }
-                return true;
-            }
-
-            const int evens = (srcChannels + 1) / 2;
-            const int odds = srcChannels / 2;
-            const float ge = 1.0f / static_cast<float>(evens);
-            const float go = 1.0f / static_cast<float>(odds);
             float* dstL = outF[0].data() + base;
             float* dstR = outChannels > 1 ? (outF[1].data() + base) : nullptr;
-            for (int i = 0; i < take; ++i)
-            {
-                float l = 0.0f;
-                float r = 0.0f;
-                for (int c = 0; c < srcChannels; ++c)
-                {
-                    const float sample = scaleToFloat(ch[c][i], bps, out.clipped);
-                    (c % 2 == 0 ? l : r) += sample;
-                }
-                dstL[i] = l * ge;
-                if (dstR != nullptr)
-                    dstR[i] = r * go;
-            }
+            writeFloatBlock(ch, srcChannels, bps, take, dstL, dstR, outChannels, out.clipped);
             return true;
         });
 }
