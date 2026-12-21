@@ -20,6 +20,7 @@
 #include "fx/FxProcessor.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -169,12 +170,15 @@ public:
     std::unique_ptr<XyHistoryRing> makeHistoryRing() const; // 2.0 s stereo ring (705,600 B @ 44.1 kHz)
     std::unique_ptr<XyEchoTank> makeEchoTank() const;       // on-demand echo tank for EchoOut/Spiral/PingPong
     std::size_t collectRetired(std::uint64_t currentBlock); // off-RT RetireQueue reclaim (>= 2 blocks grace)
+    void queueHistoryRing(XyHistoryRing* ring) noexcept;
+    void queueEchoTank(XyEchoTank* tank) noexcept;
 
     // Audio thread, block start (0 allocations, lock-free).
     void installHistoryRing(XyHistoryRing* ring, std::uint64_t blockIndex) noexcept;
     void detachHistoryRing(std::uint64_t blockIndex) noexcept { installHistoryRing(nullptr, blockIndex); }
     void installEchoTank(XyEchoTank* tank, std::uint64_t blockIndex) noexcept;
     void detachEchoTank(std::uint64_t blockIndex) noexcept { installEchoTank(nullptr, blockIndex); }
+    void drainPendingBuffers(std::uint64_t blockIndex) noexcept;
     void onField(XyField field, float value, int b = 0) noexcept;
     void onStrip(int position, bool contact) noexcept;
     void stop() noexcept;
@@ -189,8 +193,18 @@ public:
     void process(float* l, float* r) noexcept override;
 
     // Lifecycle & Hybrid On-Demand inspection (ADR-DSP-LIFECYCLE §6.2, §6.3).
-    bool needsHistoryRing() const noexcept { return xyUsesHistoryRing(effect_) && ring_ == nullptr; }
-    bool needsEchoTank() const noexcept { return xyUsesEchoTank(effect_) && own_.echoTank() == nullptr; }
+    bool needsHistoryRing() const noexcept
+    {
+        return xyUsesHistoryRing(effectAtomic_.load(std::memory_order_relaxed)) &&
+               ! ringInstalled_.load(std::memory_order_acquire) &&
+               pendingRing_.load(std::memory_order_acquire) == nullptr;
+    }
+    bool needsEchoTank() const noexcept
+    {
+        return xyUsesEchoTank(effectAtomic_.load(std::memory_order_relaxed)) &&
+               ! echoTankInstalled_.load(std::memory_order_acquire) &&
+               pendingEchoTank_.load(std::memory_order_acquire) == nullptr;
+    }
     bool needsHistoryWrite() const noexcept
     {
         return ring_ != nullptr && xyUsesHistoryRing(effect_) && ! sleeping_ && ! busSleeping_;
@@ -304,6 +318,11 @@ private:
     // Hybrid On-Demand HistoryRing (0 B when stateless; ~705 KB off-RT when History mode armed).
     XyHistoryRing* ring_ = nullptr;
     XyEchoTank* echoTankOwned_ = nullptr;
+    std::atomic<int> effectAtomic_{0};
+    std::atomic<bool> ringInstalled_{false};
+    std::atomic<bool> echoTankInstalled_{false};
+    std::atomic<XyHistoryRing*> pendingRing_{nullptr};
+    std::atomic<XyEchoTank*> pendingEchoTank_{nullptr};
     base::rt::RetireQueue<64> retireQueue_;
     std::uint64_t blockIndex_ = 0;
     std::uint64_t historyWritesTotal_ = 0;

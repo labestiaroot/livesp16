@@ -76,6 +76,8 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     fx_.prepare(fs, kBlockFrames);
     xyFx_.build(::fx::EffectRegistry::builtin(), config.fxInstances);
     xyFx_.prepare(fs, kBlockFrames);
+    xyAvailableOutputs_.store(config.topology.outputs, std::memory_order_relaxed);
+    xyFx_.routeOutput(config.topology.outputs, 0);
     sidechainGraph_->clear();
     fx_.setSidechainGraph(sidechainGraph_.get());
     mixer_.setSidechainGraph(sidechainGraph_.get());
