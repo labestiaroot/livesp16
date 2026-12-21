@@ -964,8 +964,9 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
         MigrationReport scratch;
         if (auto r = ir::readInto(*original, *origPtr, scratch); ! r)
             return r.error();
-        if (origPtr->props.versionNo && stepLayout(static_cast<int>(*origPtr->props.versionNo)) != nullptr)
-            origVersion = static_cast<int>(*origPtr->props.versionNo);
+        if (const auto versionNo = origPtr->props.versionNo;
+            versionNo && stepLayout(static_cast<int>(*versionNo)) != nullptr)
+            origVersion = static_cast<int>(*versionNo);
         // The reference: the original as the project's import saw it, in IR the same way.
         auto again = importTree(*original, options.reimport);
         if (! again)
