@@ -26,6 +26,22 @@ bool isValidEndpoint(const SidechainGraph::RouteEndpoint& ep) noexcept
     }
 }
 
+bool matchesPhysicalSlot(int physicalSlot, const SidechainGraph::RouteEndpoint& consumer) noexcept
+{
+    if (physicalSlot < 0 || physicalSlot >= kSparseFxSlots)
+        return false;
+    if (physicalSlot < kSparseInsertSlots)
+        return consumer.kind == model::BusKind::Track;
+    if (physicalSlot < kSparseSendASlotBase)
+        return consumer.kind == model::BusKind::Rack &&
+               static_cast<int>(consumer.rack) == (physicalSlot - kSparseRackSlotBase) / kRackUnits;
+    if (physicalSlot < kSparseSendBSlotBase)
+        return consumer.kind == model::BusKind::Send && consumer.track == 0;
+    if (physicalSlot < kSparseMasterSlotBase)
+        return consumer.kind == model::BusKind::Send && consumer.track == 1;
+    return consumer.kind == model::BusKind::Master;
+}
+
 int endpointNodeId(const SidechainGraph::RouteEndpoint& ep) noexcept
 {
     switch (ep.kind)
@@ -636,11 +652,13 @@ bool SidechainGraph::validateRoute(int logicalSlot, model::SidechainSource src) 
 
 bool SidechainGraph::setRoute(int physicalSlot, const RouteEndpoint& consumer, const RouteEndpoint& source) noexcept
 {
-    if (physicalSlot < 0 || physicalSlot >= kSparseFxSlots)
+    if (! matchesPhysicalSlot(physicalSlot, consumer))
         return false;
     if (! validateRoute(consumer, source))
         return false;
     const std::uint8_t cur = activeIdx_.load(std::memory_order_relaxed) & 1u;
+    if (! compiled_[cur].sparseMode && compiled_[cur].hasActiveEdges)
+        return false;
     const std::uint8_t next = static_cast<std::uint8_t>(cur ^ 1u);
     Compiled& dst = compiled_[next];
     dst = compiled_[cur];
@@ -651,6 +669,23 @@ bool SidechainGraph::setRoute(int physicalSlot, const RouteEndpoint& consumer, c
     activeIdx_.store(next, std::memory_order_release);
     compileCount_.fetch_add(1u, std::memory_order_release);
     return true;
+}
+
+void SidechainGraph::setFocusedRack(int rack) noexcept
+{
+    const int clamped = rack & (base::kRacks - 1);
+    if (clamped == focusedRack_)
+        return;
+    focusedRack_ = clamped;
+    const std::uint8_t cur = activeIdx_.load(std::memory_order_relaxed) & 1u;
+    if (! compiled_[cur].sparseMode)
+        return;
+    const std::uint8_t next = static_cast<std::uint8_t>(cur ^ 1u);
+    Compiled& dst = compiled_[next];
+    dst = compiled_[cur];
+    rebuildSparseDerived(dst);
+    activeIdx_.store(next, std::memory_order_release);
+    compileCount_.fetch_add(1u, std::memory_order_release);
 }
 
 void SidechainGraph::setMutedMask(std::uint16_t mutedRacksMask,
@@ -665,6 +700,7 @@ void SidechainGraph::clear() noexcept
     curBank_ = 0;
     curValid_.fill(false);
     prevValid_.fill(false);
+    prevBlockHadEdges_ = false;
     for (auto& bank : ring_)
         for (auto& blk : bank)
             blk.clear();

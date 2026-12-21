@@ -82,7 +82,7 @@ public:
     // Muted-source guards (CTRL-MR-06): muted PostFader sources resolve cleanly to silence (0.0f).
     void setMutedMask(std::uint16_t mutedRacksMask,
                       const std::array<std::uint16_t, base::kRacks>& mutedTracksMask) noexcept;
-    void setFocusedRack(int rack) noexcept { focusedRack_ = rack & (base::kRacks - 1); }
+    void setFocusedRack(int rack) noexcept;
 
     // Resets all tap ring buffers to silence (message thread prepare() / hardStop()).
     void clear() noexcept;
@@ -90,8 +90,19 @@ public:
     // Audio thread block lifecycle.
     void beginBlock() noexcept
     {
-        if (active().hasActiveEdges) [[unlikely]]
+        const bool hasEdges = active().hasActiveEdges;
+        if (hasEdges) [[unlikely]]
+        {
             curValid_.fill(false);
+            if (! prevBlockHadEdges_)
+                prevValid_.fill(false);
+        }
+        else if (prevBlockHadEdges_) [[unlikely]]
+        {
+            prevValid_.fill(false);
+            curValid_.fill(false);
+        }
+        prevBlockHadEdges_ = hasEdges;
     }
     void endBlock() noexcept
     {
@@ -257,6 +268,7 @@ private:
     std::array<std::array<StereoBlock, kTotalTaps>, 2> ring_ {};
     std::array<bool, kTotalTaps> curValid_ {};
     std::array<bool, kTotalTaps> prevValid_ {};
+    bool prevBlockHadEdges_ = false;
     alignas(16) std::array<float, base::kBlockFrames> silence_ {};
 };
 } // namespace engine::fxbank

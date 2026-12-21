@@ -44,6 +44,10 @@ inline constexpr double kEchoBeats[] = {0.125, 0.25, 0.5, 0.75, 1.0};
 inline constexpr std::string_view kEchoLabels[] = {"1/8 BEAT", "1/4 BEAT", "1/2 BEAT", "3/4 BEAT", "1 BEAT"};
 template <std::size_t N> constexpr int stepOf(float v) noexcept
 {
+    if (! (v >= 0.0f))
+        return 0;
+    if (v >= 1.0f)
+        return static_cast<int>(N) - 1;
     const int i = static_cast<int>(v * static_cast<float>(N));
     return i < 0 ? 0 : (i >= static_cast<int>(N) ? static_cast<int>(N) - 1 : i);
 }
@@ -128,6 +132,10 @@ public:
         echoTank_ = tank;
         write_ = 0;
         elapsed_ = 0;
+        lenNow_ = 0.0;
+        capture_ = 1.0f;
+        hp_[0] = hp_[1] = hpIn_[0] = hpIn_[1] = 0.0f;
+        lp_[0] = lp_[1] = 0.0f;
     }
     const XyEchoTank* echoTank() const noexcept { return echoTank_; }
     std::size_t tankBytes() const noexcept { return echoTank_ != nullptr ? echoTank_->bytes() : 0u; }
