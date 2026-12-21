@@ -93,30 +93,34 @@ def main():
     ap.add_argument("--roundtrip", action="store_true")
     ap.add_argument("--names", action="store_true")
     a = ap.parse_args()
-    data = pathlib.Path(a.file).read_bytes()
-    root, compressed = P.read_file(data)
-    if a.roundtrip:
-        again = P.container(root) if compressed else P.enc_node(root)
-        tree_same = (P.enc_node(root) == (zlib.decompress(data[8:]) if compressed else data))
-        if again == data:
-            print(f"roundtrip: identical ({len(data)} bytes)")
+    try:
+        data = pathlib.Path(a.file).read_bytes()
+        root, compressed = P.read_file(data)
+        if a.roundtrip:
+            again = P.container(root) if compressed else P.enc_node(root)
+            tree_same = (P.enc_node(root) == (zlib.decompress(data[8:]) if compressed else data))
+            if again == data:
+                print(f"roundtrip: identical ({len(data)} bytes)")
+            else:
+                at = next((i for i, (x, y) in enumerate(zip(again, data, strict=False)) if x != y), min(len(again), len(data)))
+                print(f"roundtrip: DIFFERS at byte {at} ({len(again)} vs {len(data)} bytes; tree "
+                      f"{'identical, only zlib output differs' if tree_same else 'differs'})")
+            return 0 if again == data else 1
+        if a.names:
+            acc = collections.defaultdict(set)
+            names(root, acc)
+            for base in sorted(acc):
+                print(base + ": " + ", ".join(f"{n}:{k}" for n, k in sorted(acc[base])))
+            return 0
+        if a.json:
+            print(json.dumps(P.node_json(root), indent=1))
         else:
-            at = next((i for i, (x, y) in enumerate(zip(again, data)) if x != y), min(len(again), len(data)))
-            print(f"roundtrip: DIFFERS at byte {at} ({len(again)} vs {len(data)} bytes; tree "
-                  f"{'identical, only zlib output differs' if tree_same else 'differs'})")
-        return 0 if again == data else 1
-    if a.names:
-        acc = collections.defaultdict(set)
-        names(root, acc)
-        for base in sorted(acc):
-            print(base + ": " + ", ".join(f"{n}:{k}" for n, k in sorted(acc[base])))
-        return 0
-    if a.json:
-        print(json.dumps(P.node_json(root), indent=1))
-    else:
-        text(root)
-    if a.steps:
-        steps(root)
+            text(root)
+        if a.steps:
+            steps(root)
+    except (OSError, ValueError, zlib.error) as exc:
+        print(f"prj-dump: error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

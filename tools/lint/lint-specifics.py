@@ -45,10 +45,14 @@ OS_MACRO = re.compile(r"\b(__linux__|__linux|_WIN32|_WIN64|__APPLE__|__MACH__|__
 ARCH_MACRO = re.compile(r"\b(__x86_64__|__i386__|__arm__|__aarch64__|__ARM_NEON__|__ARM_NEON|__SSE2__|__SSE__|"
                         r"_M_X64|_M_ARM64)\b")
 SYS_INCLUDE = re.compile(r'^\s*#\s*include\s+<([^>]+)>')
+QUOTED_OS_INCLUDE = re.compile(
+    r'^\s*#\s*include\s+"(unistd\.h|windows\.h|dlfcn\.h|pthread\.h|fcntl\.h|(?:sys|linux|alsa|X11|wayland|EGL|GLES2?)/[^"]+)"'
+)
 COUNT = re.compile(r"((?<![<>])<=?|==|!=|(?<![<>-])>=?)\s*(16|6)\b(?!\.)|\[\s*(16|6)\s*\]")  # not << / >> / ->
 SCOPE_PACK = re.compile(r"<<\s*4\s*\)\s*\||&\s*15\b|&\s*0x0?[fF]\b")
 EXT_KEY = re.compile(r'"(ext|native)\.[a-z]')
 OK = re.compile(r"//\s*lint-ok:\s*\S")
+RAW_STR_START_RE = re.compile(r'R"([A-Za-z0-9_{}\[\]#<>%:;.?*+\-/^&|~!=,\']*)\(')
 
 
 def os_folder(rel: str) -> bool:
@@ -63,34 +67,84 @@ def os_folder(rel: str) -> bool:
     return False
 
 
-def strip_code(line: str, state: dict) -> str:
-    """The line without comments and string literals (block-comment state carried across lines)."""
-    out, i, n = [], 0, len(line)
+def _is_digit_separator(line: str, idx: int) -> bool:
+    if idx <= 0 or idx + 1 >= len(line):
+        return False
+    if line[idx - 1] not in "0123456789abcdefABCDEF" or line[idx + 1] not in "0123456789abcdefABCDEF":
+        return False
+    j = idx - 1
+    while j >= 0 and (line[j].isalnum() or line[j] == "'"):
+        j -= 1
+    return line[j + 1].isdigit()
+
+
+def strip_line(line: str, state: dict) -> tuple[str, str]:
+    """Return (comment_stripped, code_only) for one line (carrying block-comment and raw-string state)."""
+    cs_out, co_out = [], []
+    i, n = 0, len(line)
     while i < n:
+        raw_delim = state.get("raw_delim")
+        if raw_delim is not None:
+            marker = ")" + raw_delim + '"'
+            end = line.find(marker, i)
+            if end < 0:
+                cs_out.append(line[i:])
+                return "".join(cs_out), "".join(co_out)
+            cs_out.append(line[i:end + len(marker)])
+            state["raw_delim"] = None
+            i = end + len(marker)
+            continue
         if state.get("block"):
             end = line.find("*/", i)
             if end < 0:
-                return "".join(out)
+                return "".join(cs_out), "".join(co_out)
             state["block"] = False
             i = end + 2
             continue
-        c = line[i]
         if line.startswith("//", i):
             break
         if line.startswith("/*", i):
             state["block"] = True
             i += 2
             continue
+        if line[i] == "R" and i + 1 < n and line[i + 1] == '"':
+            rm = RAW_STR_START_RE.match(line, i)
+            if rm:
+                delim = rm.group(1)
+                marker = ")" + delim + '"'
+                end = line.find(marker, rm.end())
+                co_out.append('""')
+                if end < 0:
+                    cs_out.append(line[i:])
+                    state["raw_delim"] = delim
+                    return "".join(cs_out), "".join(co_out)
+                cs_out.append(line[i:end + len(marker)])
+                i = end + len(marker)
+                continue
+        c = line[i]
+        if c == "'" and _is_digit_separator(line, i):
+            cs_out.append(c)
+            co_out.append(c)
+            i += 1
+            continue
         if c in "\"'":
             j = i + 1
             while j < n and line[j] != c:
                 j += 2 if line[j] == "\\" else 1
-            out.append(c + c)
-            i = j + 1
+            end_idx = min(j + 1, n)
+            cs_out.append(line[i:end_idx])
+            co_out.append(c + c)
+            i = end_idx
             continue
-        out.append(c)
+        cs_out.append(c)
+        co_out.append(c)
         i += 1
-    return "".join(out)
+    return "".join(cs_out), "".join(co_out)
+
+
+def strip_code(line: str, state: dict) -> str:
+    """The line without comments and string literals (block-comment state carried across lines)."""
+    return strip_line(line, state)[1]
 
 
 def main() -> int:
@@ -104,14 +158,14 @@ def main() -> int:
         count_exempt = rel in ("base/Limits.h", "hal/Controls.h")
         state = {}
         for n, raw in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            comment_stripped, code = strip_line(raw, state)
             if OK.search(raw):
                 continue
-            code = strip_code(raw, state)
 
-            def flag(rule: str, what: str):
-                findings.append(f"src/{rel}:{n}: {rule}: {what}")
+            def flag(rule: str, what: str, rel_path: str = rel, line_no: int = n):
+                findings.append(f"src/{rel_path}:{line_no}: {rule}: {what}")
 
-            m = SYS_INCLUDE.match(raw)
+            m = SYS_INCLUDE.match(comment_stripped)
             if m:
                 h = m.group(1)
                 if h in INTRINSICS:
@@ -121,6 +175,10 @@ def main() -> int:
                     pass
                 elif h not in STD_HEADERS and h not in VENDORED and not in_os:
                     flag("os-header", f"<{h}>")
+                continue
+            qm = QUOTED_OS_INCLUDE.match(comment_stripped)
+            if qm and not in_os:
+                flag("os-header", f'"{qm.group(1)}"')
                 continue
             if OS_MACRO.search(code) and not in_os:
                 flag("os-macro", OS_MACRO.search(code).group(1))
@@ -132,8 +190,10 @@ def main() -> int:
                     flag("count", c.group(0).strip() + " (use base/Limits.h)")
             if SCOPE_PACK.search(code):
                 flag("scope-pack", SCOPE_PACK.search(code).group(0) + " (use base::Scope)")
-            if rel != "hal/Controls.h" and EXT_KEY.search(raw.split("//")[0]):
-                flag("ext-key", EXT_KEY.search(raw).group(0))
+            if rel != "hal/Controls.h":
+                ext_m = EXT_KEY.search(comment_stripped)
+                if ext_m:
+                    flag("ext-key", ext_m.group(0))
     for f in findings:
         print(f)
     if findings:

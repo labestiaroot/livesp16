@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot FreeSP from an emulated USB stick and check all 16 pads."""
+"""Boot SP16:LIVE from an emulated USB stick and check all 16 pads."""
 
 import argparse
 import math
@@ -36,7 +36,7 @@ def identify(sound, channel):
     window = samples[onset:onset + RATE // 20]
     if len(window) != RATE // 20:
         raise RuntimeError("No audible sample on MAIN")
-    crossings = sum(a <= 0 < b for a, b in zip(window, window[1:]))
+    crossings = sum(a <= 0 < b for a, b in zip(window, window[1:], strict=False))
     measured = crossings * 20
     closest = min(FREQUENCIES, key=lambda hz: abs(hz - measured))
     if abs(closest - measured) > 25:
@@ -73,16 +73,16 @@ def command(emu, script):
 def wait_for_project(emu, log, runner_log):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        contents = command(emu, f"cat {log}")
-        if "doc: resumed /root/data/freesp16/Projects/USB smoke.sixteen" in contents:
+        contents = command(emu, f"[ ! -f {log} ] || cat {log}")
+        if "doc: resumed /root/data/livesp16/Projects/USB smoke.sixteen" in contents:
             return
         runner = command(emu, f"[ ! -f {runner_log} ] || cat {runner_log}")
         if "could not redirect /root/data" in runner:
             raise RuntimeError("Boot menu could not redirect data. Use the emulator's user-namespace backend.")
-        if "runner: freesp16 exited" in contents or "runner: freesp16 exited" in runner:
-            raise RuntimeError("freesp16 exited before resuming the generated USB project. See the saved logs.")
+        if "runner: livesp16 exited" in contents or "runner: livesp16 exited" in runner:
+            raise RuntimeError("livesp16 exited before resuming the generated USB project. See the saved logs.")
         time.sleep(0.5)
-    raise RuntimeError("Timed out waiting for freesp16 to resume the generated USB project")
+    raise RuntimeError("Timed out waiting for livesp16 to resume the generated USB project")
 
 
 def run(args, start, Session, save_wav, data):
@@ -112,11 +112,11 @@ def run(args, start, Session, save_wav, data):
 set -e
 mkdir {stick}
 cp {q(str(args.bootmenu))} {stick}/autoexec.bin
-cp {q(str(args.binary))} {stick}/freesp16
-chmod +x {stick}/freesp16
-mkdir {stick}/freesp16-data
-cp -R {q(str(data))} {stick}/freesp16-data/freesp16
-printf 'default=freesp16\\ntimeout=1\\nssh=0\\n' > {stick}/bootmenu.conf
+cp {q(str(args.binary))} {stick}/livesp16
+chmod +x {stick}/livesp16
+mkdir {stick}/livesp16-data
+cp -R {q(str(data))} {stick}/livesp16-data/livesp16
+printf 'default=livesp16\\ntimeout=1\\nssh=0\\n' > {stick}/bootmenu.conf
 : > {log}
 """)
     started = False
@@ -129,7 +129,7 @@ printf 'default=freesp16\\ntimeout=1\\nssh=0\\n' > {stick}/bootmenu.conf
             if args.unit == "sp16":
                 session.out(0)
             for pad, expected in enumerate(FREQUENCIES):
-                sound = session.record(0.65, lambda: session.pad(pad, hold=0.08))
+                sound = session.record(0.65, lambda pad=pad: session.pad(pad, hold=0.08))
                 save_wav(str(args.out / f"pad-{pad + 1}.wav"), sound)
                 actual = tuple(identify(sound, channel) for channel in range(2))
                 if actual != (expected, expected):
@@ -162,20 +162,20 @@ session interfaces from djs1000-emulator v0.5.0.
 Example:
   cmake --build build/linux-gcc --target usb-smoke-project
   python3 scripts/usb-smoke.py ../djs1000-emulator /path/to/autoexec.bin \
-    build/unit-armel/src/app/freesp16 build/linux-gcc/tools/usb-smoke-project \
+    build/unit-armel/src/app/livesp16 build/linux-gcc/tools/usb-smoke-project \
     --slot 78 --out build/usb-smoke-78
 
-For --unit djs1000, use a freesp16 build with DJS-1000 support and boot menu
+For --unit djs1000, use a livesp16 build with DJS-1000 support and boot menu
 1.3.0 or newer. The test also checks the headphone knob against the PHONES capture.
 
 Use a fresh slot and output directory for each run. The script prepares its
-own virtual stick, checks that FreeSP resumes the generated project after boot,
+own virtual stick, checks that SP16:LIVE resumes the generated project after boot,
 and checks each pad's tone on both MAIN channels. It saves the boot log and
 16 WAV files in the output directory and keeps the slot for inspection.""",
     )
     parser.add_argument("emulator", type=Path)
     parser.add_argument("bootmenu", type=Path)
-    parser.add_argument("binary", type=Path, help="FreeSP ARM executable")
+    parser.add_argument("binary", type=Path, help="SP16:LIVE ARM executable")
     parser.add_argument("fixture", type=Path, help="Native usb-smoke-project executable")
     parser.add_argument("--unit", choices=("sp16", "djs1000"), default="sp16")
     parser.add_argument("--slot", type=int, required=True, help="A new emulator slot")
@@ -198,7 +198,7 @@ and checks each pad's tone on both MAIN channels. It saves the boot log and
 
     try:
         args.out.mkdir(parents=True)
-        with tempfile.TemporaryDirectory(prefix="freesp-usb-") as work:
+        with tempfile.TemporaryDirectory(prefix="livesp16-usb-") as work:
             data = Path(work) / "data"
             make_samples(data)
             subprocess.run([args.fixture, data], check=True)

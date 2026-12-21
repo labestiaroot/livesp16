@@ -41,24 +41,46 @@ docker run --rm -v "$root":/w:ro -v "$emu":/emu:ro -v "$out":/out -e SECS="$secs
   for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X77 ] && break; sleep 0.1; done
   export DISPLAY=:77
   (
+    fd3_open=0
+    cleanup_inputs() {
+      if [ "$fd3_open" -eq 1 ]; then
+        exec 3>&- 3<&- 2>/dev/null || true
+      fi
+    }
+    trap cleanup_inputs EXIT
     # Wait until the app has received a panel frame before turning the selector.
     for _ in $(seq 1 100); do
-      grep -q "/dev/subucom_spi0.1: reply #1" /out/run.log 2>/dev/null && { exec 3<>/dev/tcp/127.0.0.1/7310; } && break
+      if grep -q "/dev/subucom_spi0.1: reply #1" /out/run.log 2>/dev/null; then
+        exec 3<>/dev/tcp/127.0.0.1/7310
+        fd3_open=1
+        break
+      fi
       sleep 0.1
     done
+    if [ "$fd3_open" -eq 0 ]; then
+      echo "emu-smoke: timed out waiting for panel reply #1" >&2
+      exit 1
+    fi
     cat <&3 >/dev/null & # the link streams the lamps and the sound: a client that does not read is dropped
+    reader_pid=$!
     for c in "enc 0 3" "$USB_STOP" "pad 3 900 400" "pad 3 0 0" "touch 1 617 52" "touch 0 617 52" "strip 40" "strip 90" \
       "strip -1"; do printf "%s\n" "$c" >&3; sleep 1; done
     sleep 1; cp /out/Xvfb_screen0 /out/screen.xwd
     printf "tap 5 4\n" >&3 # POWER (byte 5 bit 4, held 150 ms): the app saves, writes the receipt, quits
+    kill "$reader_pid" 2>/dev/null || true
+    wait "$reader_pid" 2>/dev/null || true
   ) &
   inputs=$!
   cd /tmp
+  app_args=()
+  if [ -n "${APP_ARGS:-}" ]; then
+    read -r -a app_args <<< "$APP_ARGS"
+  fi
   app_status=0
   qemu-arm -L "$SYS" -E LD_PRELOAD=/out/libdjsdev.so -E BOOTMENU_UNIT="$UNIT" \
     -E BOOTMENU_STANDBY_READY=/tmp/bootmenu-power/ready \
     /w/build/unit-armel/src/app/livesp16 --run_seconds="$SECS" --power_key=high --display=x11 \
-    --log_level=debug $APP_ARGS >/out/run.log 2>&1 || app_status=$?
+    --log_level=debug "${app_args[@]}" >/out/run.log 2>&1 || app_status=$?
   if [ "$app_status" -ne 76 ]; then
     kill "$inputs" 2>/dev/null || true
     echo "livesp16 exited with status $app_status (expected 76 for standby)" >&2

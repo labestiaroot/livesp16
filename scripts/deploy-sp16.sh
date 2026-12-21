@@ -48,24 +48,31 @@ Options:
 EOF
 }
 
+require_opt_val() {
+  if [ "$1" -lt 2 ]; then
+    echo "Error: $2 requires a value." >&2
+    exit 2
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --mode) MODE="${2:-}"; shift 2 ;;
-    --source) SOURCE="${2:-}"; shift 2 ;;
-    --channel) CHANNEL="${2:-}"; shift 2 ;;
-    --tag) TAG="${2:-}"; shift 2 ;;
-    --run-id) RUN_ID="${2:-}"; shift 2 ;;
-    --branch) BRANCH="${2:-}"; BRANCH_EXPLICIT=1; shift 2 ;;
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --bootmenu-repo) BOOTMENU_REPO="${2:-}"; shift 2 ;;
-    --local-path) LOCAL_PATH="${2:-}"; shift 2 ;;
-    --slot) SLOT="${2:-}"; SLOT_EXPLICIT=1; shift 2 ;;
+    --mode) require_opt_val $# "$1"; MODE="$2"; shift 2 ;;
+    --source) require_opt_val $# "$1"; SOURCE="$2"; shift 2 ;;
+    --channel) require_opt_val $# "$1"; CHANNEL="$2"; shift 2 ;;
+    --tag) require_opt_val $# "$1"; TAG="$2"; shift 2 ;;
+    --run-id) require_opt_val $# "$1"; RUN_ID="$2"; shift 2 ;;
+    --branch) require_opt_val $# "$1"; BRANCH="$2"; BRANCH_EXPLICIT=1; shift 2 ;;
+    --repo) require_opt_val $# "$1"; REPO="$2"; shift 2 ;;
+    --bootmenu-repo) require_opt_val $# "$1"; BOOTMENU_REPO="$2"; shift 2 ;;
+    --local-path) require_opt_val $# "$1"; LOCAL_PATH="$2"; shift 2 ;;
+    --slot) require_opt_val $# "$1"; SLOT="$2"; SLOT_EXPLICIT=1; shift 2 ;;
     --dev) AS_DEV=1; shift ;;
-    --usb-mount) USB_MOUNT="${2:-}"; shift 2 ;;
+    --usb-mount) require_opt_val $# "$1"; USB_MOUNT="$2"; shift 2 ;;
     --with-bootmenu) WITH_BOOTMENU=1; shift ;;
-    --host) TARGET_HOST="${2:-}"; shift 2 ;;
-    --user) SSH_USER="${2:-}"; shift 2 ;;
-    --ssh-key) SSH_KEY="${2:-}"; shift 2 ;;
+    --host) require_opt_val $# "$1"; TARGET_HOST="$2"; shift 2 ;;
+    --user) require_opt_val $# "$1"; SSH_USER="$2"; shift 2 ;;
+    --ssh-key) require_opt_val $# "$1"; SSH_KEY="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -105,7 +112,7 @@ elif [ "$CHANNEL" = "twl" ] && [ "$SLOT_EXPLICIT" -eq 0 ]; then
   SLOT="livesp16-twl"
 fi
 
-if ! echo "$SLOT" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+if [ "$SLOT" = "." ] || [ "$SLOT" = ".." ] || [[ "$SLOT" == *..* ]] || [[ "$SLOT" == -* ]] || ! echo "$SLOT" | grep -Eq '^[A-Za-z0-9._-]+$'; then
   echo "Error: invalid --slot '$SLOT'." >&2
   exit 2
 fi

@@ -143,6 +143,15 @@ def face_for_weight(w: int) -> str:
     return "light" if w <= 350 else "regular" if w < 450 else "medium" if w < 550 else "semibold"
 
 
+def _add_glyph(pending: list, s: int, cp: int, face: Face, symbols: Face, px: float, tracking: float) -> None:
+    if cp in face.cmap:
+        pending.append([s, cp, *rasterise(face, chr(cp), px, tracking), True])
+    elif cp in symbols.cmap:
+        pending.append([s, cp, *rasterise(symbols, chr(cp), px, tracking), True])
+    else:
+        pending.append([s, cp, None, 0.0, 0.0, 0.0, False])
+
+
 def build(scale: float, styles: list, faces: dict, symbols: Face, ranges, syms) -> bytes:
     pending = []  # (style, cp, img, left, top, advance, present)
     metrics = []
@@ -154,26 +163,19 @@ def build(scale: float, styles: list, faces: dict, symbols: Face, ranges, syms) 
         extended = s not in (STYLE_ORDER.index("value-l"), STYLE_ORDER.index("display"))
         first = len(pending)
 
-        def add(cp):
-            if cp in face.cmap:
-                pending.append([s, cp, *rasterise(face, chr(cp), px, tracking), True])
-            elif cp in symbols.cmap:
-                pending.append([s, cp, *rasterise(symbols, chr(cp), px, tracking), True])
-            else:
-                pending.append([s, cp, None, 0.0, 0.0, 0.0, False])
-
         for cp in range(DIRECT_FIRST, DIRECT_LAST + 1):
             in_set = any(a <= cp <= b for a, b in ranges) and (extended or not 0x100 <= cp <= 0x17F)
             if in_set:
-                add(cp)
+                _add_glyph(pending, s, cp, face, symbols, px, tracking)
         for cp in syms:
-            add(cp)
+            _add_glyph(pending, s, cp, face, symbols, px, tracking)
         if "tnum" in st.get("features", ""):
-            digits = [p for p in pending[first:] if ord("0") <= p[1] <= ord("9")]
-            widest = max(p[5] for p in digits)
-            for p in digits:
-                p[3] += (widest - p[5]) * 0.5
-                p[5] = widest
+            digits = [p for p in pending[first:] if ord("0") <= p[1] <= ord("9") and p[6]]
+            if digits:
+                widest = max(p[5] for p in digits)
+                for p in digits:
+                    p[3] += (widest - p[5]) * 0.5
+                    p[5] = widest
 
     width = 1024 if scale < 0.8 else 2048
     order = sorted(range(len(pending)), key=lambda i: -(pending[i][2].height if pending[i][2] else 0))
@@ -210,6 +212,8 @@ def build(scale: float, styles: list, faces: dict, symbols: Face, ranges, syms) 
             sym[s].append((cp, g))
     for s in range(len(styles)):  # outside the style's set or in no font: '?'
         q = direct[s][ord("?") - DIRECT_FIRST]
+        if q is None:
+            q = (0, 0, 0, 0, 0.0, 0.0, 0.0)
         direct[s] = [g if g is not None else q for g in direct[s]]
 
     key_src = bytearray(GENERATOR) + struct.pack("<f", scale)
@@ -244,10 +248,12 @@ def main():
     faces = {k: Face(fonts / v) for k, v in FACES.items()}
     symbols = Face(fonts / SYMBOLS)
     ranges, syms = charset()
+    out_dir = Path(a.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
     for scale in a.scale or [0.625, 1.0]:
         name = f"atlas-inter-4.1-{scale:.4g}.bin"
         data = build(scale, styles, faces, symbols, ranges, syms)
-        (Path(a.out) / name).write_bytes(data)
+        (out_dir / name).write_bytes(data)
         print(name, len(data), "bytes")
 
 

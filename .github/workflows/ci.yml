@@ -66,7 +66,7 @@ jobs:
       - name: Python lint (ruff)
         run: |
           python3 -m pip install --user --break-system-packages --quiet ruff
-          "$HOME/.local/bin/ruff" check --select E,F,W --ignore E501 tools/ tests/ci/
+          "$HOME/.local/bin/ruff" check --select E,F,W --ignore E501 tools/ scripts/ tests/ci/
       - name: C++ clang-format check (changed hunks)
         if: github.event_name == 'pull_request'
         env:
@@ -843,8 +843,10 @@ jobs:
           ccache -s
           mkdir -p build/cov
           ulimit -c 0
-          LLVM_PROFILE_FILE="${PWD}/build/cov/default-%p.profraw" \
+          LLVM_PROFILE_FILE="${PWD}/build/cov/pool-%4m.profraw" \
             ctest --preset linux-clang -LE "^unit:(midi|sync)$" --output-on-failure -j "$(nproc)"
+          LLVM_PROFILE_FILE="${PWD}/build/cov/pool-serial-%2m.profraw" \
+            ctest --preset linux-clang -L "^unit:(midi|sync)$" --output-on-failure
       - name: Merge llvm-cov profiles and report diff coverage
         if: steps.changes.outputs.has_src == 'true'
         env:
@@ -864,7 +866,7 @@ jobs:
           llvm-cov export --format=text --ignore-filename-regex='(third_party|tests)/' \
             --instr-profile=build/cov/merged.profdata "${obj_args[@]}" > build/cov/cov.json
           python3 scripts/ci-diff-coverage.py --base "origin/${BASE_REF}" \
-            --cov-json build/cov/cov.json --summary "$GITHUB_STEP_SUMMARY"
+            --cov-json build/cov/cov.json --summary "$GITHUB_STEP_SUMMARY" --fail-under 80
 
   publish-nightly:
     name: publish nightly pre-release
