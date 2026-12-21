@@ -39,13 +39,15 @@ DOMAIN_REGEXES: dict[str, re.Pattern[str]] = {
     "run_bench": re.compile(r"^(src/(engine|dsp|fx|plugin|core|io)/|tests/bench/)"),
     "run_rt_tsan": re.compile(
         r"^(src/(engine|dsp|fx|plugin|midi|sync|io|platform|app)/"
-        r"|tests/unit/(engine|dsp|fx|plugin|midi|sync|io|platform|app)/)"
+        r"|tests/(unit/(engine|dsp|fx|plugin|midi|sync|io|platform|app)|chaos)/)"
     ),
-    "run_relsan": re.compile(r"^(src/(engine|dsp|fx|plugin|core|io)/)"),
+    "run_relsan": re.compile(
+        r"^(src/(engine|dsp|fx|plugin|core|io)/|tests/(chaos|fuzz)/)"
+    ),
     "run_armel_build": re.compile(r"^(src/|tests/(?!ci/))"),
     "run_armel_qemu": re.compile(
         r"^(src/(engine|dsp|fx|plugin|core|io|platform|app)/"
-        r"|tests/(unit/(engine|dsp|fx|plugin|core|io|platform|app)|golden)/)"
+        r"|tests/(unit/(engine|dsp|fx|plugin|core|io|platform|app)|golden|chaos|fuzz)/)"
     ),
     "run_sdk": re.compile(r"^(sdk/|src/plugin/)"),
     "run_clang_tidy": re.compile(
