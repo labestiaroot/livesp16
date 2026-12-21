@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import tempfile
 import unittest
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "ci-path-gates.py"
@@ -579,9 +582,31 @@ class TestCiPathGatesCli(unittest.TestCase):
 
     def test_cli_failsafe_when_gh_command_fails(self) -> None:
         with tempfile.TemporaryDirectory() as fake_bin:
-            fake_gh = pathlib.Path(fake_bin) / "gh"
-            fake_gh.write_text("#!/bin/sh\necho 'simulated gh outage' >&2\nexit 1\n", encoding="utf-8")
-            fake_gh.chmod(fake_gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            bin_dir = pathlib.Path(fake_bin)
+            site_dir = bin_dir / "sitecustomize_dir"
+            site_dir.mkdir()
+            (site_dir / "sitecustomize.py").write_text(
+                "import sys, os\n"
+                "if 'gh' in os.path.basename(sys.executable).lower():\n"
+                "    sys.stderr.write('simulated gh outage\\n')\n"
+                "    sys.stdout.flush()\n"
+                "    os._exit(1)\n",
+                encoding="utf-8",
+            )
+            if os.name == "nt":
+                # subprocess.run(["gh"], shell=False) cannot execute .cmd stubs on
+                # Windows, so plant a real PE image named gh.exe at the front of PATH;
+                # a real gh.exe later on PATH must never be reached.
+                shutil.copy2(sys.executable, bin_dir / "gh.exe")
+            else:
+                fake_gh = bin_dir / "gh"
+                fake_gh.write_text(
+                    "#!/bin/sh\necho 'simulated gh outage' >&2\nexit 1\n",
+                    encoding="utf-8",
+                )
+                fake_gh.chmod(
+                    fake_gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+                )
 
             proc, out_text, sum_text = self._run_cli(
                 [],
@@ -590,12 +615,14 @@ class TestCiPathGatesCli(unittest.TestCase):
                     "REPO": "labestiaroot/livesp16",
                     "PR_NUMBER": "999999",
                     "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "PYTHONPATH": f"{site_dir}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
                 },
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             parsed = _parse_github_output(out_text)
             self.assertEqual(parsed, {key: "true" for key in EXPECTED_GATE_KEYS})
             self.assertIn("Fail-safe triggered", sum_text)
+            self.assertIn("CalledProcessError", sum_text)
 
 
 class TestCiWorkflowStructure(unittest.TestCase):
@@ -722,6 +749,215 @@ class TestCiWorkflowStructure(unittest.TestCase):
         self.assertIn("github.ref_name", str(step_env["REF_NAME"]))
         self.assertIn("--ref-name", step_run)
         self.assertIn("REF_NAME", step_run)
+
+
+class TestRegexAdditions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mod = _load_path_gates_module()
+
+    def test_audio_services_base_and_test_paths(self) -> None:
+        cases = {
+            "src/audio/Engine.cpp": {
+                "run_cpp": True, "run_bench": True, "run_rt_tsan": True,
+                "run_relsan": True, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": True,
+            },
+            "src/services/Svc.cpp": {
+                "run_cpp": True, "run_bench": True, "run_rt_tsan": False,
+                "run_relsan": False, "run_armel_build": True, "run_armel_qemu": False,
+                "run_sdk": False, "run_clang_tidy": True,
+            },
+            "src/base/Log.cpp": {
+                "run_cpp": True, "run_bench": False, "run_rt_tsan": True,
+                "run_relsan": True, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": True,
+            },
+            "tests/unit/audio/test_audio.cpp": {
+                "run_cpp": True, "run_bench": False, "run_rt_tsan": True,
+                "run_relsan": True, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": False,
+            },
+            "tests/unit/base/test_base.cpp": {
+                "run_cpp": True, "run_bench": False, "run_rt_tsan": True,
+                "run_relsan": True, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": False,
+            },
+            "tests/unit/base_os/test_os.cpp": {
+                "run_cpp": True, "run_bench": False, "run_rt_tsan": True,
+                "run_relsan": True, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": False,
+            },
+            "tests/bench/bench.cpp": {
+                "run_cpp": True, "run_bench": True, "run_rt_tsan": False,
+                "run_relsan": False, "run_armel_build": True, "run_armel_qemu": False,
+                "run_sdk": False, "run_clang_tidy": False,
+            },
+            "tests/golden/g1.cpp": {
+                "run_cpp": True, "run_bench": False, "run_rt_tsan": False,
+                "run_relsan": False, "run_armel_build": True, "run_armel_qemu": True,
+                "run_sdk": False, "run_clang_tidy": False,
+            },
+            ".clang-tidy": {
+                "run_cpp": False, "run_bench": False, "run_rt_tsan": False,
+                "run_relsan": False, "run_armel_build": False, "run_armel_qemu": False,
+                "run_sdk": False, "run_clang_tidy": True,
+            },
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.mod.classify_changed_files([path], "pull_request"), expected)
+
+    def test_clang_tidy_extensions(self) -> None:
+        exts = [".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"]
+        for ext in exts:
+            with self.subTest(ext=ext):
+                gates = self.mod.classify_changed_files([f"src/foo/bar{ext}"], "pull_request")
+                self.assertTrue(gates["run_clang_tidy"], ext)
+
+
+class TestFetchPrFiles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mod = _load_path_gates_module()
+
+    def test_slurped_nested_list(self) -> None:
+        payload = [[{"filename": "a.cpp"}, {"filename": "b.cpp"}], [{"filename": "c.cpp"}]]
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps(payload), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            files = self.mod.fetch_pr_files("repo/x", "123")
+        self.assertEqual(files, ["a.cpp", "b.cpp", "c.cpp"])
+
+    def test_flat_list(self) -> None:
+        payload = [{"filename": "a.cpp"}, {"filename": "b.cpp"}]
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps(payload), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            files = self.mod.fetch_pr_files("repo/x", "123")
+        self.assertEqual(files, ["a.cpp", "b.cpp"])
+
+    def test_non_list_json_raises(self) -> None:
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps({"x": 1}), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            with self.assertRaises(ValueError):
+                self.mod.fetch_pr_files("repo/x", "123")
+
+    def test_malformed_item_in_nested_page_raises(self) -> None:
+        payload = [[{"filename": "a.cpp"}, {"nope": True}]]
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps(payload), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            with self.assertRaises(ValueError):
+                self.mod.fetch_pr_files("repo/x", "123")
+
+    def test_malformed_item_in_flat_list_raises(self) -> None:
+        payload = [{"filename": "a.cpp"}, "bad"]
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps(payload), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            with self.assertRaises(ValueError):
+                self.mod.fetch_pr_files("repo/x", "123")
+
+    def test_unexpected_entry_type_raises(self) -> None:
+        payload = ["just-a-string"]
+        fake = subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=json.dumps(payload), stderr="")
+        with mock.patch.object(self.mod.subprocess, "run", return_value=fake):
+            with self.assertRaises(ValueError):
+                self.mod.fetch_pr_files("repo/x", "123")
+
+    def test_empty_repo_or_pr_number_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            self.mod.fetch_pr_files("", "123")
+        with self.assertRaises(ValueError):
+            self.mod.fetch_pr_files("repo/x", "")
+
+
+class TestWriteHelpers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mod = _load_path_gates_module()
+
+    def test_write_github_output_empty_path_noop(self) -> None:
+        gates = {k: True for k in self.mod.GATE_KEYS}
+        # Should not raise
+        self.mod._write_github_output("", gates)
+
+    def test_write_step_summary_empty_path_noop(self) -> None:
+        gates = {k: True for k in self.mod.GATE_KEYS}
+        self.mod._write_step_summary("", "pull_request", gates, 0, None, "main")
+
+
+class TestMainExtra(unittest.TestCase):
+    def test_main_github_ref_name_fallback_and_empty_paths(self) -> None:
+        # Use subprocess CLI to exercise env fallback and empty output/summary paths
+        env = os.environ.copy()
+        for k in ("EVENT_NAME", "REF_NAME", "GITHUB_REF_NAME", "REPO", "PR_NUMBER", "GH_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+            env.pop(k, None)
+        env["EVENT_NAME"] = "push"
+        env["GITHUB_REF_NAME"] = "main"
+        env["GITHUB_OUTPUT"] = ""
+        env["GITHUB_STEP_SUMMARY"] = ""
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH)],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertIn("ref=main", proc.stdout)
+        # only run_armel_build true for push+main
+        self.assertIn("run_armel_build=true", proc.stdout)
+        self.assertIn("run_cpp=false", proc.stdout)
+
+    def test_cli_failsafe_when_gh_emits_corrupt_json(self) -> None:
+        with tempfile.TemporaryDirectory() as fake_bin:
+            bin_dir = pathlib.Path(fake_bin)
+            site_dir = bin_dir / "sitecustomize_dir"
+            site_dir.mkdir()
+            (site_dir / "sitecustomize.py").write_text(
+                "import sys, os\n"
+                "if 'gh' in os.path.basename(sys.executable).lower():\n"
+                "    sys.stdout.write('{not-json')\n"
+                "    sys.stdout.flush()\n"
+                "    os._exit(0)\n",
+                encoding="utf-8",
+            )
+            if os.name == "nt":
+                fake_gh = bin_dir / "gh.exe"
+                shutil.copy2(sys.executable, fake_gh)
+            else:
+                fake_gh = bin_dir / "gh"
+                fake_gh.write_text("#!/bin/sh\nprintf '%s' '{not-json'\n", encoding="utf-8")
+                fake_gh.chmod(fake_gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            env = os.environ.copy()
+            for k in ("EVENT_NAME", "REF_NAME", "GITHUB_REF_NAME", "REPO", "PR_NUMBER", "GH_TOKEN"):
+                env.pop(k, None)
+            env["EVENT_NAME"] = "pull_request"
+            env["REPO"] = "labestiaroot/livesp16"
+            env["PR_NUMBER"] = "1"
+            env["PATH"] = f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+            env["PYTHONPATH"] = f"{site_dir}{os.pathsep}{os.environ.get('PYTHONPATH', '')}"
+            with tempfile.TemporaryDirectory() as tmpdir:
+                out_file = pathlib.Path(tmpdir) / "out.txt"
+                sum_file = pathlib.Path(tmpdir) / "sum.md"
+                env["GITHUB_OUTPUT"] = str(out_file)
+                env["GITHUB_STEP_SUMMARY"] = str(sum_file)
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT_PATH)],
+                    cwd=str(REPO_ROOT),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                out_text = out_file.read_text(encoding="utf-8")
+                sum_text = sum_file.read_text(encoding="utf-8")
+
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        parsed = _parse_github_output(out_text)
+        self.assertEqual(parsed, {key: "true" for key in EXPECTED_GATE_KEYS})
+        self.assertIn("Fail-safe triggered", sum_text)
+        self.assertIn("ci-path-gates fail-safe:", proc.stderr)
 
 
 if __name__ == "__main__":
