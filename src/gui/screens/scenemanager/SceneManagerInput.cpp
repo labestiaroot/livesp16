@@ -38,17 +38,26 @@ bool SceneManagerBody::handle(const hal::ControlEvent& e, UiContext&) {
         }
         // COPY / PASTE / DELETE from the keyboard (UI-102: ext.copy, ext.paste, ext.clear = Cmd+C, Cmd+V, Delete), as
         // the buttons: disabled buttons do nothing; SHIFT + PASTE swaps.
-        if (e.kind == Kind::Press
-            && (e.control == hal::Control::ExtCopy || e.control == hal::Control::ExtPaste || e.control == hal::Control::ExtClear))
+        if (e.kind == Kind::Press && (e.control == hal::Control::ExtCopy || e.control == hal::Control::ExtPaste ||
+                                      e.control == hal::Control::ExtClear))
         {
             const auto b = buttons();
             if (e.control == hal::Control::ExtCopy && b[0])
+            {
                 copy();
-            else if (e.control == hal::Control::ExtPaste && b[1])
+                return true;
+            }
+            if (e.control == hal::Control::ExtPaste && b[1])
+            {
                 paste();
-            else if (e.control == hal::Control::ExtClear && b[2])
+                return true;
+            }
+            if (e.control == hal::Control::ExtClear && b[2])
+            {
                 remove();
-            return true;
+                return true;
+            }
+            return false;
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
         {
@@ -354,7 +363,8 @@ bool SceneManagerBody::tap(float x, float y) {
         if (mem.tab == 1)
         {
             if (y >= 180 && y < 208 && x >= kGx && x < kGx + 960)
-                seqStartBar_ = static_cast<int>((x - kGx) / 240); // a tap on a ruler bar moves the start (our choice)
+                seqStartBar_ = std::clamp(static_cast<int>((x - kGx) / 240), 0,
+                                          3); // a tap on a ruler bar moves the start (our choice)
             else if (y >= kRowY0 - 16 && y < kRowY0 + base::kTracks * kRowH && x >= kGx && x < kGx + 960)
                 draggingSelection_ = true; // a drag on the overview moves the selection's start bar (‹ › handle)
             else if (x >= 232 && x < 264 && y >= kRowY0 && y < kRowY0 + base::kTracks * kRowH)

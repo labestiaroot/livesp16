@@ -22,6 +22,7 @@
 #include "gui/widgets/ListRow.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -115,8 +116,13 @@ public:
         if (touch::isTouch(e) && e.value == touch::kDown)
         {
             const float y = touch::y(e);
-            const int i = first_ + static_cast<int>((y - kListY) / kRowH);
-            if (y < kListY || i >= static_cast<int>(rows_.size()) || rows_[static_cast<std::size_t>(i)].header)
+            if (! std::isfinite(y) || y < kListY)
+                return false;
+            const double offset = (static_cast<double>(y) - static_cast<double>(kListY)) / static_cast<double>(kRowH);
+            if (! std::isfinite(offset) || offset < 0.0 || offset >= static_cast<double>(rows_.size()))
+                return false;
+            const int i = first_ + static_cast<int>(offset);
+            if (i < 0 || i >= static_cast<int>(rows_.size()) || rows_[static_cast<std::size_t>(i)].header)
                 return false;
             if (i == focus_)
                 push(false);

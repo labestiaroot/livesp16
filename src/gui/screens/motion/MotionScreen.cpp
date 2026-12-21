@@ -59,11 +59,7 @@ constexpr RectF kRecToggle {1116, kBarY, 148, kBarH};
 constexpr int kButtons = 4;
 constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAM", "CLR STEP", "CLEAR", "CLR ALL"};
 constexpr RectF kButtonRects[kButtons] = {
-    {512, kBarY, 160, kBarH},
-    {680, kBarY, 140, kBarH},
-    {828, kBarY, 140, kBarH},
-    {976, kBarY, 132, kBarH},
-};
+    {512, kBarY, 160, kBarH}, {680, kBarY, 140, kBarH}, {828, kBarY, 140, kBarH}, {976, kBarY, 132, kBarH}};
 constexpr RectF buttonRect(int i) noexcept
 {
     return kButtonRects[std::clamp(i, 0, kButtons - 1)];
@@ -601,7 +597,10 @@ private:
     int stepAtX(const RectF& plot, float x) const noexcept
     {
         const float w = plot.w - 2 * kPlotPad;
-        return std::clamp(static_cast<int>((x - plot.x - kPlotPad) / w * static_cast<float>(length_)), 0, length_ - 1);
+        if (w <= 0.0f || length_ <= 0 || ! std::isfinite(x))
+            return 0;
+        return static_cast<int>(std::clamp((x - plot.x - kPlotPad) / w * static_cast<float>(length_), 0.0f,
+                                           static_cast<float>(length_ - 1)));
     }
 
     // ---- drawing (finger) ----
@@ -609,28 +608,29 @@ private:
     // jumped over since the last point get the values on the straight line between the two.
     void drawAt(int i, float x, float y)
     {
-        if (i < 0 || i >= laneCount_)
-            return;
-        if (zoomLane() != i && (i < top_ || i >= top_ + kVisibleLanes))
+        if (i < 0 || i >= laneCount_ || length_ <= 0 || ! std::isfinite(x) || ! std::isfinite(y) ||
+            (zoomLane() != i && (i < top_ || i >= top_ + kVisibleLanes)) || lane(i).spec == nullptr)
             return;
         const auto plot = plotOf(i);
+        if (plot.h <= 0.0f)
+            return;
         const float y01 = 1.0f - (y - plot.y) / plot.h;
         const int step = stepAtX(plot, x);
         const auto& spec = *lane(i).spec;
-        const int from = lastDrawStep_ >= 0 && lastDrawStep_ != step ? lastDrawStep_ : step;
+        const bool hasPrev = lastDrawStep_ >= 0 && lastDrawStep_ < length_;
+        const int from = hasPrev && lastDrawStep_ != step ? lastDrawStep_ : step;
         const int dir = step >= from ? 1 : -1;
         for (int s = from == step ? step : from + dir;; s += dir)
         {
             const float t = step == from ? 1.0f : static_cast<float>(s - from) / static_cast<float>(step - from);
-            const float v = valueAt(spec, lastDrawY_ + (y01 - lastDrawY_) * (lastDrawStep_ >= 0 ? t : 1.0f));
+            const float v = valueAt(spec, lastDrawY_ + (y01 - lastDrawY_) * (hasPrev ? t : 1.0f));
             float old = 0;
             if (! lockAt(i, s, old) || old != v) // the same value: nothing to write there
                 write(i, s, v);
             if (s == step)
                 break;
         }
-        cursor_ = step;
-        lastDrawStep_ = step;
+        cursor_ = lastDrawStep_ = step;
         lastDrawY_ = y01;
     }
 
@@ -803,14 +803,12 @@ private:
 
     ScreenHost* host_;
     mutable int track_ = 1, length_ = MotionView {}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
-    mutable int laneCount_ = 0;
-    mutable bool fresh_ = true;
+    mutable int laneCount_ = 0, stripIndex_ = 0, zoomSlot_ = -1; // zoomSlot_: zoomed lane's lock slot, -1 on the lanes
+    mutable bool fresh_ = true, bound_ = false;
     mutable std::array<Lane, kSlots> lanes_ {};
     mutable std::uint64_t added_ = 0; // the view's added lanes seen last
     mutable std::string_view boundKey_ {};
-    mutable bool bound_ = false;
     mutable std::array<StripSpec, 2> strips_ {};
-    mutable int stripIndex_ = 0;
     bool drawing_ = false;
     int drawLane_ = -1, lastDrawStep_ = -1;
     float lastDrawY_ = 0;
@@ -819,7 +817,6 @@ private:
     mutable std::array<FixedText<40>, kVisibleLanes> valueText_ {};
     mutable std::array<FixedText<24>, 3> scaleText_ {};
     mutable std::array<FixedText<4>, kSteps> stepNumbers_ {};
-    mutable int zoomSlot_ = -1; // the zoomed lane's lock slot, -1 on the lanes
 };
 
 std::unique_ptr<Widget> makeMotionBody(const ScreenSpec&, const BodyArgs& a)
