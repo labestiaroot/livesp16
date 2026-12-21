@@ -3,12 +3,26 @@
 # Fails if an ARM binary needs a glibc symbol version newer than 2.13 (the SP-16's C library),
 # and prints the interpreter and the needed shared libraries.
 set -eu
+if [ "$#" -eq 0 ]; then
+  echo "Usage: $0 FILE..." >&2
+  exit 1
+fi
 status=0
 for file in "$@"; do
+  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    echo "Error: file not found or not readable: $file" >&2
+    status=1
+    continue
+  fi
   echo "== $file"
   arm-linux-gnueabi-readelf -l "$file" | sed -n 's/.*Requesting program interpreter: \(.*\)]/interpreter: \1/p'
   arm-linux-gnueabi-readelf -d "$file" | sed -n 's/.*Shared library: \[\(.*\)\]/needs: \1/p'
-  too_new=$(arm-linux-gnueabi-objdump -T "$file" 2>/dev/null \
+  if ! objdump_out=$(arm-linux-gnueabi-objdump -T "$file"); then
+    echo "Error: arm-linux-gnueabi-objdump failed for: $file" >&2
+    status=1
+    continue
+  fi
+  too_new=$(printf '%s\n' "$objdump_out" \
     | grep -o 'GLIBC_[0-9][0-9.]*' | sort -u \
     | python3 -c '
 import sys

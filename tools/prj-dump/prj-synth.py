@@ -378,6 +378,25 @@ def sanitize_filename(value: str, label: str = "filename") -> str:
     return value
 
 
+def sanitize_sample_path(value: str, label: str = "sample filename") -> str:
+    if not isinstance(value, str) or not value or not value.strip():
+        raise ValueError(f"Invalid {label}: {value!r}")
+    if "\x00" in value or "\\" in value:
+        raise ValueError(f"Invalid {label} (NUL or backslash not allowed): {value!r}")
+    if value.startswith("/") or value.endswith("/"):
+        raise ValueError(f"Invalid {label} (leading/trailing '/' not allowed): {value!r}")
+    win_p = pathlib.PureWindowsPath(value)
+    if win_p.drive or win_p.is_absolute() or pathlib.PurePosixPath(value).is_absolute():
+        raise ValueError(f"Invalid {label} (drive or absolute path not allowed): {value!r}")
+    parts = value.split("/")
+    for part in parts:
+        if not part or not part.strip() or part in (".", "..") or ".." in part:
+            raise ValueError(f"Invalid {label} (invalid path segment {part!r}): {value!r}")
+        if pathlib.PureWindowsPath(part).drive:
+            raise ValueError(f"Invalid {label} (drive in segment {part!r}): {value!r}")
+    return "/".join(parts)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("args", nargs="+", metavar="DESC.json OUT_DIR | OUT.prj")
@@ -406,18 +425,19 @@ def main():
         raise ValueError(f"Project path escapes output root: {prj}")
     prj.write_bytes(data)
     (root / "System" / "data.rsm").write_bytes(data)
+    samples_root_resolved = (root / "Samples").resolve()
     for fname, sd in desc.get("samples", {}).items():
-        safe_fname = sanitize_filename(fname, "sample filename")
+        safe_fname = sanitize_sample_path(fname, "sample filename")
         dest = root / "Samples" / safe_fname
-        if not dest.resolve().is_relative_to(root_resolved):
-            raise ValueError(f"Sample path escapes output root: {dest}")
+        if not dest.resolve().is_relative_to(samples_root_resolved):
+            raise ValueError(f"Sample path escapes Samples root: {dest}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         write_wav(dest, sd.get("freq", 100), sd.get("ms", 100), sd.get("gain", 0.8))
         if "dat" in sd:
             d = sd["dat"]
             dat_dest = pathlib.Path(str(dest) + ".dat")
-            if not dat_dest.resolve().is_relative_to(root_resolved):
-                raise ValueError(f"Sample dat path escapes output root: {dat_dest}")
+            if not dat_dest.resolve().is_relative_to(samples_root_resolved):
+                raise ValueError(f"Sample dat path escapes Samples root: {dat_dest}")
             dat_dest.write_bytes(P.wav_dat(d.get("bar", 0.0), d.get("bpm", 0.0), d.get("sampleNum", 0)))
     if a.print:
         print(json.dumps(P.node_json(tree), indent=1))

@@ -112,10 +112,12 @@ elif [ "$CHANNEL" = "twl" ] && [ "$SLOT_EXPLICIT" -eq 0 ]; then
   SLOT="livesp16-twl"
 fi
 
-if [ "$SLOT" = "." ] || [ "$SLOT" = ".." ] || [[ "$SLOT" == *..* ]] || [[ "$SLOT" == -* ]] || ! echo "$SLOT" | grep -Eq '^[A-Za-z0-9._-]+$'; then
-  echo "Error: invalid --slot '$SLOT'." >&2
-  exit 2
-fi
+case "$SLOT" in
+  ""|"."|".."|-*|*..*|*[!A-Za-z0-9._-]*)
+    echo "Error: invalid --slot '$SLOT'." >&2
+    exit 2
+    ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
