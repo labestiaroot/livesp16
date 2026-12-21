@@ -807,8 +807,8 @@ private:
     mutable bool fresh_ = true, bound_ = false;
     mutable std::array<Lane, kSlots> lanes_ {};
     mutable std::uint64_t added_ = 0; // the view's added lanes seen last
-    mutable std::string_view boundKey_ {};
-    mutable std::array<StripSpec, 2> strips_ {};
+    mutable std::string_view boundKey_{};
+    mutable std::array<StripSpec, 2> strips_{};
     bool drawing_ = false;
     int drawLane_ = -1, lastDrawStep_ = -1;
     float lastDrawY_ = 0;
@@ -816,7 +816,7 @@ private:
     mutable FixedText<64> info_ {};
     mutable std::array<FixedText<40>, kVisibleLanes> valueText_ {};
     mutable std::array<FixedText<24>, 3> scaleText_ {};
-    mutable std::array<FixedText<4>, kSteps> stepNumbers_ {};
+    mutable std::array<FixedText<4>, kSteps> stepNumbers_{};
 };
 
 std::unique_ptr<Widget> makeMotionBody(const ScreenSpec&, const BodyArgs& a)
