@@ -22,6 +22,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -286,7 +287,8 @@ TEST_CASE("cov4 bundle: malformed manifests, checksums, newer schema, legacy mig
             else if (s == 2)
             {
                 sc.unknown.fields.push_back({10, cbor::encode(cbor::Value(42))}); // non-map rackBuses
-                sc.unknown.fields.push_back({6, {std::byte{0xFF}}});              // invalid CBOR bytes
+                std::vector<std::byte> badCbor(1, std::byte{0xFF});
+                sc.unknown.fields.push_back({6, std::move(badCbor)}); // invalid CBOR bytes
             }
             const auto scBytes = cbor::encode(services::store::toCbor(sc));
             const auto name = services::store::sceneChunkName(s);
