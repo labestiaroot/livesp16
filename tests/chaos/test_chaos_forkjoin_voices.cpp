@@ -33,6 +33,53 @@ void bitJob(void* ctx, std::uint32_t mask) noexcept
             c->visits[static_cast<std::size_t>(bit)].fetch_add(1, std::memory_order_relaxed);
     }
 }
+
+struct VoiceRenderCtx
+{
+    engine::voice::GlobalVoicePool* pool = nullptr;
+    std::array<std::array<float, engine::kBlockFrames>, 16> outL{};
+    std::array<std::array<float, engine::kBlockFrames>, 16> outR{};
+    std::array<bool, 16> rendered{};
+};
+
+void voiceRenderJob(void* ctx, std::uint32_t mask) noexcept
+{
+    auto* c = static_cast<VoiceRenderCtx*>(ctx);
+    for (int bit = 0; bit < 16; ++bit)
+    {
+        if (((mask >> bit) & 1u) == 0u)
+            continue;
+        const int scene = bit < 8 ? 0 : 1;
+        const int track = bit < 8 ? bit : (bit - 8);
+        auto& l = c->outL[static_cast<std::size_t>(bit)];
+        auto& r = c->outR[static_cast<std::size_t>(bit)];
+        l.fill(0.0f);
+        r.fill(0.0f);
+        c->rendered[static_cast<std::size_t>(bit)] = c->pool->renderTrack(scene, track, l.data(), r.data());
+    }
+}
+
+struct WorkerGuard
+{
+    engine::parallel::ForkJoin& fj;
+    std::thread& worker;
+    ~WorkerGuard()
+    {
+        fj.stop();
+        if (worker.joinable())
+            worker.join();
+    }
+};
+
+struct SampleBufferGuard
+{
+    dsp::SampleBuffer* buf = nullptr;
+    ~SampleBufferGuard()
+    {
+        if (buf != nullptr)
+            dsp::freeSampleBuffer(buf);
+    }
+};
 } // namespace
 
 TEST_CASE("ForkJoin chaos: worker thread + disjoint masks", "[chaos][forkjoin]")
@@ -162,18 +209,13 @@ TEST_CASE("GlobalVoicePool chaos: saturation, cap, deferred reap", "[chaos][fork
         REQUIRE(pool.activeCount() <= 48);
     }
 
-    // Full release/cull/reap to silence pool.
+    // Full release and natural drain to silence pool (no hardStop() masking voice leaks).
     for (int scene = 0; scene < base::kScenes; ++scene)
-    {
         for (int track = 0; track < base::kTracks; ++track)
-        {
             pool.releaseTrack(scene, track, 0);
-            pool.cullTrack(scene, track);
-        }
-    }
     pool.setDeferredReap(false);
     pool.reapFinished();
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 16; ++i)
     {
         std::array<float, engine::kBlockFrames> ll{};
         std::array<float, engine::kBlockFrames> rr{};
@@ -182,10 +224,121 @@ TEST_CASE("GlobalVoicePool chaos: saturation, cap, deferred reap", "[chaos][fork
                 (void)pool.renderTrack(scene, track, ll.data(), rr.data());
         pool.reapFinished();
     }
-    // hard reset as final safety to ensure deterministic end state
-    pool.hardStop();
-    pool.reapFinished();
     CHECK(pool.activeCount() == 0);
+    CHECK_FALSE(pool.hasActiveStealTails());
 
     dsp::freeSampleBuffer(buf);
+}
+
+TEST_CASE("GlobalVoicePool chaos: concurrent ForkJoin renderTrack with deferred reap", "[chaos][forkjoin]")
+{
+    SampleBufferGuard shortGuard{dsp::allocateSampleBuffer(192, 1, 44100.0)};
+    SampleBufferGuard longGuard{dsp::allocateSampleBuffer(1024, 1, 44100.0)};
+    REQUIRE(shortGuard.buf != nullptr);
+    REQUIRE(longGuard.buf != nullptr);
+
+    float* shortCh = dsp::writableChannel(shortGuard.buf, 0);
+    float* longCh = dsp::writableChannel(longGuard.buf, 0);
+    REQUIRE(shortCh != nullptr);
+    REQUIRE(longCh != nullptr);
+    for (std::int64_t i = 0; i < shortGuard.buf->frames; ++i)
+        shortCh[static_cast<std::size_t>(i)] = static_cast<float>(static_cast<int>(i % 63) - 31) / 31.0f;
+    for (std::int64_t i = 0; i < longGuard.buf->frames; ++i)
+        longCh[static_cast<std::size_t>(i)] = static_cast<float>(static_cast<int>(i % 127) - 63) / 63.0f;
+
+    engine::voice::GlobalVoicePool pool;
+    pool.prepare(44100.0, engine::kBlockFrames);
+    pool.setSoftVoiceCap(12);
+    pool.setDeferredReap(true);
+
+    engine::voice::PlaybackParams shortParams{};
+    shortParams.pitchCents = 0.0f;
+    shortParams.region.start = 0;
+    shortParams.region.loopStart = 0;
+    shortParams.region.length = static_cast<std::int64_t>(shortGuard.buf->frames);
+    shortParams.region.loop = false;
+    shortParams.region.reverse = false;
+
+    engine::voice::PlaybackParams longParams = shortParams;
+    longParams.region.length = static_cast<std::int64_t>(longGuard.buf->frames);
+
+    // Seed voices across disjoint Rack 0 (tracks 0..7) and Rack 1 (tracks 0..7); cap=12 triggers cross-track steals.
+    for (int scene = 0; scene < 2; ++scene)
+    {
+        for (int track = 0; track < 8; ++track)
+        {
+            const bool useShort = ((scene + track) % 2) == 0;
+            const dsp::SampleBuffer* sample = useShort ? shortGuard.buf : longGuard.buf;
+            const auto& params = useShort ? shortParams : longParams;
+            (void)pool.trigger(scene, track, (track % 4), sample, params, 0.0f, 0, 1.0f, 1.0f);
+        }
+    }
+
+    engine::parallel::ForkJoin fj;
+    std::thread worker([&] { fj.workerLoop(); });
+    WorkerGuard workerGuard{fj, worker};
+    for (int spin = 0; spin < 1'000'000 && ! fj.hasWorker(); ++spin)
+        std::this_thread::yield();
+    REQUIRE(fj.hasWorker());
+
+    VoiceRenderCtx ctx;
+    ctx.pool = &pool;
+    constexpr std::uint32_t kMaskRack0 = 0x00FFu; // bits 0..7 -> (scene=0, track=0..7)
+    constexpr std::uint32_t kMaskRack1 = 0xFF00u; // bits 8..15 -> (scene=1, track=0..7)
+
+    for (int block = 0; block < 64; ++block)
+    {
+        if ((block % 2) == 0)
+        {
+            const int t0 = block % 8;
+            const int t1 = (block + 3) % 8;
+            const bool useShort = ((block / 2) % 2) == 0;
+            const dsp::SampleBuffer* sample = useShort ? shortGuard.buf : longGuard.buf;
+            const auto& params = useShort ? shortParams : longParams;
+            (void)pool.trigger(0, t0, (block % 4), sample, params, 0.0f, 0, 1.0f, 1.0f);
+            (void)pool.trigger(1, t1, ((block + 1) % 4), sample, params, 0.0f, 0, 1.0f, 1.0f);
+        }
+        if ((block % 5) == 0)
+        {
+            pool.releaseTrack(0, (block / 5) % 8, 0);
+            pool.releaseTrack(1, ((block / 5) + 4) % 8, 0);
+        }
+
+        REQUIRE(pool.activeCount() <= 12);
+        fj.run(&voiceRenderJob, &ctx, kMaskRack0, kMaskRack1);
+        pool.reapFinished();
+
+        for (std::size_t bit = 0; bit < 16; ++bit)
+        {
+            for (int f = 0; f < engine::kBlockFrames; ++f)
+            {
+                REQUIRE(std::isfinite(ctx.outL[bit][static_cast<std::size_t>(f)]));
+                REQUIRE(std::isfinite(ctx.outR[bit][static_cast<std::size_t>(f)]));
+            }
+        }
+    }
+
+    CHECK(fj.forks() >= 64);
+
+    // Release all tracks and drain through ForkJoin + deferred reap without hardStop().
+    for (int scene = 0; scene < 2; ++scene)
+        for (int track = 0; track < 8; ++track)
+            pool.releaseTrack(scene, track, 0);
+
+    for (int block = 0; block < 16; ++block)
+    {
+        fj.run(&voiceRenderJob, &ctx, kMaskRack0, kMaskRack1);
+        pool.reapFinished();
+        for (std::size_t bit = 0; bit < 16; ++bit)
+        {
+            for (int f = 0; f < engine::kBlockFrames; ++f)
+            {
+                REQUIRE(std::isfinite(ctx.outL[bit][static_cast<std::size_t>(f)]));
+                REQUIRE(std::isfinite(ctx.outR[bit][static_cast<std::size_t>(f)]));
+            }
+        }
+    }
+
+    CHECK(pool.activeCount() == 0);
+    CHECK_FALSE(pool.hasActiveStealTails());
 }

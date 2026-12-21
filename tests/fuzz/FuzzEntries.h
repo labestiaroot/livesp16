@@ -56,6 +56,8 @@ inline void fuzzCborAndModel(const std::uint8_t* data, std::size_t size)
     services::store::codec::Path path{};
     services::store::DecodeReport report;
     services::store::codec::decodeStruct(value, *project, path, report);
+    services::store::sanitizeProject(*project, report);
+    (void)services::store::toCbor(*project);
 }
 
 inline void fuzzMidiParser(const std::uint8_t* data, std::size_t size)

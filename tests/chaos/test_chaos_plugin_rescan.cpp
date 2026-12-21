@@ -53,6 +53,35 @@ void setProbe(app::PluginHost::Options& o)
     (void)o;
 #endif
 }
+
+// CI/qemu-safe bounded wait for background PluginHost scan completion.
+// PluginHost exposes frame() as its message-thread poll/adopt entry point (there is no poll() method).
+void waitForScanDone(app::PluginHost& host, std::uint32_t& nowMs, int maxWaitMs = 15000)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxWaitMs);
+    int yields = 0;
+    while (host.scanning())
+    {
+        host.frame(nowMs++, 0, -1);
+        (void)host.scanned();
+        (void)host.scanGeneration();
+        (void)host.lastError();
+        (void)host.livePluginCount();
+        if (const plugin::scan::Scanner* scanner = host.scanner())
+            (void)scanner->files().size();
+        if (! host.scanning())
+            break;
+        if (std::chrono::steady_clock::now() >= deadline)
+        {
+            FAIL("Timed out waiting for background plugin scan after " << maxWaitMs << " ms");
+            break;
+        }
+        std::this_thread::yield();
+        if ((++yields % 64) == 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    host.frame(nowMs++, 0, -1);
+}
 } // namespace
 
 TEST_CASE("PluginHost chaos: repeated rescan/catalog queries (single-thread contract)", "[chaos][plugin]")
@@ -164,33 +193,34 @@ TEST_CASE("PluginHost chaos: background scan worker + message-thread queries", "
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    // Ensure background scan finished.
-    for (int i = 0; i < 1000 && host.scanning(); ++i)
-    {
-        host.frame(static_cast<std::uint32_t>(1000 + i), 0, -1);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-
-    host.frame(10000, 0, -1);
+    // Ensure initial background scan finished (bounded deadline for CI/qemu).
+    std::uint32_t nowMs = 1000;
+    waitForScanDone(host, nowMs);
     CHECK(host.scanned());
     CHECK_FALSE(host.scanning());
     CHECK(host.livePluginCount() == 0);
 
-    // Rapid repeated rescan + queries + teardown (single-thread).
-    for (int i = 0; i < 10; ++i)
+    // Three sequential background rescan cycles: query catalog/snapshot APIs and pump frame() while each scan runs,
+    // awaiting completion before launching the next cycle so rescan() is never silently dropped.
+    for (int cycle = 0; cycle < 3; ++cycle)
     {
+        const std::uint64_t prevGen = host.scanGeneration();
         host.rescan();
         for (int k = 0; k < 20; ++k)
         {
-            host.frame(static_cast<std::uint32_t>(20000 + i * 100 + k), 0, -1);
-            (void)host.scanning();
+            host.frame(nowMs++, 0, -1);
             (void)host.scanned();
+            (void)host.scanning();
+            (void)host.scanGeneration();
+            (void)host.lastError();
+            (void)host.livePluginCount();
+            if (const plugin::scan::Scanner* scanner = host.scanner())
+                (void)scanner->files().size();
         }
+        waitForScanDone(host, nowMs);
+        CHECK(host.scanned());
+        CHECK_FALSE(host.scanning());
+        CHECK(host.scanGeneration() > prevGen);
+        CHECK(host.livePluginCount() == 0);
     }
-    for (int i = 0; i < 1000 && host.scanning(); ++i)
-    {
-        host.frame(static_cast<std::uint32_t>(30000 + i), 0, -1);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    CHECK_FALSE(host.scanning());
 }

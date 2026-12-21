@@ -371,6 +371,44 @@ class TestClassifyChangedFiles(unittest.TestCase):
         )
         self.assertEqual(gates, self._expected())
 
+    def test_chaos_test_file_gates(self) -> None:
+        gates = self.mod.classify_changed_files(
+            ["tests/chaos/test_chaos_arm_memory_order.cpp"],
+            "pull_request",
+        )
+        self.assertEqual(
+            gates,
+            self._expected(
+                run_cpp=True,
+                run_bench=False,
+                run_rt_tsan=True,
+                run_relsan=True,
+                run_armel_build=True,
+                run_armel_qemu=True,
+                run_sdk=False,
+                run_clang_tidy=False,
+            ),
+        )
+
+    def test_fuzz_test_file_gates(self) -> None:
+        gates = self.mod.classify_changed_files(
+            ["tests/fuzz/test_fuzz_corpus.cpp"],
+            "pull_request",
+        )
+        self.assertEqual(
+            gates,
+            self._expected(
+                run_cpp=True,
+                run_bench=False,
+                run_rt_tsan=False,
+                run_relsan=True,
+                run_armel_build=True,
+                run_armel_qemu=True,
+                run_sdk=False,
+                run_clang_tidy=False,
+            ),
+        )
+
     def test_midi_sync_platform_app_gates(self) -> None:
         for path in ("src/midi/MidiIn.cpp", "src/sync/Clock.cpp"):
             with self.subTest(path=path):
