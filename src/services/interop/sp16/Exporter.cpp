@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace services::interop::sp16
@@ -680,10 +681,11 @@ void afsToIr(const model::AfsSettings& a, ir::B& enabled, ir::S& route, ir::S& s
     track = a.sendTrack;
 }
 
-ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int origVersion, const ExportOptions& o,
-                 Tally& tally)
+std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int origVersion,
+                                  const ExportOptions& o, Tally& tally)
 {
-    ir::Project out = orig;
+    auto outPtr = std::make_unique<ir::Project>(orig);
+    auto& out = *outPtr;
     const Samples samples {p, o};
     const auto& s = p.settings;
     auto& pp = out.props;
@@ -877,7 +879,7 @@ ir::Project toIr(Ctx& c, const model::Project& p, const ir::Project& orig, int o
     port(p.midi.output, out.midiOut, "MIDI › Output");
     if (! p.midiLearn.empty())
         c.lost("MIDI learn", std::to_string(p.midiLearn.size()) + " controls", "", "freesp16's MIDI learn", As);
-    return out;
+    return outPtr;
 }
 
 void reportTally(Ctx& c, const Tally& t)
@@ -954,17 +956,16 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
 {
     Exported out;
     Ctx c {out.report};
-    ir::Project orig, ref;
+    auto origPtr = std::make_unique<ir::Project>();
+    auto refPtr = std::make_unique<ir::Project>();
     int origVersion = 3;
     if (original != nullptr)
     {
         MigrationReport scratch;
-        auto o = ir::read(*original, scratch);
-        if (! o)
-            return o.error();
-        orig = std::move(o.value());
-        if (orig.props.versionNo && stepLayout(static_cast<int>(*orig.props.versionNo)) != nullptr)
-            origVersion = static_cast<int>(*orig.props.versionNo);
+        if (auto r = ir::readInto(*original, *origPtr, scratch); ! r)
+            return r.error();
+        if (origPtr->props.versionNo && stepLayout(static_cast<int>(*origPtr->props.versionNo)) != nullptr)
+            origVersion = static_cast<int>(*origPtr->props.versionNo);
         // The reference: the original as the project's import saw it, in IR the same way.
         auto again = importTree(*original, options.reimport);
         if (! again)
@@ -972,26 +973,26 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
         MigrationReport refReport;
         Ctx rc {refReport};
         Tally refTally;
-        ref = toIr(rc, *again.value().project, orig, origVersion, options, refTally);
+        refPtr = toIr(rc, *again.value().project, *origPtr, origVersion, options, refTally);
         out.tree = *original;
     }
     else
         out.tree.type = "ProjectData";
 
     Tally tally;
-    auto ir = toIr(c, project, orig, origVersion, options, tally);
+    auto irPtr = toIr(c, project, *origPtr, origVersion, options, tally);
     if (original != nullptr)
     {
-        ir::restoreUnchanged(ir, ref, orig);
+        ir::restoreUnchanged(*irPtr, *refPtr, *origPtr);
         if (origVersion != 3)
         {
             // Older StepData: every blob is written as version 3 (the layout the firmware writes).
-            for (std::size_t s = 0; s < ir.scenes.size(); ++s)
+            for (std::size_t s = 0; s < irPtr->scenes.size(); ++s)
             {
-                auto& scene = ir.scenes[s];
+                auto& scene = irPtr->scenes[s];
                 if (! scene)
                     continue;
-                const auto& origScene = orig.scenes[s];
+                const auto& origScene = origPtr->scenes[s];
                 if (! origScene)
                     continue;
                 for (std::size_t q = 0; q < scene->patterns.size(); ++q)
@@ -1005,12 +1006,12 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
             }
             c.approx("Project.versionNo", "version " + std::to_string(origVersion), "3",
                      "the step data is written in the current layout", Fw);
-            ir.props.versionNo = 3;
+            irPtr->props.versionNo = 3;
         }
     }
     reportTally(c, tally);
     countWritten(out.report, project, Samples {project, options}, tally);
-    ir::write(ir, out.tree);
+    ir::write(*irPtr, out.tree);
     return out;
 }
 

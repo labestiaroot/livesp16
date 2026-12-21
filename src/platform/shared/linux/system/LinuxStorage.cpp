@@ -162,7 +162,7 @@ std::vector<hal::Volume> removableVolumes(const std::vector<MountEntry>& mounts,
                   out.end());
         hal::Volume v;
         v.id = "media:" + m.mountPoint;
-        v.label = std::filesystem::path(m.mountPoint).filename().string();
+        v.label = std::filesystem::path(normalized).filename().string();
         v.mountPoint = m.mountPoint;
         v.fileSystem = m.fileSystem;
         v.removable = true;
