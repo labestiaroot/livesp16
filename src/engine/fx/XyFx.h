@@ -104,6 +104,10 @@ inline constexpr double kHistorySeconds = 2.0; // 44100 * 2 * 4 * 2 = 705,600 B 
 
 inline constexpr int looperStep(float x) noexcept
 {
+    if (! (x >= 0.0f))
+        return 0;
+    if (x >= 1.0f)
+        return kLooperSteps - 1;
     const int i = static_cast<int>(x * static_cast<float>(kLooperSteps));
     return i < 0 ? 0 : (i >= kLooperSteps ? kLooperSteps - 1 : i);
 }

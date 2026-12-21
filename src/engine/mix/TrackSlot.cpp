@@ -11,9 +11,41 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace engine::mix
 {
+namespace
+{
+inline void sanitizeStereoBlockIfNeeded(StereoBlock& blk) noexcept
+{
+    using base::simd::F32x4;
+    static_assert(kBlockFrames % 4 == 0);
+    const auto zero = F32x4::zero();
+    const auto thresh = F32x4::splat(base::kDenormalThreshold);
+    const auto maxFin = F32x4::splat(std::numeric_limits<float>::max());
+    auto ok = lessEqual(zero, maxFin);
+    for (int i = 0; i < kBlockFrames; i += 4)
+    {
+        const auto al = abs(F32x4::load(blk.l + i));
+        const auto ar = abs(F32x4::load(blk.r + i));
+        const auto okL = (lessEqual(al, maxFin) & greaterEqual(al, thresh)) | lessEqual(al, zero);
+        const auto okR = (lessEqual(ar, maxFin) & greaterEqual(ar, thresh)) | lessEqual(ar, zero);
+        ok = ok & okL & okR;
+    }
+    if (all(ok)) [[likely]]
+        return;
+    for (int i = 0; i < kBlockFrames; ++i)
+    {
+        const float l = blk.l[i];
+        const float r = blk.r[i];
+        const float al = l < 0.0f ? -l : l;
+        const float ar = r < 0.0f ? -r : r;
+        blk.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
+        blk.r[i] = (std::isfinite(r) && ar >= base::kDenormalThreshold) ? r : 0.0f;
+    }
+}
+} // namespace
 struct TrackSlots::SplitTrackCell
 {
     StereoBlock trackBuf {};
@@ -410,18 +442,7 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
 
         if (tr.send)
         {
-            if (needSanitize)
-            {
-                for (int i = 0; i < kBlockFrames; ++i)
-                {
-                    const float l = scratch.sendBuf.l[i];
-                    const float r = scratch.sendBuf.r[i];
-                    const float al = l < 0.0f ? -l : l;
-                    const float ar = r < 0.0f ? -r : r;
-                    scratch.sendBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
-                    scratch.sendBuf.r[i] = (std::isfinite(r) && ar >= base::kDenormalThreshold) ? r : 0.0f;
-                }
-            }
+            sanitizeStereoBlockIfNeeded(scratch.sendBuf);
             if (! summary.sendUsed)
             {
                 std::memcpy(&rackSendAccum, &scratch.sendBuf, sizeof(StereoBlock));
@@ -435,18 +456,7 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
         }
         if (tr.sendB)
         {
-            if (needSanitize)
-            {
-                for (int i = 0; i < kBlockFrames; ++i)
-                {
-                    const float l = trackSendBBuf.l[i];
-                    const float r = trackSendBBuf.r[i];
-                    const float al = l < 0.0f ? -l : l;
-                    const float ar = r < 0.0f ? -r : r;
-                    trackSendBBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
-                    trackSendBBuf.r[i] = (std::isfinite(r) && ar >= base::kDenormalThreshold) ? r : 0.0f;
-                }
-            }
+            sanitizeStereoBlockIfNeeded(trackSendBBuf);
             if (! summary.sendBUsed)
             {
                 std::memcpy(&rackSendBAccum, &trackSendBBuf, sizeof(StereoBlock));
@@ -668,11 +678,14 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         const int r = std::countr_zero(rm);
         const auto ri = static_cast<std::size_t>(r);
         std::uint16_t needMask = awakeMasks[ri];
-        if (mixer_ != nullptr)
+        for (int t = 0; t < kTracks; ++t)
         {
-            for (int t = 0; t < kTracks; ++t)
-                if (((needMask >> t) & 1u) == 0u && mixer_->trackRampsBusy(r, t))
-                    needMask = static_cast<std::uint16_t>(needMask | (1u << t));
+            if (((needMask >> t) & 1u) != 0u)
+                continue;
+            const bool rampBusy = mixer_ != nullptr && mixer_->trackRampsBusy(r, t);
+            const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedTrackTap(r, t);
+            if (rampBusy || scSub)
+                needMask = static_cast<std::uint16_t>(needMask | (1u << t));
         }
         splitNeedMasks[ri] = needMask;
         totalSplitNeeded += static_cast<std::size_t>(std::popcount(needMask));
@@ -821,18 +834,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
 
             if (tr.send)
             {
-                if (needSanitize)
-                {
-                    for (int i = 0; i < kBlockFrames; ++i)
-                    {
-                        const float l = cell.sendBuf.l[i];
-                        const float rSample = cell.sendBuf.r[i];
-                        const float al = l < 0.0f ? -l : l;
-                        const float ar = rSample < 0.0f ? -rSample : rSample;
-                        cell.sendBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
-                        cell.sendBuf.r[i] = (std::isfinite(rSample) && ar >= base::kDenormalThreshold) ? rSample : 0.0f;
-                    }
-                }
+                sanitizeStereoBlockIfNeeded(cell.sendBuf);
                 if (! summary.sendUsed)
                 {
                     std::memcpy(&rackSendAccum, &cell.sendBuf, sizeof(StereoBlock));
@@ -846,18 +848,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
             }
             if (tr.sendB)
             {
-                if (needSanitize)
-                {
-                    for (int i = 0; i < kBlockFrames; ++i)
-                    {
-                        const float l = cell.sendBBuf.l[i];
-                        const float rSample = cell.sendBBuf.r[i];
-                        const float al = l < 0.0f ? -l : l;
-                        const float ar = rSample < 0.0f ? -rSample : rSample;
-                        cell.sendBBuf.l[i] = (std::isfinite(l) && al >= base::kDenormalThreshold) ? l : 0.0f;
-                        cell.sendBBuf.r[i] = (std::isfinite(rSample) && ar >= base::kDenormalThreshold) ? rSample : 0.0f;
-                    }
-                }
+                sanitizeStereoBlockIfNeeded(cell.sendBBuf);
                 if (! summary.sendBUsed)
                 {
                     std::memcpy(&rackSendBAccum, &cell.sendBBuf, sizeof(StereoBlock));

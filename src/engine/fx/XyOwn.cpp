@@ -56,11 +56,19 @@ enum class SvfMode : std::uint8_t
 
 template <SvfMode Mode> float svfTick(float& ic1, float& ic2, const XyFilterCoefficients& c, float v0) noexcept
 {
+    if (! std::isfinite(v0))
+        v0 = 0.0f;
     const float v3 = v0 - ic2;
     const float v1 = c.a1 * ic1 + c.a2 * v3;
     const float v2 = ic2 + c.a2 * ic1 + c.a3 * v3;
     ic1 = 2.0f * v1 - ic1;
     ic2 = 2.0f * v2 - ic2;
+    if (! std::isfinite(ic1) || ! std::isfinite(ic2))
+    {
+        ic1 = 0.0f;
+        ic2 = 0.0f;
+        return 0.0f;
+    }
     if (std::fabs(ic1) < 1e-20f)
         ic1 = 0.0f;
     if (std::fabs(ic2) < 1e-20f)
@@ -75,9 +83,10 @@ template <SvfMode Mode> float svfTick(float& ic1, float& ic2, const XyFilterCoef
 
 double blockBeats(const XyOwnBlock& b) noexcept
 {
-    if (b.playing && b.ppqEnd > b.ppqStart)
+    if (b.playing && std::isfinite(b.ppqStart) && std::isfinite(b.ppqEnd) && b.ppqEnd > b.ppqStart)
         return b.ppqEnd - b.ppqStart;
-    return static_cast<double>(kBlockFrames) * (b.bpm > 0.0 ? b.bpm : 120.0) / (60.0 * b.sampleRate);
+    const double bpm = std::isfinite(b.bpm) && b.bpm > 0.0 ? b.bpm : 120.0;
+    return static_cast<double>(kBlockFrames) * bpm / (60.0 * b.sampleRate);
 }
 
 float polyBlep(double t, double dt) noexcept
@@ -109,7 +118,8 @@ constexpr float kPan[] = {0.0f, -0.35f, 0.35f, -0.7f, 0.7f, -1.0f, 1.0f};
 
 double beatFrames(const XyOwnBlock& b) noexcept
 {
-    return 60.0 / (b.bpm > 0.0 ? b.bpm : 120.0) * b.sampleRate;
+    const double bpm = std::isfinite(b.bpm) && b.bpm > 0.0 ? b.bpm : 120.0;
+    return 60.0 / bpm * b.sampleRate;
 }
 } // namespace
 
@@ -259,7 +269,8 @@ void XyOwnFx::synthBlock(float* l, float* r, const XyOwnBlock& b) noexcept
 
 void XyOwnFx::readDelay(float& left, float& right) const noexcept
 {
-    if (echoTank_ == nullptr || echoTank_->delayL.empty() || lenNow_ > base::toDouble(elapsed_))
+    if (echoTank_ == nullptr || echoTank_->delayL.size() < 66 || echoTank_->delayR.size() < echoTank_->delayL.size() ||
+        lenNow_ > base::toDouble(elapsed_))
     {
         left = right = 0.0f;
         return;
@@ -269,8 +280,10 @@ void XyOwnFx::readDelay(float& left, float& right) const noexcept
     double pos = static_cast<double>(write_) - lenNow_;
     if (pos < 0.0)
         pos += static_cast<double>(delayL.size());
+    if (! std::isfinite(pos) || pos < 0.0)
+        pos = 0.0;
     const auto i = static_cast<std::size_t>(pos);
-    const auto a = i == delayL.size() ? 0 : i;
+    const auto a = i >= delayL.size() ? 0 : i;
     const auto b = a + 1 == delayL.size() ? 0 : a + 1;
     const float f = static_cast<float>(pos - static_cast<double>(i));
     left = delayL[a] + (delayL[b] - delayL[a]) * f;
@@ -279,6 +292,8 @@ void XyOwnFx::readDelay(float& left, float& right) const noexcept
 
 void XyOwnFx::process(XyOwn kind, float* l, float* r, const XyOwnBlock& b) noexcept
 {
+    if (! std::isfinite(b.sampleRate) || b.sampleRate < 100.0)
+        return;
     switch (kind)
     {
     case XyOwn::NoiseSweep:
@@ -317,7 +332,13 @@ void XyOwnFx::process(XyOwn kind, float* l, float* r, const XyOwnBlock& b) noexc
         const float a = b.sampleRate == sampleRate_
                             ? gatePole_
                             : std::exp(-1.0f / (0.002f * static_cast<float>(b.sampleRate)));
-        double phase = b.playing && b.ppqEnd > b.ppqStart ? std::fmod(b.ppqStart / div, 1.0) : gatePhase_;
+        double phase = gatePhase_;
+        if (b.playing && b.ppqEnd > b.ppqStart && std::isfinite(b.ppqStart))
+        {
+            phase = std::fmod(b.ppqStart / div, 1.0);
+            if (phase < 0.0)
+                phase += 1.0;
+        }
         const double step = blockBeats(b) / div / kBlockFrames;
         for (int n = 0; n < kBlockFrames; ++n)
         {
@@ -341,7 +362,7 @@ void XyOwnFx::process(XyOwn kind, float* l, float* r, const XyOwnBlock& b) noexc
 
 void XyOwnFx::echoBlock(XyOwn kind, float* l, float* r, const XyOwnBlock& b) noexcept
 {
-    if (echoTank_ == nullptr || echoTank_->delayL.empty())
+    if (echoTank_ == nullptr || echoTank_->delayL.size() < 66 || echoTank_->delayR.size() < echoTank_->delayL.size())
         return;
     auto& delayL = echoTank_->delayL;
     auto& delayR = echoTank_->delayR;

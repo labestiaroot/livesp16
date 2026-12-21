@@ -26,9 +26,18 @@ float stereoPeak(const float* l, const float* r) noexcept
 {
     using base::simd::F32x4;
     static_assert(kBlockFrames % 4 == 0);
+    const auto maxFin = F32x4::splat(std::numeric_limits<float>::max());
     auto peak = F32x4::zero();
+    auto finiteMask = lessEqual(peak, maxFin);
     for (int n = 0; n < kBlockFrames; n += 4)
-        peak = max(peak, max(abs(F32x4::load(l + n)), abs(F32x4::load(r + n))));
+    {
+        const auto al = abs(F32x4::load(l + n));
+        const auto ar = abs(F32x4::load(r + n));
+        finiteMask = finiteMask & lessEqual(al, maxFin) & lessEqual(ar, maxFin);
+        peak = max(peak, max(al, ar));
+    }
+    if (! all(finiteMask)) [[unlikely]]
+        return std::numeric_limits<float>::infinity();
     return horizontalMax(peak);
 }
 
@@ -41,6 +50,17 @@ struct StereoRing
 
     void read(double pos, bool cubic, float& left, float& right) const noexcept
     {
+        if (size == 0 || ! std::isfinite(pos))
+        {
+            left = right = 0.0f;
+            return;
+        }
+        const double dsize = static_cast<double>(size);
+        pos = base::fmodNear(pos, dsize);
+        if (pos < 0.0)
+            pos += dsize;
+        if (pos >= dsize)
+            pos = 0.0;
         const auto i = static_cast<std::size_t>(pos);
         const float f = static_cast<float>(pos - static_cast<double>(i));
         const auto a = i >= size ? i - size : i;
@@ -72,8 +92,16 @@ struct StereoRing
     }
 };
 
-float clamp01(float v) noexcept { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
-int roundInt(float v) noexcept { return std::isfinite(v) ? static_cast<int>(std::lround(v)) : 0; }
+float clamp01(float v) noexcept
+{
+    return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+}
+int roundInt(float v) noexcept
+{
+    if (! std::isfinite(v))
+        return 0;
+    return static_cast<int>(std::lround(std::clamp(v, -1.0e9f, 1.0e9f)));
+}
 } // namespace
 
 XyFx::~XyFx()
@@ -477,7 +505,8 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         strip_ = on;
         break;
     case XyField::StripTouch:
-        onStrip(static_cast<int>(value), on);
+        if (std::isfinite(value))
+            onStrip(roundInt(value), on);
         break;
     case XyField::Release:
         releaseMs_ = std::clamp(std::isfinite(value) ? value : 0.0f, 0.0f, kXyReleaseMaxMs);
@@ -486,8 +515,10 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         break;
     case XyField::Option:
     {
+        if (b < 0)
+            break;
         const int e = b / kOptions, which = b % kOptions;
-        if (e < 0 || e >= kXyFxCount)
+        if (e >= kXyFxCount)
             break;
         auto& d = defaults_[static_cast<std::size_t>(e)];
         d.options[which] = roundInt(value);
@@ -645,7 +676,7 @@ void XyFx::startLoop() noexcept
 
 bool XyFx::loopBlock(float* l, float* r, int length, float speed, float decay) noexcept
 {
-    if (ring_ == nullptr || ring_->frames == 0)
+    if (ring_ == nullptr || ring_->frames == 0 || length <= 0)
         return false;
     const auto size = static_cast<std::int64_t>(ring_->frames);
     const bool jump = loopLen_ != 0 && length != loopLen_ &&
@@ -662,6 +693,10 @@ bool XyFx::loopBlock(float* l, float* r, int length, float speed, float decay) n
     {
         head_ -= len * base::floorExact(head_ / len);
         repeatGain_ *= nextGain;
+    }
+    else if (head_ < 0.0)
+    {
+        head_ += len * base::ceilExact(-head_ / len);
     }
     const double end = head_ + static_cast<double>(speed) * kBlockFrames;
     const double high = std::max(head_, end);
@@ -683,7 +718,7 @@ bool XyFx::loopBlock(float* l, float* r, int length, float speed, float decay) n
         const double now = elapsed + n;
         if (now < 0.0)
             continue;
-        if (head_ < now)
+        if (head_ <= now)
             ring.read(ring.start + head_, head_ >= 1.0 && head_ + 2.0 <= std::min(now, len), l[n], r[n]);
         const double toEnd = len - head_;
         if (toEnd < fade)
@@ -823,6 +858,16 @@ void XyFx::process(float* l, float* r) noexcept
     {
         startOwn();
         bridge = true;
+    }
+    if (! processorless() && ctx_ == nullptr)
+    {
+        running_ = false;
+        wasOn_ = false;
+        gain_ = 0.0f;
+        switchBridge_ = false;
+        outPeak_ = inPeak_;
+        frame_ += kBlockFrames;
+        return;
     }
     wasOn_ = on;
     const bool fullWet = gain_ == 1.0f && target == 1.0f;
