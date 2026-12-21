@@ -475,7 +475,15 @@ base::Result<void> Instance::activate(double sampleRate, std::uint32_t maxFrames
 {
     checkMain("activate");
     if (activated_)
+    {
+        if (audio_.load(std::memory_order_acquire) == Detached)
+        {
+            if (inAudioCall_.load(std::memory_order_acquire) != 0)
+                return base::Result<void>::failure("The plug-in is still busy processing audio", info_.id);
+            audio_.store(Idle, std::memory_order_release);
+        }
         return {};
+    }
     sampleRate_ = sampleRate;
     maxFrames_ = std::max<std::uint32_t>(maxFrames, 1);
     // Buffers for every port: the main ones are pointed at the track's audio in process().
@@ -519,7 +527,11 @@ void Instance::deactivate()
     // Ensure no audio-thread call is in flight before stop_processing / deactivate (bounded spin).
     audio_.store(Detached, std::memory_order_seq_cst);
     if (! waitForAudioQuiesce())
+    {
+        APP_LOG_ERROR(kTag, "%s: deactivate: audio thread did not quiesce; leaving plugin active and detached",
+                      info_.id.c_str());
         return;
+    }
     pruneRetiredSnapshots(); // SSOT-03: Detached and no in-flight call — the retired tables are unreachable
     if (processing_.load(std::memory_order_acquire) && plugin_->stop_processing != nullptr)
     {
@@ -566,6 +578,12 @@ void Instance::advanceRestart()
     const bool wasActive = activated_;
     const double sr = sampleRate_;
     deactivate();
+    if (activated_)
+    {
+        APP_LOG_ERROR(kTag, "%s: restart aborted: deactivate did not quiesce audio", info_.id.c_str());
+        restarting_ = false;
+        return;
+    }
     queryExtensions();
     if (auto r = queryPorts(); ! r)
         APP_LOG_ERROR(kTag, "%s: restart: %s", info_.id.c_str(), r.error().message.c_str());
@@ -778,23 +796,32 @@ bool Instance::queueParam(OutputEvents::Param::Kind kind, clap_id id, double v) 
         v = std::clamp(v, p.minValue, p.maxValue);
         if (p.stepped())
             v = std::round(v);
-        cacheValueAt(it->second, v); // SSOT-03: the cache and its audio-side mirror together
-        ++paramsSerial_;
-        dirty_.store(true, std::memory_order_release); // the plug-in's state changes with it
     }
     if (! activated_)
     {
-        // Not active: CLAP lets the main thread flush (only the value matters, gestures are for automation).
-        if (kind == OutputEvents::Param::Value && paramsExt_->flush != nullptr)
+        if (kind == OutputEvents::Param::Value)
         {
-            InputEvents in;
-            in.paramValue(0, id, v, p.cookie);
-            flushInactive(in);
+            cacheValueAt(it->second, v); // SSOT-03: the cache and its audio-side mirror together
+            ++paramsSerial_;
+            dirty_.store(true, std::memory_order_release); // the plug-in's state changes with it
+            // Not active: CLAP lets the main thread flush (only the value matters, gestures are for automation).
+            if (paramsExt_->flush != nullptr)
+            {
+                InputEvents in;
+                in.paramValue(0, id, v, p.cookie);
+                flushInactive(in);
+            }
         }
         return true;
     }
     if (! toAudio_.push({kind, id, v}))
         return false;
+    if (kind == OutputEvents::Param::Value)
+    {
+        cacheValueAt(it->second, v); // SSOT-03: the cache and its audio-side mirror together
+        ++paramsSerial_;
+        dirty_.store(true, std::memory_order_release); // the plug-in's state changes with it
+    }
     ++queued_;
     if (kind == OutputEvents::Param::Value)
     {
@@ -1089,13 +1116,20 @@ base::Result<void> Instance::loadParamsState(std::span<const std::byte> bytes)
         for (std::size_t from = 0; from < apply.size(); from += InputEvents::kCapacity)
         {
             InputEvents in;
-            OutputEvents out;
             const std::size_t to = std::min(apply.size(), from + InputEvents::kCapacity);
             for (std::size_t k = from; k < to; ++k)
+            {
                 in.paramValue(0, apply[k].id, apply[k].value, apply[k].cookie);
-            paramsExt_->flush(plugin_, in.list(), out.list());
+                if (paramsExt_->get_value == nullptr)
+                    if (const auto it = paramIndex_.find(apply[k].id); it != paramIndex_.end())
+                        cacheValueAt(it->second, apply[k].value);
+            }
+            flushInactive(in);
         }
-        refreshParams();
+        if (paramsExt_->get_value != nullptr)
+            refreshParams();
+        else
+            ++paramsSerial_;
     }
     else
     {

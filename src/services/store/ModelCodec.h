@@ -228,6 +228,18 @@ constexpr bool isValidEnumValue(std::int64_t v) noexcept
         return v >= 0 && v <= static_cast<std::int64_t>(model::QuantizeUnit::Pattern);
     else if constexpr (std::is_same_v<T, model::PatternScope>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::PatternScope::Track);
+    else if constexpr (std::is_same_v<T, model::TrackType>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::TrackType::Plugin);
+    else if constexpr (std::is_same_v<T, model::EffectType>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::EffectType::MultiReverb);
+    else if constexpr (std::is_same_v<T, model::OutputAssign>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::OutputAssign::Mono8);
+    else if constexpr (std::is_same_v<T, model::Trig>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::Trig::Param);
+    else if constexpr (std::is_same_v<T, model::LfoShape>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::LfoShape::Pulse12);
+    else if constexpr (std::is_same_v<T, model::PresetOrigin>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::PresetOrigin::Init);
     else
         return true;
 }
@@ -384,6 +396,47 @@ void fromCbor(const cbor::Value& in, S& out, DecodeReport& report, std::string r
     codec::decodeStruct(in, out, path, report);
 }
 
+inline void sanitizeEffectSlot(model::EffectSlot& slot, const std::string& slotPath, DecodeReport& report)
+{
+    if (static_cast<std::uint8_t>(slot.type) > static_cast<std::uint8_t>(model::EffectType::MultiReverb))
+    {
+        report.warn(slotPath + ".type", "invalid EffectType (reset to Off)");
+        slot.type = model::EffectType::Off;
+    }
+    if (static_cast<std::uint8_t>(slot.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
+    {
+        report.warn(slotPath + ".preset.origin", "invalid PresetOrigin (reset to None)");
+        slot.preset.origin = model::PresetOrigin::None;
+    }
+    if (static_cast<std::uint8_t>(slot.plugin.mark.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
+    {
+        report.warn(slotPath + ".plugin.mark.origin", "invalid PresetOrigin (reset to None)");
+        slot.plugin.mark.origin = model::PresetOrigin::None;
+    }
+    for (std::size_t m = 0; m < slot.memory.size(); ++m)
+    {
+        auto& mem = slot.memory[m];
+        if (static_cast<std::uint8_t>(mem.type) > static_cast<std::uint8_t>(model::EffectType::MultiReverb))
+        {
+            report.warn(slotPath + ".memory[" + std::to_string(m) + "].type", "invalid EffectType (reset to Off)");
+            mem.type = model::EffectType::Off;
+        }
+        if (static_cast<std::uint8_t>(mem.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
+        {
+            report.warn(slotPath + ".memory[" + std::to_string(m) + "].preset.origin",
+                        "invalid PresetOrigin (reset to None)");
+            mem.preset.origin = model::PresetOrigin::None;
+        }
+    }
+    auto& sc = slot.sidechain;
+    const auto clampedSc = sc.clamped();
+    if (! (sc == clampedSc))
+    {
+        sc = clampedSc;
+        report.warn(slotPath + ".sidechain", "clamped");
+    }
+}
+
 inline void sanitizeProject(model::Project& project, DecodeReport& report)
 {
     auto& s = project.settings;
@@ -396,6 +449,26 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
     {
         report.warn("settings.swing", "out of range (clamped to 0..75)");
         s.swing = std::clamp(s.swing, 0, 75);
+    }
+    if (s.masterVolume < 0 || s.masterVolume > 127)
+    {
+        report.warn("settings.masterVolume", "out of range (clamped)");
+        s.masterVolume = std::clamp(s.masterVolume, 0, 127);
+    }
+    if (s.headphoneVolume < 0 || s.headphoneVolume > 127)
+    {
+        report.warn("settings.headphoneVolume", "out of range (clamped)");
+        s.headphoneVolume = std::clamp(s.headphoneVolume, 0, 127);
+    }
+    if (s.sendTrackVolume < 0 || s.sendTrackVolume > 127)
+    {
+        report.warn("settings.sendTrackVolume", "out of range (clamped)");
+        s.sendTrackVolume = std::clamp(s.sendTrackVolume, 0, 127);
+    }
+    if (s.monitorVolume < 0 || s.monitorVolume > 127)
+    {
+        report.warn("settings.monitorVolume", "out of range (clamped)");
+        s.monitorVolume = std::clamp(s.monitorVolume, 0, 127);
     }
     if (s.sendBReturnVolume < 0 || s.sendBReturnVolume > 127)
     {
@@ -439,35 +512,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
     }
 
     for (int u = 0; u < model::Project::sendChainCount(); ++u)
-    {
-        auto& sc = project.sendChainSlot(u).sidechain;
-        const auto clampedSc = sc.clamped();
-        if (! (sc == clampedSc))
-        {
-            sc = clampedSc;
-            report.warn("sendChain[" + std::to_string(u) + "].sidechain", "clamped");
-        }
-    }
+        sanitizeEffectSlot(project.sendChainSlot(u), "sendChain[" + std::to_string(u) + "]", report);
     for (int u = 0; u < model::Project::sendBChainCount(); ++u)
-    {
-        auto& sc = project.sendBChainSlot(u).sidechain;
-        const auto clampedSc = sc.clamped();
-        if (! (sc == clampedSc))
-        {
-            sc = clampedSc;
-            report.warn("sendBChain[" + std::to_string(u) + "].sidechain", "clamped");
-        }
-    }
+        sanitizeEffectSlot(project.sendBChainSlot(u), "sendBChain[" + std::to_string(u) + "]", report);
     for (int u = 0; u < model::Project::masterChainCount(); ++u)
-    {
-        auto& sc = project.masterChainSlot(u).sidechain;
-        const auto clampedSc = sc.clamped();
-        if (! (sc == clampedSc))
-        {
-            sc = clampedSc;
-            report.warn("masterChain[" + std::to_string(u) + "].sidechain", "clamped");
-        }
-    }
+        sanitizeEffectSlot(project.masterChainSlot(u), "masterChain[" + std::to_string(u) + "]", report);
 
     for (int r = 0; r < base::kRacks; ++r)
     {
@@ -499,26 +548,72 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
             report.warn(rackPath + ".bus.sendB", "out of range (clamped)");
             bus.sendB = std::clamp(bus.sendB, 0, 127);
         }
+        if (static_cast<std::uint8_t>(bus.output) > static_cast<std::uint8_t>(model::OutputAssign::Mono8))
+        {
+            report.warn(rackPath + ".bus.output", "invalid OutputAssign (reset to Master)");
+            bus.output = model::OutputAssign::Master;
+        }
         if (bus.launchMode != model::LaunchMode::Layered && bus.launchMode != model::LaunchMode::Exclusive)
         {
             report.warn(rackPath + ".bus.launchMode", "invalid launchMode (reset to Layered)");
             bus.launchMode = model::LaunchMode::Layered;
         }
         for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
-        {
-            auto& sc = bus.chainSlot(u).sidechain;
-            const auto clampedSc = sc.clamped();
-            if (! (sc == clampedSc))
-            {
-                sc = clampedSc;
-                report.warn(rackPath + ".bus.deviceChain[" + std::to_string(u) + "].sidechain", "clamped");
-            }
-        }
+            sanitizeEffectSlot(bus.chainSlot(u), rackPath + ".bus.deviceChain[" + std::to_string(u) + "]", report);
 
         for (int t = 0; t < base::kTracks; ++t)
         {
             auto& track = scene.tracks[static_cast<std::size_t>(t)];
             const std::string trackPath = rackPath + ".tracks[" + std::to_string(t) + "]";
+            if (static_cast<std::uint8_t>(track.type) > static_cast<std::uint8_t>(model::TrackType::Plugin))
+            {
+                report.warn(trackPath + ".type", "invalid TrackType (reset to Sample)");
+                track.type = model::TrackType::Sample;
+            }
+            if (static_cast<std::uint8_t>(track.triggerMode) > static_cast<std::uint8_t>(model::TriggerMode::Toggle))
+            {
+                report.warn(trackPath + ".triggerMode", "invalid TriggerMode (reset to OneShot)");
+                track.triggerMode = model::TriggerMode::OneShot;
+            }
+            if (static_cast<std::uint8_t>(track.muteMode) > static_cast<std::uint8_t>(model::MuteMode::Steps))
+            {
+                report.warn(trackPath + ".muteMode", "invalid MuteMode (reset to Sound)");
+                track.muteMode = model::MuteMode::Sound;
+            }
+            if (static_cast<std::uint8_t>(track.output) > static_cast<std::uint8_t>(model::OutputAssign::Mono8))
+            {
+                report.warn(trackPath + ".output", "invalid OutputAssign (reset to Master)");
+                track.output = model::OutputAssign::Master;
+            }
+            if (static_cast<std::uint8_t>(track.playback.stretch) >
+                static_cast<std::uint8_t>(model::StretchMode::MasterTempo))
+            {
+                report.warn(trackPath + ".playback.stretch", "invalid StretchMode (reset to Off)");
+                track.playback.stretch = model::StretchMode::Off;
+            }
+            if (static_cast<std::uint8_t>(track.ampEnv.attackCurve) >
+                static_cast<std::uint8_t>(model::EnvelopeCurve::Curve))
+            {
+                report.warn(trackPath + ".ampEnv.attackCurve", "invalid EnvelopeCurve (reset to Linear)");
+                track.ampEnv.attackCurve = model::EnvelopeCurve::Linear;
+            }
+            if (static_cast<std::uint8_t>(track.ampEnv.releaseCurve) >
+                static_cast<std::uint8_t>(model::EnvelopeCurve::Curve))
+            {
+                report.warn(trackPath + ".ampEnv.releaseCurve", "invalid EnvelopeCurve (reset to Linear)");
+                track.ampEnv.releaseCurve = model::EnvelopeCurve::Linear;
+            }
+            if (static_cast<std::uint8_t>(track.lfo.shape) > static_cast<std::uint8_t>(model::LfoShape::Pulse12))
+            {
+                report.warn(trackPath + ".lfo.shape", "invalid LfoShape (reset to Sine)");
+                track.lfo.shape = model::LfoShape::Sine;
+            }
+            if (static_cast<std::uint8_t>(track.plugin.mark.origin) >
+                static_cast<std::uint8_t>(model::PresetOrigin::Init))
+            {
+                report.warn(trackPath + ".plugin.mark.origin", "invalid PresetOrigin (reset to None)");
+                track.plugin.mark.origin = model::PresetOrigin::None;
+            }
             if (track.chokeGroup < 0 || track.chokeGroup > 8)
             {
                 report.warn(trackPath + ".chokeGroup", "out of range (clamped)");
@@ -534,19 +629,90 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 report.warn(trackPath + ".pan", "out of range (clamped)");
                 track.pan = std::clamp(track.pan, -64, 64);
             }
+            if (track.send.amount < 0 || track.send.amount > 127)
+            {
+                report.warn(trackPath + ".send.amount", "out of range (clamped)");
+                track.send.amount = std::clamp(track.send.amount, 0, 127);
+            }
             if (track.send.amountB < 0 || track.send.amountB > 127)
             {
                 report.warn(trackPath + ".send.amountB", "out of range (clamped)");
                 track.send.amountB = std::clamp(track.send.amountB, 0, 127);
             }
             for (int u = 0; u < model::Track::chainSlotCount(); ++u)
+                sanitizeEffectSlot(track.chainSlot(u), trackPath + ".chainSlot[" + std::to_string(u) + "]", report);
+        }
+
+        for (int p = 0; p < base::kPatterns; ++p)
+        {
+            auto& pattern = scene.patterns[static_cast<std::size_t>(p)];
+            const std::string patPath = rackPath + ".patterns[" + std::to_string(p) + "]";
+            if (pattern.length < 1 || pattern.length > base::kStepsPerPattern)
             {
-                auto& sc = track.chainSlot(u).sidechain;
-                const auto clampedSc = sc.clamped();
-                if (! (sc == clampedSc))
+                report.warn(patPath + ".length", "out of range (clamped)");
+                pattern.length = std::clamp(pattern.length, 1, base::kStepsPerPattern);
+            }
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                auto& trackCells = pattern.cells[static_cast<std::size_t>(t)];
+                for (int st = 0; st < base::kStepsPerPattern; ++st)
                 {
-                    sc = clampedSc;
-                    report.warn(trackPath + ".chainSlot[" + std::to_string(u) + "].sidechain", "clamped");
+                    auto& cell = trackCells[static_cast<std::size_t>(st)];
+                    if (static_cast<std::uint8_t>(cell.trig) > static_cast<std::uint8_t>(model::Trig::Param))
+                    {
+                        report.warn(patPath + ".cells[" + std::to_string(t) + "][" + std::to_string(st) + "].trig",
+                                    "invalid Trig (reset to Off)");
+                        cell.trig = model::Trig::Off;
+                    }
+                }
+            }
+            if (! pattern.locks.empty())
+            {
+                bool locksModified = false;
+                std::vector<model::StepLock> valid;
+                valid.reserve(pattern.locks.size());
+                for (auto lock : pattern.locks)
+                {
+                    if (lock.step >= base::kStepsPerPattern || lock.track >= base::kTracks ||
+                        static_cast<int>(lock.slot) >= model::kLockSlotCount)
+                    {
+                        locksModified = true;
+                        continue;
+                    }
+                    if (! std::isfinite(lock.value))
+                    {
+                        lock.value = 0.0;
+                        locksModified = true;
+                    }
+                    if (static_cast<std::uint8_t>(lock.change) > static_cast<std::uint8_t>(model::LockChange::Glide))
+                    {
+                        lock.change = model::LockChange::Revert;
+                        locksModified = true;
+                    }
+                    valid.push_back(lock);
+                }
+                if (! std::is_sorted(valid.begin(), valid.end(), model::StepLock::before))
+                {
+                    std::stable_sort(valid.begin(), valid.end(), model::StepLock::before);
+                    locksModified = true;
+                }
+                std::vector<model::StepLock> dedup;
+                dedup.reserve(valid.size());
+                for (const auto& lock : valid)
+                {
+                    if (! dedup.empty() && ! model::StepLock::before(dedup.back(), lock) &&
+                        ! model::StepLock::before(lock, dedup.back()))
+                    {
+                        dedup.back() = lock; // keep last entry, matching Pattern::setLock overwrite semantics
+                        locksModified = true;
+                    }
+                    else
+                        dedup.push_back(lock);
+                }
+                if (locksModified)
+                {
+                    pattern.locks = std::move(dedup);
+                    report.warn(patPath + ".locks", "repaired invalid, unsorted, or duplicate step locks");
                 }
             }
         }

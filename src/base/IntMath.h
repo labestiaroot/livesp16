@@ -38,14 +38,22 @@ class SteppedRemainder
 public:
     constexpr std::int64_t at(std::int64_t frame, std::int64_t size, std::int64_t step) noexcept
     {
-        if (frame_ >= 0 && frame == frame_ + step && size == size_ && step > 0 && step <= size)
+        if (size <= 0)
+        {
+            reset();
+            return 0;
+        }
+        if (frame_ >= 0 && frame >= frame_ && frame - frame_ == step && size == size_ && step > 0 && step <= size)
         {
             at_ += step;
             if (at_ >= size)
                 at_ -= size;
         }
         else
-            at_ = frame % size;
+        {
+            const std::int64_t rem = frame % size;
+            at_ = rem < 0 ? rem + size : rem;
+        }
         frame_ = frame;
         size_ = size;
         return at_;
@@ -53,9 +61,12 @@ public:
 
     constexpr std::int64_t wrap(std::int64_t index, std::int64_t size) const noexcept
     {
-        if (frame_ >= 0 && size == size_ && size > 0 && index >= -size)
+        if (size <= 0)
+            return 0;
+        if (frame_ >= 0 && size == size_ && index >= -size)
             return wrapNear(index - (frame_ - at_), size);
-        return ((index % size) + size) % size;
+        const std::int64_t rem = index % size;
+        return rem < 0 ? rem + size : rem;
     }
 
     constexpr void reset() noexcept

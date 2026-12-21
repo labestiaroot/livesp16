@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -129,8 +130,15 @@ public:
         if (periodNs <= 0)
             return;
         spentNs = std::max<std::int64_t>(spentNs, 0);
-        last_.store(static_cast<std::uint32_t>(std::min<std::int64_t>(spentNs * 1000 / periodNs, 10000)),
-                    std::memory_order_relaxed);
+        std::int64_t permille = 0;
+        if (spentNs <= std::numeric_limits<std::int64_t>::max() / 1000)
+            permille = std::min<std::int64_t>((spentNs * 1000) / periodNs, 10000);
+        else
+        {
+            const double ratio = (static_cast<double>(spentNs) * 1000.0) / static_cast<double>(periodNs);
+            permille = ratio >= 10000.0 ? 10000 : static_cast<std::int64_t>(ratio);
+        }
+        last_.store(static_cast<std::uint32_t>(permille), std::memory_order_relaxed);
         spentNs_.fetch_add(static_cast<std::uint64_t>(spentNs), std::memory_order_relaxed);
         periodNs_.fetch_add(static_cast<std::uint64_t>(periodNs), std::memory_order_relaxed);
     }

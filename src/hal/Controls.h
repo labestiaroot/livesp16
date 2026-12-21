@@ -165,7 +165,13 @@ inline constexpr std::array<ControlInfo, kControlCount> kControls {{
 #undef APP_X
 }};
 
-constexpr const ControlInfo& info(Control c) noexcept { return kControls[static_cast<std::size_t>(c)]; }
+inline constexpr ControlInfo kInvalidControl{"", ControlKind::LampOnly, LampKind::None, 0, 0, false};
+
+constexpr const ControlInfo& info(Control c) noexcept
+{
+    const auto idx = static_cast<std::size_t>(c);
+    return idx < kControlCount ? kControls[idx] : kInvalidControl;
+}
 constexpr std::string_view nameOf(Control c) noexcept { return info(c).name; }
 
 constexpr std::optional<Control> controlFromName(std::string_view name) noexcept
@@ -224,7 +230,8 @@ enum ControlSource : std::uint8_t
 
 constexpr std::string_view kindName(ControlEvent::Kind k) noexcept
 {
-    constexpr std::string_view names[] = {"press", "release", "turn", "value", "touch", "pressure"};
-    return names[static_cast<int>(k)];
+    constexpr std::array<std::string_view, 6> names{"press", "release", "turn", "value", "touch", "pressure"};
+    const auto idx = static_cast<std::size_t>(k);
+    return idx < names.size() ? names[idx] : std::string_view{};
 }
 } // namespace hal

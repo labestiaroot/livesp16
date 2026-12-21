@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <optional>
 
 namespace model::musictime
@@ -30,8 +31,21 @@ struct Position // 1-based, BAR:BEAT:STEP (SYN-006)
 
 namespace detail
 {
+constexpr bool isFinite(double x) noexcept
+{
+    return x == x && (x - x) == 0.0;
+}
+
 constexpr long long floorToInt(double x) noexcept
 {
+    constexpr double kMinDouble = -9223372036854775808.0; // -2^63, exact in IEEE 754 double
+    constexpr double kMaxDouble = 9223372036854774784.0;  // 2^63 - 1024, largest double < 2^63
+    if (! (x == x))
+        return 0;
+    if (x <= kMinDouble)
+        return std::numeric_limits<long long>::min();
+    if (x >= kMaxDouble)
+        return std::numeric_limits<long long>::max();
     const auto i = static_cast<long long>(x);
     return static_cast<double>(i) > x ? i - 1 : i;
 }
@@ -117,11 +131,15 @@ constexpr void forEachGridPoint(double p0, double ppqPerFrame, int frames, doubl
 // a 16-byte buffer always holds it (and GCC can prove it: no -Wformat-truncation).
 inline int formatPosition(const Position& p, char* buf, int size) noexcept
 {
+    if (size <= 0 || buf == nullptr)
+        return 0;
     const auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
     const int beat = clamp(p.beat, 0, 99), step = clamp(p.step, 0, 99);
     if (p.bar < 0)
-        return std::snprintf(buf, static_cast<std::size_t>(size), "-%02d:%02d:%02d", clamp(-p.bar, 0, 999), beat,
-                             step);
+    {
+        const int absBar = p.bar <= -999 ? 999 : -p.bar;
+        return std::snprintf(buf, static_cast<std::size_t>(size), "-%02d:%02d:%02d", absBar, beat, step);
+    }
     return std::snprintf(buf, static_cast<std::size_t>(size), "%03d:%02d:%02d", clamp(p.bar, 0, 99999), beat, step);
 }
 
@@ -135,11 +153,19 @@ public:
 
     std::optional<double> tap(double nowMs) noexcept
     {
+        if (! detail::isFinite(nowMs))
+            return std::nullopt;
         if (count_ > 0 && (nowMs - last_ > kResetMs || nowMs < last_))
             reset();
         if (count_ > 0)
         {
-            intervals_[static_cast<std::size_t>(next_)] = nowMs - last_;
+            const double dt = nowMs - last_;
+            if (! detail::isFinite(dt))
+            {
+                reset();
+                return std::nullopt;
+            }
+            intervals_[static_cast<std::size_t>(next_)] = dt;
             next_ = (next_ + 1) % kIntervals;
             filled_ = filled_ < kIntervals ? filled_ + 1 : kIntervals;
         }
@@ -151,9 +177,10 @@ public:
         for (int i = 0; i < filled_; ++i)
             sum += intervals_[static_cast<std::size_t>(i)];
         const double ms = sum / filled_;
-        if (ms <= 0.0)
+        if (! (ms > 0.0) || ! detail::isFinite(ms))
             return std::nullopt;
-        return 60000.0 / ms;
+        const double bpm = 60000.0 / ms;
+        return detail::isFinite(bpm) ? std::optional<double>(bpm) : std::nullopt;
     }
     void reset() noexcept { count_ = filled_ = next_ = 0; }
     int taps() const noexcept { return count_; } // taps in the current series
