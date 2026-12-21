@@ -69,6 +69,8 @@ inline float fromS32(std::int32_t v) noexcept { return static_cast<float>(v) * (
 inline void deinterleave(const void* src, PcmFormat format, unsigned channels, unsigned first, unsigned count,
                          float* const* dst, unsigned frames) noexcept
 {
+    if (frames == 0 || count == 0 || src == nullptr || dst == nullptr)
+        return;
     for (unsigned c = 0; c < count; ++c)
     {
         float* out = dst[c];
@@ -97,6 +99,8 @@ inline void deinterleave(const void* src, PcmFormat format, unsigned channels, u
 inline void interleave(const float* const* src, unsigned count, void* dst, PcmFormat format, unsigned channels,
                        unsigned first, unsigned frames) noexcept
 {
+    if (frames == 0 || count == 0 || src == nullptr || dst == nullptr)
+        return;
     for (unsigned c = 0; c < count; ++c)
     {
         const float* in = src[c];

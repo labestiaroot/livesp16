@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -22,11 +23,10 @@ bool parseUint64(std::string_view s, std::size_t& pos, std::uint64_t& out) noexc
     if (pos >= s.size() || s[pos] < '0' || s[pos] > '9')
         return false;
     std::uint64_t val = 0;
-    while (pos < s.size() && s[pos] >= '0' && s[pos] <= '9')
-    {
-        val = val * 10u + static_cast<std::uint64_t>(s[pos] - '0');
-        ++pos;
-    }
+    const auto [ptr, ec] = std::from_chars(s.data() + pos, s.data() + s.size(), val);
+    if (ec != std::errc{})
+        return false;
+    pos = static_cast<std::size_t>(ptr - s.data());
     out = val;
     return true;
 }

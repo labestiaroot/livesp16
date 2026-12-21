@@ -47,20 +47,21 @@ public:
 
 private:
     bool writeHeader(std::uint32_t dataBytes);
-    int bytesPerFrame() const noexcept
+    static constexpr int bytesPerSample(WavSampleFormat format) noexcept
     {
-        switch (format_)
+        switch (format)
         {
         case WavSampleFormat::Pcm16:
-            return channels_ * 2;
+            return 2;
         case WavSampleFormat::Pcm24:
-            return channels_ * 3;
+            return 3;
         case WavSampleFormat::Pcm32:
         case WavSampleFormat::Float32:
-            return channels_ * 4;
+            return 4;
         }
         return 0;
     }
+    int bytesPerFrame() const noexcept { return channels_ * bytesPerSample(format_); }
 
     std::FILE* file_ = nullptr;
     std::string path_;

@@ -44,7 +44,7 @@ const Preset kPresets[] = {
 std::uint32_t paramCount(const clap_plugin_t*) { return kParamCount; }
 bool paramInfo(const clap_plugin_t*, std::uint32_t i, clap_param_info_t* info)
 {
-    if (i >= kParamCount)
+    if (info == nullptr || i >= kParamCount)
         return false;
     *info = {};
     info->id = i;
@@ -58,7 +58,7 @@ bool paramInfo(const clap_plugin_t*, std::uint32_t i, clap_param_info_t* info)
 }
 bool paramValue(const clap_plugin_t* p, clap_id id, double* v)
 {
-    if (id >= kParamCount)
+    if (p == nullptr || p->plugin_data == nullptr || v == nullptr || id >= kParamCount)
         return false;
     *v = self(p).core.value(id);
     return true;
@@ -91,7 +91,7 @@ bool valueToText(const clap_plugin_t*, clap_id id, double v, char* out, std::uin
 
 void handleEvent(Plugin& s, const clap_event_header_t* e, const clap_output_events_t*)
 {
-    if (e->space_id != CLAP_CORE_EVENT_SPACE_ID)
+    if (e == nullptr || e->space_id != CLAP_CORE_EVENT_SPACE_ID)
         return;
     switch (e->type)
     {
@@ -140,15 +140,24 @@ void handleEvent(Plugin& s, const clap_event_header_t* e, const clap_output_even
 
 void flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
 {
-    for (std::uint32_t i = 0; in != nullptr && i < in->size(in); ++i)
-        handleEvent(self(p), in->get(in, i), out);
-    self(p).requestRedraw();
+    if (p == nullptr || p->plugin_data == nullptr)
+        return;
+    auto& st = self(p);
+    if (in != nullptr && in->size != nullptr && in->get != nullptr)
+    {
+        const std::uint32_t count = in->size(in);
+        for (std::uint32_t i = 0; i < count; ++i)
+            handleEvent(st, in->get(in, i), out);
+    }
+    st.requestRedraw();
 }
 const clap_plugin_params_t kParamsExt {paramCount, paramInfo, paramValue, valueToText, nullptr, flush};
 
 // ---- state: "SP16EX" + version 1 + kParamCount doubles ----
 bool stateSave(const clap_plugin_t* p, const clap_ostream_t* os)
 {
+    if (p == nullptr || p->plugin_data == nullptr || os == nullptr || os->write == nullptr)
+        return false;
     unsigned char head[8] = {'S', 'P', '1', '6', 'E', 'X', 1, kParamCount};
     if (os->write(os, head, sizeof head) != sizeof head)
         return false;
@@ -162,6 +171,8 @@ bool stateSave(const clap_plugin_t* p, const clap_ostream_t* os)
 }
 bool readAll(const clap_istream_t* is, void* buf, std::size_t n)
 {
+    if (is == nullptr || is->read == nullptr || (n > 0 && buf == nullptr))
+        return false;
     auto* b = static_cast<unsigned char*>(buf);
     while (n > 0)
     {
@@ -175,6 +186,8 @@ bool readAll(const clap_istream_t* is, void* buf, std::size_t n)
 }
 bool stateLoad(const clap_plugin_t* p, const clap_istream_t* is)
 {
+    if (p == nullptr || p->plugin_data == nullptr || is == nullptr || is->read == nullptr)
+        return false;
     unsigned char head[8] {};
     if (! readAll(is, head, sizeof head) || std::memcmp(head, "SP16EX", 6) != 0 || head[6] != 1)
         return false;
@@ -195,7 +208,7 @@ const clap_plugin_state_t kStateExt {stateSave, stateLoad};
 std::uint32_t audioCount(const clap_plugin_t*, bool input) { return input ? 0 : 1; }
 bool audioGet(const clap_plugin_t*, std::uint32_t i, bool input, clap_audio_port_info_t* info)
 {
-    if (input || i != 0)
+    if (info == nullptr || input || i != 0)
         return false;
     *info = {};
     std::snprintf(info->name, sizeof(info->name), "Main");
@@ -209,7 +222,7 @@ const clap_plugin_audio_ports_t kAudioExt {audioCount, audioGet};
 std::uint32_t noteCount(const clap_plugin_t*, bool input) { return input ? 1 : 0; }
 bool noteGet(const clap_plugin_t*, std::uint32_t i, bool input, clap_note_port_info_t* info)
 {
-    if (! input || i != 0)
+    if (info == nullptr || ! input || i != 0)
         return false;
     *info = {};
     std::snprintf(info->name, sizeof(info->name), "Notes");
@@ -218,15 +231,20 @@ bool noteGet(const clap_plugin_t*, std::uint32_t i, bool input, clap_note_port_i
     return true;
 }
 const clap_plugin_note_ports_t kNoteExt {noteCount, noteGet};
-const clap_plugin_tail_t kTailExt {[](const clap_plugin_t* p) -> std::uint32_t {
-    return static_cast<std::uint32_t>(self(p).core.value(Release) * 0.001 * self(p).sampleRate) + 1;
-}};
+const clap_plugin_tail_t kTailExt{
+    [](const clap_plugin_t* p) -> std::uint32_t
+    {
+        if (p == nullptr || p->plugin_data == nullptr)
+            return 0;
+        return static_cast<std::uint32_t>(self(p).core.value(Release) * 0.001 * self(p).sampleRate) + 1;
+    }};
 
 // ---- remote controls: one page with all eight ----
-const clap_plugin_remote_controls_t kRemoteExt {
+const clap_plugin_remote_controls_t kRemoteExt{
     [](const clap_plugin_t*) -> std::uint32_t { return 1; },
-    [](const clap_plugin_t*, std::uint32_t i, clap_remote_controls_page_t* page) {
-        if (i != 0)
+    [](const clap_plugin_t*, std::uint32_t i, clap_remote_controls_page_t* page)
+    {
+        if (page == nullptr || i != 0)
             return false;
         *page = {};
         std::snprintf(page->section_name, sizeof(page->section_name), "Synth");
@@ -303,7 +321,9 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
         std::memset(l, 0, pr->frames_count * sizeof(float));
         std::memset(r, 0, pr->frames_count * sizeof(float));
     }
-    const std::uint32_t n = pr->in_events != nullptr ? pr->in_events->size(pr->in_events) : 0;
+    const bool hasInEvents =
+        pr->in_events != nullptr && pr->in_events->size != nullptr && pr->in_events->get != nullptr;
+    const std::uint32_t n = hasInEvents ? pr->in_events->size(pr->in_events) : 0;
     std::uint32_t frame = 0;
     for (std::uint32_t k = 0; k <= n; ++k)
     {
@@ -317,7 +337,7 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
         if (e != nullptr)
             handleEvent(s, e, pr->out_events);
     }
-    if (pr->out_events != nullptr)
+    if (pr->out_events != nullptr && pr->out_events->try_push != nullptr)
     {
         const std::uint32_t endTime = pr->frames_count > 0 ? pr->frames_count - 1 : 0;
         s.core.takeEnded(
@@ -358,8 +378,16 @@ const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t* hos
         st.core.reset(44100.0);
         return true;
     };
-    s->plugin.destroy = [](const clap_plugin_t* pl) { delete &self(pl); };
-    s->plugin.activate = [](const clap_plugin_t* pl, double sr, std::uint32_t, std::uint32_t) {
+    s->plugin.destroy = [](const clap_plugin_t* pl)
+    {
+        if (pl == nullptr || pl->plugin_data == nullptr)
+            return;
+        delete &self(pl);
+    };
+    s->plugin.activate = [](const clap_plugin_t* pl, double sr, std::uint32_t, std::uint32_t)
+    {
+        if (pl == nullptr || pl->plugin_data == nullptr)
+            return false;
         auto& st = self(pl);
         std::array<double, kParamCount> keep {};
         for (std::uint32_t k = 0; k < kParamCount; ++k)
@@ -373,7 +401,12 @@ const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t* hos
     s->plugin.deactivate = [](const clap_plugin_t*) {};
     s->plugin.start_processing = [](const clap_plugin_t*) { return true; };
     s->plugin.stop_processing = [](const clap_plugin_t*) {};
-    s->plugin.reset = [](const clap_plugin_t* pl) { self(pl).core.allOff(); };
+    s->plugin.reset = [](const clap_plugin_t* pl)
+    {
+        if (pl == nullptr || pl->plugin_data == nullptr)
+            return;
+        self(pl).core.allOff();
+    };
     s->plugin.process = process;
     s->plugin.get_extension = getExtension;
     s->plugin.on_main_thread = [](const clap_plugin_t*) {};
@@ -419,20 +452,26 @@ const clap_preset_discovery_provider_t* createProvider(const clap_preset_discove
         loc.location = nullptr;
         return ix->declare_location(ix, &loc);
     };
-    pr->iface.destroy = [](const clap_preset_discovery_provider_t* self_) {
+    pr->iface.destroy = [](const clap_preset_discovery_provider_t* self_)
+    {
+        if (self_ == nullptr || self_->provider_data == nullptr)
+            return;
         delete static_cast<Provider*>(self_->provider_data);
     };
     pr->iface.get_metadata = [](const clap_preset_discovery_provider_t*, std::uint32_t kind, const char*,
-                                const clap_preset_discovery_metadata_receiver_t* rx) {
-        if (kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
+                                const clap_preset_discovery_metadata_receiver_t* rx)
+    {
+        if (kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN || rx == nullptr || rx->begin_preset == nullptr)
             return false;
         for (const auto& p : kPresets)
         {
             if (! rx->begin_preset(rx, p.name, p.key))
                 return false;
             const clap_universal_plugin_id_t uid {"clap", kPluginId};
-            rx->add_plugin_id(rx, &uid);
-            rx->set_flags(rx, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
+            if (rx->add_plugin_id != nullptr)
+                rx->add_plugin_id(rx, &uid);
+            if (rx->set_flags != nullptr)
+                rx->set_flags(rx, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
         }
         return true;
     };

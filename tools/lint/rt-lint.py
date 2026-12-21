@@ -102,7 +102,12 @@ def main() -> int:
             hits = []
             for rule, what in RULES:
                 if what == "operator delete":
-                    if re.search(r"\bdelete\b", code) and not re.search(r"=\s*delete\b", code):
+                    cleaned = re.sub(
+                        r"\boperator\s+delete(?:\s*\[\s*\])?\s*\([^;{}]*\)[^;{}]*=\s*delete\b|=\s*delete\b",
+                        "",
+                        code,
+                    )
+                    if re.search(r"\bdelete\b", cleaned):
                         hits.append(what)
                 elif rule.search(code):
                     hits.append(what)

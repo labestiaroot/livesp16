@@ -87,7 +87,8 @@ bool WavWriter::writeHeader(std::uint32_t dataBytes)
 base::Result<void> WavWriter::open(const std::string& path, int rate, int channels, WavSampleFormat format)
 {
     (void) close();
-    if (rate <= 0 || channels < 1)
+    const int bps = bytesPerSample(format);
+    if (rate <= 0 || channels < 1 || bps == 0 || channels > (0xFFFF / bps))
         return base::Result<void>::failure("Invalid audio format", path);
     file_ = std::fopen(path.c_str(), "wb");
     if (file_ == nullptr)
@@ -111,6 +112,8 @@ bool WavWriter::write(std::span<const std::int16_t> samples)
 {
     if (file_ == nullptr || format_ != WavSampleFormat::Pcm16 || failed_)
         return false;
+    if (samples.empty())
+        return true;
     // WAV is little-endian like every target (base/Compiler.h checks), so the samples go out as they are.
     const auto n = std::fwrite(samples.data(), sizeof(std::int16_t), samples.size(), file_);
     dataBytes_ += n * sizeof(std::int16_t);
@@ -122,6 +125,8 @@ bool WavWriter::write(std::span<const std::int32_t> samples)
 {
     if (file_ == nullptr || (format_ != WavSampleFormat::Pcm24 && format_ != WavSampleFormat::Pcm32) || failed_)
         return false;
+    if (samples.empty())
+        return true;
     if (format_ == WavSampleFormat::Pcm32)
     {
         const auto n = std::fwrite(samples.data(), sizeof(std::int32_t), samples.size(), file_);
@@ -160,6 +165,8 @@ bool WavWriter::write(std::span<const float> samples)
 {
     if (file_ == nullptr || format_ != WavSampleFormat::Float32 || failed_)
         return false;
+    if (samples.empty())
+        return true;
     const auto n = std::fwrite(samples.data(), sizeof(float), samples.size(), file_);
     dataBytes_ += n * sizeof(float);
     failed_ = n != samples.size();

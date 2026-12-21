@@ -124,6 +124,14 @@ def allowed(src_module: str, target: str) -> bool:
         for os_name in OS_SUBDIRS
     ):
         return False
+    if src_module.startswith("platform/shared/"):
+        src_os = src_module.split("/", 2)[2]
+        if src_os in OS_SUBDIRS and any(
+            other_os != src_os
+            and (target == f"platform/shared/{other_os}" or target.startswith(f"platform/shared/{other_os}/"))
+            for other_os in OS_SUBDIRS
+        ):
+            return False
     if target == src_module or target.startswith(src_module + "/"):
         return True
     key = "platform/*" if src_module.startswith("platform/") and not src_module.startswith("platform/shared") \

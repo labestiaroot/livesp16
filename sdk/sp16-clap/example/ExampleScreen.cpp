@@ -13,7 +13,12 @@ namespace
 {
 constexpr uint32_t kBack = 0xff101418u, kBar = 0xff3aa7ffu, kSelected = 0xffffb020u, kTrack = 0xff232a33u;
 
-Plugin& self(const void* p) { return *static_cast<Plugin*>(static_cast<const clap_plugin_t*>(p)->plugin_data); }
+Plugin* trySelf(const void* p) noexcept
+{
+    if (p == nullptr)
+        return nullptr;
+    return static_cast<Plugin*>(static_cast<const clap_plugin_t*>(p)->plugin_data);
+}
 
 void fill(const sixteen_screen_surface_t* s, int x, int y, int w, int h, uint32_t c)
 {
@@ -44,10 +49,11 @@ int barHeight(const Plugin& p, uint32_t k, const Layout& l)
 uint32_t render(const void* plugin, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
                 uint32_t maxDirty)
 {
-    if (plugin == nullptr || s == nullptr || s->pixels == nullptr || s->width == 0 || s->height == 0 ||
+    auto* ptr = trySelf(plugin);
+    if (ptr == nullptr || s == nullptr || s->pixels == nullptr || s->width == 0 || s->height == 0 ||
         s->stride < s->width)
         return 0;
-    auto& p = self(plugin);
+    auto& p = *ptr;
     const Layout l = layout(s);
     if (full)
         fill(s, 0, 0, s->width, s->height, kBack);
@@ -93,25 +99,32 @@ const sixteen_plugin_screen_t kScreenExt{
     nullptr, // the host's default canvas
     [](const void* p, uint16_t w, uint16_t h)
     {
-        self(p).width = w;
-        self(p).height = h;
-        self(p).drawn.fill(-1);
+        auto* st = trySelf(p);
+        if (st == nullptr)
+            return;
+        st->width = w;
+        st->height = h;
+        st->drawn.fill(-1);
     },
     [](const void*) {},
     render,
     [](const void* p, int32_t phase, int32_t x, int32_t)
     {
-        if (p == nullptr || phase != SIXTEEN_TOUCH_DOWN)
+        auto* st = trySelf(p);
+        if (st == nullptr || phase != SIXTEEN_TOUCH_DOWN)
             return false;
-        const int colW = self(p).width / static_cast<int>(kParamCount);
+        const int colW = st->width / static_cast<int>(kParamCount);
         if (colW <= 0)
             return false;
-        select(self(p), x / colW);
+        select(*st, x / colW);
         return true;
     },
     [](const void* p, int32_t delta)
     {
-        select(self(p), self(p).selected + delta);
+        auto* st = trySelf(p);
+        if (st == nullptr)
+            return false;
+        select(*st, st->selected + delta);
         return true;
     },
     [](const void*) { return false; },

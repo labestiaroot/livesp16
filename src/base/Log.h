@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 namespace base
 {
@@ -89,6 +90,7 @@ private:
     void flushPendingRepeatsLocked(std::int64_t ms) noexcept;
     void resetDedupLocked() noexcept;
     void syncLocked() noexcept;
+    std::string_view effectiveFallbackPathLocked() const noexcept;
 
     struct RtMessage
     {
@@ -101,7 +103,8 @@ private:
     std::atomic<bool> stderr_ {true};
     Sink primary_;
     Sink mirror_;
-    std::string fallbackPath_ {kDefaultFallbackPath};
+    std::string customFallbackPath_;
+    bool hasCustomFallbackPath_{false};
     std::atomic<bool> fallbackActive_ {false};
     std::atomic<bool> dirty_ {false};
     std::int64_t lastWarnErrSyncMs_ {0};

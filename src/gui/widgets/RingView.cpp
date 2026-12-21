@@ -124,10 +124,14 @@ void RingView::update() noexcept
     if (! feed_.playing && done_ >= 0)
         return; // stopped: the view is frozen (sampling.md "Transport stopped")
     now_ = ring->head();
+    if (done_ >= 0 && now_ < done_)
+        reset();
     const auto window = static_cast<std::int64_t>(std::ceil(fpc_ * (kPast + 1)));
     std::int64_t from = std::max<std::int64_t>({done_, now_ - window, ring->oldest()});
     if (from < 0)
         from = 0;
+    if (done_ >= 0 && from > done_)
+        reset();
     fold(from, now_);
     done_ = now_;
 }
