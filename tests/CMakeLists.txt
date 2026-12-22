@@ -168,7 +168,7 @@ endif()
 # GUI snapshots (tests/snapshot): v2's frames against v1's (tests/snapshot/v1/*.dl), pixel for pixel.
 file(GLOB APP_SNAPSHOT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/*.cpp)
 add_executable(tests_snapshot ${APP_SNAPSHOT_SOURCES})
-target_link_libraries(tests_snapshot PRIVATE app::gui Catch2::Catch2WithMain)
+target_link_libraries(tests_snapshot PRIVATE app::gui app::fx Catch2::Catch2WithMain)
 target_include_directories(tests_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(tests_snapshot PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
                                                   APP_ARTIFACT_DIR="${APP_TEST_ARTIFACTS}")
