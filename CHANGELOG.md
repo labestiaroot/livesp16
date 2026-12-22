@@ -7,6 +7,8 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B1C (`#163`):** Full CHANGELOG Keep a Changelog 1.1.0 sync (`#105`–`#162` + post-`v0.0.1` backfill), Atlas/guides parity, and the blocking `tools/lint/check-docs-sync.py` CI gate with `75` unit tests.
+- **`#164`:** Added the `--pr-number <N>` pre-merge check flag to `tools/lint/check-docs-sync.py` to prevent post-merge PR token drift on `two-layer`, and synced Atlas metrics to `c8ac228ec77b`.
 - **Bloque 1 — Wave F, Coverage & Hardening Tooling (`#146`–`#153`):**
   - **Ola F2/F3/F5 (`#146`, `#147`, `#149`):** Exposed 8 advanced `XyFx` fields (`Option`, `Release`, `XParam`, `YParam`, `Tracks`, `Limiter`, `Reverse`, `LooperSpeed`), readable `OUTPUT`, encoder polish, and `LFO` `SyncTable::Musical` in `lfo.setting` (`#146`); wired `PluginHost::rescan()`, `Utility` backend settings, `midi.outLatency`, and `DEV STAGE` policy (`#147`); added the permanent MVVM & god-file CI lint gate `tools/lint/lint-mvvm.py` into `scripts/ci-audit.sh --lint` (`#149`).
   - **Tooling, LibFuzzer & RT Chaos (`#151`–`#153`):** Added `tools/lint/check-include-cycles.py`, `shellcheck`, `ruff`, changed-hunk `git-clang-format` CI gates, and RT `-Wstack-usage=16384` (`#151`); added `APP_FUZZERS` / `fuzz-clang` preset, `4` Clang libFuzzer targets (`fuzz_audio_file`, `fuzz_cbor_and_model`, `fuzz_midi_parser`, `fuzz_pdjl_packet`) with seed corpora, Catch2 fuzz regressions, and `fuzz-nightly` (`#152`); added the RT chaos and ARMv7 weak-memory litmus suite `tests_chaos` (`#153`).

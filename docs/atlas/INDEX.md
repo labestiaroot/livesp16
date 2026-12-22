@@ -5,7 +5,8 @@ version: "0.0.1"
 app_id: "org.livesp16.app"
 upstream_base: "selective sync from original v1 open-source baseline"
 license: "AGPL-3.0-only"
-git_commit: "dde77161cf19"
+git_commit: "c8ac228ec77b"
+source_tree_digest_sha256: "8c8b269499e17167151c90e032e469ea01a547597e850588ad16802c6f345a8d"
 status: active
 date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
@@ -15,7 +16,7 @@ clean_room_policy: "INV-FW-03"
 
 > **Identity ([`CMakeLists.txt`](../../CMakeLists.txt)):** `livesp16` · Display Name: `SP16:LIVE` · App ID: `org.livesp16.app` · Version: **`0.0.1`** · License: **`AGPL-3.0-only`** ([`LICENSE`](../../LICENSE) · [`LICENSING.md`](../../LICENSING.md) · [`CHANGELOG.md`](../../CHANGELOG.md))  
 > **Architecture & Upstream Lineage:** Pure **C++20 (`0% JUCE`, `19` `src/` modules + `src/viewmodel/`)** built on the upstream `v2` (`0.2.3`) open-source baseline, selectively synced through `0.2.3 @ 399e516` (**excluding `ea2a485`** to retain stock `ChannelStrip` proportions), hardened with **Ola 1.5 (`H-1..H-10`)** and hardware fixes (`8d0d2ad7` + `bootmenu 1.3.0+`); legacy JUCE `v1` archived on `archive/v1-juce` / `v1-legacy-8a437bf`, see [`FORK-STRATEGY.md`](../FORK-STRATEGY.md).  
-> **Unified Atlas v2 Alignment:** Target `B` (`livesp16`) of workspace `docs/00-inception/ADR-025-unified-sp16-atlas-v2.md`, backed by the AST/corpus index under `dist/livesp16-atlas/index/` (`livesp16-manifest.json`, synchronized `dde77161cf19` via `build-livesp16-corpus.py`, status **`FRESH`**) and compatible with `projects/sp16-hal/README.md` (`docs/00-inception/ADR-026-universal-sp16-hal-architecture.md`).  
+> **Unified Atlas v2 Alignment:** Target `B` (`livesp16`) of workspace `docs/00-inception/ADR-025-unified-sp16-atlas-v2.md`, backed by the AST/corpus index under `dist/livesp16-atlas/index/` (`livesp16-manifest.json`, synchronized `c8ac228ec77b` via `build-livesp16-corpus.py`, status **`FRESH`**) and compatible with `projects/sp16-hal/README.md` (`docs/00-inception/ADR-026-universal-sp16-hal-architecture.md`).  
 > **Target Silicon:** Pioneer DJ TORAIZ SP-16 — NXP `i.MX6Quad` (`MCIMX6Q5EYM10AD`, `4× ARM Cortex-A9`, `VFPv3-D32 + NEON` with `FPSCR.FZ | DN`, `armel softfp <= GLIBC_2.13`, `Linux 3.0.101`, `1 GiB` DDR3, `0` swap), Vivante `GC2000` `-fb` (`800×480 RGB565`, `SZ_16M` VRAM, `/dev/backlight` `156:0`), Triple-SSI ALSA (`AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF `returnGain = 2.1672f`, `DAC7811` LUT + `50 ms` slew).
 
 ---
@@ -73,14 +74,14 @@ flowchart TB
 
 ## 3. Verified Corpus & Quality Gate Snapshot (`livesp16-manifest.json` Baseline)
 
-Every AST metric below is synchronized with `dist/livesp16-atlas/index/livesp16-manifest.json` (`schemaVersion: "2.0.0"`, `two-layer` HEAD `gitCommit: "dde77161cf19"` after PR #162 `PR-B1A`, `ATLAS-SYNC` status **`FRESH`**):
+Every AST metric below is synchronized with `dist/livesp16-atlas/index/livesp16-manifest.json` (`schemaVersion: "2.0.0"`, `two-layer` HEAD `gitCommit: "c8ac228ec77b"` after PR #163 `PR-B1C`, `ATLAS-SYNC` status **`FRESH`**):
 
 | Metric / Verification Gate | Authoritative Source | Status / Value |
 | :--- | :--- | :--- |
 | **Project Version & License** | [`CMakeLists.txt`](../../CMakeLists.txt) | `livesp16` **`0.0.1`**, `AGPL-3.0-only`, C++20, **`0% JUCE`** (`H-10`) |
 | **Module DAG & RT Lint** | [`tools/lint/check-deps.py`](../../tools/lint/check-deps.py), [`tools/lint/rt-lint.py`](../../tools/lint/rt-lint.py) | **`19`** canonical `src/` modules (+ `src/viewmodel/`), **`0`** DAG violations, **`0`** RT findings across **`333`** RT files (**`68,433`** lines) |
-| **Indexed Source & Test Files** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`dde77161cf19`) | **`1,130`** src (`526 .cpp` + `604 .h`) · **`547`** test files · **`387,848`** LOC |
-| **Indexed Symbols & Graph** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`dde77161cf19`) | **`10,901`** functions · **`1,843`** classes/structs/enums · **`14,299`** callgraph edges · **`403`** hwXrefs |
+| **Indexed Source & Test Files** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`c8ac228ec77b`) | **`1,130`** src (`526 .cpp` + `604 .h`) · **`548`** test files · **`388,795`** LOC |
+| **Indexed Symbols & Graph** | `dist/livesp16-atlas/index/livesp16-manifest.json` (`c8ac228ec77b`) | **`10,901`** functions · **`1,843`** classes/structs/enums · **`14,299`** callgraph edges · **`403`** hwXrefs |
 | **UI Screens, Popups & Params** | `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` | **`61`** screen records (**`53`** unique IDs + `utility` hub) · **`43`** popups · **`95`** catalogued params |
 | **Plugin Architecture** | `src/plugin/`, `src/presets/`, [`sp16plugins-compliance.md`](../sp16plugins-compliance.md) | External **CLAP** host (**`sp16plugins` SPEC 0.2**, `org.sixteen.screen/1` & `/2`, `PresetFiles`); `zynCatalog` = `0` |
 | **Network Sync Status** | [`ProDjLink.h`](../../src/sync/ProDjLink.h) & [`MidiHost.h`](../../src/app/MidiHost.h) | Passive **Pro DJ Link** (`UDP 50000-50002`); **Ableton Link = `future_roadmap`** |
