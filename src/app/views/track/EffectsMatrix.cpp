@@ -1,6 +1,7 @@
 // EffectsPart Device Chain and Device Matrix view builders and matrix.* commands.
 #include "app/views/track/EffectsInternal.h"
 
+#include "app/ExtAudioHost.h"
 #include "app/PluginHost.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
@@ -31,7 +32,7 @@ void EffectsPart::fillDeviceScopeView(gui::screens::DeviceChainScopeView& scopeV
             continue;
         }
         dst.available = true;
-        const domain::ChainAddress addr {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(u)};
+        const domain::ChainAddress addr{target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(u)};
         const auto& s = domain::chainSlotOf(sh.project(), scene, addr);
         dst.bypass = s.bypass;
         h = (h ^ (static_cast<std::uint32_t>(s.type) << 2 | (s.bypass ? 2u : 0u) | (s.sync ? 1u : 0u))) * 16777619u;
@@ -227,12 +228,25 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
                                         (static_cast<std::uint32_t>(deviceMatrix.afs.track + 1) << 8))) *
         16777619u;
 
-    deviceMatrix.assignMode =
-        static_cast<std::uint8_t>(std::clamp(static_cast<int>(proj.routing.assignMode), 0, 1));
+    bool hasUsbOutputs = false;
+    if (sh.ctx.extAudio != nullptr)
+    {
+        if (const auto st = sh.ctx.extAudio->status();
+            st && st->state == audio::DeviceState::Running && st->outputs > 0)
+            hasUsbOutputs = true;
+    }
+    deviceMatrix.hasUsbOutputs = hasUsbOutputs;
+    deviceMatrix.assignMode = static_cast<std::uint8_t>(std::clamp(static_cast<int>(proj.routing.assignMode), 0, 1));
     deviceMatrix.headphoneSource = static_cast<std::uint8_t>(std::clamp(proj.routing.headphoneSource, 0, 12));
     deviceMatrix.fxMode = static_cast<std::uint8_t>(std::clamp(static_cast<int>(proj.routing.fxMode), 0, 2));
+    deviceMatrix.sendAOutput = static_cast<std::uint8_t>(
+        std::clamp(static_cast<int>(proj.settings.sendAOutput), 0, static_cast<int>(model::OutputAssign::Out78)));
+    deviceMatrix.sendBOutput = static_cast<std::uint8_t>(
+        std::clamp(static_cast<int>(proj.settings.sendBOutput), 0, static_cast<int>(model::OutputAssign::Out78)));
     h = (h ^ static_cast<std::uint32_t>(deviceMatrix.assignMode | (deviceMatrix.headphoneSource << 2) |
-                                        (deviceMatrix.fxMode << 8))) *
+                                        (deviceMatrix.fxMode << 8) | (deviceMatrix.hasUsbOutputs ? (1u << 11) : 0u) |
+                                        (static_cast<std::uint32_t>(deviceMatrix.sendAOutput) << 12) |
+                                        (static_cast<std::uint32_t>(deviceMatrix.sendBOutput) << 16))) *
         16777619u;
 
     deviceMatrix.targetScope = activeScope;
@@ -295,7 +309,7 @@ bool EffectsPart::resolveMatrixTarget(int scopeVal, int busOrRack, int unitIndex
 bool EffectsPart::matrixSelect(const gui::UiCommand& c) noexcept
 {
     int rack = 0;
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
         return false;
     return useDeviceTarget(static_cast<gui::screens::DeviceScope>(c.a), rack, static_cast<int>(addr.busIndex),
@@ -305,7 +319,7 @@ bool EffectsPart::matrixSelect(const gui::UiCommand& c) noexcept
 bool EffectsPart::matrixOpen(const gui::UiCommand& c)
 {
     int rack = 0;
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
         return false;
     if (! useDeviceTarget(static_cast<gui::screens::DeviceScope>(c.a), rack, static_cast<int>(addr.busIndex),
@@ -322,7 +336,7 @@ bool EffectsPart::matrixOpen(const gui::UiCommand& c)
 bool EffectsPart::matrixToggleBypass(const gui::UiCommand& c)
 {
     int rack = 0;
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveMatrixTarget(c.a, c.b, c.c, rack, addr))
         return false;
     const auto& cur = domain::chainSlotOf(sh.project(), rack, addr);
@@ -354,7 +368,7 @@ bool EffectsPart::matrixMove(const gui::UiCommand& c)
         return false;
 
     int rackFrom = 0, rackTo = 0;
-    domain::ChainAddress fromAddr {}, toAddr {};
+    domain::ChainAddress fromAddr{}, toAddr{};
     if (! resolveMatrixTarget(scopeVal, busVal, c.b, rackFrom, fromAddr) ||
         ! resolveMatrixTarget(scopeVal, busVal, c.c, rackTo, toAddr))
         return false;
@@ -377,7 +391,7 @@ bool EffectsPart::matrixSetRack(const gui::UiCommand& c) noexcept
 bool EffectsPart::matrixSetOutput(const gui::UiCommand& c)
 {
     constexpr int kMaxOutput = static_cast<int>(model::OutputAssign::Mono8);
-    if ((c.a != 0 && c.a != 1) || c.c < 0 || c.c > kMaxOutput)
+    if ((c.a != 0 && c.a != 1 && c.a != 2) || c.c < 0 || c.c > kMaxOutput)
         return false;
     if (c.a == 0)
     {
@@ -387,11 +401,20 @@ bool EffectsPart::matrixSetOutput(const gui::UiCommand& c)
         next.output = static_cast<model::OutputAssign>(c.c);
         return sh.bus().execute(std::make_unique<edit::SetRackBus>(c.b, std::move(next), edit::Coalesce::No));
     }
+    if (c.a == 2)
+    {
+        constexpr int kMaxSendOut = static_cast<int>(model::OutputAssign::Out78);
+        if ((c.b != 0 && c.b != 1) || c.c > kMaxSendOut)
+            return false;
+        const auto pid = c.b == 0 ? params::ParamId::ProjectSendAOutput : params::ParamId::ProjectSendBOutput;
+        return sh.bus().execute(std::make_unique<edit::SetParam>(pid, base::Scope::project(), static_cast<double>(c.c),
+                                                                 edit::Coalesce::No));
+    }
     if (c.b < 0 || c.b >= base::kTracks)
         return false;
     const int rack = effectiveMatrixRack();
-    const auto scope = base::Scope::ofTrack(base::SceneIndex {rack}, base::TrackIndex {c.b});
-    return sh.bus().execute(std::make_unique<edit::SetParam>(
-        params::ParamId::TrackOutput, scope, static_cast<double>(c.c), edit::Coalesce::No));
+    const auto scope = base::Scope::ofTrack(base::SceneIndex{rack}, base::TrackIndex{c.b});
+    return sh.bus().execute(std::make_unique<edit::SetParam>(params::ParamId::TrackOutput, scope,
+                                                             static_cast<double>(c.c), edit::Coalesce::No));
 }
 } // namespace app::track

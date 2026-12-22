@@ -20,7 +20,8 @@ int put(char* buf, int n, const char* fmt, ...)
 {
     std::va_list args;
     va_start(args, fmt);
-    const int r = std::vsnprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), fmt, args); // NOLINT(clang-analyzer-valist.Uninitialized)
+    const int r = std::vsnprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), fmt,
+                                 args); // NOLINT(clang-analyzer-valist.Uninitialized)
     va_end(args);
     return r;
 }
@@ -59,34 +60,35 @@ int formatNormalised(const void*, float v, char* buf, int n) noexcept // ribbon.
 
 // ---- labels (v1 catalogue wording) ----
 constexpr std::string_view kOffOn[] = {"OFF", "ON"};
-constexpr std::string_view kEnable[] = {"DISABLE", "ENABLE"};                                   // ProjectSettings.cpp
+constexpr std::string_view kEnable[] = {"DISABLE", "ENABLE"};                                     // ProjectSettings.cpp
 constexpr std::string_view kSyncSource[] = {"INTERNAL", "MIDI CLOCK", "PRO DJ LINK", "AUDIO IN"}; // SYN-010, A p.13; v2
 constexpr std::string_view kPdjlMaster[] = {"AUTO", "PLAYER 1", "PLAYER 2", "PLAYER 3", "PLAYER 4"}; // A p.72
-constexpr std::string_view kPdjlSync[] = {"BPM", "BEAT", "BAR"};                                 // A p.73
-constexpr std::string_view kClockLoss[] = {"KEEP TEMPO", "STOP"};                               // SYN-013
-constexpr std::string_view kPortMode[] = {"OUT", "OUT+MERGE A", "OUT+MERGE B", "THRU A", "THRU B"}; // MID-002
-constexpr std::string_view kCcResend[] = {"EVERY TRIGGER", "ON CHANGE"};                            // PR-C0b midi.ccResend
-constexpr std::string_view kLink[] = {"START/STOP SYNC OFF", "START/STOP SYNC ON"};             // SYN-014
+constexpr std::string_view kPdjlSync[] = {"BPM", "BEAT", "BAR"};                                     // A p.73
+constexpr std::string_view kClockLoss[] = {"KEEP TEMPO", "STOP"};                                    // SYN-013
+constexpr std::string_view kPortMode[] = {"OUT", "OUT+MERGE A", "OUT+MERGE B", "THRU A", "THRU B"};  // MID-002
+constexpr std::string_view kCcResend[] = {"EVERY TRIGGER", "ON CHANGE"};            // PR-C0b midi.ccResend
+constexpr std::string_view kLink[] = {"START/STOP SYNC OFF", "START/STOP SYNC ON"}; // SYN-014
 constexpr std::string_view kCurve[] = {"HARD 3", "HARD 2", "HARD 1", "LINEAR", "SOFT 1", "SOFT 2", "SOFT 3", "FIXED"};
-constexpr std::string_view kResponse[] = {"IMMEDIATELY", "OVER 1sec"};                          // SET-016
-constexpr std::string_view kMonitor[] = {"Master + Headphones", "Master", "Headphones"};        // SEQ-045
-constexpr std::string_view kPreCount[] = {"OFF", "1 BAR", "2 BARS"};                            // SEQ-044
-constexpr std::string_view kBrightness[] = {"NORMAL", "DIMMED 1", "DIMMED 2", "DIMMED 3"};      // UI-159
-constexpr std::string_view kMutedBrightness[] = {"OFF", "FAINT", "LOW", "MEDIUM", "HIGH"};      // own: mutedPadLevel
-constexpr std::string_view kBpmPolicy[] = {"APPLY", "ASK", "IGNORE"};                           // SCN-005
-constexpr std::string_view kAutosave[] = {"OFF", "1 min", "5 min"};                             // PRJ-030
+constexpr std::string_view kResponse[] = {"IMMEDIATELY", "OVER 1sec"};                     // SET-016
+constexpr std::string_view kMonitor[] = {"Master + Headphones", "Master", "Headphones"};   // SEQ-045
+constexpr std::string_view kPreCount[] = {"OFF", "1 BAR", "2 BARS"};                       // SEQ-044
+constexpr std::string_view kBrightness[] = {"NORMAL", "DIMMED 1", "DIMMED 2", "DIMMED 3"}; // UI-159
+constexpr std::string_view kMutedBrightness[] = {"OFF", "FAINT", "LOW", "MEDIUM", "HIGH"}; // own: mutedPadLevel
+constexpr std::string_view kBpmPolicy[] = {"APPLY", "ASK", "IGNORE"};                      // SCN-005
+constexpr std::string_view kAutosave[] = {"OFF", "1 min", "5 min"};                        // PRJ-030
 constexpr std::string_view kTheme[] = {"TORAIZ PRO STUDIO"}; // PR-D2 D-19: canonical dark-only theme (light removed)
 constexpr std::string_view kShowDsp[] = {"OFF", "DSP", "CPU", "BOTH"};
-constexpr std::string_view kSwitchMode[] = {"RESTART", "CONTINUE"};                             // SCN-025
-constexpr std::string_view kSongEnd[] = {"STOP", "LOOP"};                                       // ARR-005
-constexpr std::string_view kApplyTo[] = {"HELD PADS", "SELECTED TRACK", "ALL TRACKS"};          // RIB-002
+constexpr std::string_view kSwitchMode[] = {"RESTART", "CONTINUE"};                    // SCN-025
+constexpr std::string_view kSongEnd[] = {"STOP", "LOOP"};                              // ARR-005
+constexpr std::string_view kApplyTo[] = {"HELD PADS", "SELECTED TRACK", "ALL TRACKS"}; // RIB-002
 constexpr std::string_view kRepeatZones[] = {"4 (1/4-1/32)", "6 (+TRIPLET)", "8 (1/2-1/64)"};
 constexpr std::string_view kRepeatPriority[] = {"HELD PADS", "STRIP ACTS ON"};
 constexpr std::string_view kStretch[] = {"WSOLA", "PVOC", "NONE"};
 constexpr std::string_view kBuffer[] = {"64", "128", "256", "512"};
 constexpr std::string_view kPairs[] = {"OFF", "1/2", "3/4", "5/6", "7/8", "9/10", "11/12", "13/14", "15/16"}; // MIX-032
+constexpr std::string_view kMidiMapMode[] = {"BY TRACK", "BY RACK"};
 
-#define APP_LABELS(name, array) constexpr Labels name {array, static_cast<int>(std::size(array))};
+#define APP_LABELS(name, array) constexpr Labels name{array, static_cast<int>(std::size(array))};
 APP_LABELS(lOffOn, kOffOn)
 APP_LABELS(lEnable, kEnable)
 APP_LABELS(lSyncSource, kSyncSource)
@@ -114,12 +116,13 @@ APP_LABELS(lRepeatPriority, kRepeatPriority)
 APP_LABELS(lStretch, kStretch)
 APP_LABELS(lBuffer, kBuffer)
 APP_LABELS(lPairs, kPairs)
+APP_LABELS(lMidiMapMode, kMidiMapMode)
 #undef APP_LABELS
 
 // An enum (v1 ParamType::Enum) or a switch (ParamType::Bool: OFF / ON) of `labels`, default `def`.
 Setting choice(params::SettingId id, const Labels& l, float def, Kind kind = Kind::Enum) noexcept
 {
-    Setting s {};
+    Setting s{};
     s.id = id;
     s.key = params::toString(id);
     s.column.label = params::settingLabel(id);
@@ -135,7 +138,7 @@ Setting integer(params::SettingId id, float lo, float hi, float def,
                 int (*format)(const void*, float, char*, int) noexcept = &params::formatInteger, float coarse = 1,
                 float fine = 1) noexcept
 {
-    Setting s {};
+    Setting s{};
     s.id = id;
     s.key = params::toString(id);
     s.column.label = params::settingLabel(id);
@@ -156,7 +159,7 @@ Setting channelMap(params::SettingId id) noexcept
 }
 Setting normalised(params::SettingId id, float def) noexcept
 {
-    Setting s {};
+    Setting s{};
     s.id = id;
     s.key = params::toString(id);
     s.column.label = params::settingLabel(id);
@@ -168,6 +171,50 @@ Setting normalised(params::SettingId id, float def) noexcept
     s.column.format = &formatNormalised;
     s.defaultValue = def;
     return s;
+}
+
+Setting extChoice(std::string_view key, std::string_view label, const Labels& l, float def) noexcept
+{
+    Setting s{};
+    s.id = params::SettingId::Count_;
+    s.key = key;
+    s.column.label = label;
+    s.column.kind = Kind::Enum;
+    s.column.minValue = 0;
+    s.column.maxValue = static_cast<float>(l.count - 1);
+    s.column.format = &params::formatLabel;
+    s.column.ctx = &l;
+    s.defaultValue = def;
+    return s;
+}
+Setting extChannelMap(std::string_view key, std::string_view label) noexcept
+{
+    Setting s{};
+    s.id = params::SettingId::Count_;
+    s.key = key;
+    s.column.label = label;
+    s.column.kind = Kind::Integer;
+    s.column.minValue = 0;
+    s.column.maxValue = base::kMidiChannels;
+    s.column.coarseStep = 1;
+    s.column.fineStep = 1;
+    s.column.format = &formatChannel;
+    s.defaultValue = 1;
+    s.trackDefault = true;
+    return s;
+}
+
+std::span<const Setting> extendedMidiSettings() noexcept
+{
+    static const Setting kExt[] = {
+        extChoice("midi.in.mapMode", "MAPPING MODE", lMidiMapMode, 0),
+        extChoice("midi.out.mapMode", "MAPPING MODE", lMidiMapMode, 0),
+        extChannelMap("midi.in.rackChannel", "RACK CHANNEL"),
+        extChannelMap("midi.out.rackChannel", "RACK CHANNEL"),
+        extChannelMap("midi.in.rackTrackChannel", "TRACK CHANNEL"),
+        extChannelMap("midi.out.rackTrackChannel", "TRACK CHANNEL"),
+    };
+    return kExt;
 }
 
 const std::span<const Setting> settingsTable() noexcept
@@ -214,7 +261,8 @@ const std::span<const Setting> settingsTable() noexcept
         choice(S::TransportPreCount, lPreCount, 0),
         integer(S::TransportNudgeAmount, 1, 10, 3, &params::formatNudgePercent),
         choice(S::LampsBrightness, lBrightness, 0),
-        // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON BRIGHTNESS
+        // Own, beside it: a muted pad OFF (the default) or a steady light in its track colour, under PAD/BUTTON
+        // BRIGHTNESS
         // like every lamp (surface::mutedPadLevel; app/SurfaceHost).
         choice(S::LampsMutedBrightness, lMutedBrightness, 0),
         // ---- the display and power (manual p.43–44; app/PowerHost, domain/PowerPolicy)
@@ -254,7 +302,8 @@ const std::span<const Setting> settingsTable() noexcept
         choice(S::AudioOutAssign56, lPairs, 3),
         choice(S::AudioOutAssign78, lPairs, 4),
         choice(S::AudioOutPhones, lPairs, 5),
-        // The analog filter loop on a computer (the unit's codecs have their own): OFF until an interface pair is chosen
+        // The analog filter loop on a computer (the unit's codecs have their own): OFF until an interface pair is
+        // chosen
         // (the return then opens the device's inputs at the next start).
         choice(S::AudioOutAfsSend, lPairs, 0),
         choice(S::AudioInAfsReturn, lPairs, 0),
@@ -359,8 +408,12 @@ const Setting* findSetting(params::SettingId id) noexcept
 
 const Setting* findSetting(std::string_view key) noexcept
 {
-    const auto id = params::settingIdFromString(key);
-    return id ? findSetting(*id) : nullptr;
+    if (const auto id = params::settingIdFromString(key))
+        return findSetting(*id);
+    for (const auto& s : extendedMidiSettings())
+        if (s.key == key)
+            return &s;
+    return nullptr;
 }
 
 std::span<const Setting> allSettings() noexcept

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace gui::screens::utility
@@ -177,18 +178,62 @@ Binding resolve(std::string_view binds, ParamSource& values)
 }
 
 // The rows of a page (a category or a sub-page), headers included.
-std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view, bool devMode)
+std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view, bool devMode,
+                                   int midiMapRack)
 {
     std::vector<SettingsRow> out;
     if (page == "utility.channelMapIn" || page == "utility.channelMapOut")
     {
         const bool in = page == "utility.channelMapIn";
-        for (int t = 0; t < base::kTracks; ++t)
+        const std::string_view modeKey = in ? "midi.in.mapMode" : "midi.out.mapMode";
+        out.push_back(valueRow("MAPPING MODE", modeKey, values));
+        const bool byRack = values.spec(modeKey) != nullptr && values.get(modeKey, 0) >= 0.5f;
+        const int rackIdx = std::clamp(midiMapRack, 0, base::kRacks - 1);
+        if (byRack)
         {
-            auto r = valueRow("TRACK " + std::to_string(t + 1), in ? "midi.in.channel" : "midi.out.channel", values);
-            r.bind.scope = static_cast<std::uint16_t>(t);
-            r.track = t + 1;
-            out.push_back(std::move(r));
+            const std::string_view rkKey = in ? "midi.in.rackChannel" : "midi.out.rackChannel";
+            for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+            {
+                char lbl[24];
+                std::snprintf(lbl, sizeof lbl, "RACK %02d", rIdx + 1);
+                auto r = valueRow(lbl, rkKey, values);
+                r.bind.scope = static_cast<std::uint16_t>(rIdx);
+                r.track = rIdx + 1;
+                out.push_back(std::move(r));
+            }
+            SettingsRow reset;
+            reset.kind = SettingsRow::Kind::Action;
+            reset.label = "RESET";
+            reset.action = in ? "midi.resetScopedIn" : "midi.resetScopedOut";
+            reset.info = "=RACKS";
+            out.push_back(std::move(reset));
+        }
+        else
+        {
+            SettingsRow rackSel;
+            rackSel.kind = SettingsRow::Kind::Value;
+            rackSel.label = "RACK SELECTOR";
+            rackSel.bind.store = Binding::Store::MidiRack;
+            out.push_back(std::move(rackSel));
+
+            const std::string_view trKey = in ? "midi.in.rackTrackChannel" : "midi.out.rackTrackChannel";
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                char lbl[24];
+                std::snprintf(lbl, sizeof lbl, "TRACK %02d", t + 1);
+                auto r = valueRow(lbl, trKey, values);
+                r.bind.scope = static_cast<std::uint16_t>(rackIdx * base::kTracks + t);
+                r.track = t + 1;
+                out.push_back(std::move(r));
+            }
+            char infoBuf[24];
+            std::snprintf(infoBuf, sizeof infoBuf, "=R%02d", rackIdx + 1);
+            SettingsRow reset;
+            reset.kind = SettingsRow::Kind::Action;
+            reset.label = "RESET";
+            reset.action = in ? "midi.resetScopedIn" : "midi.resetScopedOut";
+            reset.info = infoBuf;
+            out.push_back(std::move(reset));
         }
         return out;
     }
@@ -281,9 +326,9 @@ std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, c
 std::string_view pageNote(std::string_view page)
 {
     if (page == "utility.channelMapIn")
-        return "track \xE2\x86\x90 receive channel";
+        return "receive ch";
     if (page == "utility.channelMapOut")
-        return "track \xE2\x86\x92 send channel";
+        return "send ch";
     if (page == "utility.outputMap")
         return "interface channel pairs";
     return {};

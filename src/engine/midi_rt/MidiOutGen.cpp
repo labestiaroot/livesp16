@@ -11,11 +11,11 @@ namespace
 using model::LockSlot;
 constexpr int kCcPb = 128, kCcAt = 129; // the ON CHANGE cache's slots of pitch bend and aftertouch
 constexpr int kBendCentre = 8192;
-constexpr std::array<LockSlot, kCcSlots> kCcLocks {LockSlot::Cc1P3, LockSlot::Cc1P4, LockSlot::Cc1P5, LockSlot::Cc1P6,
-                                                   LockSlot::Cc2P1, LockSlot::Cc2P2, LockSlot::Cc2P3, LockSlot::Cc2P4,
-                                                   LockSlot::Cc2P5, LockSlot::Cc2P6};
-constexpr std::array<LockSlot, base::kMidiNotesPerStep> kNoteLocks {LockSlot::MidiNote, LockSlot::Note2, LockSlot::Note3,
-                                                                    LockSlot::Note4};
+constexpr std::array<LockSlot, kCcSlots> kCcLocks{LockSlot::Cc1P3, LockSlot::Cc1P4, LockSlot::Cc1P5, LockSlot::Cc1P6,
+                                                  LockSlot::Cc2P1, LockSlot::Cc2P2, LockSlot::Cc2P3, LockSlot::Cc2P4,
+                                                  LockSlot::Cc2P5, LockSlot::Cc2P6};
+constexpr std::array<LockSlot, base::kMidiNotesPerStep> kNoteLocks{LockSlot::MidiNote, LockSlot::Note2, LockSlot::Note3,
+                                                                   LockSlot::Note4};
 
 int lockOr(const notes::NoteEvent& e, LockSlot slot, int fallback) noexcept
 {
@@ -54,11 +54,12 @@ void MidiStage::sendCc(std::uint32_t ports, int ch, int cc, int value, std::int6
         cached = static_cast<std::int16_t>(value);
         const auto c = static_cast<std::uint8_t>(ch);
         if (cc == kCcPb)
-            outSched_.message(static_cast<int>(p), static_cast<std::uint8_t>(0xE0 | c), static_cast<std::uint8_t>(value & 127),
-                              static_cast<std::uint8_t>((value >> 7) & 127), 3, at);
+            outSched_.message(static_cast<int>(p), static_cast<std::uint8_t>(0xE0 | c),
+                              static_cast<std::uint8_t>(value & 127), static_cast<std::uint8_t>((value >> 7) & 127), 3,
+                              at);
         else if (cc == kCcAt)
-            outSched_.message(static_cast<int>(p), static_cast<std::uint8_t>(0xD0 | c), static_cast<std::uint8_t>(value), 0,
-                              2, at);
+            outSched_.message(static_cast<int>(p), static_cast<std::uint8_t>(0xD0 | c),
+                              static_cast<std::uint8_t>(value), 0, 2, at);
         else
             outSched_.cc(static_cast<int>(p), ch, cc, value, at);
     }
@@ -71,13 +72,16 @@ void MidiStage::sendBankProgram(int scene, std::uint16_t mask, std::uint32_t por
         if (! (mask >> t & 1u))
             continue;
         const auto& s = tracks_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(t)];
-        const auto ch = static_cast<std::uint8_t>((outChannel_[static_cast<std::size_t>(t)] - 1) & (kChannels - 1));
+        const int ch1 = effectiveOutChannel(scene, t);
+        if (ch1 <= 0)
+            continue; // OFF: skip transmitting
+        const auto ch = static_cast<std::uint8_t>((ch1 - 1) & (kChannels - 1));
         const bool as1 = engine_->router().settings(scene, t).type == model::TrackType::As1;
         const TxProfile& prof = as1 ? kAs1Tx : kGenericTx;
         const auto cc = static_cast<std::uint8_t>(0xB0 | ch);
         for (int i = 0; i < prof.numPreamble; ++i)
-            send(ports, cc, prof.preamble[static_cast<std::size_t>(i)][0], prof.preamble[static_cast<std::size_t>(i)][1], 3,
-                 blockStart_);
+            send(ports, cc, prof.preamble[static_cast<std::size_t>(i)][0],
+                 prof.preamble[static_cast<std::size_t>(i)][1], 3, blockStart_);
         send(ports, cc, 0, s.bankMsb, 3, blockStart_);
         send(ports, cc, 32, s.bankLsb, 3, blockStart_); // lint-ok: CC 32 = bank select LSB
         send(ports, static_cast<std::uint8_t>(0xC0 | ch), s.program, 0, 2, blockStart_);
@@ -97,8 +101,8 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
             outSched_.rackNotesOff(static_cast<int>(r));
     newlyGatedRacks_ = 0;
 
-    std::array<std::uint16_t, base::kScenes> rackMask {};
-    std::array<std::uint16_t, base::kScenes> rackMono {};
+    std::array<std::uint16_t, base::kScenes> rackMask{};
+    std::array<std::uint16_t, base::kScenes> rackMono{};
     std::uint16_t anyMask = 0;
     std::uint16_t nextNoteAny = 0;
     for (std::uint32_t rm = static_cast<std::uint16_t>(outRacks | noteMaskAny_); rm != 0; rm &= rm - 1)
@@ -111,8 +115,7 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
             mask = router.midiOutMask(r);
             mono = router.as1Mask(r);
         }
-        for (std::uint32_t left = static_cast<std::uint32_t>(noteMask_[ri] & ~mask), t = 0; left != 0;
-             ++t, left >>= 1)
+        for (std::uint32_t left = static_cast<std::uint32_t>(noteMask_[ri] & ~mask), t = 0; left != 0; ++t, left >>= 1)
             if (left & 1u)
                 outSched_.rackTrackNotesOff(r, static_cast<int>(t)); // the track left MIDI / AS-1 or rack gated
         noteMask_[ri] = mask;
@@ -167,7 +170,10 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         if (e.kind != notes::NoteKind::On && e.kind != notes::NoteKind::Half)
             continue; // Off: the LENGTH gate ends the note (the sequencer's gate has the same length)
         const auto& s = tracks_[ri][static_cast<std::size_t>(t)];
-        const int ch = (outChannel_[static_cast<std::size_t>(t)] - 1) & (kChannels - 1);
+        const int ch1 = effectiveOutChannel(r, t);
+        if (ch1 <= 0)
+            continue; // OFF: skip transmitting
+        const int ch = (ch1 - 1) & (kChannels - 1);
         const std::int64_t at = blockStart_ + e.frame;
         // CC1 / CC2 (A p.51: "sent when pressing pads of a MIDI track or triggered by a sequence"): the ACTIVE values,
         // unless bypassed, just before the trigger's notes. CC1 P1 / P2 are pitch bend and aftertouch.
@@ -187,7 +193,7 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         const auto length = static_cast<std::int64_t>(std::llround(static_cast<double>(steps) * framesPerStep));
         const int root = lockOr(e, LockSlot::MidiNote, static_cast<int>(s.notes[0])) + e.semitones;
         const int chord = (rackMono[ri] >> t & 1u) ? kAs1Tx.maxNotes : kGenericTx.maxNotes;
-        std::array<int, base::kMidiNotesPerStep> played {-1, -1, -1, -1};
+        std::array<int, base::kMidiNotesPerStep> played{-1, -1, -1, -1};
         for (int i = 0; i < chord; ++i)
         {
             const auto ii = static_cast<std::size_t>(i);
@@ -247,11 +253,12 @@ void MidiStage::processOut(const BlockContext& ctx) noexcept
             if (m & 1u)
                 event(static_cast<int>(EngineEvent::Kind::MidiActivity), static_cast<int>(p), 1, 0, 0.0f);
     }
-    const ClockOutSettings s {out_[static_cast<std::size_t>(Enable::Clock)], out_[static_cast<std::size_t>(Enable::StartStop)],
-                              out_[static_cast<std::size_t>(Enable::SongPosition)], clockWhileStopped_};
+    const ClockOutSettings s{out_[static_cast<std::size_t>(Enable::Clock)],
+                             out_[static_cast<std::size_t>(Enable::StartStop)],
+                             out_[static_cast<std::size_t>(Enable::SongPosition)], clockWhileStopped_};
     const double at = ctx.startedThisBlock ? tr.startPpq() : ctx.ppqStart;
     const auto spp16 = static_cast<std::int64_t>(std::llround(at * 4.0));
-    const ClockOutEdges edges {ts.locatedThisBlock(), tr.startFrame(), tr.startPpq(), tr.restartedThisBlock()};
+    const ClockOutEdges edges{ts.locatedThisBlock(), tr.startFrame(), tr.startPpq(), tr.restartedThisBlock()};
     clockOut_.process(ctx, s, ports, blockStart_, tr.ppqPerFrame(), edges, spp16, outSched_);
     outSched_.endBlock();
 }

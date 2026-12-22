@@ -23,40 +23,49 @@ using SwitchOp = engine::bridge::SwitchOp;
 void registerFrameArranger(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
     r.addView(params::RouteId::Arranger, [s] { return static_cast<const void*>(s->arrangerView()); });
-    r.addCommand("arranger.insertCurrent", [s](const UiCommand& c) {
-        const auto [scene, pattern] = s->current();
-        return s->run(arr::insertRow(s->project(), c.a, arr::rowOf(scene, pattern)));
-    });
+    r.addCommand("arranger.insertCurrent",
+                 [s](const UiCommand& c)
+                 {
+                     const auto [scene, pattern] = s->current();
+                     return s->run(arr::insertRow(s->project(), c.a, arr::rowOf(scene, pattern)));
+                 });
     r.addCommand("arranger.move", [s](const UiCommand& c) { return s->run(arr::moveRow(s->project(), c.a, c.b)); });
-    r.addCommand("arranger.duplicate", [s](const UiCommand& c) { return s->run(arr::duplicateRow(s->project(), c.a)); });
+    r.addCommand("arranger.duplicate",
+                 [s](const UiCommand& c) { return s->run(arr::duplicateRow(s->project(), c.a)); });
     r.addCommand("arranger.copy", [s](const UiCommand& c) { return s->rows.copy(s->project(), c.a); });
     r.addCommand("arranger.paste", [s](const UiCommand& c) { return s->run(s->rows.pasteBefore(s->project(), c.a)); });
     r.addCommand("arranger.delete", [s](const UiCommand& c) { return s->run(arr::deleteRow(s->project(), c.a)); });
     r.addCommand("arranger.clear", [s](const UiCommand&) { return s->run(arr::clear(s->project())); });
     const auto value = [](int field, int v) { return field == static_cast<int>(arr::RowField::Bpm) ? v / 10.0 : v; };
-    r.addCommand("arranger.edit", [s, value](const UiCommand& c) {
-        if (c.b < 0 || c.b > static_cast<int>(arr::RowField::Bpm))
-            return false;
-        return s->run(arr::editField(s->project(), c.a, static_cast<arr::RowField>(c.b), value(c.b, c.c)));
-    });
-    r.addCommand("arranger.setRackMask", [s](const UiCommand& c) {
-        return s->run(arr::editRackMask(s->project(), c.a, static_cast<std::uint16_t>(c.b & 0xFFFF)));
-    });
-    r.addCommand("arranger.append", [s, value](const UiCommand& c) {
-        if (c.a < 0 || c.a > static_cast<int>(arr::RowField::Bpm))
-            return false;
-        const auto [scene, pattern] = s->current();
-        const auto row = arr::withField(arr::rowOf(scene, pattern), static_cast<arr::RowField>(c.a), value(c.a, c.b));
-        return s->run(arr::appendRow(s->project(), row));
-    });
-    r.addCommand("arranger.start", [s](const UiCommand& c) {
-        if (s->ctx.engine == nullptr || c.a < 0 || c.a >= arr::rowCount(s->project()))
-            return false;
-        SwitchMsg m;
-        m.op = SwitchOp::ArrangerStart;
-        m.value = static_cast<float>(c.a);
-        return s->ctx.engine->bridge().post(m); // UI-305: the engine cues the row (PLAY starts there)
-    });
+    r.addCommand("arranger.edit",
+                 [s, value](const UiCommand& c)
+                 {
+                     if (c.b < 0 || c.b > static_cast<int>(arr::RowField::Bpm))
+                         return false;
+                     return s->run(arr::editField(s->project(), c.a, static_cast<arr::RowField>(c.b), value(c.b, c.c)));
+                 });
+    r.addCommand("arranger.setRackMask", [s](const UiCommand& c)
+                 { return s->run(arr::editRackMask(s->project(), c.a, static_cast<std::uint16_t>(c.b & 0xFFFF))); });
+    r.addCommand("arranger.append",
+                 [s, value](const UiCommand& c)
+                 {
+                     if (c.a < 0 || c.a > static_cast<int>(arr::RowField::Bpm))
+                         return false;
+                     const auto [scene, pattern] = s->current();
+                     const auto row =
+                         arr::withField(arr::rowOf(scene, pattern), static_cast<arr::RowField>(c.a), value(c.a, c.b));
+                     return s->run(arr::appendRow(s->project(), row));
+                 });
+    r.addCommand("arranger.start",
+                 [s](const UiCommand& c)
+                 {
+                     if (s->ctx.engine == nullptr || c.a < 0 || c.a >= arr::rowCount(s->project()))
+                         return false;
+                     SwitchMsg m;
+                     m.op = SwitchOp::ArrangerStart;
+                     m.value = static_cast<float>(c.a);
+                     return s->ctx.engine->bridge().post(m); // UI-305: the engine cues the row (PLAY starts there)
+                 });
     r.addCommand("edit.undo", [s](const UiCommand&) { return s->ctx.bus->undo(); });
     r.addCommand("edit.redo", [s](const UiCommand&) { return s->ctx.bus->redo(); });
 }
@@ -64,138 +73,182 @@ void registerFrameArranger(UiRouter& r, const std::shared_ptr<FrameState>& s)
 void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
     r.addView(params::RouteId::Mixer, [s] { return static_cast<const void*>(s->mixerView()); });
-    r.addCommand("mixer.busPage", [s](const UiCommand& c) {
-        s->busPage = std::clamp(c.a, 0, 2);
-        return true;
-    });
-    r.addCommand("mixer.toggleLayer", [s](const UiCommand& c) {
-        if (s->ctx.host != nullptr)
-            s->ctx.host->state().mixerLayer = c.a != 0 ? 1 : 0;
-        return true;
-    });
-    const auto updateRack = [s](int rack0, auto&& fn, edit::Coalesce col) {
+    r.addCommand("mixer.busPage",
+                 [s](const UiCommand& c)
+                 {
+                     s->busPage = std::clamp(c.a, 0, 2);
+                     return true;
+                 });
+    r.addCommand("mixer.toggleLayer",
+                 [s](const UiCommand& c)
+                 {
+                     if (s->ctx.host != nullptr)
+                         s->ctx.host->state().mixerLayer = c.a != 0 ? 1 : 0;
+                     return true;
+                 });
+    const auto updateRack = [s](int rack0, auto&& fn, edit::Coalesce col)
+    {
         const int rack = rack0 & (base::kRacks - 1);
         model::RackBus next = s->project().scenes[frameAt(rack)].bus;
         fn(next);
         return s->run(std::make_unique<edit::SetRackBus>(rack, next, col));
     };
-    r.addCommand("rack.toggleMute", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [](model::RackBus& rb) { rb.mute = ! rb.mute; }, edit::Coalesce::No);
-    });
-    r.addCommand("rack.toggleSolo", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [](model::RackBus& rb) { rb.solo = ! rb.solo; }, edit::Coalesce::No);
-    });
-    r.addCommand("rack.muteOthers", [s](const UiCommand& c) {
-        const auto& p = s->project();
-        const int me = c.a & (base::kRacks - 1);
-        bool othersMuted = true;
-        for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
-            if (rIdx != me && ! p.scenes[frameAt(rIdx)].bus.mute)
-                othersMuted = false;
-        const bool unmuteAll = othersMuted && ! p.scenes[frameAt(me)].bus.mute;
-        auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
-        for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
-        {
-            const bool want = unmuteAll ? false : (rIdx != me);
-            model::RackBus next = p.scenes[frameAt(rIdx)].bus;
-            if (next.mute != want)
-            {
-                next.mute = want;
-                group->add(std::make_unique<edit::SetRackBus>(rIdx, next, edit::Coalesce::No));
-            }
-        }
-        return ! group->empty() && s->run(std::move(group));
-    });
-    r.addCommand("rack.setVolume", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); },
-                          edit::Coalesce::Yes);
-    });
-    r.addCommand("rack.setPan", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.pan = std::clamp(v, -64, 64); }, edit::Coalesce::Yes);
-    });
-    r.addCommand("rack.setSendA", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.sendA = std::clamp(v, 0, 127); },
-                          edit::Coalesce::Yes);
-    });
-    r.addCommand("rack.setSendB", [updateRack](const UiCommand& c) {
-        return updateRack(c.a, [v = c.b](model::RackBus& rb) { rb.sendB = std::clamp(v, 0, 127); },
-                          edit::Coalesce::Yes);
-    });
-    r.addCommand("afs.moveOwner", [s](const UiCommand& c) {
-        auto a = domain::frame::afsOf(s->project(), s->current().first);
-        const auto cfg = engine::scene::afsConfigOf(a);
-        const int kind = std::clamp(c.a, 0, 2);
-        const int rack = std::clamp(c.b, 0, base::kRacks - 1);
-        const int track1 = std::clamp(c.c, 0, base::kTracks);
-        a.enabled = true;
-        a.targetKind = static_cast<model::AfsTargetKind>(kind);
-        if (kind == 0)
-        {
-            a.targetRack = 0;
-            a.sendTrack = -1;
-            a.routeMode = model::AfsRouteMode::Master;
-        }
-        else if (kind == 1)
-        {
-            a.targetRack = rack;
-            a.sendTrack = -1;
-            a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
-            a.sendMode = cfg.postFx ? 1 : 0;
-        }
-        else
-        {
-            a.targetRack = rack;
-            a.sendTrack = std::max(0, track1 - 1);
-            a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
-            a.sendMode = cfg.postFx ? 1 : 0;
-        }
-        auto cmd = domain::frame::setAfs(s->project(), s->current().first, a);
-        return cmd == nullptr || s->run(std::move(cmd));
-    });
-    r.addCommand("scene.launchQuantize", [s](const UiCommand& c) {
-        const int q = std::clamp(c.a, 0, 4);
-        if (s->ctx.host != nullptr)
-            s->ctx.host->state().sceneLaunchQuantize = q;
-        return s->run(std::make_unique<edit::SetParam>(params::ParamId::ProjectPatternQuantize, base::Scope::project(),
-                                                       static_cast<double>(q), edit::Coalesce::No));
-    });
+    r.addCommand("rack.toggleMute", [updateRack](const UiCommand& c)
+                 { return updateRack(c.a, [](model::RackBus& rb) { rb.mute = ! rb.mute; }, edit::Coalesce::No); });
+    r.addCommand("rack.toggleSolo", [updateRack](const UiCommand& c)
+                 { return updateRack(c.a, [](model::RackBus& rb) { rb.solo = ! rb.solo; }, edit::Coalesce::No); });
+    r.addCommand("rack.muteOthers",
+                 [s](const UiCommand& c)
+                 {
+                     const auto& p = s->project();
+                     const int me = c.a & (base::kRacks - 1);
+                     bool othersMuted = true;
+                     for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+                         if (rIdx != me && ! p.scenes[frameAt(rIdx)].bus.mute)
+                             othersMuted = false;
+                     const bool unmuteAll = othersMuted && ! p.scenes[frameAt(me)].bus.mute;
+                     auto group = std::make_unique<edit::CommandGroup>("RACK MUTE");
+                     for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+                     {
+                         const bool want = unmuteAll ? false : (rIdx != me);
+                         model::RackBus next = p.scenes[frameAt(rIdx)].bus;
+                         if (next.mute != want)
+                         {
+                             next.mute = want;
+                             group->add(std::make_unique<edit::SetRackBus>(rIdx, next, edit::Coalesce::No));
+                         }
+                     }
+                     return ! group->empty() && s->run(std::move(group));
+                 });
+    r.addCommand("rack.setVolume",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [v = c.b](model::RackBus& rb) { rb.volume = std::clamp(v, 0, 127); },
+                         edit::Coalesce::Yes);
+                 });
+    r.addCommand("rack.setPan",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [v = c.b](model::RackBus& rb) { rb.pan = std::clamp(v, -64, 64); }, edit::Coalesce::Yes);
+                 });
+    r.addCommand("rack.setSendA",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [v = c.b](model::RackBus& rb) { rb.sendA = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+                 });
+    r.addCommand("rack.setSendB",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [v = c.b](model::RackBus& rb) { rb.sendB = std::clamp(v, 0, 127); }, edit::Coalesce::Yes);
+                 });
+    r.addCommand("rack.setSendAPreFader",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [on = c.b != 0](model::RackBus& rb) { rb.sendAPreFader = on; }, edit::Coalesce::No);
+                 });
+    r.addCommand("rack.setSendBPreFader",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [on = c.b != 0](model::RackBus& rb) { rb.sendBPreFader = on; }, edit::Coalesce::No);
+                 });
+    r.addCommand("rack.toggleSendAPreFader",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [](model::RackBus& rb) { rb.sendAPreFader = ! rb.sendAPreFader; }, edit::Coalesce::No);
+                 });
+    r.addCommand("rack.toggleSendBPreFader",
+                 [updateRack](const UiCommand& c) {
+                     return updateRack(
+                         c.a, [](model::RackBus& rb) { rb.sendBPreFader = ! rb.sendBPreFader; }, edit::Coalesce::No);
+                 });
+    r.addCommand("afs.moveOwner",
+                 [s](const UiCommand& c)
+                 {
+                     auto a = domain::frame::afsOf(s->project(), s->current().first);
+                     const auto cfg = engine::scene::afsConfigOf(a);
+                     const int kind = std::clamp(c.a, 0, 2);
+                     const int rack = std::clamp(c.b, 0, base::kRacks - 1);
+                     const int track1 = std::clamp(c.c, 0, base::kTracks);
+                     a.enabled = true;
+                     a.targetKind = static_cast<model::AfsTargetKind>(kind);
+                     if (kind == 0)
+                     {
+                         a.targetRack = 0;
+                         a.sendTrack = -1;
+                         a.routeMode = model::AfsRouteMode::Master;
+                     }
+                     else if (kind == 1)
+                     {
+                         a.targetRack = rack;
+                         a.sendTrack = -1;
+                         a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
+                         a.sendMode = cfg.postFx ? 1 : 0;
+                     }
+                     else
+                     {
+                         a.targetRack = rack;
+                         a.sendTrack = std::max(0, track1 - 1);
+                         a.routeMode = cfg.postFx ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
+                         a.sendMode = cfg.postFx ? 1 : 0;
+                     }
+                     auto cmd = domain::frame::setAfs(s->project(), s->current().first, a);
+                     return cmd == nullptr || s->run(std::move(cmd));
+                 });
+    r.addCommand("scene.launchQuantize",
+                 [s](const UiCommand& c)
+                 {
+                     const int q = std::clamp(c.a, 0, 4);
+                     if (s->ctx.host != nullptr)
+                         s->ctx.host->state().sceneLaunchQuantize = q;
+                     return s->run(std::make_unique<edit::SetParam>(params::ParamId::ProjectPatternQuantize,
+                                                                    base::Scope::project(), static_cast<double>(q),
+                                                                    edit::Coalesce::No));
+                 });
     r.addValues("afs.", &s->afs);
     r.addValues("rack.", &s->rackValues);
     r.addFrame([s](double) { s->afs.frame(); });
 
     r.addView(params::RouteId::BpmQuantize, [s] { return static_cast<const void*>(s->bpmView()); });
-    r.addCommand("seq.recordQuantize", [s](const UiCommand& c) {
-        if (c.a < 0 || c.a >= domain::frame::kRecordQuantizeCount)
-            return false;
-        s->rememberedQuantize = c.a;
-        const auto unit = domain::frame::recordQuantizeUnit(c.a);
-        if (s->project().settings.padQuantize != unit)
-            s->ctx.bus->execute(std::make_unique<edit::SetParam>(params::ParamId::ProjectPadQuantize,
-                                                                 base::Scope::project(), static_cast<double>(unit)));
-        return true;
-    });
-    r.addCommand("transport.metronome", [s](const UiCommand& c) {
-        s->bpm.metronome = c.a != 0;
-        if (s->ctx.engine != nullptr)
-            s->ctx.engine->bridge().control(engine::bridge::ControlId::Metronome, 0.0f, s->bpm.metronome);
-        return true;
-    });
+    r.addCommand("seq.recordQuantize",
+                 [s](const UiCommand& c)
+                 {
+                     if (c.a < 0 || c.a >= domain::frame::kRecordQuantizeCount)
+                         return false;
+                     s->rememberedQuantize = c.a;
+                     const auto unit = domain::frame::recordQuantizeUnit(c.a);
+                     if (s->project().settings.padQuantize != unit)
+                         s->ctx.bus->execute(std::make_unique<edit::SetParam>(
+                             params::ParamId::ProjectPadQuantize, base::Scope::project(), static_cast<double>(unit)));
+                     return true;
+                 });
+    r.addCommand("transport.metronome",
+                 [s](const UiCommand& c)
+                 {
+                     s->bpm.metronome = c.a != 0;
+                     if (s->ctx.engine != nullptr)
+                         s->ctx.engine->bridge().control(engine::bridge::ControlId::Metronome, 0.0f, s->bpm.metronome);
+                     return true;
+                 });
     r.addCommand("sync.beatOne", [s](const UiCommand&) { // AUDIO IN sync: the beat heard now is beat 1
         if (s->ctx.midi == nullptr || ! s->ctx.midi->audioSync().running())
             return false;
         s->ctx.midi->audioSync().markDownbeat();
         return true;
     });
-    r.addCommand("transport.nudge", [s](const UiCommand& c) {
-        if (s->ctx.engine == nullptr)
-            return false;
-        return s->ctx.engine->bridge().control(engine::bridge::ControlId::Nudge,
-                                               static_cast<float>(std::clamp(c.a, -1, 1)));
-    });
-    r.addCommand("transport.nudgeReset", [s](const UiCommand&) {
-        if (s->ctx.engine == nullptr)
-            return false;
-        return s->ctx.engine->bridge().control(engine::bridge::ControlId::MidiNudgeReset, 0.0f);
-    });
+    r.addCommand("transport.nudge",
+                 [s](const UiCommand& c)
+                 {
+                     if (s->ctx.engine == nullptr)
+                         return false;
+                     return s->ctx.engine->bridge().control(engine::bridge::ControlId::Nudge,
+                                                            static_cast<float>(std::clamp(c.a, -1, 1)));
+                 });
+    r.addCommand("transport.nudgeReset",
+                 [s](const UiCommand&)
+                 {
+                     if (s->ctx.engine == nullptr)
+                         return false;
+                     return s->ctx.engine->bridge().control(engine::bridge::ControlId::MidiNudgeReset, 0.0f);
+                 });
 }
 } // namespace app

@@ -20,7 +20,10 @@ inline int roundIndex(float v) noexcept
     return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
 }
 
-inline int clampi(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+inline int clampi(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
 // Linear balance (track_mix.pan_gains, F097): 0 dB in the centre, no cross-feed.
 inline void panGains(int p, float& l, float& r) noexcept
@@ -32,8 +35,14 @@ inline void panGains(int p, float& l, float& r) noexcept
         l = static_cast<float>(64 - p) * 0.015625f;
 }
 
-inline float faderGain(int index) noexcept { return dsp::GainLaw::masterGain(index); }
-inline float sendGain(int index) noexcept { return dsp::GainLaw::sendGain(index); } // 127 → 1.0, 100 → 0.5
+inline float faderGain(int index) noexcept
+{
+    return dsp::GainLaw::masterGain(index);
+}
+inline float sendGain(int index) noexcept
+{
+    return dsp::GainLaw::sendGain(index);
+} // 127 → 1.0, 100 → 0.5
 
 inline StripParams sanitise(StripParams p) noexcept
 {
@@ -125,7 +134,8 @@ inline void storeMeter(MeterBlock& m, int index, const kernels::StereoMeter& v) 
 
 inline void computeSendBTap(const StereoBlock& src, StereoBlock& dst, const float* muteGain, bool rampPan,
                             const float* panLGain, const float* panRGain, float constPanL, float constPanR,
-                            GainRamp& sendBRamp) noexcept
+                            GainRamp& sendBRamp, bool postFader = false, const float* faderGain = nullptr,
+                            float constFader = 1.0f) noexcept
 {
     alignas(16) float sbGain[kN];
     const bool sbRamp = ! sendBRamp.idle();
@@ -141,6 +151,7 @@ inline void computeSendBTap(const StereoBlock& src, StereoBlock& dst, const floa
     const F32x4 cpl = F32x4::splat(constPanL);
     const F32x4 cpr = F32x4::splat(constPanR);
     const F32x4 csb = F32x4::splat(sbConst);
+    const F32x4 cf = F32x4::splat(constFader);
 
     for (int i = 0; i < kN; i += 4)
     {
@@ -157,6 +168,12 @@ inline void computeSendBTap(const StereoBlock& src, StereoBlock& dst, const floa
             const F32x4 mg = F32x4::load(muteGain + i);
             xl = xl * mg;
             xr = xr * mg;
+        }
+        if (postFader)
+        {
+            const F32x4 gf = faderGain != nullptr ? F32x4::load(faderGain + i) : cf;
+            xl = xl * gf;
+            xr = xr * gf;
         }
         const F32x4 gs = sbRamp ? F32x4::load(sbGain + i) : csb;
         (xl * gs).store(dst.l + i);

@@ -25,7 +25,19 @@ const model::AfsSettings& afsOf(const model::Project& p, int /*scene*/) noexcept
 // Writes that single-owner store (one undo step); null when nothing changes.
 std::unique_ptr<edit::Command> setAfs(const model::Project& p, int /*scene*/, const model::AfsSettings& value)
 {
-    auto cmd = std::make_unique<edit::SetProjectAfs>(value);
+    model::AfsSettings normalized = value;
+    normalized.targetRack = std::clamp(normalized.targetRack, 0, base::kRacks - 1);
+    normalized.sendTrack = std::clamp(normalized.sendTrack, -1, base::kTracks - 1);
+    if (normalized.targetKind == model::AfsTargetKind::Master)
+    {
+        normalized.targetRack = 0;
+        normalized.sendTrack = -1;
+    }
+    else if (normalized.targetKind == model::AfsTargetKind::Rack)
+    {
+        normalized.sendTrack = -1;
+    }
+    auto cmd = std::make_unique<edit::SetProjectAfs>(normalized);
     if (cmd->value() == p.settings.afs)
         return nullptr;
     return cmd;

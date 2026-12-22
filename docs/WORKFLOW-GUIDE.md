@@ -1,4 +1,4 @@
-# SP16:LIVE Performer's Workflow Guide
+﻿# SP16:LIVE Performer's Workflow Guide
 
 Keep this guide next to your Pioneer DJ TORAIZ SP-16. Every gesture below uses **real physical SP-16 panel controls and touch targets**—no external keyboard required.
 
@@ -105,7 +105,7 @@ Pattern switching supports three scopes (**`GLB`**, **`SCN`**, **`TRK`**):
   <img src="media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="800">
 </p>
 
-Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), and tap any slot to jump directly into **DeviceView** (or open FX chains from `TrackMenu`).
+Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), and tap any slot to jump directly into **DeviceView** (or open FX chains from `TrackMenu`). The `[OUTPUTS]` tab uses a 4-col analog layout (`RACKS | TRACKS | BUSES`) for `MST` / `OUT 3-4/5-6/7-8` / Send A/B output assignment (`project.sendAOutput` / `project.sendBOutput`), hiding dead USB columns on Linux 3.0.101 (USB UAC2 6.12 remains DEV STAGE). Track Direct Out (`OUT 3/4`, `5/6`, `7/8`) is exclusive vs the parent rack bus (no double-output to `MAIN + OUT 3/4`) and applies across all 16 active racks independent of UI focus (see [`ADR-TWL-09`](00-inception/ADR-TWL-09-authority-organigram.md)).
 
 ### Chain Slot Limits (5 Scopes)
 
@@ -122,7 +122,7 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 - **`<` / `>`:** Reorder the selected device earlier or later in the serial chain.
 - **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
 - **`SC` (Sidechain):** Pick an external sidechain key (`TRACK 1–16`, `RACK 1–16`, `SEND A`, `SEND B`, `MASTER`) for `Studio Comp` or `Auto Filter`. Cyclic routings (`A → B → A`) are automatically rejected to protect audio stability.
-- **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope.
+- **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope (strict single-owner: `MASTER`, `RACK 01..16`, or `RACK XX -> TRACK 01..16`; direct two-layer selector in `AfsProcessorScreen`).
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
 - **DSP Budget Governor:** Monitors engine load on a real wall-time budget; engages at **85%** DSP and releases at **75%**, guarding heavy additions above the engage threshold to prevent audio dropouts (`0 XRUNs`).
 
@@ -159,17 +159,18 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 </table>
 
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
-- **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader. Knobs `1–3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4–6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
-- **Top-Right Header Controls:** `FX MODE` (`BOTH` / `SEND` / `MASTER`), `AFS` (Prophet-6 analog filter owner), `BUS FX` (jump straight to `SEND A` / `SEND B` / `MASTER` chains), and `OUTPUTS` (`OUTPUT SETTING`).
+- **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader. Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
+- **Pre/Post Sends (ADR-TWL-09):** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) can select **pre-fader** (post-FX/pre-fader, still gated by Rack Mute) or **post-fader** (default).
+- **Top-Right Header Controls:** `FX MODE` (`BOTH` / `SEND` / `MASTER`), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `BUS FX` (jump straight to `SEND A` / `SEND B` / `MASTER` chains), and `OUTPUTS` (`OUTPUT SETTING`).
 
 ---
 
 ## 7. Onboard Prophet-6-Derived Analog Filter: Single-Owner Rule
 
-The Pioneer SP-16 has an onboard analog filter derived from the Dave Smith **Prophet-6** in hardware. In SP16:LIVE, **only one target can own the analog filter at a time**:
-- **`Master`**
-- **`Rack r`** (`R01..R16`, Pre or Post Rack FX)
-- **`Track (r, t)`** (`R01..R16 › T01..T16`, Pre or Post Track FX)
+The Pioneer SP-16 has an onboard analog filter derived from the Dave Smith **Prophet-6** in hardware. In SP16:LIVE, **only one target can own the analog filter at a time** (strict single-owner invariant, ADR-TWL-09):
+- **`MASTER`**
+- **`RACK 01..16`** (Pre or Post Rack FX)
+- **`RACK XX -> TRACK 01..16`** (Pre or Post Track FX)
 
 If the analog filter is already active elsewhere and you enable `AFS` in `DeviceView` or `ANALOG FILTER SETTING` on a new target, SP16:LIVE prompts:
 > **`Prophet-6 in use by <Owner> — move to <Target>?` — `[Cancel]` / `[Move Here]`**
@@ -212,7 +213,16 @@ When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`)
 
 ---
 
-## 10. Safe Power-Off, Exit & USB Storage
+## 10. MIDI Channel Map (IN & OUT) — Two-Layer
+
+MIDI channel mapping is two-layer and symmetric for IN/OUT (ADR-TWL-09):
+- **BY RACK:** 16 Racks map to MIDI channels `CH 1..16`.
+- **BY TRACK:** select a Rack (`R01..R16`), then map Tracks `1..16` within that Rack.
+- **Compatibility & reset:** legacy `channels[16]` mirror is preserved for backward-compatible behavior, and an integrated **RESET** restores the default mapping for the active scope.
+
+---
+
+## 11. Safe Power-Off, Exit & USB Storage
 
 - **Power Off (`POWER` button or `AUTO STANDBY`):** Requires **`bootmenu 1.3.0+`**. SP16:LIVE saves your project, preferences, and unsaved resume state with atomic FAT32 verification, mutes hardware outputs, drains all audio streams, clears the display, and hands off to `bootmenu` (`rc=76`) to unmount your USB stick cleanly before cutting power. Next boot resumes right where you left off.
 - **Return to Boot Menu (`SHIFT + USB STOP` held `1.5 s`):** Or open **`UTILITY › SYSTEM › EXIT TO BOOTMENU`** to switch back to Classic Base or Official SP-16 software without power-cycling.

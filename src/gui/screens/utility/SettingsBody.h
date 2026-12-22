@@ -24,6 +24,7 @@ inline constexpr int kSyncAudioIn = -2;   // syncPorts_ of the AUDIO IN option (
 
 // PR-D2 D-16: Right live-settings pane inside 2-Pane Modal (kPaneRect {360, 136, 816, 552}, strict 4 lpx grid).
 inline constexpr RectF kPaneHeader{kPaneRect.x, kPaneRect.y, kPaneRect.w, 44.0f};
+inline constexpr RectF kPaneResetBtn{kPaneHeader.x + kPaneHeader.w - 108.0f, kPaneHeader.y + 4.0f, 96.0f, 36.0f};
 inline constexpr float kX = kPaneRect.x;
 inline constexpr float kW = kPaneRect.w - 12.0f;
 inline constexpr float kListY = kPaneRect.y + 48.0f;
@@ -36,7 +37,7 @@ inline constexpr float kValueX = 784.0f;
 inline constexpr float kCellW = 384.0f;
 inline constexpr RectF kScrollbarRect{kPaneRect.x + kPaneRect.w - 8.0f, kListY + 4.0f, 4.0f,
                                       kListBottom - kListY - 8.0f};
-static_assert(layout::onGrid(kPaneHeader) && layout::onGrid(kScrollbarRect));
+static_assert(layout::onGrid(kPaneHeader) && layout::onGrid(kPaneResetBtn) && layout::onGrid(kScrollbarRect));
 
 inline constexpr int kInlineMax = 8; // UID-878: more values than this open a ListPopup
 inline constexpr int kMaxPorts = 8;  // MIDI ports (DIN + USB on the unit; 8 is v1's)
@@ -90,11 +91,12 @@ struct Binding
     enum class Store : std::uint8_t
     {
         None,
-        Param,    // a ParamSource key (+ scope)
-        Choice,   // the value list `choices` of a ParamSource key
-        Sync,     // SYNC SOURCE: midi.syncSource + midi.syncPort
-        Pitch,    // PITCH RANGE: ribbon.pitchTop / ribbon.pitchBottom
-        Interface // AUDIO INTERFACE: the view's options, the preference "audio.interface"
+        Param,     // a ParamSource key (+ scope)
+        Choice,    // the value list `choices` of a ParamSource key
+        Sync,      // SYNC SOURCE: midi.syncSource + midi.syncPort
+        Pitch,     // PITCH RANGE: ribbon.pitchTop / ribbon.pitchBottom
+        Interface, // AUDIO INTERFACE: the view's options, the preference "audio.interface"
+        MidiRack   // CHANNEL MAPPING (BY TRACK): local Rack selector (R01..R16)
     } store = Store::None;
     std::optional<params::SettingId> settingId;
     std::string key; // the ParamSource key ("midi.portMode")
@@ -114,9 +116,9 @@ struct SettingsRow
     } kind = Kind::Info;
     std::string label;
     Binding bind{};
-    std::string opens;    // Action: the screen it opens
-    std::string action;   // Action without a screen
-    std::string info;     // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed "=…"
+    std::string opens;     // Action: the screen it opens
+    std::string action;    // Action without a screen
+    std::string info;      // Info / Action value source: "version", "diskSpace", "audio.device", … or a fixed "=…"
     std::string needs{};   // "sync.link": disabled unless SYNC SOURCE = LINK
     bool disabled = false; // PR-C0b: declaratively disabled (visibly greyed out, non-selectable / non-editable)
     bool devStage = false; // not-yet-implemented backend: kept visible, greyed, non-selectable, shows DEV STAGE
@@ -131,7 +133,8 @@ int legalPortMode(int port, int mode) noexcept;
 bool projectStored(std::optional<params::SettingId> settingId, std::string_view key) noexcept;
 
 Binding resolve(std::string_view binds, ParamSource& values);
-std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view, bool devMode);
+std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, const UtilityView* view, bool devMode,
+                                   int midiMapRack = 0);
 std::string_view pageNote(std::string_view page);
 std::map<std::pair<const void*, std::string>, int>& memory();
 
@@ -189,6 +192,9 @@ private:
     void runAction(const SettingsRow& row);
 
     bool effectiveDevMode() const;
+    bool isChannelMapPage() const noexcept;
+    int currentMidiMapMode() const noexcept;
+    void triggerScopedMidiReset();
     void rebuildRows();
     void refreshForDevMode();
 
@@ -196,6 +202,8 @@ private:
     std::string page_, title_;
     bool drawSidebar_ = true;
     bool devMode_ = false;
+    int midiMapRack_ = 0;
+    mutable int drawnMidiMapMode_ = -1;
     std::vector<SettingsRow> rows_;
     std::vector<int> zebra_;               // the zebra index of each row within its section
     std::vector<std::string> syncOptions_; // SYNC SOURCE values, read on entry

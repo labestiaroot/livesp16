@@ -4,8 +4,7 @@
     "monitorVolume": 127,
     "afs": {
       "enabled": true,
-      "routeMode": 2,
-      "targetRack": 2
+      "routeMode": 2
     },
     "softLimiter": true,
     "swing": 16,

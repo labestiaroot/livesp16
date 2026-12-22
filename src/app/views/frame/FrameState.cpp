@@ -42,7 +42,7 @@ public:
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> patterns_ {};
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> patterns_{};
 };
 } // namespace
 
@@ -50,7 +50,7 @@ FrameState::FrameState(AppContext& c) : ctx(c), afs(c), rackValues(c) {}
 
 viewmodel::SceneBpmPrompt FrameState::bpmPrompt() const noexcept
 {
-    return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : viewmodel::SceneBpmPrompt {};
+    return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : viewmodel::SceneBpmPrompt{};
 }
 
 void FrameState::setBpmPrompt(const viewmodel::SceneBpmPrompt& p) noexcept
@@ -79,8 +79,8 @@ std::pair<int, int> FrameState::current() const
 {
     if (const auto* st = ctx.state())
     {
-        const int scene = st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1))
-                                                : ((st->scene - 1) & (base::kScenes - 1));
+        const int scene =
+            st->focusedScene >= 0 ? (st->focusedScene & (base::kScenes - 1)) : ((st->scene - 1) & (base::kScenes - 1));
         return {scene, (st->pattern - 1) & (base::kPatterns - 1)};
     }
     return {project().settings.currentScene & (base::kScenes - 1),
@@ -126,7 +126,8 @@ bool FrameState::queue(int scene, int pattern)
             const int curScene = playing() ? (ctx.engine->feed().scene & (base::kScenes - 1))
                                            : (project().settings.currentScene & (base::kScenes - 1));
             const auto& sbpm = project().scenes[frameAt(scene)].bpm;
-            const auto bpmView = [&]() noexcept {
+            const auto bpmView = [&]() noexcept
+            {
                 if (ctx.engine == nullptr)
                     return viewmodel::projectTransportBpm(project().settings.tempo, 0.0f, 0, 0.0f, false);
                 const auto feed = ctx.engine->feed();
@@ -263,7 +264,7 @@ const gui::screens::SceneManagerView* FrameState::sceneManagerView()
                     for (int st = 0; st < base::kStepsPerPattern; ++st)
                         if (cells[frameAt(st)].trig == model::Trig::Full ||
                             cells[frameAt(st)].trig == model::Trig::Half)
-                            bits |= std::uint64_t {1} << st;
+                            bits |= std::uint64_t{1} << st;
                     dst.triggers[frameAt(t)] = bits;
                     dst.hasContent = dst.hasContent || bits != 0;
                 }
@@ -285,7 +286,8 @@ const gui::screens::SceneManagerView* FrameState::sceneManagerView()
 const gui::screens::MixerView* FrameState::mixerView()
 {
     const auto& proj = project();
-    const auto chainName = [](auto getter, int count, int& activeOut) -> std::string_view {
+    const auto chainName = [](auto getter, int count, int& activeOut) -> std::string_view
+    {
         activeOut = 0;
         std::string_view first = "NONE";
         for (int u = 0; u < count; ++u)
@@ -308,6 +310,20 @@ const gui::screens::MixerView* FrameState::mixerView()
     mixer.masterFx = chainName([&proj](int u) -> const auto& { return proj.masterChainSlot(u); },
                                proj.masterChainCount(), mixer.masterDevices);
     mixer.busPage = busPage;
+    const int activeScene = current().first & (base::kScenes - 1);
+    const auto& scRef = proj.scenes[frameAt(activeScene)];
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const auto ti = frameAt(t);
+        mixer.trackSendAPre[ti] = scRef.tracks[ti].send.preFader;
+        mixer.trackSendBPre[ti] = scRef.tracks[ti].send.preFaderB;
+    }
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = frameAt(r);
+        mixer.rackSendAPre[ri] = proj.scenes[ri].bus.sendAPreFader;
+        mixer.rackSendBPre[ri] = proj.scenes[ri].bus.sendBPreFader;
+    }
     return &mixer;
 }
 

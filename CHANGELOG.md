@@ -7,6 +7,13 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B3B Authority Organigram (`#167`):** Sealed the SP16:LIVE Two-Layer Authority hierarchy (`Master > Global Buses (Send A, Send B, AFS) > Racks 1..16 > Tracks 1..16 > Devices 3/3/2/2/3 > Modulators`) and recorded it in [`ADR-TWL-09`](docs/00-inception/ADR-TWL-09-authority-organigram.md).
+  - **BOMB #1 (mute/solo gate):** Rack Mute/Solo gates child Track contribution to `rackBus`, Track Send A/B taps, Track Direct Out, and Sidechain PostFader, while preserving Sidechain PreFader Ghost Key subscription and the real Zero-Cost Gate when settled closed with no ghost key or FX tails.
+  - **BOMB #2 (direct-out exclusivity):** Track Direct Out (`OUT 3/4`, `5/6`, `7/8`) is strictly exclusive vs parent `rackBus` (no double-output to `MAIN + OUT 3/4`) and runs across all 16 active racks via zero-alloc `BlockBuffers::rackTrack`/`rackStripOut` independent of UI screen focus; Send A/B gain dedicated 8CH analog output assignment (`project.sendAOutput` / `project.sendBOutput`, 4-col `RACKS | TRACKS | BUSES` OUTPUTS; USB UAC2 6.12 remains DEV STAGE on Linux 3.0.101).
+  - **Sends Pre/Post-Fader:** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) selectable pre-fader (post-FX/pre-fader, still gated by Rack Mute) vs post-fader (default), exposed in Mixer.
+  - **Prophet-6 AFS Two-Layer:** strict single-owner invariant across `MASTER`, `RACK 01..16`, and `RACK XX -> TRACK 01..16` with `ModelCodec` clamping and direct `AfsProcessorScreen` selector.
+  - **MIDI Channel Map IN/OUT Two-Layer:** BY RACK (`16 Racks -> CH 1..16`) and BY TRACK (Rack selector `R01..R16` -> Tracks `1..16`) with backward-compatible `channels[16]` mirror and integrated RESET.
+  - **QA / safety:** P0 `SettingsBody::write` ASan UAF fix after `rebuildRows` on MIDI `mapMode` (`c904d383`); 5 new forensic test suites; `3,168/3,168` CTest PASS; `88.56%` diff-line coverage.
 - **PR-B3A (`#166`):** Pro Groovebox device-chain sizing (`3 Track / 3 Rack / 2 Send A / 2 Send B / 3 Master`; `128` sparse active Track FX chains, `103` logical / `439` sparse FX slots, `147` sidechain bus sources).
   - Engine capacity unlock: `64` polyphonic voices (`48` soft cap under real load), `32` time-stretch lanes (full 32-bit lease mask), `64 MiB` shared OnDemand FX cap (up from `4 MiB` on `1,016 MiB` DDR3).
   - Real monotonic wall-time `DspBudgetGovernor` (`BudgetSample::measuredWallRatio` primary over synthetic estimates, `1,445,442`-cycle `996 MHz` Cortex-A9 64-frame budget, `85%` engage / `75%` release hysteresis, deterministic offline-render gating) and `StretchGovernor` calibrated to `1,445,442` cycles.

@@ -1,5 +1,6 @@
 #include "gui/screens/utility/SettingsBody.h"
 
+#include "base/Limits.h"
 #include "gui/popups/InputSourcesView.h"
 #include "gui/popups/SourcePicker.h"
 
@@ -27,6 +28,7 @@ bool SettingsBody::experimental(const SettingsRow& row, float v) const
     case Binding::Store::Param:
     case Binding::Store::Choice:
     case Binding::Store::Pitch:
+    case Binding::Store::MidiRack:
         return o != 0 && row.bind.settingId == params::SettingId::AudioHybrid;
     }
     return false;
@@ -127,7 +129,7 @@ bool SettingsBody::available(const SettingsRow& row) const
     case SettingsRow::Kind::Action:
         return ! row.opens.empty() || ! row.action.empty();
     case SettingsRow::Kind::Value:
-        if (row.bind.store == Binding::Store::Interface)
+        if (row.bind.store == Binding::Store::Interface || row.bind.store == Binding::Store::MidiRack)
             return true;
         if (row.bind.store == Binding::Store::None || row.bind.spec == nullptr)
             return false;
@@ -172,6 +174,8 @@ float SettingsBody::currentValue(const SettingsRow& row) const
         return 0;
     case Binding::Store::Interface:
         return static_cast<float>(interfaceIndex());
+    case Binding::Store::MidiRack:
+        return static_cast<float>(midiMapRack_);
     case Binding::Store::Param:
         return values().get(b.key, b.scope);
     case Binding::Store::Pitch:
@@ -192,10 +196,10 @@ float SettingsBody::currentValue(const SettingsRow& row) const
         if (source < 0.5f)
             return 0;
         const int pi =
-            source > 2.5f   ? kSyncAudioIn
-            : source > 1.5f ? kSyncProDjLink
-                            : static_cast<int>(std::lround(
-                                  values().get(params::toString(params::SettingId::MidiSyncPort), 0)));
+            source > 2.5f ? kSyncAudioIn
+            : source > 1.5f
+                ? kSyncProDjLink
+                : static_cast<int>(std::lround(values().get(params::toString(params::SettingId::MidiSyncPort), 0)));
         const auto it = std::find(syncPorts_.begin(), syncPorts_.end(), pi);
         return it != syncPorts_.end() ? static_cast<float>(it - syncPorts_.begin()) : 1.0f;
     }
@@ -216,11 +220,15 @@ int SettingsBody::optionCount(const SettingsRow& row) const
         return static_cast<int>(b.choices.size());
     case Binding::Store::Pitch:
         return static_cast<int>(std::size(kPitchOptions));
+    case Binding::Store::MidiRack:
+        return base::kRacks;
     case Binding::Store::Param:
     {
         const bool list = b.spec->kind == ColumnSpec::Kind::Enum || b.spec->kind == ColumnSpec::Kind::Bool ||
                           b.settingId == params::SettingId::MidiInChannel ||
-                          b.settingId == params::SettingId::MidiOutChannel;
+                          b.settingId == params::SettingId::MidiOutChannel || b.key == "midi.in.rackChannel" ||
+                          b.key == "midi.out.rackChannel" || b.key == "midi.in.rackTrackChannel" ||
+                          b.key == "midi.out.rackTrackChannel";
         return list ? static_cast<int>(std::lround(b.spec->maxValue - b.spec->minValue)) + 1 : 0;
     }
     case Binding::Store::None:
@@ -281,6 +289,11 @@ int SettingsBody::valueText(const SettingsRow& row, float v, char* buf, int n) c
         return std::snprintf(buf, size, "\xE2\x88\x92%ld / +%ld cents",
                              -std::lround(values().get("ribbon.pitchBottom", 0)),
                              std::lround(values().get("ribbon.pitchTop", 0)));
+    }
+    case Binding::Store::MidiRack:
+    {
+        const int r0 = std::clamp(static_cast<int>(std::lround(v)), 0, base::kRacks - 1);
+        return std::snprintf(buf, size, "R%02d", r0 + 1);
     }
     case Binding::Store::Param:
         return std::max(0, b.spec->formatValue(v, buf, n));

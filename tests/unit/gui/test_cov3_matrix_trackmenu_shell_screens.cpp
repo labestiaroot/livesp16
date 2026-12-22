@@ -321,12 +321,12 @@ constexpr gui::RectF kAfsToggleBtn{892.0f, 556.0f, 152.0f, 52.0f};
 constexpr gui::RectF kAfsInspectBtn{1056.0f, 556.0f, 184.0f, 52.0f};
 constexpr float kOutSubY = 180.0f;
 constexpr float kOutSubH = 44.0f;
-constexpr gui::RectF kOutAssignBtn{24.0f, kOutSubY, 224.0f, kOutSubH};
-constexpr gui::RectF kOutCueBtn{256.0f, kOutSubY, 240.0f, kOutSubH};
-constexpr gui::RectF kOutLayerRackBtn{512.0f, kOutSubY, 128.0f, kOutSubH};
-constexpr gui::RectF kOutLayerTrackBtn{644.0f, kOutSubY, 128.0f, kOutSubH};
+constexpr gui::RectF kOutAssignBtn{24.0f, kOutSubY, 200.0f, kOutSubH};
+constexpr gui::RectF kOutCueBtn{232.0f, kOutSubY, 224.0f, kOutSubH};
+constexpr gui::RectF kOutLayerRackBtn{472.0f, kOutSubY, 116.0f, kOutSubH};
+constexpr gui::RectF kOutLayerTrackBtn{592.0f, kOutSubY, 116.0f, kOutSubH};
 constexpr float kOutVpY = 260.0f;
-constexpr float kOutColX0 = 224.0f;
+constexpr float kOutColX0 = 424.0f;
 constexpr float kOutThruX = 1184.0f;
 constexpr float kOutRowPitch = 28.0f;
 
@@ -1206,10 +1206,10 @@ TEST_CASE("COV3: DeviceMatrix Tab 1 RACKS, Tab 2 GLOBAL BUSES & AFS, Tab 3 OUTPU
     rig.shell->state().stepHeldMask = 0u;
     rig.frame();
 
-    // Tap output cell in 8CH Tracks mode (row 0, col 0 -> value 1).
+    // Tap output cell in 8CH Tracks mode (row 0, col 0 = RACK -> analog value 0).
     rig.cmds.clear();
     rig.tap(dm_geom::kOutColX0 + 20.0f, dm_geom::kOutVpY + 12.0f);
-    CHECK(hasCommandArgs(rig.cmds, "device.matrix.setOutput", 1, 0, 1));
+    CHECK(hasCommandArgs(rig.cmds, "device.matrix.setOutput", 1, 0, 0));
 
     // Toggle THRU bypass on row 2 (isThru = true).
     const float thruRowY = dm_geom::kOutVpY + dm_geom::kOutRowPitch * 2.0f + 12.0f;
@@ -1223,7 +1223,7 @@ TEST_CASE("COV3: DeviceMatrix Tab 1 RACKS, Tab 2 GLOBAL BUSES & AFS, Tab 3 OUTPU
     rig.turn(hal::Control::Selector, 1);
     rig.cmds.clear();
     rig.tap(dm_geom::kOutColX0 + 20.0f, dm_geom::kOutVpY + 12.0f);
-    CHECK(hasCommandArgs(rig.cmds, "device.matrix.setOutput", 0, 0, 1));
+    CHECK(hasCommandArgs(rig.cmds, "device.matrix.setOutput", 0, 0, 0));
     // THRU cell ignored in RACKS layer.
     rig.tap(dm_geom::kOutThruX + 20.0f, thruRowY);
 }

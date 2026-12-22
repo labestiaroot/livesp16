@@ -40,11 +40,13 @@ bool sameRouting(const midi::Routing& a, const midi::Routing& b, const midi::Own
 }
 } // namespace
 
-bool operator== (const MidiHost::Config& a, const MidiHost::Config& b) noexcept
+bool operator==(const MidiHost::Config& a, const MidiHost::Config& b) noexcept
 {
     return a.in == b.in && a.out == b.out && a.inChannel == b.inChannel && a.outChannel == b.outChannel &&
-           a.syncSource == b.syncSource && a.dinPort == b.dinPort && a.usbPort == b.usbPort &&
-           a.clockLoss == b.clockLoss && a.clockWhileStopped == b.clockWhileStopped &&
+           a.inMapMode == b.inMapMode && a.outMapMode == b.outMapMode && a.inRackChannel == b.inRackChannel &&
+           a.outRackChannel == b.outRackChannel && a.inRackTrackChannel == b.inRackTrackChannel &&
+           a.outRackTrackChannel == b.outRackTrackChannel && a.syncSource == b.syncSource && a.dinPort == b.dinPort &&
+           a.usbPort == b.usbPort && a.clockLoss == b.clockLoss && a.clockWhileStopped == b.clockWhileStopped &&
            sameRouting(a.routing, b.routing, a.own, b.own) && a.portIn == b.portIn && a.offsetNs == b.offsetNs &&
            a.tap == b.tap && a.pdjl == b.pdjl && a.pdjlMaster == b.pdjlMaster && a.pdjlMode == b.pdjlMode &&
            a.pdjlAllowAllPlayers == b.pdjlAllowAllPlayers && a.pdjlLatencyMs == b.pdjlLatencyMs &&
@@ -73,7 +75,7 @@ std::vector<std::string> MidiHost::portNames() const
 {
     std::vector<std::string> out;
     for (const auto& s : slots_)
-        out.push_back(s ? s->name : std::string {});
+        out.push_back(s ? s->name : std::string{});
     while (! out.empty() && out.back().empty())
         out.pop_back();
     return out;
@@ -96,9 +98,8 @@ void MidiHost::frame(double nowMs)
 void MidiHost::rescan()
 {
     const auto list = system_.list();
-    const auto listed = [&](const std::string& id) {
-        return std::any_of(list.begin(), list.end(), [&](const hal::MidiPortInfo& i) { return i.id == id; });
-    };
+    const auto listed = [&](const std::string& id)
+    { return std::any_of(list.begin(), list.end(), [&](const hal::MidiPortInfo& i) { return i.id == id; }); };
     bool changed = false;
     for (int s = 0; s < kSlots; ++s)
     {
@@ -210,7 +211,7 @@ void MidiHost::remember()
 MidiHost::Config MidiHost::wanted() const
 {
     Config c;
-    const model::MidiSettings defaults {};
+    const model::MidiSettings defaults{};
     const auto& m = bus_ != nullptr ? bus_->project().midi : defaults;
     for (int k = 0; k < 2; ++k)
     {
@@ -218,6 +219,9 @@ MidiHost::Config MidiHost::wanted() const
         auto& e = k == 0 ? c.in : c.out;
         e = {port.clock, port.startStop, port.noteCc, port.songPosition};
         (k == 0 ? c.inChannel : c.outChannel) = port.channels;
+        (k == 0 ? c.inMapMode : c.outMapMode) = port.mapMode;
+        (k == 0 ? c.inRackChannel : c.outRackChannel) = port.rackChannels;
+        (k == 0 ? c.inRackTrackChannel : c.outRackTrackChannel) = port.rackTrackChannels;
     }
     // SYNC SOURCE: INTERNAL | MIDI CLOCK on SYNC PORT p | PRO DJ LINK | AUDIO IN.
     const int source = intOf(settings_, "midi.syncSource");
@@ -244,7 +248,8 @@ MidiHost::Config MidiHost::wanted() const
 
     // MIDI OUT MODE (A.2): DIN and USB by the manual's table, the further ports carry the unit's output and merge or
     // THRU the DIN (A) or USB (B) input as their PORT MODE says.
-    const auto has = [&](int s, bool output) {
+    const auto has = [&](int s, bool output)
+    {
         const auto& slot = slots_[static_cast<std::size_t>(s)];
         return slot && slot->attached && (output ? slot->output : slot->input);
     };
@@ -275,7 +280,8 @@ MidiHost::Config MidiHost::wanted() const
     for (int s = 0; s < kSlots; ++s)
     {
         c.portIn[static_cast<std::size_t>(s)] = intOf(settings_, "midi.portIn", s) != 0;
-        c.offsetNs[static_cast<std::size_t>(s)] = static_cast<std::int64_t>(intOf(settings_, "midi.portOffset", s)) * 1'000'000;
+        c.offsetNs[static_cast<std::size_t>(s)] =
+            static_cast<std::int64_t>(intOf(settings_, "midi.portOffset", s)) * 1'000'000;
         c.tap[static_cast<std::size_t>(s)] = (tapped_ >> s & 1u) != 0;
     }
     return c;
@@ -285,9 +291,10 @@ void MidiHost::apply(const Config& c)
 {
     auto& b = engine_.bridge();
     const bool all = ! applied_;
-    const Config old = applied_.value_or(Config {});
+    const Config old = applied_.value_or(Config{});
     bool ok = true;
-    const auto post = [&](ControlId id, float value, bool flag = false, int a = 0, int x = 0) {
+    const auto post = [&](ControlId id, float value, bool flag = false, int a = 0, int x = 0)
+    {
         ok = b.control(id, value, flag, a, x) && ok;
         ++posts_;
     };
@@ -306,6 +313,45 @@ void MidiHost::apply(const Config& c)
             post(ControlId::MidiInChannel, static_cast<float>(c.inChannel[i]), false, t);
         if (all || c.outChannel[i] != old.outChannel[i])
             post(ControlId::MidiOutChannel, static_cast<float>(c.outChannel[i]), false, t);
+    }
+    if ((all && c.inMapMode != 0u) || (! all && c.inMapMode != old.inMapMode))
+        post(ControlId::MidiInMapMode, static_cast<float>(c.inMapMode));
+    if ((all && c.outMapMode != 0u) || (! all && c.outMapMode != old.outMapMode))
+        post(ControlId::MidiOutMapMode, static_cast<float>(c.outMapMode));
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        if ((all && c.inRackChannel[ri] != model::kDefaultRackChannels[ri]) ||
+            (! all && c.inRackChannel[ri] != old.inRackChannel[ri]))
+            post(ControlId::MidiInRackChannel, static_cast<float>(c.inRackChannel[ri]), false, r);
+        if ((all && c.outRackChannel[ri] != model::kDefaultRackChannels[ri]) ||
+            (! all && c.outRackChannel[ri] != old.outRackChannel[ri]))
+            post(ControlId::MidiOutRackChannel, static_cast<float>(c.outRackChannel[ri]), false, r);
+    }
+    // Rack 0 track channels are already synced via MidiInChannel / MidiOutChannel above; sync Racks 1..15 here
+    // (plus any explicit rack 0 OFF=0 on OUT which legacy MidiOutChannel clamps to 1).
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            if (r > 0)
+            {
+                if ((all && c.inRackTrackChannel[ri][ti] != model::kDefaultRackTrackChannels[ri][ti]) ||
+                    (! all && c.inRackTrackChannel[ri][ti] != old.inRackTrackChannel[ri][ti]))
+                    post(ControlId::MidiInRackTrackChannel, static_cast<float>(c.inRackTrackChannel[ri][ti]), false, r,
+                         t);
+                if ((all && c.outRackTrackChannel[ri][ti] != model::kDefaultRackTrackChannels[ri][ti]) ||
+                    (! all && c.outRackTrackChannel[ri][ti] != old.outRackTrackChannel[ri][ti]))
+                    post(ControlId::MidiOutRackTrackChannel, static_cast<float>(c.outRackTrackChannel[ri][ti]), false,
+                         r, t);
+            }
+            else if (c.outRackTrackChannel[0][ti] == 0u && (all || old.outRackTrackChannel[0][ti] != 0u))
+            {
+                post(ControlId::MidiOutRackTrackChannel, 0.0f, false, 0, t);
+            }
+        }
     }
     if (all || c.dinPort != old.dinPort || c.usbPort != old.usbPort)
         post(ControlId::MidiSyncPorts, 0, false, c.dinPort, c.usbPort);

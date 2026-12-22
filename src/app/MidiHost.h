@@ -59,11 +59,11 @@ public:
     static constexpr double kRescanMs = 2000.0;
 
     // `bus`: the document's (the project's MIDI settings); null = the project's defaults.
-    MidiHost(hal::MidiSystem& system, EngineHost& engine, const base::threads::ThreadMap& map,
-             SettingsValues& settings, const edit::CommandBus* bus);
+    MidiHost(hal::MidiSystem& system, EngineHost& engine, const base::threads::ThreadMap& map, SettingsValues& settings,
+             const edit::CommandBus* bus);
     ~MidiHost();
     MidiHost(const MidiHost&) = delete;
-    MidiHost& operator= (const MidiHost&) = delete;
+    MidiHost& operator=(const MidiHost&) = delete;
 
     // The UI frame: hot-plug, then the settings.
     void frame(double nowMs);
@@ -90,26 +90,29 @@ public:
     // What the settings say (exposed for tests).
     struct Config
     {
-        std::array<bool, 4> in {}, out {};      // midi_rt::Enable order
-        std::array<int, base::kTracks> inChannel {}, outChannel {};
-        int syncSource = 0;                     // midi_rt::SyncSource
-        int dinPort = 0, usbPort = 1;           // MidiSyncPorts
+        std::array<bool, 4> in{}, out{}; // midi_rt::Enable order
+        std::array<int, base::kTracks> inChannel{}, outChannel{};
+        std::uint8_t inMapMode = 0, outMapMode = 0;
+        std::array<std::uint8_t, base::kRacks> inRackChannel{}, outRackChannel{};
+        std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> inRackTrackChannel{}, outRackTrackChannel{};
+        int syncSource = 0;           // midi_rt::SyncSource
+        int dinPort = 0, usbPort = 1; // MidiSyncPorts
         int clockLoss = 0;
         bool clockWhileStopped = false;
-        midi::Routing routing {};
-        midi::OwnOutput own {};
-        std::array<bool, kSlots> portIn {};
-        std::array<std::int64_t, kSlots> offsetNs {};
-        std::array<bool, kSlots> tap {};        // controller ports (setTapped)
+        midi::Routing routing{};
+        midi::OwnOutput own{};
+        std::array<bool, kSlots> portIn{};
+        std::array<std::int64_t, kSlots> offsetNs{};
+        std::array<bool, kSlots> tap{}; // controller ports (setTapped)
         bool pdjl = false;
         int pdjlMaster = 0, pdjlMode = 2;
         bool pdjlAllowAllPlayers = false;
         int pdjlLatencyMs = 0;
         bool audioSync = false;
         int audioOffsetMs = 0;
-        int audioSource = 0; // AUDIO IN SOURCE (sync.audioSource): the engine's input tap
+        int audioSource = 0;  // AUDIO IN SOURCE (sync.audioSource): the engine's input tap
         int outLatencyMs = 0; // midi.outLatency: outbound MIDI compensation (ms)
-        friend bool operator== (const Config&, const Config&) noexcept;
+        friend bool operator==(const Config&, const Config&) noexcept;
     };
     Config wanted() const;
     std::uint64_t posts() const noexcept { return posts_; } // engine messages sent so far
@@ -126,9 +129,9 @@ private:
     std::unique_ptr<midi::PortManager> ports_;
     std::unique_ptr<pdjl::ProDjLinkListener> pdjl_;
     std::unique_ptr<AudioBeatSync> audio_;
-    std::array<std::optional<Slot>, kSlots> slots_ {};
+    std::array<std::optional<Slot>, kSlots> slots_{};
     std::optional<Config> applied_;
-    std::uint64_t lastChange_ = ~std::uint64_t {0};
+    std::uint64_t lastChange_ = ~std::uint64_t{0};
     double lastScanMs_ = -1e18;
     std::uint64_t posts_ = 0;
     std::uint32_t tapped_ = 0;

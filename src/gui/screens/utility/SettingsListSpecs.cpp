@@ -10,7 +10,8 @@ constexpr auto kValue = RowSpec::Kind::Value;
 constexpr auto kAction = RowSpec::Kind::Action;
 constexpr auto kInfo = RowSpec::Kind::Info;
 
-// The category pages (Categories.h), Plug-and-Play SP-16 defaults with Developer Mode gating (PR-D2 D-16, D-19, PR-C0b).
+// The category pages (Categories.h), Plug-and-Play SP-16 defaults with Developer Mode gating (PR-D2 D-16, D-19,
+// PR-C0b).
 constexpr RowSpec kSequence[] = {
     {kValue, "SEQUENCE FOLLOW", "playback.sequenceFollow"},
     {kValue, "PATTERN QUANTIZE", "settings.patternQuantize"},
@@ -301,9 +302,18 @@ std::span<const SectionSpec> categorySections(std::string_view page) noexcept
     return {};
 }
 
-std::span<const SectionSpec> midiPortsSections() noexcept { return kMidiPorts; }
-std::span<const SectionSpec> audioDeviceSections() noexcept { return kAudioDevice; }
-std::span<const SectionSpec> outputMapSections() noexcept { return kOutputMap; }
+std::span<const SectionSpec> midiPortsSections() noexcept
+{
+    return kMidiPorts;
+}
+std::span<const SectionSpec> audioDeviceSections() noexcept
+{
+    return kAudioDevice;
+}
+std::span<const SectionSpec> outputMapSections() noexcept
+{
+    return kOutputMap;
+}
 
 int legalPortMode(int port, int mode) noexcept // v1 core::midi::legalPortMode
 {
@@ -318,6 +328,6 @@ bool projectStored(std::optional<params::SettingId> settingId, std::string_view 
     if (settingId)
         return isProjectSettingId(*settingId);
     return startsWith(key, "project.patternQuantize") || startsWith(key, "project.padStartsSequence") ||
-           startsWith(key, "ribbon.pitch");
+           startsWith(key, "ribbon.pitch") || startsWith(key, "midi.in.rack") || startsWith(key, "midi.out.rack");
 }
 } // namespace gui::screens::utility

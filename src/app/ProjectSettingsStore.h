@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace edit
 {
@@ -23,6 +24,8 @@ public:
 
     std::optional<float> get(params::SettingId id, std::uint16_t scope) const;
     bool set(params::SettingId id, std::uint16_t scope, float value);
+    std::optional<float> get(std::string_view key, std::uint16_t scope) const;
+    bool set(std::string_view key, std::uint16_t scope, float value);
 
 private:
     edit::CommandBus* bus_ = nullptr;

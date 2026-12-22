@@ -235,7 +235,7 @@ TEST_CASE("bundle: a schema-1 project migrates SWING and sanitizes out-of-range 
     CHECK(q.settings.afs.sendMode == 0); // clamped 9 -> 1, then Pre normalizes to 0
     CHECK(q.settings.afs.targetKind == model::AfsTargetKind::Rack);
     CHECK(q.settings.afs.targetRack == base::kRacks - 1);
-    CHECK(q.settings.afs.sendTrack == base::kTracks - 1);
+    CHECK(q.settings.afs.sendTrack == -1); // active Rack AFS owner clears lower-layer sendTrack (PR-B3B)
     CHECK(q.scenes[2].name == "LEGACY");
 
     // The same project at the current schema keeps the stored swing (the migration is schema-gated).

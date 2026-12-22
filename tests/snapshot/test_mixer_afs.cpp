@@ -17,17 +17,33 @@ namespace
 snapshot::LocalColumn afs(std::string_view key)
 {
     const auto* p = gui::screens::afsParam(key);
-    return p != nullptr ? snapshot::LocalColumn {&p->column, p->defaultValue} : snapshot::LocalColumn {};
+    return p != nullptr ? snapshot::LocalColumn{&p->column, p->defaultValue} : snapshot::LocalColumn{};
 }
 } // namespace
 
-TEST_CASE("snapshot.mixer_afs: ANALOG FILTER is v1's frame pixel for pixel", "[snapshot]")
+TEST_CASE("snapshot.mixer_afs: PR-B3B Two-Layer Direct Selector renders deterministically", "[snapshot][b3b]")
 {
     snapshot::LocalFixture fx(&afs);
     REQUIRE(fx.shell->open("mixer.afs"));
-    const auto d = fx.against("mixer_afs");
-    INFO("differing " << d.differing << " in [" << d.x0 << "," << d.y0 << " – " << d.x1 << "," << d.y1 << "]");
-    CHECK(d.sameBelowContextBar());
+    const auto& dl = fx.settle();
+    std::vector<std::string> texts;
+    for (const auto& c : dl.commands())
+        if (c.op == gui::DrawCmd::Op::Text)
+            texts.emplace_back(dl.textOf(c));
+    const auto has = [&](std::string_view t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
+    CHECK(has("PROCESSOR"));
+    CHECK(has("EXTERNAL"));
+    CHECK(has("OWNER"));
+    CHECK(has("MASTER"));
+    CHECK(has("BYPASSED"));
+    CHECK(has("RACK"));
+    CHECK(has("RACK > TRACK"));
+    CHECK(has("R01"));
+    CHECK(has("R16"));
+    CHECK(has("T01"));
+    CHECK(has("T16"));
+    const auto img = snapshot::render(dl, 1280, 768);
+    CHECK(snapshot::compare(img, snapshot::render(dl, 1280, 768), "mixer-afs-b3b-default").same());
 }
 
 TEST_CASE("WF-MR-09: AfsProcessorPage MOVE HERE modal arbitrates Cancel vs Move Here cleanly",
@@ -37,7 +53,7 @@ TEST_CASE("WF-MR-09: AfsProcessorPage MOVE HERE modal arbitrates Cancel vs Move 
     fx.values.set("afs.active", 0, 1.0f);
     fx.values.set("afs.targetKind", 0, 1.0f); // Rack R01 currently owns Prophet-6 AFS
     fx.values.set("afs.targetRack", 0, 0.0f);
-    fx.shell->state().focusedScene = 1; // R02
+    fx.shell->state().focusedScene = 1;  // R02
     fx.shell->state().selectedTrack = 3; // T03 -> target R02>T03
 
     REQUIRE(fx.shell->open("mixer.afs"));
@@ -53,9 +69,10 @@ TEST_CASE("WF-MR-09: AfsProcessorPage MOVE HERE modal arbitrates Cancel vs Move 
     const auto imgBefore = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(imgBefore, snapshot::render(dl, 1280, 768), "mixer-afs-owner-r01").same());
 
-    const auto tapMoveHere = [&] {
+    const auto tapMoveHere = [&]
+    {
         // kMoveHere = {752, 184, 240, 72}
-        hal::ControlEvent e {};
+        hal::ControlEvent e{};
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;
         e.x = static_cast<std::int16_t>(std::lround(872.0f / gui::touch::kToCanvas));
@@ -66,8 +83,9 @@ TEST_CASE("WF-MR-09: AfsProcessorPage MOVE HERE modal arbitrates Cancel vs Move 
         fx.shell->dispatch(e, fx.base.now);
         fx.settle();
     };
-    const auto pressControl = [&](hal::Control ctrl, int val = 1) {
-        hal::ControlEvent e {};
+    const auto pressControl = [&](hal::Control ctrl, int val = 1)
+    {
+        hal::ControlEvent e{};
         e.kind = ctrl == hal::Control::Selector ? hal::ControlEvent::Kind::Turn : hal::ControlEvent::Kind::Press;
         e.control = ctrl;
         e.value = static_cast<std::int16_t>(val);

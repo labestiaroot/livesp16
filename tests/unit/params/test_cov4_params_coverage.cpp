@@ -68,7 +68,7 @@ bool approx(double a, double b, double eps = 1e-9)
 TEST_CASE("cov4 params: full catalogue sweep and lookups", "[cov4][params]")
 {
     const auto cat = params::catalogue();
-    CHECK(params::kParamCount == 135);
+    CHECK(params::kParamCount == 141);
     CHECK(static_cast<int>(cat.size()) == params::kParamCount);
 
     CHECK(params::forMidiCc(-1) == nullptr);

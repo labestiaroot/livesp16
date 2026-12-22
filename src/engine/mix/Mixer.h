@@ -30,7 +30,7 @@ namespace engine::fxbank
 {
 class FxSlotBank;
 class SidechainGraph;
-}
+} // namespace engine::fxbank
 namespace engine::afs
 {
 class AnalogFilterSlot;
@@ -57,12 +57,12 @@ public:
 
 struct Hooks // null = no FX; the FX slot bank installs them (virtual per block only)
 {
-    std::array<BusInsert*, kTracks> insert {};        // track: source → insert → pan
-    std::array<BusInsert*, kRackBuses> rackFx {};     // rack: sum → rackFx → pan
-    BusInsert* sendFx = nullptr;                      // Send A: null = Off = return is silence (audio-engine.md)
-    BusInsert* sendBFx = nullptr;                     // Send B: null = Off = return is silence
-    BusInsert* masterFx = nullptr;                    // null = pass-through
-    BusInsert* xyFx = nullptr;                        // Master XY FX: pre-masterRamp_ & pre-AFS (ADR-DSP-LIFECYCLE §6.1)
+    std::array<BusInsert*, kTracks> insert{};    // track: source → insert → pan
+    std::array<BusInsert*, kRackBuses> rackFx{}; // rack: sum → rackFx → pan
+    BusInsert* sendFx = nullptr;                 // Send A: null = Off = return is silence (audio-engine.md)
+    BusInsert* sendBFx = nullptr;                // Send B: null = Off = return is silence
+    BusInsert* masterFx = nullptr;               // null = pass-through
+    BusInsert* xyFx = nullptr;                   // Master XY FX: pre-masterRamp_ & pre-AFS (ADR-DSP-LIFECYCLE §6.1)
     // SSOT-06: the engine's awake verdict for the XY FX hook (!sleeping || running || engaged; stepMaster sets
     // it). Default true so a Hooks with xyFx set and xyFxAwake untouched (tests, standalone Mixer use) stays
     // awake exactly as before.
@@ -79,8 +79,13 @@ struct StripParams // per [scene][track]
     // sounds; the sequencer's steps of the track are skipped while mute / solo would silence it, TriggerRouter)
     bool stopSteps = false;
     std::uint8_t sendB = 0;
+    // Trailing Pre/Post-Fader tap flags: model::Send defaults false (Post-Fader) and SceneImage propagates it
+    // explicitly; RT default stays true so low-level standalone Mixer unit/golden tests constructing StripParams
+    // directly stay intact.
+    bool preFader = true;
+    bool preFaderB = true;
 
-    friend bool operator== (const StripParams&, const StripParams&) = default;
+    friend bool operator==(const StripParams&, const StripParams&) = default;
 };
 
 struct RackBusParams // per [scene][rack] (Layer 1 RackBus strip)
@@ -92,8 +97,12 @@ struct RackBusParams // per [scene][rack] (Layer 1 RackBus strip)
     bool solo = false;
     std::uint8_t outAssign = 0;
     std::uint8_t sendB = 0;
+    // Trailing Pre/Post-Fader tap flags: model::RackBus defaults false (Post-Fader) and SceneImage/EngineSync propagate
+    // it.
+    bool sendAPreFader = true;
+    bool sendBPreFader = true;
 
-    friend bool operator== (const RackBusParams&, const RackBusParams&) = default;
+    friend bool operator==(const RackBusParams&, const RackBusParams&) = default;
 };
 
 // Per block. peak = max |x|, sumSq = Σ x² of the block's 64 frames, per channel; clip bit m = peak of meter m ≥ 1.0.
@@ -125,18 +134,18 @@ enum class GlobalParam : std::uint8_t
 class SoftLimiter
 {
 public:
-    static constexpr int kTable = 256;   // intervals
+    static constexpr int kTable = 256;    // intervals
     static constexpr float kRange = 8.0f; // tanh argument covered by the table (tanh 8 ≈ 1 − 2e−7)
     SoftLimiter() noexcept;               // builds the table (libm; message thread)
     void process(float* l, float* r, int n) noexcept;
     float threshold() const noexcept { return threshold_; }
     float ceiling() const noexcept { return ceiling_; }
-    float shape(float x) const noexcept; // one sample (scalar reference of process)
+    float shape(float x) const noexcept;                 // one sample (scalar reference of process)
     void processChannel(float* x, int n) const noexcept; // one channel in place (the input stage's per-channel use)
 
 private:
     float threshold_ = 0.0f, ceiling_ = 0.0f, scale_ = 0.0f;
-    alignas(16) float table_[kTable + 1] {};
+    alignas(16) float table_[kTable + 1]{};
 };
 
 // MIX-060 output trim: 0 = mute, 1 = −60 dB, linear in dB to 1023 = 0 dB.
@@ -149,11 +158,58 @@ public:
 
     void prepare(double sampleRate, int maxBlock); // message thread: settles every ramp at its current target
     void setStrip(int rack, int track, const StripParams&, int frame) noexcept; // ramps start at `frame`
-    void setTrackRackBus(int scene, int track, int rackBus) noexcept;           // 1D compat (-1 = direct mainBus)
+    void setTrackVolume(int rack, int track, std::uint8_t volume, int frame = 0) noexcept;
+    void setTrackRackBus(int scene, int track, int rackBus) noexcept; // 1D compat (-1 = direct mainBus)
     int trackRackBus(int scene, int track) const noexcept;
-    void setRackBus(int scene, int rack, const RackBusParams&, int frame = 0) noexcept; // maps onto flat rackParams_[rack]
+    void setRackBus(int scene, int rack, const RackBusParams&,
+                    int frame = 0) noexcept; // maps onto flat rackParams_[rack]
     const RackBusParams& rackBus(int /*scene*/, int rack) const noexcept { return rackBus(rack); }
     const RackBusParams& rackBus(int rack) const noexcept;
+    // Per-(rack, track) OutputAssign mirror for BOMB #2 direct-out exclusivity & all-16-rack direct routing.
+    static constexpr bool isExclusiveDirectOut(std::uint8_t outAssign) noexcept
+    {
+        return (outAssign >= 2u && outAssign <= 4u) || (outAssign >= 7u && outAssign <= 12u);
+    }
+    void setTrackOutput(int rack, int track, std::uint8_t outAssign) noexcept
+    {
+        if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
+            return;
+        const auto ri = static_cast<std::size_t>(rack);
+        const auto ti = static_cast<std::size_t>(track);
+        const std::uint8_t v = outAssign <= 12u ? outAssign : 0u;
+        trackOutAssign_[ri][ti] = v;
+        if (v != 0u)
+        {
+            trackOutMask_[ri] = static_cast<std::uint16_t>(trackOutMask_[ri] | (1u << track));
+            trackOutRacksMask_ = static_cast<std::uint16_t>(trackOutRacksMask_ | (1u << rack));
+        }
+        else
+        {
+            trackOutMask_[ri] = static_cast<std::uint16_t>(trackOutMask_[ri] & ~(1u << track));
+            if (trackOutMask_[ri] == 0u)
+                trackOutRacksMask_ = static_cast<std::uint16_t>(trackOutRacksMask_ & ~(1u << rack));
+        }
+    }
+    std::uint16_t trackOutRacksMask() const noexcept { return trackOutRacksMask_; }
+    std::uint8_t trackOutput(int rack, int track) const noexcept
+    {
+        return (rack >= 0 && rack < kScenes && track >= 0 && track < kTracks)
+                   ? trackOutAssign_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)]
+                   : 0u;
+    }
+    bool isTrackDirectOut(int rack, int track) const noexcept { return isExclusiveDirectOut(trackOutput(rack, track)); }
+    // Send A (bus=0) & Send B (bus=1) bus output assignment: 0=Master, 2=Out34, 3=Out56, 4=Out78.
+    void setSendOutput(int bus, std::uint8_t outAssign) noexcept
+    {
+        if (bus < 0 || bus >= 2)
+            return;
+        const bool ok = outAssign == 0u || (outAssign >= 2u && outAssign <= 4u);
+        sendOutAssign_[static_cast<std::size_t>(bus)] = ok ? outAssign : 0u;
+    }
+    std::uint8_t sendOutput(int bus) const noexcept
+    {
+        return (bus >= 0 && bus < 2) ? sendOutAssign_[static_cast<std::size_t>(bus)] : 0u;
+    }
     void setGlobal(GlobalParam p, float value) noexcept { setGlobal(p, value, 0); }
     void setGlobal(GlobalParam, float value, int frame) noexcept;
     void setPatternMuteSolo(std::uint16_t mute, std::uint16_t solo) noexcept
@@ -178,8 +234,14 @@ public:
     // the value's index units added to the stored or locked value and clamped to its range (FX-084 law); ramps from
     // frame 0 over MIX-002's lengths. 0 = unmodulated. With `hasOverride`, `override` (index units) replaces the stored
     // or locked value before the offset is added (a touch strip USER item), so it lands on its value on a locked step.
-    enum class StripMod : std::uint8_t { Volume, Pan, Send };
-    void setModulation(int track, StripMod which, float offset, bool hasOverride = false, float override = 0.0f) noexcept
+    enum class StripMod : std::uint8_t
+    {
+        Volume,
+        Pan,
+        Send
+    };
+    void setModulation(int track, StripMod which, float offset, bool hasOverride = false,
+                       float override = 0.0f) noexcept
     {
         setModulation(scene_, track, which, offset, hasOverride, override);
     }
@@ -191,8 +253,8 @@ public:
     void hardMute(int rack, int track) noexcept;
 
     // The whole mixer for one block: processTracks + processSend + processMaster. Reads b.track[] / b.activeTracks /
-    // b.aux, writes b.mainBus, b.sendBus, b.master (and the strips' post-fader signal back into b.track[]). b.sendBus is
-    // valid after processTracks only when sendBusUsed() (no track tapped it: not cleared, to save the pass).
+    // b.aux, writes b.mainBus, b.sendBus, b.master (and the strips' post-fader signal back into b.track[]). b.sendBus
+    // is valid after processTracks only when sendBusUsed() (no track tapped it: not cleared, to save the pass).
     void process(BlockBuffers& b, const Hooks& h) noexcept
     {
         processTracks(b, h);
@@ -200,10 +262,10 @@ public:
         processSend(b, h);
         processMaster(b, h);
     }
-    // Step 9: strips → main / send bus. processTracks = beginTracks, stripTrack for every track, endTracks. The fork-join
-    // (plan §7.3) calls the three itself: stripTrack for distinct tracks may run in any order on two threads (each track
-    // on one thread; everything it writes is per track), endTracks sums the buses in track order — the result is
-    // bit-identical to processTracks whatever the order or the threads.
+    // Step 9: strips → main / send bus. processTracks = beginTracks, stripTrack for every track, endTracks. The
+    // fork-join (plan §7.3) calls the three itself: stripTrack for distinct tracks may run in any order on two threads
+    // (each track on one thread; everything it writes is per track), endTracks sums the buses in track order — the
+    // result is bit-identical to processTracks whatever the order or the threads.
     void processTracks(BlockBuffers& b, const Hooks& h) noexcept
     {
         beginTracks(b);
@@ -223,7 +285,7 @@ public:
     // 2D Multi-Rack Stage A entrypoints (disjoint per track in Single-Rack FJ; disjoint per rack in Multi-Rack FJ).
     struct TrackResult
     {
-        kernels::StereoMeter meter {};
+        kernels::StereoMeter meter{};
         bool out = false;       // the post-fader block is valid: summed into the main/rack bus
         bool send = false;      // sendTap holds the track's Send A contribution
         bool sendB = false;     // sendTapB holds the track's Send B contribution
@@ -326,8 +388,8 @@ public:
             return false;
         const auto ri = static_cast<std::size_t>(rack);
         const auto ti = static_cast<std::size_t>(track);
-        return (((busyRamps_[ri] | busySendBRamps_[ri]) >> track) & 1u) != 0u ||
-               ((hardCut_[ri] >> track) & 1u) != 0u || ! mute_[ri][ti].settled();
+        return (((busyRamps_[ri] | busySendBRamps_[ri]) >> track) & 1u) != 0u || ((hardCut_[ri] >> track) & 1u) != 0u ||
+               ! mute_[ri][ti].settled();
     }
     bool trackVolumeSettledZeroNoSend(int rack, int track) const noexcept
     {
@@ -413,6 +475,10 @@ private:
         float volume = 0, pan = 0, send = 0;
         bool mute = false;
     };
+    void stripTrackCellImpl(int rack, int track, StereoBlock& blk, StereoBlock& sendTap, StereoBlock* sendTapB,
+                            float* gainsScratch, float* muteGainScratch, fxbank::FxSlotBank* fx,
+                            afs::AnalogFilterSlot* afs, BusInsert* legacyInsert, bool active, bool ghostKey,
+                            bool rackAudible, TrackResult& res) noexcept;
     void applyLockValues(int rack, int track, std::uint8_t mask, std::uint8_t hold, const float* values,
                          int frame) noexcept;
     void retarget(int rack, int track, int frame) noexcept;
@@ -421,7 +487,8 @@ private:
     void updateRackGates(int frame) noexcept;
     void updateBusyRackTrackBit(int rack) noexcept;
     StripParams effective(int rack, int track) const noexcept;
-    bool finishLanes(int rack, int track, const float* acc) noexcept; // true = every lane of the track is idle afterwards
+    bool finishLanes(int rack, int track,
+                     const float* acc) noexcept; // true = every lane of the track is idle afterwards
     bool finishRackLanes(int rack, const float* acc) noexcept;
     void stripRack(int rack, BlockBuffers& b, const Hooks& h, bool active) noexcept;
     void endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept;
@@ -435,51 +502,55 @@ private:
         std::uint32_t activeMask = 0;
     };
 
-    std::array<std::array<StripParams, kTracks>, kScenes> params_ {};
-    std::array<std::array<LockState, kTracks>, kScenes> locks_ {};
-    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> mod_ {};      // StripMod offsets (index units)
-    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> override_ {}; // StripMod overrides (index units)
-    std::array<std::array<std::uint8_t, kTracks>, kScenes> overridden_ {};       // bit w = StripMod w has override
+    std::array<std::array<StripParams, kTracks>, kScenes> params_{};
+    std::array<std::array<LockState, kTracks>, kScenes> locks_{};
+    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> mod_{};      // StripMod offsets (index units)
+    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> override_{}; // StripMod overrides (index units)
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> overridden_{};       // bit w = StripMod w has override
     int scene_ = 0;
 
     // 2D Strip state across [kScenes][kTracks]: compact ramps (~20 KB) + mutes (~5 KB) without 256 KB per-cell scratch.
-    std::array<std::array<std::array<GainRamp, kernels::kLanes>, kTracks>, kScenes> ramps_ {};
-    std::array<std::array<GainRamp, kTracks>, kScenes> sendBRamps_ {};
-    std::array<std::uint16_t, kScenes> busyRamps_ {};
-    std::array<std::uint16_t, kScenes> busySendBRamps_ {};
-    std::array<std::array<MuteRamp, kTracks>, kScenes> mute_ {};
-    std::array<std::uint16_t, kScenes> audible_ {};
-    std::array<std::uint16_t, kScenes> patternMute_ {};
-    std::array<std::uint16_t, kScenes> patternSolo_ {};
-    std::array<std::uint16_t, kScenes> hardCut_ {};
-    std::array<std::uint16_t, kScenes> stepMuted_ {};
-    std::array<std::uint16_t, kScenes> unsettledMutes_ {};
+    std::array<std::array<std::array<GainRamp, kernels::kLanes>, kTracks>, kScenes> ramps_{};
+    std::array<std::array<GainRamp, kTracks>, kScenes> sendBRamps_{};
+    std::array<std::uint16_t, kScenes> busyRamps_{};
+    std::array<std::uint16_t, kScenes> busySendBRamps_{};
+    std::array<std::array<MuteRamp, kTracks>, kScenes> mute_{};
+    std::array<std::uint16_t, kScenes> audible_{};
+    std::array<std::uint16_t, kScenes> patternMute_{};
+    std::array<std::uint16_t, kScenes> patternSolo_{};
+    std::array<std::uint16_t, kScenes> hardCut_{};
+    std::array<std::uint16_t, kScenes> stepMuted_{};
+    std::array<std::uint16_t, kScenes> unsettledMutes_{};
     std::uint16_t busyRackTrackMask_ = 0;
 
     // Flat global RackBus strips (16 project Racks; legacy trackRackBus_ retained only for 1D tests).
-    std::array<std::array<std::int8_t, kTracks>, kScenes> trackRackBus_ {};
+    std::array<std::array<std::int8_t, kTracks>, kScenes> trackRackBus_{};
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> trackOutAssign_{};
+    std::array<std::uint16_t, kScenes> trackOutMask_{};
+    std::uint16_t trackOutRacksMask_ = 0;
+    std::array<std::uint8_t, 2> sendOutAssign_{};
     std::uint16_t sceneHasRackBus_ = 0;
-    std::array<RackBusParams, kRackBuses> rackParams_ {};
-    std::array<std::array<GainRamp, kernels::kLanes>, kRackBuses> rackRamps_ {};
-    std::array<GainRamp, kRackBuses> rackSendBRamps_ {};
+    std::array<RackBusParams, kRackBuses> rackParams_{};
+    std::array<std::array<GainRamp, kernels::kLanes>, kRackBuses> rackRamps_{};
+    std::array<GainRamp, kRackBuses> rackSendBRamps_{};
     std::uint32_t busyRackRamps_ = 0;
     std::uint32_t busyRackSendBRamps_ = 0;
-    std::array<MuteRamp, kRackBuses> rackMute_ {};
+    std::array<MuteRamp, kRackBuses> rackMute_{};
     std::uint16_t audibleRacks_ = 0xFFFF;
     std::uint16_t unsettledRackMutes_ = 0;
     std::uint16_t rackOut_ = 0;
-    std::array<TrackResult, kRackBuses> rackResult_ {};
+    std::array<TrackResult, kRackBuses> rackResult_{};
 
     // Buses.
-    std::array<int, 7> globals_ {100, 100, 100, 100, 0, 0, 1023};
+    std::array<int, 7> globals_{100, 100, 100, 100, 0, 0, 1023};
     GainRamp returnRamp_, returnBRamp_, masterRamp_, trimRamp_;
     SoftLimiter limiter_;
-    StereoBlock return_ {}, returnB_ {};
+    StereoBlock return_{}, returnB_{};
     bool returnActive_ = false;
     bool returnBActive_ = false;
     bool masterActive_ = true;
-    bool sendUsed_ = false;                  // the Send A bus holds this block's taps (else its content is stale)
-    bool sendBUsed_ = false;                 // the Send B bus holds this block's taps
+    bool sendUsed_ = false;  // the Send A bus holds this block's taps (else its content is stale)
+    bool sendBUsed_ = false; // the Send B bus holds this block's taps
     int sendAIdleBlocks_ = 0;
     bool sendASleeping_ = false;
     const BusInsert* lastSendAFx_ = nullptr;
@@ -489,34 +560,34 @@ private:
     int masterFxIdleBlocks_ = 0;
     bool masterFxSleeping_ = false;
     const BusInsert* lastMasterFx_ = nullptr;
-    bool masterIdleForXy_ = false; // SSOT-06: set by processMaster, read by Engine::stepMaster
-    std::uint16_t stripOut_ = 0;             // tracks whose post-fader block is valid (focused rack)
-    const float* monitorL_ = nullptr;        // input monitor (step 11)
+    bool masterIdleForXy_ = false;    // SSOT-06: set by processMaster, read by Engine::stepMaster
+    std::uint16_t stripOut_ = 0;      // tracks whose post-fader block is valid (focused rack)
+    const float* monitorL_ = nullptr; // input monitor (step 11)
     const float* monitorR_ = nullptr;
     fxbank::SidechainGraph* sidechain_ = nullptr;
-    bool trimInMaster_ = true;               // false = the output stage trims
+    bool trimInMaster_ = true; // false = the output stage trims
 
-    MeterBlock meters_ {};
+    MeterBlock meters_{};
     bool metersDirty_ = true;
     bool rackMetersDirty_ = true;
     bool mainBusDirty_ = true;
     const BlockBuffers* lastMainBusBuffers_ = nullptr;
     std::uint32_t gatesRevision_ = 0;
-    std::array<TrackResult, kTracks> result_ {};
-    std::array<std::array<float, kBlockFrames * kernels::kLanes>, kTracks> gains_ {}; // L2 compact 1D scratch
-    std::array<std::array<float, kBlockFrames>, kTracks> muteGain_ {};
-    std::array<StereoBlock, kTracks> sendTap_ {}; // per track: send A contribution (single-rack FJ)
-    std::array<StereoBlock, kTracks> sendBTap_ {}; // per track: send B contribution (single-rack FJ)
-    std::array<StereoBlock, kRackBuses> rackTrackSendTap_ {};
-    std::array<StereoBlock, kRackBuses> rackTrackSendBTap_ {};
-    std::array<RackTrackSummary, kRackBuses> rackTrackSummary_ {};
-    std::array<std::array<float, kTracks>, kScenes> trackPeak_ {};
-    alignas(16) float busGain_[kBlockFrames] {};
-    alignas(16) float busGain2_[kBlockFrames] {};
-    alignas(16) float rackGains_[kRackBuses][kernels::kLanes * kBlockFrames] {};
-    alignas(16) float rackMuteGain_[kRackBuses][kBlockFrames] {};
-    std::array<StereoBlock, kRackBuses> rackSendTap_ {};
-    std::array<StereoBlock, kRackBuses> rackSendBTap_ {};
+    std::array<TrackResult, kTracks> result_{};
+    std::array<std::array<float, kBlockFrames * kernels::kLanes>, kTracks> gains_{}; // L2 compact 1D scratch
+    std::array<std::array<float, kBlockFrames>, kTracks> muteGain_{};
+    std::array<StereoBlock, kTracks> sendTap_{};  // per track: send A contribution (single-rack FJ)
+    std::array<StereoBlock, kTracks> sendBTap_{}; // per track: send B contribution (single-rack FJ)
+    std::array<StereoBlock, kRackBuses> rackTrackSendTap_{};
+    std::array<StereoBlock, kRackBuses> rackTrackSendBTap_{};
+    std::array<RackTrackSummary, kRackBuses> rackTrackSummary_{};
+    std::array<std::array<float, kTracks>, kScenes> trackPeak_{};
+    alignas(16) float busGain_[kBlockFrames]{};
+    alignas(16) float busGain2_[kBlockFrames]{};
+    alignas(16) float rackGains_[kRackBuses][kernels::kLanes * kBlockFrames]{};
+    alignas(16) float rackMuteGain_[kRackBuses][kBlockFrames]{};
+    std::array<StereoBlock, kRackBuses> rackSendTap_{};
+    std::array<StereoBlock, kRackBuses> rackSendBTap_{};
 };
 
 template <class LockSet> void Mixer::applyLocks(int rack, int track, const LockSet* locks, int frame) noexcept
@@ -525,7 +596,7 @@ template <class LockSet> void Mixer::applyLocks(int rack, int track, const LockS
         return;
     static constexpr int kSlots[4] = {kLockVolume, kLockPan, kLockSend, kLockMute};
     std::uint8_t mask = 0, hold = 0;
-    float values[4] {};
+    float values[4]{};
     if (locks != nullptr)
         for (int k = 0; k < 4; ++k)
         {

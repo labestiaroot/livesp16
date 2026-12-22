@@ -31,7 +31,10 @@ template <class T> bool stepSelector(T& current, const T& selected, routing::Sel
 }
 } // namespace
 
-OutputRouter::OutputRouter() noexcept { updateRouted(); }
+OutputRouter::OutputRouter() noexcept
+{
+    updateRouted();
+}
 
 void OutputRouter::prepare(double, std::span<const ChannelMapEntry> map) noexcept
 {
@@ -192,8 +195,8 @@ void OutputRouter::stepSelectors() noexcept
 }
 
 void OutputRouter::process(const TrackOutputs& tracks, const float* const* master, OutputBuffers& out,
-                           const StereoBlock* rackBus, std::uint16_t rackOutMask,
-                           const std::uint8_t* rackAssigns) noexcept
+                           const StereoBlock* rackBus, std::uint16_t rackOutMask, const std::uint8_t* rackAssigns,
+                           std::span<const ExtraRoute> extraRoutes) noexcept
 {
     tapL_ = master != nullptr ? master[0] : nullptr;
     tapR_ = master != nullptr ? master[1] : nullptr;
@@ -241,6 +244,9 @@ void OutputRouter::process(const TrackOutputs& tracks, const float* const* maste
             addAssignedBlock(outAssignFromIndex(static_cast<int>(rackAssigns[r])), rackBus[r], nullptr);
         }
     }
+    for (const auto& er : extraRoutes)
+        if (er.block != nullptr)
+            addAssignedBlock(er.assign, *er.block, nullptr);
 
     // OUT 1-2 in M + 6CH: the master itself (no copy unless the mode fade runs; no track can be routed to it).
     const bool mainIsMaster = mode_ == AssignMode::MasterPlus6 && tapL_ != nullptr;

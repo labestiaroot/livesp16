@@ -21,58 +21,58 @@ struct Playback // PlaybackData
     bool reverse = false;
     int pitchCents = 0;
     StretchMode stretch = StretchMode::Off;
-    std::string sample {}; // the pool id of the sample ("" = none)
+    std::string sample{}; // the pool id of the sample ("" = none)
     bool bypass = false;
-    Unknown unknown {};
-    friend bool operator== (const Playback&, const Playback&) = default;
+    Unknown unknown{};
+    friend bool operator==(const Playback&, const Playback&) = default;
 };
 
 struct AmpEnvelope // AmpEnvelopeData
 {
     double attack = 0.0, hold = 1.0, release = 0.0; // 0–1 (hold/release 1 = INFINITY)
-    int volume = 127; // VELOCITY (ENV-011: 127)
+    int volume = 127;                               // VELOCITY (ENV-011: 127)
     bool sync = false;
     bool velocitySensitive = true;
     bool retrigger = false;
     EnvelopeCurve attackCurve = EnvelopeCurve::Linear, releaseCurve = EnvelopeCurve::Linear;
     bool bypass = false;
-    Unknown unknown {};
-    friend bool operator== (const AmpEnvelope&, const AmpEnvelope&) = default;
+    Unknown unknown{};
+    friend bool operator==(const AmpEnvelope&, const AmpEnvelope&) = default;
 };
 
 struct SequencerSettings // SequencerData
 {
-    int retriggerCount = 1;          // a single trigger (M p.40)
-    int retriggerSpeed = 2;          // 1/4 step (M p.40): 1/8, 1/6, 1/4, 1/3, 1/2, 1 step
+    int retriggerCount = 1; // a single trigger (M p.40)
+    int retriggerSpeed = 2; // 1/4 step (M p.40): 1/8, 1/6, 1/4, 1/3, 1/2, 1 step
     int offset = 0;
-    int stepShiftArea = 1;           // BAR, ALL*
-    int transpose = 0; // −24…+24 (MIDI tracks: semitones added to NOTE, A p.50)
-    Unknown unknown {};
-    friend bool operator== (const SequencerSettings&, const SequencerSettings&) = default;
+    int stepShiftArea = 1; // BAR, ALL*
+    int transpose = 0;     // −24…+24 (MIDI tracks: semitones added to NOTE, A p.50)
+    Unknown unknown{};
+    friend bool operator==(const SequencerSettings&, const SequencerSettings&) = default;
 };
 
 struct SliceSettings // SliceData
 {
-    std::vector<std::int64_t> grids {}; // user-moved slice points (frames)
+    std::vector<std::int64_t> grids{}; // user-moved slice points (frames)
     int gridCount = 16;
     int windowOffset = 0;
-    std::vector<std::int64_t> colours {}; // per-slice colour overrides (0-15, < 0 = auto)
-    Unknown unknown {};
-    friend bool operator== (const SliceSettings&, const SliceSettings&) = default;
+    std::vector<std::int64_t> colours{}; // per-slice colour overrides (0-15, < 0 = auto)
+    Unknown unknown{};
+    friend bool operator==(const SliceSettings&, const SliceSettings&) = default;
 };
 
 struct PadScale // ScaleSetting (sample tracks)
 {
     int type = 0, keyShift = 0, windowOffset = 0; // windowOffset: AREA, the degree of pad 1 (model/Scales.h)
-    Unknown unknown {};
-    friend bool operator== (const PadScale&, const PadScale&) = default;
+    Unknown unknown{};
+    friend bool operator==(const PadScale&, const PadScale&) = default;
 };
 
 struct MidiScale // ScaleSettingMidi (MIDI / AS-1 tracks)
 {
     int type = 0, position = 0, rootNote = 60; // position: AREA, the degree of pad 1 (stock scalePosition − 60)
-    Unknown unknown {};
-    friend bool operator== (const MidiScale&, const MidiScale&) = default;
+    Unknown unknown{};
+    friend bool operator==(const MidiScale&, const MidiScale&) = default;
 };
 
 // The preset a slot's settings came from (the preset system, presets/ and domain/FxPresets; one for a built-in effect,
@@ -87,26 +87,26 @@ enum class PresetOrigin : std::uint8_t
 };
 struct PresetMark
 {
-    std::string name {};                         // as listed ("" = none)
+    std::string name{}; // as listed ("" = none)
     PresetOrigin origin = PresetOrigin::None;
     // What the slot held right after the preset was loaded or saved: a built-in effect's settings in
     // domain::fxPresetPayload form, a plug-in's state content id (clap::StateStore). Compared, never applied.
-    std::string snapshot {};
-    Unknown unknown {};
-    friend bool operator== (const PresetMark&, const PresetMark&) = default;
+    std::string snapshot{};
+    Unknown unknown{};
+    friend bool operator==(const PresetMark&, const PresetMark&) = default;
 };
 
 // The settings of one effect type, kept while the slot holds another (FX-007: switching back restores them).
 struct EffectSettings
 {
     EffectType type = EffectType::Off;
-    int type1 = 0, type2 = 0;                    // the effect's own enums
-    std::array<double, base::kKnobs> params {}; // step fractions 0–1, knob order
+    int type1 = 0, type2 = 0;                  // the effect's own enums
+    std::array<double, base::kKnobs> params{}; // step fractions 0–1, knob order
     bool sync = false;
     bool lookAhead = false; // Send/Master compressor only
-    PresetMark preset {};   // the type's preset in this slot, kept with its settings
-    Unknown unknown {};
-    friend bool operator== (const EffectSettings&, const EffectSettings&) = default;
+    PresetMark preset{};    // the type's preset in this slot, kept with its settings
+    Unknown unknown{};
+    friend bool operator==(const EffectSettings&, const EffectSettings&) = default;
 };
 
 // The plug-in a PLUGIN slot hosts (plan §10.2; v1 PluginTrack's FX slot `plugin`). Kept while the slot holds another
@@ -177,39 +177,41 @@ struct SidechainSource
             out.tap = SidechainTap::PostFader;
         return out;
     }
-    friend constexpr bool operator== (const SidechainSource&, const SidechainSource&) = default;
+    friend constexpr bool operator==(const SidechainSource&, const SidechainSource&) = default;
 };
 
 struct EffectSlot // InsertFx0/1, SendFx, MasterFx, and DeviceChain units
 {
     EffectType type = EffectType::Off;
     int type1 = 0, type2 = 0;
-    std::array<double, base::kKnobs> params {};
+    std::array<double, base::kKnobs> params{};
     bool sync = false;
     bool lookAhead = false;
     bool bypass = false;
-    std::vector<EffectSettings> memory {}; // the other types this slot has held
-    PluginFx plugin{};                     // EffectType::Plugin's plug-in
-    PresetMark preset {};                  // the built-in effect's preset (a PLUGIN slot's: plugin.mark)
-    SidechainSource sidechain {};          // optional external sidechain key (ADR-TWL-03)
-    Unknown unknown {};
-    friend bool operator== (const EffectSlot&, const EffectSlot&) = default;
+    std::vector<EffectSettings> memory{}; // the other types this slot has held
+    PluginFx plugin{};                    // EffectType::Plugin's plug-in
+    PresetMark preset{};                  // the built-in effect's preset (a PLUGIN slot's: plugin.mark)
+    SidechainSource sidechain{};          // optional external sidechain key (ADR-TWL-03)
+    Unknown unknown{};
+    friend bool operator==(const EffectSlot&, const EffectSlot&) = default;
 };
 
 struct Send // SendData
 {
     int channel = 0;
-    int amount = 0;  // Send A amount: 0–127
-    int amountB = 0; // Send B amount: 0–127
-    Unknown unknown {};
-    friend bool operator== (const Send&, const Send&) = default;
+    int amount = 0;         // Send A amount: 0–127
+    int amountB = 0;        // Send B amount: 0–127
+    bool preFader = false;  // Send A tap: false = Post-Fader (default), true = Pre-Fader
+    bool preFaderB = false; // Send B tap: false = Post-Fader (default), true = Pre-Fader
+    Unknown unknown{};
+    friend bool operator==(const Send&, const Send&) = default;
 };
 
 struct Lfo // LfoData
 {
-    double speed = 21.0; // the stock default
+    double speed = 21.0;             // the stock default
     int depth = 63, phaseOffset = 0; // depth: the stock default
-    std::string destination {}; // a parameter key ("" = none); the importer maps stock destination ids
+    std::string destination{};       // a parameter key ("" = none); the importer maps stock destination ids
     LfoShape shape = LfoShape::Sine;
     LfoTriggerMode triggerMode = LfoTriggerMode::Retrigger; // the stock default (TRIGGER)
     LfoTriggerOn triggerOn = LfoTriggerOn::Pad;
@@ -217,22 +219,22 @@ struct Lfo // LfoData
     int randomSeedCount = 0;
     bool bypass = false;
     lfo::SyncTable syncTable = lfo::SyncTable::Steps; // SYNC SPEED's division table
-    Unknown unknown {};
-    friend bool operator== (const Lfo&, const Lfo&) = default;
+    Unknown unknown{};
+    friend bool operator==(const Lfo&, const Lfo&) = default;
 };
 
 struct MidiCc
 {
     int cc = 0, value = 0;
     bool active = false;
-    Unknown unknown {};
-    friend bool operator== (const MidiCc&, const MidiCc&) = default;
+    Unknown unknown{};
+    friend bool operator==(const MidiCc&, const MidiCc&) = default;
 };
 
 struct MidiTrack // MidiTrackData (plan §9.5)
 {
     // NOTE 0–119 (C0–B9), then NOTE2–4 as semitones from it (−127…+127, 0 = OFF).
-    std::array<int, base::kMidiNotesPerStep> notes {60, 0, 0, 0};
+    std::array<int, base::kMidiNotesPerStep> notes{60, 0, 0, 0};
     int velocity = 100;  // 0 = OFF (pad/step velocity), 1–127
     double length = 1.0; // steps, 0.25–64
     bool noteBypass = false;
@@ -240,29 +242,32 @@ struct MidiTrack // MidiTrackData (plan §9.5)
     bool pitchBendActive = false;
     int aftertouch = 0;
     bool aftertouchActive = false;
-    std::array<MidiCc, 4> cc1 {{{7, 0, false, {}}, {1, 0, false, {}}, {2, 0, false, {}}, {10, 0, false, {}}}}; // P3–6
+    std::array<MidiCc, 4> cc1{{{7, 0, false, {}}, {1, 0, false, {}}, {2, 0, false, {}}, {10, 0, false, {}}}}; // P3–6
     bool cc1Bypass = false;
-    std::array<MidiCc, base::kKnobs> cc2 {
-        {{71, 0, false, {}}, {72, 0, false, {}}, {73, 0, false, {}}, {74, 0, false, {}}, {75, 0, false, {}},
-         {76, 0, false, {}}}};
+    std::array<MidiCc, base::kKnobs> cc2{{{71, 0, false, {}},
+                                          {72, 0, false, {}},
+                                          {73, 0, false, {}},
+                                          {74, 0, false, {}},
+                                          {75, 0, false, {}},
+                                          {76, 0, false, {}}}};
     bool cc2Bypass = false;
     int bankMsb = 0, bankLsb = 0, program = 0; // 0–127, always sent (no OFF, as the firmware)
-    Unknown unknown {};
-    friend bool operator== (const MidiTrack&, const MidiTrack&) = default;
+    Unknown unknown{};
+    friend bool operator==(const MidiTrack&, const MidiTrack&) = default;
 };
 
 struct PluginInstrument // PLUGIN tracks (plan §10.2)
 {
-    std::string id {};    // the CLAP plugin id ("" = none)
-    std::string name {};  // shown while the plugin is missing
-    std::string state {}; // file of the saved state in the bundle's plugins/ ("" = default state)
-    bool bypass = false;  // BYPASS: the instrument is not processed and stays silent (its notes are released)
+    std::string id{};    // the CLAP plugin id ("" = none)
+    std::string name{};  // shown while the plugin is missing
+    std::string state{}; // file of the saved state in the bundle's plugins/ ("" = default state)
+    bool bypass = false; // BYPASS: the instrument is not processed and stays silent (its notes are released)
     // The bundled preset the state was loaded from (plugin/clap/Presets.h presetRef: "plugin:<key>",
     // "file:<location>#<key>"; "" = none, a user preset or INIT). A plug-in without a state loads it when mounted.
-    std::string preset {};
-    PresetMark mark {}; // the preset the state came from, for the screens (any origin, user presets too)
-    Unknown unknown {};
-    friend bool operator== (const PluginInstrument&, const PluginInstrument&) = default;
+    std::string preset{};
+    PresetMark mark{}; // the preset the state came from, for the screens (any origin, user presets too)
+    Unknown unknown{};
+    friend bool operator==(const PluginInstrument&, const PluginInstrument&) = default;
 };
 
 // One recorded parameter automation lane (freesp16 motion lanes): values at positions in steps.
@@ -270,17 +275,17 @@ struct MotionPoint
 {
     double position = 0.0; // steps from the pattern start
     double value = 0.0;    // the parameter's native unit
-    Unknown unknown {};
-    friend bool operator== (const MotionPoint&, const MotionPoint&) = default;
+    Unknown unknown{};
+    friend bool operator==(const MotionPoint&, const MotionPoint&) = default;
 };
 
 struct MotionLane
 {
-    std::string param {}; // parameter key
-    int pattern = 0;      // the pattern the lane belongs to
-    std::vector<MotionPoint> points {};
-    Unknown unknown {};
-    friend bool operator== (const MotionLane&, const MotionLane&) = default;
+    std::string param{}; // parameter key
+    int pattern = 0;     // the pattern the lane belongs to
+    std::vector<MotionPoint> points{};
+    Unknown unknown{};
+    friend bool operator==(const MotionLane&, const MotionLane&) = default;
 };
 
 struct Track
@@ -293,42 +298,40 @@ struct Track
     bool mute = false, solo = false;
     MuteMode muteMode = MuteMode::Sound;
     int colour = 0;
-    std::string category {}; // stock "instrument": the sample category
-    std::string name {};
+    std::string category{}; // stock "instrument": the sample category
+    std::string name{};
     int inputSource = 0; // THRU input code (LINE IN, L, R, MONO, USB pairs and channels)
     bool thruBypass = false;
     bool motionRec = false;
     OutputAssign output = OutputAssign::Master; // TrackRoutingData.assignableOutCh
-    Playback playback {};
-    AmpEnvelope ampEnv {};
-    SequencerSettings seq {};
-    SliceSettings slices {};
-    PadScale padScale {};
-    MidiScale midiScale {};
-    std::array<EffectSlot, base::kInsertsPerTrack> insertFx {};
-    std::array<EffectSlot, base::kExtraInsertsPerTrack> extraInsertFx {};
-    Send send {};
-    Lfo lfo {};
-    MidiTrack midi {};
-    PluginInstrument plugin {};
-    std::vector<MotionLane> motion {};
-    Unknown unknown {};
-    friend bool operator== (const Track&, const Track&) = default;
+    Playback playback{};
+    AmpEnvelope ampEnv{};
+    SequencerSettings seq{};
+    SliceSettings slices{};
+    PadScale padScale{};
+    MidiScale midiScale{};
+    std::array<EffectSlot, base::kInsertsPerTrack> insertFx{};
+    std::array<EffectSlot, base::kExtraInsertsPerTrack> extraInsertFx{};
+    Send send{};
+    Lfo lfo{};
+    MidiTrack midi{};
+    PluginInstrument plugin{};
+    std::vector<MotionLane> motion{};
+    Unknown unknown{};
+    friend bool operator==(const Track&, const Track&) = default;
 
     static constexpr int chainSlotCount() noexcept { return base::kTrackChainMax; }
     EffectSlot& chainSlot(int i) noexcept
     {
         const int idx = i < 0 ? 0 : (i >= base::kTrackChainMax ? base::kTrackChainMax - 1 : i);
-        return idx < base::kInsertsPerTrack
-                   ? insertFx[static_cast<std::size_t>(idx)]
-                   : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
+        return idx < base::kInsertsPerTrack ? insertFx[static_cast<std::size_t>(idx)]
+                                            : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
     }
     const EffectSlot& chainSlot(int i) const noexcept
     {
         const int idx = i < 0 ? 0 : (i >= base::kTrackChainMax ? base::kTrackChainMax - 1 : i);
-        return idx < base::kInsertsPerTrack
-                   ? insertFx[static_cast<std::size_t>(idx)]
-                   : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
+        return idx < base::kInsertsPerTrack ? insertFx[static_cast<std::size_t>(idx)]
+                                            : extraInsertFx[static_cast<std::size_t>(idx - base::kInsertsPerTrack)];
     }
 };
 } // namespace model

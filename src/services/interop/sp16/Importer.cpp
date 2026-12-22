@@ -73,7 +73,10 @@ constexpr LockRule kMidi[] = {
     {22, LockSlot::Cc2P6, LockCodec::Raw, -1, Fw, "CC2 P6"},
 };
 // clang-format on
-bool isMidi(model::TrackType t) { return t == model::TrackType::Midi || t == model::TrackType::As1; }
+bool isMidi(model::TrackType t)
+{
+    return t == model::TrackType::Midi || t == model::TrackType::As1;
+}
 
 std::string loose(std::string_view s)
 {
@@ -163,10 +166,11 @@ std::optional<std::pair<int, int>> packedRatio(std::int64_t v)
 {
     if (v <= 0xFFFF || v > 0x7FFFFFFF)
         return std::nullopt;
-    const int hi = static_cast<int>(v >> 16), lo = static_cast<int>(v & 0xFFFF); // lint-ok: a 16-bit half of a packed int
+    const int hi = static_cast<int>(v >> 16),
+              lo = static_cast<int>(v & 0xFFFF); // lint-ok: a 16-bit half of a packed int
     if (hi <= 0 || lo <= 0)
         return std::nullopt;
-    return std::pair {hi, lo};
+    return std::pair{hi, lo};
 }
 
 void quantize(Ctx& c, const ir::V& p, model::QuantizeUnit& out, const std::string& path)
@@ -267,18 +271,25 @@ void mapEffect(Ctx& c, const ir::Effect& in, model::EffectSlot& out, const std::
         std::optional<int> v;
         switch (out.type)
         {
-            case EffectType::MultiModeFilter: v = which == 1 ? lookup(*s, kMmf1, {}) : lookup(*s, kMmf2, {}); break;
-            case EffectType::LoFi: v = which == 1 ? lookup(*s, kLoFi1, {}) : lookup(*s, kLoFi2, {}); break;
-            case EffectType::ParametricEq2: v = lookup(*s, kEqBand, {}); break;
-            case EffectType::Ducker:
-                if (which == 1 && s->starts_with("SourceTrack"))
-                {
-                    const int n = std::atoi(s->c_str() + 11);
-                    if (n >= 1 && n <= base::kTracks)
-                        v = n - 1;
-                }
-                break;
-            default: break;
+        case EffectType::MultiModeFilter:
+            v = which == 1 ? lookup(*s, kMmf1, {}) : lookup(*s, kMmf2, {});
+            break;
+        case EffectType::LoFi:
+            v = which == 1 ? lookup(*s, kLoFi1, {}) : lookup(*s, kLoFi2, {});
+            break;
+        case EffectType::ParametricEq2:
+            v = lookup(*s, kEqBand, {});
+            break;
+        case EffectType::Ducker:
+            if (which == 1 && s->starts_with("SourceTrack"))
+            {
+                const int n = std::atoi(s->c_str() + 11);
+                if (n >= 1 && n <= base::kTracks)
+                    v = n - 1;
+            }
+            break;
+        default:
+            break;
         }
         if (v)
             dest = *v;
@@ -295,7 +306,8 @@ void mapEffect(Ctx& c, const ir::Effect& in, model::EffectSlot& out, const std::
 
 model::TrackType trackType(Ctx& c, const ir::Track& t, const std::string& path)
 {
-    // A plain value, not a copied optional: GCC 13 at -O3 (armel) reports a copied std::optional as maybe-uninitialized.
+    // A plain value, not a copied optional: GCC 13 at -O3 (armel) reports a copied std::optional as
+    // maybe-uninitialized.
     std::int64_t modeValue = -1;
     const std::int64_t* mode = nullptr;
     if (t.midiMode && t.midiMode->mode)
@@ -308,8 +320,8 @@ model::TrackType trackType(Ctx& c, const ir::Track& t, const std::string& path)
     if (name == "Sample" || name == "Thru")
     {
         if (mode && *mode != -1)
-            c.info(path + ".midimode", "int " + std::to_string(*mode), "", "ignored on a " + std::string(name) + " track",
-                   Fw);
+            c.info(path + ".midimode", "int " + std::to_string(*mode), "",
+                   "ignored on a " + std::string(name) + " track", Fw);
         return name == "Sample" ? model::TrackType::Sample : model::TrackType::Thru;
     }
     if (name == "Midi")
@@ -317,7 +329,8 @@ model::TrackType trackType(Ctx& c, const ir::Track& t, const std::string& path)
         if (mode && *mode == 1)
             return model::TrackType::As1;
         if (mode && *mode != 0)
-            c.approx(path + ".midimode", "int " + std::to_string(*mode), "MIDI", "not a MIDI mode (0 MIDI, 1 AS-1)", Fw);
+            c.approx(path + ".midimode", "int " + std::to_string(*mode), "MIDI", "not a MIDI mode (0 MIDI, 1 AS-1)",
+                     Fw);
         return model::TrackType::Midi;
     }
     if (name == "Instrument") // v1's exporter wrote this for AS-1
@@ -347,8 +360,8 @@ void mapMidi(Ctx& c, const ir::Track& t, model::TrackType type, model::MidiTrack
                 const double v = n->length->d;
                 const double clamped = finiteClamp(v, 0.25, 64.0, m.length);
                 if (! std::isfinite(v))
-                    c.approx(p + "length", "double " + fmt(v), fmt(clamped),
-                             "non-finite value replaced with default", Ob);
+                    c.approx(p + "length", "double " + fmt(v), fmt(clamped), "non-finite value replaced with default",
+                             Ob);
                 else if (clamped != v)
                     c.approx(p + "length", "double " + fmt(v), fmt(clamped), "clamped to 0.25…64", Ob);
                 m.length = clamped;
@@ -467,8 +480,10 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
                 {
                     ++c.r.counts.samplesMissing;
                     const auto slash = pb->url->find_last_of('/');
-                    ref = model::SampleRef {"sp16:" + *pb->url, *pb->url,
-                                            slash == std::string::npos ? *pb->url : pb->url->substr(slash + 1), {}};
+                    ref = model::SampleRef{"sp16:" + *pb->url,
+                                           *pb->url,
+                                           slash == std::string::npos ? *pb->url : pb->url->substr(slash + 1),
+                                           {}};
                     c.lost(p + "audioSourceUrl", "string \"" + *pb->url + "\"", "sample not found (kept as missing)",
                            Ob);
                 }
@@ -515,7 +530,8 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
         c.flag(e->sync, out.ampEnv.sync);
         c.flag(e->velocitySensitive, out.ampEnv.velocitySensitive);
         c.flag(e->retrigger, out.ampEnv.retrigger);
-        c.named(e->attackCurve, out.ampEnv.attackCurve, kCurves, {"EnvelopeCurve_", "Curve_"}, p + "attackCurveType", Ob);
+        c.named(e->attackCurve, out.ampEnv.attackCurve, kCurves, {"EnvelopeCurve_", "Curve_"}, p + "attackCurveType",
+                Ob);
         c.named(e->releaseCurve, out.ampEnv.releaseCurve, kCurves, {"EnvelopeCurve_", "Curve_"}, p + "releaseCurveType",
                 Ob);
         c.flag(e->bypass, out.ampEnv.bypass);
@@ -543,7 +559,7 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
                 c.lost(p + "retriggerSpeed", describe(*v), "unknown value", As);
         }
         if (s->offset) // the stock's 1/48 steps (FW fn_0019401c) → 1/24
-            c.integer(ir::I {*s->offset / 2}, out.seq.offset, -24, 24, p + "offset", Fw);
+            c.integer(ir::I{*s->offset / 2}, out.seq.offset, -24, 24, p + "offset", Fw);
         if (const auto& v = s->stepShiftArea)
         {
             if (v->t == Var::T::String)
@@ -554,7 +570,8 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
             else if (! (i && *i == -1)) // −1: none, the default (ALL)
                 c.lost(p + "stepShiftArea", describe(*v), "unknown value", Ob);
         }
-        c.integer(s->transpose, out.seq.transpose, -24, 24, p + "transpose", Fw); // every kind: added to the MIDI note (fn_0014d788)
+        c.integer(s->transpose, out.seq.transpose, -24, 24, p + "transpose",
+                  Fw); // every kind: added to the MIDI note (fn_0014d788)
     }
     if (const auto& s = t.slice)
     {
@@ -624,7 +641,8 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
         scaleType(s->type, out.midiScale.type, p + "scaleTypeMidi");
         // scalePosition 36…72: 60 + the degree of pad 1 (FW fn_002c5514; out of range → 60, fn_002c4254).
         if (s->position)
-            c.integer(ir::I {*s->position - 60}, out.midiScale.position, sc::kMinWindow, sc::kMaxWindow, p + "scalePosition", Fw);
+            c.integer(ir::I{*s->position - 60}, out.midiScale.position, sc::kMinWindow, sc::kMaxWindow,
+                      p + "scalePosition", Fw);
         c.integer(s->rootNote, out.midiScale.rootNote, 0, 119, p + "rootNote", Ob);
     }
     for (std::size_t k = 0; k < out.insertFx.size(); ++k)
@@ -663,7 +681,8 @@ void mapTrack(Ctx& c, const ir::Track& t, model::Track& out, model::Project& pro
                 out.lfo.destination = target->key;
                 const auto unit = static_cast<std::size_t>(target->key[2] - '1');
                 if (spec == nullptr && unit < out.insertFx.size() && out.insertFx[unit].type != target->effect)
-                    c.approx(p + "destination", stock, target->key, "the knob of another effect than the slot holds", Doc);
+                    c.approx(p + "destination", stock, target->key, "the knob of another effect than the slot holds",
+                             Doc);
             }
         }
         c.named(l->shape, out.lfo.shape, kShapes, {"LfoType_", "LfoShape_"}, p + "type", Ob);
@@ -749,8 +768,7 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
         return;
     }
     if (info.missingRecords > 0)
-        c.lost(path + ".Steps", describe(*in.steps), std::to_string(info.missingRecords) + " step records missing",
-               Fw);
+        c.lost(path + ".Steps", describe(*in.steps), std::to_string(info.missingRecords) + " step records missing", Fw);
     if (info.stoppedAt >= 0)
         c.lost(path + ".Steps", describe(*in.steps),
                "a damaged record ended the pattern at track " + std::to_string(info.stoppedAt / kStepCount + 1) +
@@ -778,13 +796,19 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
                     ++misnamed;
                 switch (rec.typeFlags)
                 {
-                    case 15: cell.trig = model::Trig::Full; break;
-                    case 11: cell.trig = model::Trig::Half; break;
-                    case 8: cell.trig = model::Trig::Param; break;
-                    default:
-                        cell.trig = model::Trig::Full;
-                        ++unknownFlags;
-                        break;
+                case 15:
+                    cell.trig = model::Trig::Full;
+                    break;
+                case 11:
+                    cell.trig = model::Trig::Half;
+                    break;
+                case 8:
+                    cell.trig = model::Trig::Param;
+                    break;
+                default:
+                    cell.trig = model::Trig::Full;
+                    ++unknownFlags;
+                    break;
                 }
                 if (cell.trig != model::Trig::Param)
                     ++c.r.counts.steps;
@@ -801,7 +825,7 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
                 if (w.empty)
                     continue;
                 double value = 0;
-                LockSlot target {};
+                LockSlot target{};
                 if (slot >= kFxFirstSlot)
                 {
                     target = static_cast<LockSlot>(static_cast<int>(LockSlot::Fx1P1) + slot - kFxFirstSlot);
@@ -813,22 +837,37 @@ void mapPattern(Ctx& c, const ir::Pattern& in, model::Pattern& out, const model:
                     const double v = w.value22;
                     switch (rule->codec)
                     {
-                        case LockCodec::Raw: value = v; break;
-                        case LockCodec::Cents: value = v / 100.0; break;
-                        case LockCodec::Frames:
-                        {
-                            const auto& high = rec.slots[static_cast<std::size_t>(rule->highSlot)];
-                            value = v + (high.empty ? 0.0 : static_cast<double>(high.value22) * kFrameBase);
-                            break;
-                        }
-                        case LockCodec::Norm127: value = envIndex(v / kValueFull, false); break;
-                        case LockCodec::EnvHoldRelease: value = envIndex(v / kValueFull, true); break;
-                        case LockCodec::Fx: value = std::clamp(v / kValueFull, 0.0, 1.0); break;
-                        case LockCodec::QuarterSteps: value = v / 4.0; break;
-                        case LockCodec::Offset: value = std::trunc(v / 2.0); break; // half a 1/24 step: below the grid
-                        case LockCodec::RetrigSpeed:
-                            value = kRetrigFromStock[std::clamp(w.value22, 0, static_cast<int>(std::size(kRetrigFromStock)) - 1)];
-                            break;
+                    case LockCodec::Raw:
+                        value = v;
+                        break;
+                    case LockCodec::Cents:
+                        value = v / 100.0;
+                        break;
+                    case LockCodec::Frames:
+                    {
+                        const auto& high = rec.slots[static_cast<std::size_t>(rule->highSlot)];
+                        value = v + (high.empty ? 0.0 : static_cast<double>(high.value22) * kFrameBase);
+                        break;
+                    }
+                    case LockCodec::Norm127:
+                        value = envIndex(v / kValueFull, false);
+                        break;
+                    case LockCodec::EnvHoldRelease:
+                        value = envIndex(v / kValueFull, true);
+                        break;
+                    case LockCodec::Fx:
+                        value = std::clamp(v / kValueFull, 0.0, 1.0);
+                        break;
+                    case LockCodec::QuarterSteps:
+                        value = v / 4.0;
+                        break;
+                    case LockCodec::Offset:
+                        value = std::trunc(v / 2.0);
+                        break; // half a 1/24 step: below the grid
+                    case LockCodec::RetrigSpeed:
+                        value = kRetrigFromStock[std::clamp(w.value22, 0,
+                                                            static_cast<int>(std::size(kRetrigFromStock)) - 1)];
+                        break;
                     }
                     if (rule->evidence == Evidence::Assumed)
                         ++tally.assumed[{midi, slot}];
@@ -882,7 +921,7 @@ void mapGlobalRouting(Ctx& c, const ir::Routing& rt, model::ProjectRouting& rout
         c.integer(rt.afsSendTrack, afs.sendTrack, -1, base::kTracks - 1, path + ".daveSmithSendTrack", Ob);
     }
     afs.targetKind = afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
-    afs.targetRack = targetRack;
+    afs.targetRack = afs.targetKind == model::AfsTargetKind::Master ? 0 : targetRack;
     if (afs.targetKind == model::AfsTargetKind::Track)
     {
         if (afs.routeMode == model::AfsRouteMode::Pre)
@@ -903,8 +942,7 @@ void mapTrackOutputs(Ctx& c, const ir::Scene& isc, const ir::Routing& rt, model:
         c.named(rt.output[t], sc.tracks[t].output, kOutputs, {"OutputAssign_"}, where, Ob);
         const auto& it = isc.tracks[t];
         if (it && it->props.assignableOutCh && rt.output[t] && before != sc.tracks[t].output)
-            c.info(where,
-                   "string \"" + *rt.output[t] + "\" (TrackData: \"" + *it->props.assignableOutCh + "\")",
+            c.info(where, "string \"" + *rt.output[t] + "\" (TrackData: \"" + *it->props.assignableOutCh + "\")",
                    *rt.output[t], "the routing table's output wins over TrackData's", As);
     }
 }
@@ -926,7 +964,8 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     if (in.swingRate)
     {
         // Read as the shown 0–75 (%), confirmed against observed fixtures (observed.json / full.json) and EP085_Main_R
-        // (swingRate / f_1_p0369_swingpercent). The approx entry below reflects the internal getSwingPpq curve, not the 0–75 scale.
+        // (swingRate / f_1_p0369_swingpercent). The approx entry below reflects the internal getSwingPpq curve, not the
+        // 0–75 scale.
         const double x = *in.swingRate;
         if (std::isfinite(x) && x >= 0.0 && x <= 75.0)
         {
@@ -945,7 +984,7 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     c.integer(in.sceneIndex, s.currentScene, 0, base::kScenes - 1, w + "sceneIndex", Doc);
     c.integer(in.patternIndex, s.currentPattern, 0, base::kPatterns - 1, w + "patternIndex", Doc);
     s.afs.targetKind = s.afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
-    s.afs.targetRack = s.currentScene;
+    s.afs.targetRack = s.afs.targetKind == model::AfsTargetKind::Master ? 0 : s.currentScene;
     if (s.afs.targetKind == model::AfsTargetKind::Track)
     {
         if (s.afs.routeMode == model::AfsRouteMode::Pre)
@@ -966,8 +1005,7 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
                 if (const auto& item = rb->user[u][k])
                 {
                     auto& out = p.ribbon.user[u][k];
-                    const auto path = "Ribbon › User " + std::to_string(u + 1) + " › Item " +
-                                      std::to_string(k + 1);
+                    const auto path = "Ribbon › User " + std::to_string(u + 1) + " › Item " + std::to_string(k + 1);
                     if (const auto& t = item->target)
                     {
                         if (t->t == Var::T::String)
@@ -1015,7 +1053,10 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
         {
             const auto v = asInt(a[k]);
             if (v && *v >= 0 && *v < base::kMidiChannels)
+            {
                 out.channels[k] = static_cast<int>(*v) + 1;
+                out.rackTrackChannels[0][k] = static_cast<std::uint8_t>(*v + 1);
+            }
             else // only this entry (I6)
                 c.lost(path + ".channelNo[" + std::to_string(k + 1) + "]", describe(a[k]), "not a channel 0–15", Doc);
         }
@@ -1028,15 +1069,16 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
         {
             const auto decoded = decodeSections(a->sections->bin);
             if (! decoded)
-                c.lost("Arrangement.Sections", describe(*a->sections), "invalid sections blob (kept in the source)", Fw);
+                c.lost("Arrangement.Sections", describe(*a->sections), "invalid sections blob (kept in the source)",
+                       Fw);
             else
             {
                 const auto& rec = decoded.value();
-                const int len = a->length
-                                    ? std::clamp<int>(static_cast<int>(*a->length), 0,
-                                                      static_cast<int>(std::min<std::size_t>(rec.size(),
-                                                                                             base::kArrangerRows)))
-                                    : 0;
+                const int len =
+                    a->length
+                        ? std::clamp<int>(static_cast<int>(*a->length), 0,
+                                          static_cast<int>(std::min<std::size_t>(rec.size(), base::kArrangerRows)))
+                        : 0;
                 const bool allDefault =
                     std::all_of(rec.begin(), rec.end(), [](const SectionRecord& s) { return s.isDefault(); });
                 if (! (allDefault && len <= 1 && ! p.settings.playArrangement))
@@ -1054,8 +1096,8 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
                             c.approx("Arrangement.Sections[" + std::to_string(i + 1) + "].bpm",
                                      fmt(static_cast<double>(bpm)), "default", "non-finite BPM ignored", Fw);
                         else if (bpm > 0.0f)
-                            sec.bpm = finiteClamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue,
-                                                  p.settings.tempo);
+                            sec.bpm =
+                                finiteClamp(static_cast<double>(bpm), tempo.minValue, tempo.maxValue, p.settings.tempo);
                         p.arrangement.sections.push_back(std::move(sec));
                     }
                 }
@@ -1065,21 +1107,27 @@ void mapSettingsTail(Ctx& c, const ir::Project& in, model::Project& p)
 }
 } // namespace
 
-std::span<const LockRule> sampleLockRules() noexcept { return kSample; }
-std::span<const LockRule> midiLockRules() noexcept { return kMidi; }
+std::span<const LockRule> sampleLockRules() noexcept
+{
+    return kSample;
+}
+std::span<const LockRule> midiLockRules() noexcept
+{
+    return kMidi;
+}
 
 std::optional<LfoTarget> lfoTarget(std::int64_t id)
 {
     for (const auto& d : kLfoDests)
         if (d.id == id)
-            return LfoTarget {std::string(d.key)};
+            return LfoTarget{std::string(d.key)};
     const auto unit = id / 100, row = id % 100;
     if ((unit != 1 && unit != 2) || row < 0 || row >= static_cast<std::int64_t>(std::size(kModRows)))
         return std::nullopt;
     const auto& r = kModRows[row];
     if (r.knob < 0)
         return std::nullopt;
-    return LfoTarget {"fx" + std::to_string(unit) + ".p" + std::to_string(r.knob + 1), r.effect};
+    return LfoTarget{"fx" + std::to_string(unit) + ".p" + std::to_string(r.knob + 1), r.effect};
 }
 
 Result<Imported> importTree(const Node& root, const ImportOptions& options)
@@ -1091,7 +1139,7 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
     auto& in = *irPtr;
     out.project = model::newProject();
     auto& p = *out.project;
-    Ctx c {out.report};
+    Ctx c{out.report};
     p.origin.format = "sp16-prj";
     p.origin.importer = kImporterVersion;
     mapProjectProps(c, in.props, p);
@@ -1156,11 +1204,20 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
                 ++out.report.counts.tracks;
                 switch (tr.type)
                 {
-                    case model::TrackType::Sample: ++out.report.counts.sampleTracks; break;
-                    case model::TrackType::Thru: ++out.report.counts.thruTracks; break;
-                    case model::TrackType::Midi: ++out.report.counts.midiTracks; break;
-                    case model::TrackType::As1: ++out.report.counts.as1Tracks; break;
-                    case model::TrackType::Plugin: break;
+                case model::TrackType::Sample:
+                    ++out.report.counts.sampleTracks;
+                    break;
+                case model::TrackType::Thru:
+                    ++out.report.counts.thruTracks;
+                    break;
+                case model::TrackType::Midi:
+                    ++out.report.counts.midiTracks;
+                    break;
+                case model::TrackType::As1:
+                    ++out.report.counts.as1Tracks;
+                    break;
+                case model::TrackType::Plugin:
+                    break;
                 }
             }
         for (int t = 0; t < base::kTracks; ++t)
@@ -1196,10 +1253,10 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
             continue;
         const auto where = scenePath(s);
         MigrationReport scratchReport;
-        Ctx scratch {scratchReport};
+        Ctx scratch{scratchReport};
         if (isc->sendFx)
         {
-            model::EffectSlot tmpSend {};
+            model::EffectSlot tmpSend{};
             mapEffect(scratch, *isc->sendFx, tmpSend, where + kArrow + "SendFx", false);
             if (! (tmpSend == p.sendFx))
                 c.approx(where + kArrow + "SendFx", "scene-specific SendFx",
@@ -1208,7 +1265,7 @@ Result<Imported> importTree(const Node& root, const ImportOptions& options)
         }
         if (isc->masterFx)
         {
-            model::EffectSlot tmpMaster {};
+            model::EffectSlot tmpMaster{};
             mapEffect(scratch, *isc->masterFx, tmpMaster, where + kArrow + "MasterFx", false);
             if (! (tmpMaster == p.masterFx))
                 c.approx(where + kArrow + "MasterFx", "scene-specific MasterFx",

@@ -4,8 +4,8 @@
 #include "engine/bridge/EngineBridge.h"
 #include "engine/bridge/EngineMsg.h"
 #include "engine/fx/FxModel.h"
-#include "engine/fx/XyFx.h"
 #include "engine/fx/FxSlotBank.h"
+#include "engine/fx/XyFx.h"
 #include "engine/mod/MotionPlayer.h"
 #include "engine/scene/SceneImage.h"
 #include "engine/seq/ArrangementPlan.h"
@@ -34,9 +34,12 @@ constexpr ::fx::SlotKind slotKindOf(ChainTarget target) noexcept
     switch (target)
     {
     case ChainTarget::Track:
-    case ChainTarget::Rack: return ::fx::SlotKind::Insert;
-    case ChainTarget::Send: return ::fx::SlotKind::Send;
-    case ChainTarget::Master: return ::fx::SlotKind::Master;
+    case ChainTarget::Rack:
+        return ::fx::SlotKind::Insert;
+    case ChainTarget::Send:
+        return ::fx::SlotKind::Send;
+    case ChainTarget::Master:
+        return ::fx::SlotKind::Master;
     }
     return ::fx::SlotKind::Insert;
 }
@@ -81,24 +84,23 @@ bool EngineSync::syncFxSlot(const model::Project& project, int scene, const Chai
     const auto kind = slotKindOf(addr.target);
     const auto settings = engine::fxbank::settingsOf(modelSlot, kind, fx_.types(kind));
     bool ok = true;
-    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Type, static_cast<std::uint8_t>(targetScene),
-                                              static_cast<std::uint8_t>(globalSlot), settings.type, 0, 0.0f}) &&
+    ok = bridge_.post(engine::bridge::FxMsg{engine::bridge::FxOp::Type, static_cast<std::uint8_t>(targetScene),
+                                            static_cast<std::uint8_t>(globalSlot), settings.type, 0, 0.0f}) &&
          ok;
-    ok = bridge_.post(engine::bridge::FxMsg {engine::bridge::FxOp::Bypass, static_cast<std::uint8_t>(targetScene),
-                                              static_cast<std::uint8_t>(globalSlot), settings.type, 0,
-                                              settings.bypass != 0 ? 1.0f : 0.0f}) &&
+    ok = bridge_.post(engine::bridge::FxMsg{engine::bridge::FxOp::Bypass, static_cast<std::uint8_t>(targetScene),
+                                            static_cast<std::uint8_t>(globalSlot), settings.type, 0,
+                                            settings.bypass != 0 ? 1.0f : 0.0f}) &&
          ok;
     if (settings.type >= 0)
     {
         for (int k = 0; k < base::kKnobs; ++k)
-            ok = bridge_.post(engine::bridge::FxMsg {
-                     engine::bridge::FxOp::Knob, static_cast<std::uint8_t>(targetScene),
-                     static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(k),
-                     settings.params[k]}) &&
+            ok = bridge_.post(engine::bridge::FxMsg{engine::bridge::FxOp::Knob, static_cast<std::uint8_t>(targetScene),
+                                                    static_cast<std::uint8_t>(globalSlot), settings.type,
+                                                    static_cast<std::uint8_t>(k), settings.params[k]}) &&
                  ok;
         for (int i = 0; i < engine::fxbank::kSlotOptions; ++i)
             if (((settings.optionMask >> i) & 1u) != 0)
-                ok = bridge_.post(engine::bridge::FxMsg {
+                ok = bridge_.post(engine::bridge::FxMsg{
                          engine::bridge::FxOp::Option, static_cast<std::uint8_t>(targetScene),
                          static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(i),
                          static_cast<float>(settings.options[i])}) &&
@@ -132,8 +134,8 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
     bool ok = true;
     for (int bus = 0; bus < base::kSendBuses; ++bus)
         for (int u = 0; u < base::kSendChainMax; ++u)
-            ok = syncFxSlot(project, scene, {ChainTarget::Send, static_cast<std::uint8_t>(bus),
-                                             static_cast<std::uint8_t>(u)}) &&
+            ok = syncFxSlot(project, scene,
+                            {ChainTarget::Send, static_cast<std::uint8_t>(bus), static_cast<std::uint8_t>(u)}) &&
                  ok;
     for (int u = 0; u < base::kMasterChainMax; ++u)
         ok = syncFxSlot(project, scene, {ChainTarget::Master, 0, static_cast<std::uint8_t>(u)}) && ok;
@@ -202,7 +204,7 @@ void EngineSync::sendAllParams(const model::Project& project)
             break;
         case params::ParamScope::Scene:
             for (int s = 0; s < base::kScenes; ++s)
-                sendParam(project, {spec.id, base::Scope::ofScene(base::SceneIndex {s})});
+                sendParam(project, {spec.id, base::Scope::ofScene(base::SceneIndex{s})});
             break;
         case params::ParamScope::Track:
             break; // the SceneImages carry the tracks' values
@@ -294,9 +296,12 @@ void EngineSync::installProject(const model::Project& project, const std::functi
                     static_cast<int>(engine::fxbank::XyField::Effect));
     bridge_.control(engine::bridge::ControlId::Xy, xs.x, false, static_cast<int>(engine::fxbank::XyField::X), 1);
     bridge_.control(engine::bridge::ControlId::Xy, xs.y, false, static_cast<int>(engine::fxbank::XyField::Y), 1);
-    bridge_.control(engine::bridge::ControlId::Xy, xs.mix * 100.0f, false, static_cast<int>(engine::fxbank::XyField::Mix));
-    bridge_.control(engine::bridge::ControlId::Xy, xs.hold ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Hold));
-    bridge_.control(engine::bridge::ControlId::Xy, xs.latch ? 1.0f : 0.0f, false, static_cast<int>(engine::fxbank::XyField::Latch));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.mix * 100.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Mix));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.hold ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Hold));
+    bridge_.control(engine::bridge::ControlId::Xy, xs.latch ? 1.0f : 0.0f, false,
+                    static_cast<int>(engine::fxbank::XyField::Latch));
     bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.output), false,
                     static_cast<int>(engine::fxbank::XyField::Output));
     bridge_.control(engine::bridge::ControlId::Xy, xs.stripEnabled ? 1.0f : 0.0f, false,
@@ -334,8 +339,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
         sendParam(project, c);
     // Structural changes: each scene image / pattern once per set, however many changes name it.
     std::uint16_t scenes = 0, motions = 0, samplesAll = 0, rackBuses = 0;
-    std::array<std::uint64_t, base::kScenes> patterns {};
-    std::array<std::uint16_t, base::kScenes> sampleTracks {};
+    std::array<std::uint64_t, base::kScenes> patterns{};
+    std::array<std::uint16_t, base::kScenes> sampleTracks{};
     static_assert(base::kPatterns <= 8 * sizeof(std::uint64_t) && base::kTracks <= 8 * sizeof(std::uint16_t) &&
                   base::kScenes <= 8 * sizeof(std::uint16_t));
     bool arrangement = false;
@@ -395,7 +400,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
             break;
         case Structure::Sample:
             if (s < 0)
-                samplesAll = static_cast<std::uint16_t>((1u << base::kScenes) - 1); // the pool: every track that uses a sample
+                samplesAll =
+                    static_cast<std::uint16_t>((1u << base::kScenes) - 1); // the pool: every track that uses a sample
             else if (c.scope.track.valid())
                 sampleTracks[static_cast<std::size_t>(s)] |= static_cast<std::uint16_t>(1u << c.scope.track.value());
             else
@@ -422,6 +428,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
             p.mute = src.mute;
             p.solo = src.solo;
             p.outAssign = static_cast<std::uint8_t>(src.output);
+            p.sendAPreFader = src.sendAPreFader;
+            p.sendBPreFader = src.sendBPreFader;
             if (bridge_.setRackBus(s, s, p))
                 ++stats_.params;
             else

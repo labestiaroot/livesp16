@@ -994,16 +994,18 @@ bool assignProphet6Exclusive(edit::CommandBus& bus, int scene, const ChainAddres
     else if (addr.target == ChainTarget::Rack)
     {
         next.targetKind = model::AfsTargetKind::Rack;
-        next.targetRack = static_cast<int>(addr.busIndex);
+        next.targetRack = std::clamp(static_cast<int>(addr.busIndex), 0, base::kRacks - 1);
         next.routeMode = (mode == model::AfsRouteMode::Pre) ? model::AfsRouteMode::Pre : model::AfsRouteMode::Post;
+        next.sendMode = (next.routeMode == model::AfsRouteMode::Pre) ? 0 : 1;
         next.sendTrack = -1;
     }
     else
     {
         next.targetKind = model::AfsTargetKind::Track;
-        next.targetRack = scene;
+        next.targetRack = std::clamp(scene, 0, base::kRacks - 1);
         next.routeMode = (mode == model::AfsRouteMode::Pre) ? model::AfsRouteMode::Pre : model::AfsRouteMode::Post;
-        next.sendTrack = static_cast<int>(addr.busIndex);
+        next.sendMode = (next.routeMode == model::AfsRouteMode::Pre) ? 0 : 1;
+        next.sendTrack = std::clamp(static_cast<int>(addr.busIndex), 0, base::kTracks - 1);
     }
     auto cmd = std::make_unique<edit::SetProjectAfs>(next);
     if (cmd->value() == bus.project().settings.afs)

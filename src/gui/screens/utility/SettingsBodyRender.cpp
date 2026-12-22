@@ -1,6 +1,7 @@
 #include "gui/screens/utility/SettingsBody.h"
 
 #include "gui/theme/Draw.h"
+#include "gui/widgets/Button.h"
 #include "gui/widgets/ListRow.h"
 #include "gui/widgets/Scrollbar.h"
 
@@ -12,6 +13,8 @@ bool SettingsBody::dirty(double) const
 {
     const auto* v = view();
     if (host_ != nullptr && effectiveDevMode() != devMode_)
+        return true;
+    if (host_ != nullptr && isChannelMapPage() && currentMidiMapMode() != drawnMidiMapMode_)
         return true;
     // DISK SPACE arrives from a worker; the interface's LATENCY / DRIFT / DROPS change while it runs.
     return v != nullptr && (v->diskBytes != drawnDisk_ || formatLiveText(*v).view() != drawnLive_.view());
@@ -34,6 +37,8 @@ void SettingsBody::build(DrawList& dl, const UiContext& ctx) const
     const float rad = std::min(ctx.style.cornerRadius, 2.0f);
     if (host_ != nullptr && effectiveDevMode() != devMode_)
         const_cast<SettingsBody*>(this)->refreshForDevMode();
+    if (host_ != nullptr && isChannelMapPage() && currentMidiMapMode() != drawnMidiMapMode_)
+        const_cast<SettingsBody*>(this)->rebuildRows();
     if (drawSidebar_)
         drawCategorySidebar(dl, ctx, categoryIndexFor(page_));
     if (const auto* v = view())
@@ -50,7 +55,11 @@ void SettingsBody::build(DrawList& dl, const UiContext& ctx) const
         note_.format("%d setting%s", settings_, settings_ == 1 ? "" : "s");
     else
         note_.set(pageNote(page_));
-    dl.text(kPaneHeader.right() - 20, hdrCy, Align::Right, TextStyleId::Caption, p.text2, note_.view());
+    const bool showResetBtn = isChannelMapPage();
+    const float noteRight = showResetBtn ? (kPaneResetBtn.x - 16.0f) : (kPaneHeader.right() - 20.0f);
+    dl.text(noteRight, hdrCy, Align::Right, TextStyleId::Caption, p.text2, note_.view());
+    if (showResetBtn)
+        Button::draw(dl, ctx, kPaneResetBtn, {"RESET", ButtonStyle::Plain});
     float y = kListY;
     int shown = 0;
     for (int i = first_; i < static_cast<int>(rows_.size()); ++i)

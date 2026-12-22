@@ -178,6 +178,7 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         sequencer_.setTrackOffset(s, t, tr.offset24);
         const base::Scope ts = base::Scope::ofTrack(base::SceneIndex{s}, base::TrackIndex{t});
         outputs_.set(mix::RoutingParam::OutAssign, ts, tr.outAssign);
+        mixer_.setTrackOutput(s, t, tr.outAssign);
         outputs_.set(mix::RoutingParam::ThruBypass, ts, tr.thruBypass ? 1.0f : 0.0f);
         playback_.at(s, t) = tr.playback;
         midi_.setTrack(s, t, tr.midi);
@@ -265,6 +266,8 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
     if (s == currentScene())
     {
         mixer_.setGlobal(mix::GlobalParam::SendBReturnVolume, static_cast<float>(im.sendBReturnVolume));
+        mixer_.setSendOutput(0, im.sendAOutput);
+        mixer_.setSendOutput(1, im.sendBOutput);
         for (int ls = fxbank::kSendASlotBase; ls < fxbank::kFxSlots; ++ls)
         {
             const auto& in = im.fx.slot[static_cast<std::size_t>(ls)];

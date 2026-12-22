@@ -6,6 +6,7 @@
 // preferences (app::SettingsValues).
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,7 +20,7 @@ namespace model
 {
 struct Project;
 struct RibbonItem;
-}
+} // namespace model
 
 namespace domain::system
 {
@@ -30,21 +31,36 @@ enum class MidiField : unsigned char
     StartStop,
     NoteCc,
     SongPosition,
-    Channel, // per track: IN 0 = OFF / 1–16, OUT 1–16 (A p.48: no OFF)
+    Channel,          // legacy Rack 0 per track: IN 0 = OFF / 1–16, OUT 1–16 (A p.48: no OFF)
+    MapMode,          // 0 = ByTrack (default), 1 = ByRack
+    RackChannel,      // per rack (0..15): 0 = OFF, 1..16 = CH 1..16
+    RackTrackChannel, // per (rack, track): 0 = OFF, 1..16 = CH 1..16
 };
 
 struct MidiTarget
 {
     bool output = false;
     MidiField field = MidiField::Clock;
-    int track = 0; // Channel only
+    int track = 0; // Channel / RackTrackChannel
+    int rack = 0;  // RackChannel / RackTrackChannel (default 0 for backward compat)
 };
 
 int midiValue(const model::Project& p, const MidiTarget& t) noexcept;
 // Clamps, does nothing when the value is already set; true when an edit was made.
 bool setMidiValue(edit::CommandBus& bus, const MidiTarget& t, int value);
-// CHANNEL MAPPING RESET: track n receives (sends) on channel n — one undo step.
+// Two-layer MIDI channel mapping convenience accessors/mutators (0 = ByTrack, 1 = ByRack; ch 0 = OFF, 1..16).
+std::uint8_t midiMapMode(const model::Project& p, bool output) noexcept;
+bool setMidiMapMode(edit::CommandBus& bus, bool output, std::uint8_t mode);
+std::uint8_t midiRackChannel(const model::Project& p, bool output, int rack) noexcept;
+bool setMidiRackChannel(edit::CommandBus& bus, bool output, int rack, int channel);
+std::uint8_t midiRackTrackChannel(const model::Project& p, bool output, int rack, int track) noexcept;
+bool setMidiRackTrackChannel(edit::CommandBus& bus, bool output, int rack, int track, int channel);
+// CHANNEL MAPPING RESET: resets all MIDI channel tables (legacy + BY RACK + BY TRACK) for one direction — one undo
+// step.
 bool resetMidiChannels(edit::CommandBus& bus, bool output);
+// Layer/rack-scoped CHANNEL MAPPING RESET: rack < 0 resets BY RACK layer; 0..15 resets BY TRACK layer for `rack` (and
+// keeps legacy `channels` synced when rack == 0) — one undo step.
+bool resetMidiChannels(edit::CommandBus& bus, bool output, int rack);
 
 // ---- touch strip user sets (USER1 / USER2 × 8 places) ----
 // The places in use are the front of the set (an empty target ends the list).

@@ -2,6 +2,7 @@
 
 #include "gui/core/Touch.h"
 #include "gui/popups/SourcePicker.h"
+#include "gui/widgets/Button.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -50,6 +51,13 @@ bool SettingsBody::handle(const hal::ControlEvent& e, UiContext&)
                     host_->open(targetId);
                 return true;
             }
+        }
+        if (isChannelMapPage() && contains(hitArea(kPaneResetBtn), x, y))
+        {
+            if (editing_)
+                editCancel();
+            triggerScopedMidiReset();
+            return true;
         }
         if (editing_)
         {
@@ -258,6 +266,11 @@ void SettingsBody::push()
 // Actions ask the popup layer (their questions are its popups) and the domain (Commands.md).
 void SettingsBody::runAction(const SettingsRow& row)
 {
+    if (row.action == "midi.resetScopedIn" || row.action == "midi.resetScopedOut")
+    {
+        triggerScopedMidiReset();
+        return;
+    }
     if (row.action == "reset.midiIn" || row.action == "reset.midiOut") // SET-002: asks first
     {
         host_->open(row.action == "reset.midiIn" ? "utility.channelMapReset.in" : "utility.channelMapReset.out");
@@ -265,10 +278,9 @@ void SettingsBody::runAction(const SettingsRow& row)
     }
     if (row.action == "sync.audioSource")
     {
-        popups::openSourcePicker(
-            *host_,
-            {popups::SourceUse::Monitor, audioInSource(), "AUDIO IN SOURCE",
-             [host = host_](int code) { host->values().set("sync.audioSource", 0, static_cast<float>(code)); }});
+        popups::openSourcePicker(*host_, {popups::SourceUse::Monitor, audioInSource(), "AUDIO IN SOURCE",
+                                          [host = host_](int code)
+                                          { host->values().set("sync.audioSource", 0, static_cast<float>(code)); }});
         return;
     }
     if (row.action == "system.exitBootmenu")

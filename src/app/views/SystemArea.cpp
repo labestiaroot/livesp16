@@ -62,8 +62,7 @@ constexpr std::string_view kLocationsPref = "library.locations";
 constexpr std::int64_t kRefreshNs = 250'000'000, kDiskNs = 5'000'000'000, kVolumesNs = 2'000'000'000;
 constexpr int kMaxRibbonMidiCc = 119;
 constexpr int kRelevantFxSlots = engine::fxbank::kInsertUnits + engine::fxbank::kRackUnits +
-                                 engine::fxbank::kSendBuses * engine::fxbank::kSendUnits +
-                                 engine::fxbank::kMasterUnits;
+                                 engine::fxbank::kSendBuses * engine::fxbank::kSendUnits + engine::fxbank::kMasterUnits;
 
 std::uint8_t clapFlags(const plugin::clap::ParamInfo& p) noexcept
 {
@@ -77,7 +76,7 @@ std::uint8_t clapFlags(const plugin::clap::ParamInfo& p) noexcept
 
 std::array<int, kRelevantFxSlots> relevantFxSlots(int scene, int track) noexcept
 {
-    std::array<int, kRelevantFxSlots> slots {};
+    std::array<int, kRelevantFxSlots> slots{};
     std::size_t idx = 0;
     for (int u = 0; u < engine::fxbank::kInsertUnits; ++u)
         slots[idx++] = engine::fxbank::insertSlot(track, u);
@@ -117,15 +116,19 @@ std::string stateText(const audio::DeviceStatus& st)
     char t[96];
     switch (st.state)
     {
-    case audio::DeviceState::Absent: return "NOT CONNECTED";
+    case audio::DeviceState::Absent:
+        return "NOT CONNECTED";
     case audio::DeviceState::Present:
-    case audio::DeviceState::Opening: return "CONNECTING\xE2\x80\xA6";
+    case audio::DeviceState::Opening:
+        return "CONNECTING\xE2\x80\xA6";
     case audio::DeviceState::Running:
         std::snprintf(t, sizeof t, "RUNNING  %s \xC2\xB7 in %d / out %d", rateText(st.rate).c_str(), st.inputs,
                       st.outputs);
         return t;
-    case audio::DeviceState::Lost: return "DISCONNECTED";
-    case audio::DeviceState::Retiring: return "STOPPING";
+    case audio::DeviceState::Lost:
+        return "DISCONNECTED";
+    case audio::DeviceState::Retiring:
+        return "STOPPING";
     }
     return {};
 }
@@ -143,9 +146,11 @@ public:
         for (const auto& t : targets_)
             if (std::find(order.begin(), order.end(), t.group) == order.end())
                 order.push_back(t.group);
-        std::stable_sort(targets_.begin(), targets_.end(), [&](const auto& a, const auto& b) {
-            return std::find(order.begin(), order.end(), a.group) < std::find(order.begin(), order.end(), b.group);
-        });
+        std::stable_sort(targets_.begin(), targets_.end(),
+                         [&](const auto& a, const auto& b) {
+                             return std::find(order.begin(), order.end(), a.group) <
+                                    std::find(order.begin(), order.end(), b.group);
+                         });
         rebuildExtraTargetsIfNeeded(currentScene(), currentTrack());
     }
 
@@ -158,7 +163,7 @@ public:
         auto& v = utility_;
         v.version = APP_VERSION;
         fillAudio(v);
-        v.midiPorts = ctx_.midi != nullptr ? ctx_.midi->portNames() : std::vector<std::string> {};
+        v.midiPorts = ctx_.midi != nullptr ? ctx_.midi->portNames() : std::vector<std::string>{};
         v.controllers = controllerCount(ctx_);
         v.keyboard = ctx_.platform == nullptr || ctx_.platform->caps().keyboard;
         v.backlight = ctx_.platform != nullptr && ctx_.platform->caps().backlight;
@@ -196,8 +201,11 @@ public:
                 usbInputs = st->inputs;
                 break;
             case audio::DeviceState::Present:
-            case audio::DeviceState::Opening: state = State::Connecting; break;
-            default: break;
+            case audio::DeviceState::Opening:
+                state = State::Connecting;
+                break;
+            default:
+                break;
             }
         if (v.lineInputs != lineInputs || v.interfaceName != chosen || v.state != state || v.usbInputs != usbInputs)
         {
@@ -313,7 +321,8 @@ public:
         if (c.id == "library.removeLocation")
             return removeLocation(c.a) && refresh();
         if (c.id == "midi.resetChannels")
-            return sys::resetMidiChannels(*ctx_.bus, c.a != 0);
+            return c.b != 0 ? sys::resetMidiChannels(*ctx_.bus, c.a != 0, c.c)
+                            : sys::resetMidiChannels(*ctx_.bus, c.a != 0);
         if (c.id == "ribbon.selectPlace")
         {
             set_ = std::clamp(c.a, 0, model::kRibbonUserSets - 1);
@@ -379,9 +388,10 @@ private:
         const auto current = touch != nullptr ? touch->calibration() : std::nullopt;
         if (! current)
             return false;
-        std::array<touchcal::Point, 3> targets {};
+        std::array<touchcal::Point, 3> targets{};
         for (std::size_t i = 0; i < targets.size(); ++i)
-            targets[i] = {static_cast<float>(calibration::kTargets[i].x), static_cast<float>(calibration::kTargets[i].y)};
+            targets[i] = {static_cast<float>(calibration::kTargets[i].x),
+                          static_cast<float>(calibration::kTargets[i].y)};
         const auto next = touchcal::recalibrate(*current, touched_, targets);
         if (! next)
         {
@@ -423,7 +433,10 @@ private:
         std::snprintf(t, sizeof t, "%s \xC2\xB7 %d frames", rateText(m.format.rate).c_str(), m.format.periodFrames);
         v.audioFormat = t;
         const int in = m.format.inputChannels;
-        v.inputs = in <= 0 ? "NONE" : (in == 1 ? "LINE IN 1" : "LINE IN 1\xE2\x80\x93" "2");
+        v.inputs = in <= 0 ? "NONE"
+                           : (in == 1 ? "LINE IN 1"
+                                      : "LINE IN 1\xE2\x80\x93"
+                                        "2");
         v.filter = m.analogLoop ? "ANALOG (filter loop)" : "DIGITAL MODEL";
         for (const auto& c : ext->choices())
             v.interfaces.push_back({c.label, c.key, {}, c.connected});
@@ -452,7 +465,7 @@ private:
     void fillLibrary(utility::UtilityView& v, std::int64_t now)
     {
         namespace fs = std::filesystem;
-        const auto root = ctx_.platform != nullptr ? ctx_.platform->storage().paths().data : std::string {};
+        const auto root = ctx_.platform != nullptr ? ctx_.platform->storage().paths().data : std::string{};
         if (! root.empty() && now - diskAt_ >= kDiskNs)
         {
             diskAt_ = now;
@@ -471,7 +484,7 @@ private:
         for (const auto& vol : volumes_)
             if (vol.removable && ! vol.mountPoint.empty())
                 v.libraryLocations.push_back({vol.label, vol.mountPoint, false});
-        v.savedLocations = ctx_.settings != nullptr ? ctx_.settings->list(kLocationsPref) : std::vector<std::string> {};
+        v.savedLocations = ctx_.settings != nullptr ? ctx_.settings->list(kLocationsPref) : std::vector<std::string>{};
         for (const auto& path : v.savedLocations)
         {
             std::error_code ec;
@@ -526,10 +539,10 @@ private:
         const void* trackNode = nullptr;
         std::uint32_t trackRestarts = 0;
         std::size_t trackParamCount = 0;
-        std::array<const void*, kRelevantFxSlots> fxNodes {};
-        std::array<std::uint32_t, kRelevantFxSlots> fxRestarts {};
-        std::array<std::size_t, kRelevantFxSlots> fxParamCounts {};
-        friend bool operator== (const TargetFingerprint&, const TargetFingerprint&) = default;
+        std::array<const void*, kRelevantFxSlots> fxNodes{};
+        std::array<std::uint32_t, kRelevantFxSlots> fxRestarts{};
+        std::array<std::size_t, kRelevantFxSlots> fxParamCounts{};
+        friend bool operator==(const TargetFingerprint&, const TargetFingerprint&) = default;
     };
 
     int currentScene() const noexcept
@@ -663,7 +676,7 @@ private:
     TargetFingerprint extraTargetsFp_;
     bool hasExtraTargets_ = false;
     int set_ = 0, place_ = 0;
-    std::array<touchcal::Point, 3> touched_ {}; // TOUCH PANEL CALIBRATION's touch.calibrationPoint
+    std::array<touchcal::Point, 3> touched_{}; // TOUCH PANEL CALIBRATION's touch.calibrationPoint
 };
 } // namespace
 

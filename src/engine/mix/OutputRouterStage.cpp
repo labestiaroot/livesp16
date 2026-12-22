@@ -26,7 +26,7 @@ int toIndex(float v, int lo, int hi) noexcept
 
 OutputRouterStage::OutputRouterStage() noexcept
 {
-    (void) outputTrimGain(0); // the lazy table, here (message thread)
+    (void)outputTrimGain(0); // the lazy table, here (message thread)
     trim_.reset(outputTrimGain(1023));
     knob_.reset(outputTrimGain(1023));
     gate_.reset(1.0f);
@@ -57,58 +57,64 @@ bool OutputRouterStage::set(RoutingParam p, base::Scope scope, float value) noex
     const bool current = sceneOk && scope.scene.value() == scene_;
     switch (p)
     {
-        case RoutingParam::AssignMode:
-            if (! sceneOk)
-                return false;
-            mode_[sc] = static_cast<std::uint8_t>(toIndex(value, 0, 1));
-            if (current)
-            {
-                const auto m = static_cast<AssignMode>(mode_[sc]);
-                router_.setMode(m);
-                phones_.setMode(m);
-            }
-            return true;
-        case RoutingParam::OutAssign:
-            if (! trackOk)
-                return false;
-            assign_[sc][track] = static_cast<std::uint8_t>(toIndex(value, 0, kOutAssigns - 1));
-            if (current)
-                applyTrackAssign(static_cast<int>(track));
-            return true;
-        case RoutingParam::HeadphoneCue:
-            if (! sceneOk)
-                return false;
-            cue_[sc] = static_cast<std::uint8_t>(toIndex(value, 0, kCues - 1));
-            if (current)
-                phones_.setCue(cue_[sc]);
-            return true;
-        case RoutingParam::MonitorLevel: monitor_.setLevel(value); return true;
-        case RoutingParam::Monitor: monitor_.setOn(value >= 0.5f); return true;
-        case RoutingParam::ThruBypass:
+    case RoutingParam::AssignMode:
+        if (! sceneOk)
+            return false;
+        mode_[sc] = static_cast<std::uint8_t>(toIndex(value, 0, 1));
+        if (current)
         {
-            if (! trackOk)
-                return false;
-            auto& m = thruBypass_[sc];
-            const auto bit = static_cast<std::uint16_t>(1u << track);
-            m = static_cast<std::uint16_t>(value >= 0.5f ? (m | bit) : (m & ~bit));
-            bypassDirty_ = bypassDirty_ || current;
-            return true;
+            const auto m = static_cast<AssignMode>(mode_[sc]);
+            router_.setMode(m);
+            phones_.setMode(m);
         }
-        case RoutingParam::MainKnob:
-        {
-            const int i = toIndex(value, 0, 1023);
-            knob_.setTarget(outputTrimGain(i), 0);
-            gate_.setTarget(i == 0 ? 0.0f : 1.0f, 0);
-            return true;
-        }
-        case RoutingParam::Count: break;
+        return true;
+    case RoutingParam::OutAssign:
+        if (! trackOk)
+            return false;
+        assign_[sc][track] = static_cast<std::uint8_t>(toIndex(value, 0, kOutAssigns - 1));
+        if (current)
+            applyTrackAssign(static_cast<int>(track));
+        return true;
+    case RoutingParam::HeadphoneCue:
+        if (! sceneOk)
+            return false;
+        cue_[sc] = static_cast<std::uint8_t>(toIndex(value, 0, kCues - 1));
+        if (current)
+            phones_.setCue(cue_[sc]);
+        return true;
+    case RoutingParam::MonitorLevel:
+        monitor_.setLevel(value);
+        return true;
+    case RoutingParam::Monitor:
+        monitor_.setOn(value >= 0.5f);
+        return true;
+    case RoutingParam::ThruBypass:
+    {
+        if (! trackOk)
+            return false;
+        auto& m = thruBypass_[sc];
+        const auto bit = static_cast<std::uint16_t>(1u << track);
+        m = static_cast<std::uint16_t>(value >= 0.5f ? (m | bit) : (m & ~bit));
+        bypassDirty_ = bypassDirty_ || current;
+        return true;
+    }
+    case RoutingParam::MainKnob:
+    {
+        const int i = toIndex(value, 0, 1023);
+        knob_.setTarget(outputTrimGain(i), 0);
+        gate_.setTarget(i == 0 ? 0.0f : 1.0f, 0);
+        return true;
+    }
+    case RoutingParam::Count:
+        break;
     }
     return false;
 }
 
 void OutputRouterStage::applyTrackAssign(int track) noexcept
 {
-    router_.setAssign(track, outAssignFromIndex(assign_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track)]));
+    router_.setAssign(track,
+                      outAssignFromIndex(assign_[static_cast<std::size_t>(scene_)][static_cast<std::size_t>(track)]));
 }
 
 void OutputRouterStage::setScene(int scene) noexcept
@@ -147,13 +153,20 @@ void OutputRouterStage::monitor(BlockBuffers& b, Mixer& m) noexcept
 
 void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
 {
-    const TrackOutputs tracks {b.track.data(), m.stripOutputMask()};
+    const std::uint16_t audibleRacks = m.audibleRackMask();
+    const bool focusedAudible = ((audibleRacks >> scene_) & 1u) != 0u && ! m.rackMuteSettledClosed(scene_);
+    const std::uint32_t focusedValid = focusedAudible ? static_cast<std::uint32_t>(m.stripOutputMask()) : 0u;
+    const TrackOutputs tracks{b.track.data(), focusedValid};
     const float* master[2] = {b.master.l, b.master.r};
+
+    // BOMB #1: gate routedRackMask so muted / settled racks never emit audio to assigned analog outputs.
     std::uint16_t routedRackMask = 0;
-    std::array<std::uint8_t, kRackBuses> rackAssigns {};
+    std::array<std::uint8_t, kRackBuses> rackAssigns{};
     for (std::uint32_t rm = m.rackOutputMask(); rm != 0u; rm &= rm - 1u)
     {
         const int r = __builtin_ctz(rm);
+        if (((audibleRacks >> r) & 1u) == 0u || m.rackMuteSettledClosed(r))
+            continue;
         const std::uint8_t oa = m.rackBus(r).outAssign;
         if (oa != 0u)
         {
@@ -161,7 +174,36 @@ void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
             routedRackMask = static_cast<std::uint16_t>(routedRackMask | (1u << r));
         }
     }
-    router_.process(tracks, master, outputs_, b.rackBus.data(), routedRackMask, rackAssigns.data());
+
+    // BOMB #1 + #2: route direct-out tracks from ALL 16 audible racks (without double-summing focused rack tracks
+    // already routed through `tracks`), plus Send A / Send B direct bus outputs.
+    std::size_t extraCount = 0;
+    for (std::uint32_t sm = static_cast<std::uint32_t>((b.rackStripOutRacks | m.trackOutRacksMask()) & audibleRacks);
+         sm != 0u; sm &= sm - 1u)
+    {
+        const int r = __builtin_ctz(sm);
+        if (m.rackMuteSettledClosed(r))
+            continue;
+        const auto ri = static_cast<std::size_t>(r);
+        std::uint16_t mask = b.rackStripOut[ri];
+        if (r == scene_)
+            mask = static_cast<std::uint16_t>(mask & ~static_cast<std::uint16_t>(focusedValid));
+        for (std::uint32_t tm = mask; tm != 0u; tm &= tm - 1u)
+        {
+            const int t = __builtin_ctz(tm);
+            const auto ti = static_cast<std::size_t>(t);
+            const std::uint8_t oa = assign_[ri][ti] != 0u ? assign_[ri][ti] : m.trackOutput(r, t);
+            if (oa != 0u && extraCount < extraRoutes_.size())
+                extraRoutes_[extraCount++] = {&b.rackTrack[ri][ti], outAssignFromIndex(static_cast<int>(oa))};
+        }
+    }
+    if (m.sendReturnActive() && m.sendOutput(0) != 0u && extraCount < extraRoutes_.size())
+        extraRoutes_[extraCount++] = {&m.sendReturn(), outAssignFromIndex(static_cast<int>(m.sendOutput(0)))};
+    if (m.sendBReturnActive() && m.sendOutput(1) != 0u && extraCount < extraRoutes_.size())
+        extraRoutes_[extraCount++] = {&m.sendBReturn(), outAssignFromIndex(static_cast<int>(m.sendOutput(1)))};
+
+    router_.process(tracks, master, outputs_, b.rackBus.data(), routedRackMask, rackAssigns.data(),
+                    std::span<const OutputRouter::ExtraRoute>(extraRoutes_.data(), extraCount));
     if (((present_ >> kPhonesBit) & 1u) == 0)
     {
         phonesPeak_[0] = phonesPeak_[1] = 0.0f;
@@ -217,7 +259,8 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
     const bool unity = trimIdle && tv == 1.0f && mute == nullptr;
     if (! trimIdle)
         trim_.fill(gain_, kN);
-    const auto emit = [&](int port, const float* l, const float* r, float* dl, float* dr) noexcept {
+    const auto emit = [&](int port, const float* l, const float* r, float* dl, float* dr) noexcept
+    {
         if ((l == nullptr && r == nullptr) || ((present_ >> port) & 1u) == 0)
             return;
         // The MAIN OUT pot's factor of this port (1 = none): a constant, or a ramp (knobGain_ / gateGain_).
@@ -251,7 +294,8 @@ void OutputRouterStage::output(BlockBuffers& b) noexcept
             b.port[static_cast<std::size_t>(2 * port + 1)] = (! isPhones && rSilent) ? nullptr : r;
             return;
         }
-        auto scaleChannel = [&](const float* src, float* dst, bool chSilent) noexcept -> const float* {
+        auto scaleChannel = [&](const float* src, float* dst, bool chSilent) noexcept -> const float*
+        {
             if (src == nullptr || (! isPhones && rampsIdle && chSilent))
                 return nullptr;
             if (trimIdle)
