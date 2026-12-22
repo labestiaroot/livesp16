@@ -1,15 +1,15 @@
 ---
 id: livesp16-hardware-burnin-checklist
-title: "LiveSP16 — 30-Minute Bare-Metal Hardware Burn-In & Pre-Flight Checklist"
-version: "0.1.0"
+title: "SP16:LIVE — 30-Minute Bare-Metal Hardware Burn-In & Pre-Flight Checklist"
+version: "0.0.1"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (NXP i.MX6Q, Linux 3.0.101, armel softfp <= GLIBC_2.13)"
 status: active
-date: "2026-11-28"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
-# LiveSP16 — 30-Minute Hardware Burn-In & Pre-Flight Checklist
+# SP16:LIVE — 30-Minute Hardware Burn-In & Pre-Flight Checklist
 
 > **Target Silicon:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD` 4× Cortex-A9 @ `996 MHz`, `1 GiB` DDR3, `800×480 RGB565` Vivante `GC2000` `-fb` `SZ_16M`, Triple-SSI ALSA `AK4458VN` + `AK4452` + `AK5386VT` + Prophet-6 DSF, `armel softfp <= GLIBC_2.13`).  
 > **Prerequisites:** Completed FAT32 USB stick prepared per [`USB-INSTALL-GUIDE.md`](./USB-INSTALL-GUIDE.md). Monitor speakers on `MAIN OUT (1/2)`, headphones on `PHONES`, optional audio source on `LINE IN`, and optional `100Base-TX` Ethernet link for Pro DJ Link / Ableton Link.  
@@ -73,7 +73,7 @@ Run these checks on your build/host workstation **before** inserting the USB sti
 
 ## Phase 1 — First Boot & Hardware Safety Invariants Audit (`05:00 – 08:00`)
 
-Power on the SP-16 with `MAIN` and `PHONES` levels turned down to ~25%. Insert the prepared FAT32 USB stick into the top-panel `USB-A` port (`JA7600`) and select **`Live Sixteen`** (`LIVE USB`) in `bootmenu`.
+Power on the SP-16 with `MAIN` and `PHONES` levels turned down to ~25%. Insert the prepared FAT32 USB stick into the top-panel `USB-A` port (`JA7600`) and select **`SP16:LIVE`** (`LIVE USB`) in `bootmenu`.
 
 - [ ] **1.1 Clean Cold Launch & Zero Visual Artifacts:** `HOME` renders at full `800×480` on `/dev/fb0` (`gl-fb`, `SZ_16M` VRAM `<= 9.64 MiB`) with zero flicker, zero vertical shift, and no tearing.
 - [ ] **1.2 `H-05` (`/dev/gpiodrv` Write-Only Shadow Guard):** Unit remains stably powered when toggling Prophet-6 `ACTIVE` (`GPIO133 SEL_xDSF/THRU`) and Hardware Limiter (`GPIO134 LMT_xOFF/ON`). Zero kernel `read()` calls occur on protected output pins `{5, 93, 126, 133, 134}` (pin `93` read would immediately cut unit power).
@@ -219,7 +219,7 @@ Perform this test **last** as it powers down the hardware unit.
 - [ ] **4.3 Post-Shutdown Log & Resume Verification:**
   - Power the SP-16 back on and inspect `<USB>/livesp16.log` (or `bootmenu.log`):
     - Confirm `DIAG STOP reason=standby`, `STANDBY panel standby flag set (TX 0x67 bit 0, HardMute 0x66)`, and zero `CRASH` / `FATAL` entries.
-    - Confirm `bootmenu` launches cleanly with normal screen alignment (`yoffset = 0` preserved) and relaunching `Live Sixteen` resumes cleanly from `System/autosave/`.
+    - Confirm `bootmenu` launches cleanly with normal screen alignment (`yoffset = 0` preserved) and relaunching `SP16:LIVE` resumes cleanly from `System/autosave/`.
 
 ---
 

@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-02-audio-dsp-plugins
-title: "LiveSP16 Atlas 02 — Audio Path, DSP, Built-In FX & External CLAP Plugin Hosting"
-version: "0.2.0"
+title: "SP16:LIVE Atlas 02 — Audio Path, DSP, Built-In FX & External CLAP Plugin Hosting"
+version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-08"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -151,6 +151,7 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **Preview/Metronome Monitor SSOT (`PR #97`, `src/app/UtilitySync.cpp`, `src/gui/screens/browse/BrowseScreen.cpp`):** Stock SP-16 parity routing (Master + Headphones vs Headphones only) via `transport.metronomeMonitor` and `browse.previewMonitor`.
 - **SystemMonitor SSOT (`PR #98`, `src/app/SystemMonitor.cpp`):** Unified `app::SystemMonitor -> SystemSnapshot` consolidating `/proc/stat` CPU, `SysfsSensors` thermal, RSS, `sample_pool_bytes`, and `on_demand_fx_bytes` for `Bootstrap`, `PowerHost`, and `Telemetry`.
 - **XY FX end-to-end (`PR #99`, `src/gui/widgets/ContextBar.cpp`, `src/gui/screens/xyfx/XyFxScreen.cpp`, `src/model/Project.h`):** Interactive `ContextBar::Item::XyFx`, pure GUI 2D `XyFxScreen` with 22 effects (Hold/Latch/Mix/Output/Strip/Bypass), Touch Strip binding, and `model::Project` tag 16 persistence with silent-restore.
+- **XyFx off-RT supervisor (`#128`):** XyFx ring install/reclaim runs on an off-RT supervisor thread; 8 advanced XyFx fields (`#146`) exposed in the advanced strip (`xyfx.advanced`).
 
 ---
 

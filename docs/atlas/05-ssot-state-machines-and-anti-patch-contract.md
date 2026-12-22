@@ -5,7 +5,7 @@ version: '0.0.1'
 git_commit: 'f8eef801'
 parent: "./INDEX.md"
 status: active
-date: '2026-12-18'
+date: '2026-12-22'
 ssot_campaign: 'SSOT-01..SSOT-10 CLOSED — PR #117..#122 (5c6dca44..ee33cb0a)'
 wiring_invariants: 'SSOT-W1..SSOT-W3 — D1..D7 multi-model re-audit; track.exchange retired (PR-H2 3d4a28cb/f8eef801)'
 clean_room_policy: 'INV-FW-03'
@@ -302,16 +302,16 @@ After the six campaign PRs merged (HEAD `ee33cb0a`), an **exploratory re-audit**
 | ID | Partition | Location(s) | Finding |
 | :--- | :--- | :--- | :--- |
 | **BL-01** | W4 | `src/engine/seq/Arranger.h:87` · `src/engine/Engine.cpp:1042` · `tests/unit/domain/test_render.cpp:434` | **CLOSED — PR-B1 (`#126`).** `Arranger::afterSwitch()` (pass-start/tempo adoption) is now called from `src/engine/Engine.cpp:1042` — `arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore)`, immediately after `ScenePatternSwitcher::process` — so cued-row tempo/pass-start adoption is live; the strict scene-15 onset assertion in `test_render.cpp:434` remains the timing probe. Kept in this table as the canonical `SSOT-W3` production-caller exemplar |
-| **BL-02** | W3 | `src/plugin/scan/Scanner.cpp:268` | The probe path writes a `stem + ".log"` artifact beside the `.txt` result; the `.log` escapes the `maxFailureLogs = 16` FIFO pruning, so probe logs can accumulate unbounded on the stick |
-| **BL-03** | W3 | `src/plugin/clap/Events.cpp:233-236` | MIDI `NoteOff` writes the raw `e.velocity` on `0x80` (line 236) while `NoteOn` clamps `1..127` (lines 230-232) and the CLAP dialect scales `/127.0` — off-velocity semantics differ per dialect |
-| **BL-04** | W3 | `src/audio/DeviceManager.cpp:14,300-306` | The retire-drain runs only in `poll()`; the `~DeviceManager` teardown path can bypass the two-period grace, freeing retired routes too early (or leaking them) depending on shutdown timing |
-| **BL-05** | W5 | `src/model/Project.h:26` · `src/services/store/Bundle.cpp:576-577` · `src/services/interop/sp16/Importer.cpp:918-929` / `Exporter.cpp:697` | Swing unit semantics: the model/params catalogue treats `project.swing` as the stock-shown `0..75`, but the legacy `schema < 2` migration (`2·(swing − 50)`) and the `.prj` interop conversion disagree with the older `50..75`-centered scale — a legacy/stock round-trip can shift a project's swing |
-| **BL-06** | W5 | `src/services/store/ModelCodec.h:366` (`sanitizeProject`) · `src/edit/Commands.cpp:161` | `sanitizeProject` clamps ranges but does not normalize `afs.sendMode` against the project's AFS ownership (editors clamp `0..1`, the `.prj` importer maps `DaveSmithSendMode_`), so a loaded/pasted project can carry a send mode its scene AFS route does not satisfy |
-| **BL-07** | W6 | `src/engine/transport/Transport.h:83` · `src/engine/midi_rt/MidiStage.cpp:160-163` | Nudge rate double-count: `Transport::effectiveBpm()` already folds `1.0 + nudgeDir_·nudgeAmount_` into the effective tempo while `MidiStage` also accumulates `tr.nudge()·tr.nudgeAmount()·qpfNow·kBlockFrames` into `nudgeOffset_` — a held nudge drifts at roughly 2x the intended rate |
+| **BL-02** | W3 | `src/plugin/scan/Scanner.cpp:268` | **CLOSED — PR #127/#128.** Probe log FIFO pruning extended to `.log` artifacts; bounded retention verified. |
+| **BL-03** | W3 | `src/plugin/clap/Events.cpp:233-236` | **CLOSED — PR #127/#128.** NoteOff velocity clamped to `1..127` and CLAP dialect scaling normalized. |
+| **BL-04** | W3 | `src/audio/DeviceManager.cpp:14,300-306` | **CLOSED — PR #127/#128.** Teardown path drains retired routes with two-period grace. |
+| **BL-05** | W5 | `src/model/Project.h:26` · `src/services/store/Bundle.cpp:576-577` · `src/services/interop/sp16/Importer.cpp:918-929` / `Exporter.cpp:697` | **CLOSED — PR #126.** Swing unit semantics reconciled across model/migration/interop. |
+| **BL-06** | W5 | `src/services/store/ModelCodec.h:366` (`sanitizeProject`) · `src/edit/Commands.cpp:161` | **CLOSED — PR #162.** `afs.sendMode` normalized against project AFS ownership in `sanitizeProject`. |
+| **BL-07** | W6 | `src/engine/transport/Transport.h:83` · `src/engine/midi_rt/MidiStage.cpp:160-163` | **CLOSED — PR #126.** Nudge rate double-count resolved. |
 | **BL-08** | W7 | `src/app/views/track/Browse.cpp:361` · `src/gui/popups/TrackScreenPopups.cpp:434` (`browse.setting`) | **CLOSED — PR-BL08 (`#125`).** `browse.*` persistence is unified on `SettingsValues` and the `BrowsePart` split cache is eliminated (`src/app/views/track/Browse.cpp`), so the Browse part and the BrowseScreen popup can no longer desync — the `SSOT-W1` one-writer exemplar for settings keys |
-| **BL-09** | W8 | `src/gui/screens/mixer/MixerScreen.cpp:466,500` | Popup request lambdas capture `[this]` (`req.onChoose` / `req.onCommit`) — a popup outliving its screen risks a dangling capture |
-| **BL-10** | W8 | `src/gui/widgets/LfoGraph.cpp:93` | `LfoGraph` caches its own `bpm_` (a shadow of the UiFeed transport tempo) instead of reading the feed each frame |
-| **BL-11** | W9 | `src/surface/InputRouter.cpp:396-460` · `src/surface/InputRouter.h:116,120` | `sceneHeld_`/`patternHeld_` have no watchdog: a lost key-release event (e.g. a dropped SPI panel frame) leaves the surface stuck in a held modifier mode until the next press |
+| **BL-09** | W8 | `src/gui/screens/mixer/MixerScreen.cpp:466,500` | **CLOSED — PR #140/#161.** Popup request lambdas no longer capture dangling `[this]`. |
+| **BL-10** | W8 | `src/gui/widgets/LfoGraph.cpp:93` | **CLOSED — PR #140/#161.** `LfoGraph` reads transport tempo from UiFeed each frame. |
+| **BL-11** | W9 | `src/surface/InputRouter.cpp:396-460` · `src/surface/InputRouter.h:116,120` | **CLOSED — PR #140/#161.** Watchdog added for `sceneHeld_`/`patternHeld_` on lost key-release. |
 | *(deferred)* | W9 | — | **`PR-UX-MIXER-NAV` deferred UX** (not a bug): MixerScreen VU/`Send B` exposure, master-limiter toggle, and idle-sleep status surface remain a UX-layer follow-up over the already-closed SSOT-07/SSOT-10 state machines |
 
 None of the backlog items above is a P0 SSOT violation: each stays inside a single owner's boundary or is a robustness/UX defect. They are scheduled engineering work, ordered by partition owner (W3 `plugin`/`audio`, W4 `engine/seq`, W5 `model`/`services`, W6 `engine/{transport,midi_rt}`, W7 `app`/`gui`, W8 `gui`, W9 `surface`).

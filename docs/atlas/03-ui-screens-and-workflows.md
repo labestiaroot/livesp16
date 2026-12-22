@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-03-ui-screens-workflows
-title: "LiveSP16 Atlas 03 — UI Screens, Rendering Backends, Widgets & E2E Workflows"
+title: "SP16:LIVE Atlas 03 — UI Screens, Rendering Backends, Widgets & E2E Workflows"
 version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-09"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -34,7 +34,7 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 
 ## 2. Complete Screen Inventory (`61` Records / `53` Unique IDs + `utility` Hub)
 
-> **Source Parity (`src/gui/screens/`):** `61` screen records across **`53` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered at `SettingsList.cpp:1529`, giving `54` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsList.cpp:1529-1545`), **`42` registered popups**, and **`94` catalogued parameters** (`src/params/catalogue.def`).
+> **Source Parity (`src/gui/screens/`):** `61` screen records across **`53` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered at `SettingsList.cpp:1529`, giving `54` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsList.cpp:1529-1545`), **`43` registered popups** (incl. `scene.bpmPrompt`), and **`95` catalogued parameters** (`src/params/catalogue.def`); includes the `xyfx` screen and `CommandIds.h` SSOT; split Home/Motion/Project/DeviceMatrix/SceneManager screens; `tools/lint/lint-mvvm.py` enforces MVVM.
 
 ### 2.1 Root, Performance, Buses & Mixer Screens (`13` Screens)
 

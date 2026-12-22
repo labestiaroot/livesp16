@@ -40,6 +40,7 @@ run_lint() {
   python3 "$REPO_ROOT/tools/lint/lint-specifics.py"
   python3 "$REPO_ROOT/tools/lint/rt-lint.py"
   python3 "$REPO_ROOT/tools/lint/lint-mvvm.py"
+  python3 "$REPO_ROOT/tools/lint/check-docs-sync.py"
   python3 "$REPO_ROOT/tools/release/test_release_tools.py"
   local -a sh_files=()
   mapfile -t sh_files < <(find "$REPO_ROOT/scripts" "$REPO_ROOT/toolchain" -type f -name '*.sh' | LC_ALL=C sort)

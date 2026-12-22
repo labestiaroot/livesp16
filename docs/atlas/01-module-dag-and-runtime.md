@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-01-dag-runtime
-title: "LiveSP16 Atlas 01 — 19-Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
+title: "SP16:LIVE Atlas 01 — 19-Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
 version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-10"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -21,7 +21,7 @@ clean_room_policy: "INV-FW-03"
 ```mermaid
 flowchart TB
     APP["app\nComposition Root: Bootstrap · Loop · Hosts · Views"]
-    GUI["gui\n58 Screen Records · 35 Popups · Shell · GlesRenderer / SoftRasterizer"]
+    GUI["gui\n61 Screen Records · 43 Popups · Shell · GlesRenderer / SoftRasterizer"]
     SURF["surface\nInputRouter · PadModes · StepKeys · LampRules"]
     DOM["domain\nPerformer · EngineSync · PadTriggers · Recorder · FxPresets · PowerPolicy"]
     PLAT["platform/*\nimx6 · linux · headless · shared · shared/linux"]
@@ -33,9 +33,9 @@ flowchart TB
     SYNC["sync\nProDjLinkListener · ProDjLinkFollower"]
     EDIT["edit\nCommandBus · UndoStack · ChangeSet"]
     ENG["engine (RT)\nEngine · Mixer · AnalogFilterSlot · Sequencer · LiveSampler · ForkJoin"]
-    FX["fx (RT)\nFxSlotBank · 14 Effects + Plugin FX · EffectRegistry"]
+    FX["fx (RT)\nFxSlotBank · 24 Built-in Effects + Plugin FX · EffectRegistry"]
     DSP["dsp (RT)\nSampleBuffer · Asrc · Filters · Stretchers · Kernels"]
-    PARAMS["params\ncatalogue.def (91 params)"]
+    PARAMS["params\ncatalogue.def (95 params)"]
     MODEL["model\nProject · Scene · Pattern · Track · fields.def"]
     HAL["hal\nAudio · Display · Gles2 · Input · Midi · System"]
     BASE["base + base/os\nRT Queues · ThreadMap · OS Boundary · FPSCR.FZ|DN"]
@@ -113,8 +113,8 @@ flowchart TB
 | **`dsp`** | `42` | `6,881` | `456` | `75` | `base` (RT-safe kernels, ASRC, filters, stretchers, `SampleBuffer`) |
 | **`presets`** | `3` *(Wave 1B)* | *(Wave 2 regen)* | *(Wave 2)* | *(Wave 2)* | `base` (`PresetFiles`: unified `Presets/Plugins` & `Presets/FX` atomic store) |
 | **`model`** | `17` | `1,804` | `89` | `68` | `base` (`Project`, `Scene`, `Pattern`, `Track`, `RibbonLaw`, `fields.def`, `Reflect.h`) |
-| **`params`** | `4` | `706` | `39` | `7` | `base`, `model` (`catalogue.def` — `91` parameters) |
-| **`fx`** | `61` | `11,856` | `637` | `80` | `base`, `dsp`, `params` (`EffectBase`, `FxSlotBank` descriptors, `14` built-in FX + `Plugin` FX wrapper) |
+| **`params`** | `4` | `706` | `39` | `7` | `base`, `model` (`catalogue.def` — `95` parameters) |
+| **`fx`** | `61` | `11,856` | `637` | `80` | `base`, `dsp`, `params` (`EffectBase`, `FxSlotBank` descriptors, `24` built-in FX + `Plugin` FX wrapper) |
 | **`engine`** | `143` | `21,194` | `1,343` | `229` | `base`, `dsp`, `fx`, `model`, `params` (hard real-time audio engine) |
 | **`edit`** | `11` | `1,414` | `157` | `31` | `base`, `model`, `params` (`CommandBus`, `UndoStack`, `ChangeSet`) |
 | **`audio`** | `15` | `2,577` | `137` | `30` | `base`, `hal`, `dsp`, `engine` (`DeviceManager`, `SecondaryBridge`, `MasterRateConverter`) |
@@ -124,7 +124,7 @@ flowchart TB
 | **`services`** | `63` | `14,203` | `691` | `170` | `base`, `hal`, `model`, `params`, `edit`, `dsp` (`store/`, `interop/sp16/`, `library/`, `analysis/`) |
 | **`domain`** | `39` | `5,796` | `423` | `53` | All `L0..L4` modules (`base`, `hal`, `dsp`, `presets`, `model`, `params`, `fx`, `engine`, `edit`, `audio`, `midi`, `sync`, `plugin`, `services`) |
 | **`surface`** | `14` | `1,890` | `99` | `28` | `base`, `hal`, `domain` (`InputRouter`, `PadModes`, `StepKeys`, `LampModel`, `LampRules`) |
-| **`gui`** | `206` | `31,501` | `1,737` | `349` | `base`, `viewmodel`, `params`, `hal` (`58` screen records, `35` popups, `Shell`, `Navigator`, renderers) |
+| **`gui`** | `206` | `31,501` | `1,737` | `349` | `base`, `viewmodel`, `params`, `hal` (`61` screen records, `43` popups, `Shell`, `Navigator`, renderers) |
 | **`platform/*`** | `122` | `13,120` | `822` | `134` | `platform/shared`: `base`, `hal` (never `platform/shared/linux`); `platform/shared/linux` & `platform/<p>`: `base`, `hal`, `platform/shared` |
 | **`app`** | `72` | `11,027` | `529` | `84` | `L0..L4` + `domain`, `surface`, `viewmodel`, `gui`, `platform` (composition root) |
 

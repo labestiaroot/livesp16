@@ -151,7 +151,7 @@ flowchart TB
 2. Download `autoexec.bin` from [`freesp16/bootmenu` (`v1.3.0+`)](https://github.com/freesp16/bootmenu/releases/latest) and the **SP16:LIVE** hardware binary from the [`v0.0.1` release](https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
 3. Copy `autoexec.bin` and the binary (recommended filename **`livesp16-twl`** for SP16:LIVE, or `livesp16` for Classic Base) to the **root** of the USB stick.
 4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top-panel **USB-A** port.
-5. When `bootmenu` appears, turn **Selector** to highlight **Live Sixteen** (`livesp16-twl`) and push **Selector** to boot.
+5. When `bootmenu` appears, turn **Selector** to highlight **SP16:LIVE** (`livesp16-twl`) and push **Selector** to boot.
 
 ```text
 USB stick (FAT32)

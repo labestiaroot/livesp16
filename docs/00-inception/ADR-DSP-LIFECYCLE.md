@@ -11,7 +11,7 @@
 
 ## 1. Context and Architectural Problem
 
-Following `PR-P0 #72` (`d7f85090`), LiveSP16 stabilized single-edge muted-rack clearing, Send-A/Master idle-sleep gating, and `CodecGroup::writeMain` anti-spin recovery. Audit of the full signal chain across `src/fx/`, `src/engine/`, `src/platform/imx6/audio/`, and the `DriftOS` XY FX / `phonesAux` prototype reveals five remaining systemic hazards that prevent deterministic 4-rack embedded stability and low-CPU idle sleep on the `TORAIZ SP-16` (`i.MX6Q` / `AK4458` / `AK4452`):
+Following `PR-P0 #72` (`d7f85090`), SP16:LIVE stabilized single-edge muted-rack clearing, Send-A/Master idle-sleep gating, and `CodecGroup::writeMain` anti-spin recovery. Audit of the full signal chain across `src/fx/`, `src/engine/`, `src/platform/imx6/audio/`, and the `DriftOS` XY FX / `phonesAux` prototype reveals five remaining systemic hazards that prevent deterministic 4-rack embedded stability and low-CPU idle sleep on the `TORAIZ SP-16` (`i.MX6Q` / `AK4458` / `AK4452`):
 
 1. **Fragmented Sleep Flags & Non-Atomic Sleep Edges:** Idle, sleep, mute, and kill state are scattered across `FxProcessor` (`tailSleeping_`, `idle_`, `bypass_`, `disabled_`, `killPhase_`), `Mixer` (`sendASleeping_`, `sendBSleeping_`, `masterFxSleeping_`, `busyRamps_`, `busySendBRamps_`, `unsettledMutes_`), and `Engine` (`sleepingTracks_`, `sleepingRacks_`, `mutedClearedRacks_`) without a unified single-edge state machine, leaving stale meters, non-null sidechain taps, 1-block-stale `afs_.keepAliveRacksMask()`, and missed `canFastIdleMultiRack` opportunities.
 2. **Inconsistent Silence Detection (`== 0.0f` vs `-90 dBFS` vs `S24_LE` `-120 dBFS`):** `OutputRouterStage.cpp:23-31` and `CodecGroup.cpp:125-150` still use scalar `!= 0.0f` loops instead of a single vectorized `dsp::isSilentBelow` helper; `OutputRouterStage.cpp:208-213` writes non-null silent pointers to `b.port`; `FxProcessor.cpp:386-404` contains a peak-scan blind spot when `tailSleeping_` is set with `!needPeaks` and masks `NaN` inside `std::max(0.0f, NaN)`; and `S24_LE` Phones (`AK4452` 1 LSB = `-138.5 dBFS`) lacks `-120 dBFS` headroom protection separate from `S16_LE` Main (`AK4458` 1 LSB = `-90.3 dBFS`).
@@ -255,7 +255,7 @@ Engine::stepMaster() Execution Order:
 
 ### 6.2 Hybrid Ring Buffer Contract (`0 B` Stateless vs `~705 KB` On-Demand History)
 
-Unlike the `DriftOS` prototype (which eagerly allocates a 10 s looper ring `3.53 MB` + 4 s dual delay `1.41 MB` + reverb tank `~240 KB` = `~5.2 MB` in `prepare()`), LiveSP16 enforces a **Hybrid On-Demand Memory & Write Contract**:
+Unlike the `DriftOS` prototype (which eagerly allocates a 10 s looper ring `3.53 MB` + 4 s dual delay `1.41 MB` + reverb tank `~240 KB` = `~5.2 MB` in `prepare()`), SP16:LIVE enforces a **Hybrid On-Demand Memory & Write Contract**:
 
 1. **Category A — Stateless / Self-Contained XY FX (`0 B` Pre-History Ring / `0` Ring Writes):**
    - Modes: `GATE` (HP/LP/BP/Sync), `NOISE SWEEP`, `SYNTH SWEEP`, `FILTER` (HPF/LPF/BPF/JET/JUGGLE), `DISTORTION`, `CHORUS`, `FLANGER`, `PHASER`, `LO-FI`, `FREQ SHIFTER`, `RESONATOR`, **`ECHO-OUT`** (and `PING-PONG`), etc.

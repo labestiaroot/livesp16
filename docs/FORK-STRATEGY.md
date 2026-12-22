@@ -1,6 +1,6 @@
 # Fork Strategy & Upstream Sync Governance (`livesp16`)
 
-`livesp16` (**Live Sixteen**) is an active downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16), hosted at [`labestiaroot/livesp16`](https://github.com/labestiaroot/livesp16).
+`livesp16` (**SP16:LIVE**) is an active downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16), hosted at [`labestiaroot/livesp16`](https://github.com/labestiaroot/livesp16).
 
 Since **v2 (`0.2.0`)**, `livesp16` is based on the clean **0% JUCE** `freesp16 v2` architecture (`upstream/main` @ `af37701`, C++20 + CMake/Ninja + modular `src/` layers + direct ALSA/EGL/GLES2/Wayland/X11/CLAP backends).
 
@@ -22,7 +22,7 @@ Keeping `upstream` push disabled prevents accidental pushes to the upstream comm
 
 ## 3. Identity & Line-Ending Parity
 
-- **Identity:** `CMakeLists.txt` (`project(livesp16 VERSION 0.2.0 ...)`), `src/app/CMakeLists.txt` (target `livesp16`, ELF `.note.appinfo` `"Live Sixteen"` / `org.livesp16.app`), `LIVESP16_` environment prefix, `livesp16.conf`, `livesp16-data/`, and `packaging/linux/livesp16.desktop`.
+- **Identity:** `CMakeLists.txt` (`project(livesp16 VERSION 0.2.0 ...)`), `src/app/CMakeLists.txt` (target `livesp16`, ELF `.note.appinfo` `"SP16:LIVE"` / `org.livesp16.app`), `LIVESP16_` environment prefix, `livesp16.conf`, `livesp16-data/`, and `packaging/linux/livesp16.desktop`.
 - **LF line endings:** Repository git config enforces `core.autocrlf = false` so shell scripts (`scripts/*.sh`, `toolchain/*.sh`, `packaging/linux/*.sh`) execute identically on Linux CI, WSL2, and target toolchains.
 
 ## 4. Licensing & Clean-Room Compliance (`AGPL-3.0-only` + `LICENSING.md`)

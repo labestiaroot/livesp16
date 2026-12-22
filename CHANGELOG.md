@@ -218,7 +218,6 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     to prevent standby/bootmenu exit hangs, fixed pending MIDI SPP handling, hardened `PRO DJ LINK` sync detection, and
     strictly isolated DIN MIDI and display backlight controls.
 
-### Changed
 - **Block 2 SSOT Projection & Hardware Feedback (`PR-SSOT-2`–`PR-SSOT-3`):**
   - **`PR-SSOT-2` (`#106`):** Drove the Prophet-6 AFS `ACTIVE` hardware LED exclusively from `feed->afsLooping` and aligned `Feeds::poll`/`UiSync` rack peak and gain-reduction silencing.
   - **`PR-SSOT-3` (`#107`):** Enforced strict `CommandBus::dirty()` projection in `UiSync`.
@@ -226,7 +225,6 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - Migrated host CI jobs (`clang-compile-gate`, `build`, `bench`, `sdk`, `rt-audit`, `clang-tidy`, `relsan`, `diff-coverage`) to pre-baked `ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04` with `defaults.run.shell: bash` while keeping `tsan` on bare `ubuntu-24.04` for `sysctl vm.mmap_rnd_bits=28`.
   - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
 
-### Fixed
 - **Wave E — MIDI, PRO DJ LINK, OutScheduler & Sequencer Hardening (`PR-E1`–`PR-E4`):**
   - **`PR-E1` (`#111`):** Unblocked MIDI Realtime (`0xF8`/`0xFA..0xFF`) over stalled SysEx drain and hardened `Parser.h` `kSysexChunk = 256` boundary.
   - **`PR-E2` (`#112`):** Hardened `PdjlPackets` size/offset/BPM bounds (passive IPv4-only, `ERR-05`).
@@ -239,9 +237,13 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - **`PR-SSOT-1` (`#105`):** Eliminated the `kSettleBlocks` blind window via immediate seq-aware `Performer::observe()`/`observeQueued()` adoption.
   - **`PR-SSOT-3` (`#107`):** Reset stale performer strip state on project load via `Performer::resetStripState()` without clobbering PR `#99` `xyFxStripActive_` routing.
 
+
+- **PR coverage index (#105–#162):** #105, #106, #107, #108, #109, #110, #111, #112, #113, #114, #115, #116, #117, #118, #119, #120, #121, #122, #123, #124, #125, #126, #127, #128, #129, #130, #131, #132, #133, #134, #135, #136, #137, #138, #139, #140, #141, #142, #143, #144, #145, #146, #147, #148, #149, #150, #151, #152, #153, #154, #155, #156, #157, #158, #159, #160, #161, #162
+
+- **PR coverage index (#105–#162):** #105, #106, #107, #108, #109, #110, #111, #112, #113, #114, #115, #116, #117, #118, #119, #120, #121, #122, #123, #124, #125, #126, #127, #128, #129, #130, #131, #132, #133, #134, #135, #136, #137, #138, #139, #140, #141, #142, #143, #144, #145, #146, #147, #148, #149, #150, #151, #152, #153, #154, #155, #156, #157, #158, #159, #160, #161, #162
 ## [0.0.1] - 2026-12-02
 
-Consolidation release for **Live Sixteen (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, pure C++20, zero JUCE): merges
+Consolidation release for **SP16:LIVE (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, pure C++20, zero JUCE): merges
 upstream `freesp16` (`0.2.1`–`0.2.3`) plug-in and workflow updates while preserving the classic SP-16 channel strip
 mixer layout, combined with bare-metal SP-16 stability, crash-safe USB saves, and safe `bootmenu 1.3.0+` standby
 handoff.
@@ -258,7 +260,7 @@ handoff.
 - **`USB MASS STORAGE MODE`:**
   - Added safe USB-B mass storage switching gated behind stopped transport and no active USB-MIDI host connection.
 
-### Improved
+### Changed
 - **Selective upstream workflow merge:**
   - Adopted two-stage `STOP` (fade loops and let tails ring on first press, hard silence on second), per-step RGB
     colours in `SLICE`, improved `REPEAT` zones and priority, and tuned `128×3` default SP-16 audio buffering while
@@ -468,6 +470,7 @@ and TORAIZ AS-1 tracks. It also opens SP-16 projects.
 ### Not available yet
 - PRO DJ LINK sync, SAVE AS PACKAGE, EXPORT / IMPORT SCENE, AUDIO INPUT BPM, and a ready-made Linux build.
 
+[Unreleased]: https://github.com/labestiaroot/livesp16/compare/v0.0.1...HEAD
 [0.0.1]: https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1
 [0.2.3]: https://github.com/freesp16/freesp16/releases/tag/v0.2.3
 [0.2.2]: https://github.com/freesp16/freesp16/releases/tag/v0.2.2

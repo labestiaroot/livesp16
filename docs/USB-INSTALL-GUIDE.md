@@ -1,6 +1,6 @@
 ---
 id: livesp16-usb-install-guide
-title: "LiveSP16 — End-User FAT32 USB Installation Guide (Zero-Flash via bootmenu)"
+title: "SP16:LIVE — End-User FAT32 USB Installation Guide (Zero-Flash via bootmenu)"
 version: "0.1.0"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (Stock Firmware v1.60, Unmodified NAND)"
@@ -9,9 +9,9 @@ date: "2026-11-28"
 clean_room_policy: "INV-FW-03"
 ---
 
-# LiveSP16 — End-User USB Installation Guide (`bootmenu` Zero-Flash)
+# SP16:LIVE — End-User USB Installation Guide (`bootmenu` Zero-Flash)
 
-> **Zero-Flash Safety Guarantee / Garantía Zero-Flash:** `LiveSP16` runs **100% from a FAT32 USB flash drive and volatile RAM**. It **never** flashes internal NAND, **never** writes to the internal eMMC sample drive (`/mnt/emmc` is mounted read-only), and **never** alters your stock Pioneer DJ firmware. Unplugging the USB stick returns your TORAIZ SP-16 to 100% stock factory state immediately.
+> **Zero-Flash Safety Guarantee / Garantía Zero-Flash:** `SP16:LIVE` runs **100% from a FAT32 USB flash drive and volatile RAM**. It **never** flashes internal NAND, **never** writes to the internal eMMC sample drive (`/mnt/emmc` is mounted read-only), and **never** alters your stock Pioneer DJ firmware. Unplugging the USB stick returns your TORAIZ SP-16 to 100% stock factory state immediately.
 
 ---
 
@@ -22,14 +22,14 @@ clean_room_policy: "INV-FW-03"
 2. Download the **`armel-binary`** or **`packages`** artifact from GitHub Actions (`ci.yml` -> `armel cross-build` / `packaging`) and verify its SHA-256 checksum.
 3. Copy the executable **`livesp16`** (exact filename) to the root of the USB stick next to `autoexec.bin` (or into `apps/livesp16/` if using the optional launcher + guardian scripts).
 4. *(Optional)* Copy compatible `armel` LV2 bundles into `<USB>/plugins/lv2/`, Zynthian data into `<USB>/zynthian-data/`, and `armel` `.clap` plugins into `<USB>/livesp16-data/livesp16/Plugins/`.
-5. Power on the SP-16, plug the USB stick into the top-panel **`USB-A`** port, and select **`Live Sixteen`** (`LIVE USB`) in `bootmenu`.
+5. Power on the SP-16, plug the USB stick into the top-panel **`USB-A`** port, and select **`SP16:LIVE`** (`LIVE USB`) in `bootmenu`.
 
 ### Español (Resumen Rápido en 5 Pasos)
 1. Formatea una memoria USB en **FAT32 (MBR)** y copia el archivo **`autoexec.bin`** de `bootmenu` en la raíz.
 2. Descarga el artefacto **`armel-binary`** o **`packages`** desde GitHub Actions (`ci.yml` -> `armel cross-build` / `packaging`) y verifica su hash SHA-256.
 3. Copia el ejecutable **`livesp16`** (con ese nombre exacto) en la raíz del USB junto a `autoexec.bin` (o dentro de `apps/livesp16/` si usas el lanzador `livesp16-launch.sh` y `sp16-guardian.sh`).
 4. *(Opcional)* Copia plugins LV2 `armel` en `<USB>/plugins/lv2/`, datos Zynthian en `<USB>/zynthian-data/` y plugins `.clap` `armel` en `<USB>/livesp16-data/livesp16/Plugins/`.
-5. Enciende la SP-16, inserta el USB en el puerto **`USB-A`** superior y elige **`Live Sixteen`** (`LIVE USB`) en `bootmenu`. Para volver al firmware original en cualquier momento, retira el USB o elige **`Official SP-16 software`** en el menú.
+5. Enciende la SP-16, inserta el USB en el puerto **`USB-A`** superior y elige **`SP16:LIVE`** (`LIVE USB`) en `bootmenu`. Para volver al firmware original en cualquier momento, retira el USB o elige **`Official SP-16 software`** en el menú.
 
 ---
 
@@ -47,7 +47,7 @@ clean_room_policy: "INV-FW-03"
 
 ## 2. Obtain & Verify the `armel` Binary (GitHub Actions)
 
-`LiveSP16` CI (`.github/workflows/ci.yml`) automatically cross-compiles the hardware binary inside the `armel` toolchain container, enforces `toolchain/check-glibc.sh` (`<= GLIBC_2.13`, `softfp`, zero X11/GL/dynamic `libstdc++` `DT_NEEDED`), and publishes ready-to-copy artifacts:
+`SP16:LIVE` CI (`.github/workflows/ci.yml`) automatically cross-compiles the hardware binary inside the `armel` toolchain container, enforces `toolchain/check-glibc.sh` (`<= GLIBC_2.13`, `softfp`, zero X11/GL/dynamic `libstdc++` `DT_NEEDED`), and publishes ready-to-copy artifacts:
 
 1. Open the repository's **Actions** tab (or **Releases** page for tagged `v*` releases) and select the latest green **`ci`** workflow run.
 2. Download one of the following artifacts:
@@ -71,7 +71,7 @@ clean_room_policy: "INV-FW-03"
 
 ## 3. USB Stick Layout & `bootmenu` Handoff Contract
 
-`bootmenu` discovers ARM `armel` executables automatically on the FAT32 stick (reading embedded `.note.appinfo` `"AINF"` metadata for display name `"Live Sixteen"`, version, app ID `"org.livesp16.app"`, and `128×128` icon). Choose **Layout A** for the simplest plug-and-play setup, or **Layout B** if you want the full Zynthian/LV2 environment launcher (`livesp16-launch.sh`) and userspace crash supervisor (`sp16-guardian.sh`).
+`bootmenu` discovers ARM `armel` executables automatically on the FAT32 stick (reading embedded `.note.appinfo` `"AINF"` metadata for display name `"SP16:LIVE"`, version, app ID `"org.livesp16.app"`, and `128×128` icon). Choose **Layout A** for the simplest plug-and-play setup, or **Layout B** if you want the full Zynthian/LV2 environment launcher (`livesp16-launch.sh`) and userspace crash supervisor (`sp16-guardian.sh`).
 
 ### Layout A — Simple Root Install *(Recommended for Most Users)*
 
@@ -79,7 +79,7 @@ clean_room_policy: "INV-FW-03"
 <USB_FAT32_ROOT>/
 ├── autoexec.bin                     # bootmenu loader (decrypted in RAM by stock udev)
 ├── bootmenu.conf                    # (Optional) menu timeout/default config
-├── livesp16                         # LiveSP16 armel binary (exact filename, no extension)
+├── livesp16                         # SP16:LIVE armel binary (exact filename, no extension)
 ├── livesp16.conf                    # (Optional) key=value overrides -> exported as LIVESP16_<KEY>
 ├── livesp16-data/                   # Auto-created; bind-mounted onto /root/data (zero NAND writes)
 │   └── livesp16/
@@ -109,7 +109,7 @@ clean_room_policy: "INV-FW-03"
 ├── apps/
 │   └── livesp16/
 │       ├── app.ini                  # Folder app descriptor (below)
-│       ├── livesp16                 # LiveSP16 armel binary
+│       ├── livesp16                 # SP16:LIVE armel binary
 │       └── scripts/
 │           ├── livesp16-launch.sh   # Deterministic LV2/Zynthian + STAGE_LOCK launcher
 │           └── sp16-guardian.sh     # Non-RT userspace PID supervisor (no /dev/watchdog)
@@ -121,8 +121,8 @@ clean_room_policy: "INV-FW-03"
 Example `<USB>/apps/livesp16/app.ini`:
 
 ```ini
-name=Live Sixteen
-description=LiveSP16 Groovebox OS (armel softfp)
+name=SP16:LIVE
+description=SP16:LIVE Groovebox OS (armel softfp)
 exe=scripts/livesp16-launch.sh
 data=livesp16-data
 conf=livesp16.conf
@@ -165,7 +165,7 @@ env=LIVESP16_USB_ROOT=${STICK}
   ```sh
   sh projects/livesp16/toolchain/check-glibc.sh --allow-shared-plugin myplugin.so
   ```
-- Incompatible plugins are safely skipped or rejected with `ERR_PLUGIN_ABI_INCOMPATIBLE` without crashing `LiveSP16`.
+- Incompatible plugins are safely skipped or rejected with `ERR_PLUGIN_ABI_INCOMPATIBLE` without crashing `SP16:LIVE`.
 
 ---
 
@@ -174,31 +174,31 @@ env=LIVESP16_USB_ROOT=${STICK}
 1. **Boot Sequence:**
    - Power on the SP-16 normally and wait for the stock OS to finish loading (or leave the USB stick inserted at power-on; `bootmenu` waits up to `90 s` for stock init before taking over cleanly).
    - Insert the FAT32 USB stick into the top-panel **`USB-A`** port (`JA7600`).
-   - `bootmenu` appears on the `800×480` touchscreen displaying **`Official SP-16 software`** (`INSTALLED · PERSISTENT`) on row 1 and **`Live Sixteen`** (`LIVE USB`) below it.
-2. **Launch `Live Sixteen`:**
-   - Rotate the **`Selector`** knob (or tap the row) to highlight **`Live Sixteen`**, then push **`Selector`** or press **`PLAY`**.
+   - `bootmenu` appears on the `800×480` touchscreen displaying **`Official SP-16 software`** (`INSTALLED · PERSISTENT`) on row 1 and **`SP16:LIVE`** (`LIVE USB`) below it.
+2. **Launch `SP16:LIVE`:**
+   - Rotate the **`Selector`** knob (or tap the row) to highlight **`SP16:LIVE`**, then push **`Selector`** or press **`PLAY`**.
    - `bootmenu` exits, releases `/dev/fb0`, `/dev/subucom_spi0.1`, and ALSA, bind-mounts `<USB>/livesp16-data/` onto `/root/data`, exports `BOOTMENU_STICK`, `BOOTMENU_APP_DIR`, `BOOTMENU_APP_ID`, `BOOTMENU_UNIT=sp16`, and `LIVESP16_*`, copies standalone executables to a RAM disk, and starts `livesp16`.
    - Your internal eMMC sample library (`/mnt/emmc`) remains accessible as a **read-only** `$Ext:INTERNAL` source.
 3. **First-Time Touch Calibration *(if needed)*:**
    - Press **`UTILITY`** -> **`TOUCH CALIBRATION`** and tap the 4 corner crosshairs. Calibration saves automatically to `<USB>/livesp16-data/` without modifying the unit's internal calibration.
 4. **Safe USB Removal & Shutdown:**
    - To safely unmount the USB stick while running, stop any active recording and press the physical **`USB STOP`** button (`PNL-06`).
-   - To power down cleanly, press the rear **`POWER`** button (`>= 50 ms`). `LiveSP16` engages HardMute (`TX[0x66]`), stops audio (`SSI3 -> SSI2 -> SSI1`), clears `/dev/fb0` (`yoffset = 0`), flushes saves (`sync()`), sends Standby ACK (`TX[0x67]`), and powers the unit off.
+   - To power down cleanly, press the rear **`POWER`** button (`>= 50 ms`). `SP16:LIVE` engages HardMute (`TX[0x66]`), stops audio (`SSI3 -> SSI2 -> SSI1`), clears `/dev/fb0` (`yoffset = 0`), flushes saves (`sync()`), sends Standby ACK (`TX[0x67]`), and powers the unit off.
    - Before your first live gig, run the full 30-minute verification in [`HARDWARE-BURNIN-CHECKLIST.md`](./HARDWARE-BURNIN-CHECKLIST.md).
 
 ---
 
 ## 5. Safe Rollback to Stock SP-16 Firmware (Zero Risk)
 
-Because `LiveSP16` and `bootmenu` never touch internal NAND or `/mnt/emmc`, returning to stock Pioneer DJ firmware takes seconds:
+Because `SP16:LIVE` and `bootmenu` never touch internal NAND or `/mnt/emmc`, returning to stock Pioneer DJ firmware takes seconds:
 
 | Method | Procedure | When to Use |
 | :--- | :--- | :--- |
 | **1. Remove USB Stick** | Power off the SP-16 (or return to `bootmenu` / press `USB STOP`), unplug the USB stick, and power on. | Permanent or instant return to 100% factory boot. |
-| **2. Select Stock in `bootmenu`** | Keep the USB stick plugged in and select row 1 (**`Official SP-16 software`**, `INSTALLED · PERSISTENT`) in `bootmenu`. | Switching back and forth between stock OS and `LiveSP16` during the same session. |
+| **2. Select Stock in `bootmenu`** | Keep the USB stick plugged in and select row 1 (**`Official SP-16 software`**, `INSTALLED · PERSISTENT`) in `bootmenu`. | Switching back and forth between stock OS and `SP16:LIVE` during the same session. |
 | **3. Safe-Mode Bypass File** | Create an empty file named **`SP16_SAFE_MODE`** (or **`bootmenu.disable`**) at `<USB_FAT32_ROOT>/`. | Keeping the same USB stick inserted for stock sample access while completely bypassing `bootmenu`. |
 
-> **Emergency Hot-Pull:** If the USB stick is accidentally pulled while `LiveSP16` or `bootmenu` is running, `bootmenu` stops the USB session and restarts the installed official software automatically. Avoid pulling the stick during an active project save or recording to protect the USB's FAT32 filesystem.
+> **Emergency Hot-Pull:** If the USB stick is accidentally pulled while `SP16:LIVE` or `bootmenu` is running, `bootmenu` stops the USB session and restarts the installed official software automatically. Avoid pulling the stick during an active project save or recording to protect the USB's FAT32 filesystem.
 
 ---
 
@@ -207,7 +207,7 @@ Because `LiveSP16` and `bootmenu` never touch internal NAND or `/mnt/emmc`, retu
 | Symptom | Likely Cause | Resolution |
 | :--- | :--- | :--- |
 | **`bootmenu` never appears when inserting the USB stick** | USB formatted as exFAT/NTFS/GPT instead of FAT32/MBR; `autoexec.bin` missing from stick root; `SP16_SAFE_MODE` / `bootmenu.disable` file present; slow USB drive. | Reformat stick as **FAT32 (MBR)**, verify `autoexec.bin` is at `<USB>/autoexec.bin`, delete any `SP16_SAFE_MODE` file, and try a standard USB 2.0 stick. |
-| **`Live Sixteen` does not appear in `bootmenu` (or says cannot start)** | Wrong binary architecture (downloaded host x86_64 or `armhf` instead of `armel`), corrupted copy, or `GLIBC > 2.13`. | Check `<USB>/bootmenu.log` on a PC for the exact skip reason. Re-download the **`armel-binary`** / **`packages`** artifact from CI and verify with `shasum -a 256 -c` and `toolchain/check-glibc.sh`. |
+| **`SP16:LIVE` does not appear in `bootmenu` (or says cannot start)** | Wrong binary architecture (downloaded host x86_64 or `armhf` instead of `armel`), corrupted copy, or `GLIBC > 2.13`. | Check `<USB>/bootmenu.log` on a PC for the exact skip reason. Re-download the **`armel-binary`** / **`packages`** artifact from CI and verify with `shasum -a 256 -c` and `toolchain/check-glibc.sh`. |
 | **App exits immediately back to `bootmenu`** | Binary missing execute permission (on Linux/folder-app script), missing `LIVESP16_BIN` path in `app.ini`, or crash loop (`sp16-guardian.sh` hit 5 restarts in 30 s). | Inspect `<USB>/bootmenu.log` and `<USB>/livesp16.log` (or `/tmp/livesp16-run/guardian.log` on SSH dev images). Verify `exe=` path in `app.ini` and test with Layout A (`<USB>/livesp16`) first. |
 | **Screen stays black, shifted, or slow** | Vivante `-fb` probe failed or unexpected framebuffer page offset. | Set `render=gl-fb,soft` (or `render=soft` to diagnose) in `<USB>/livesp16.conf`; ensure `FB_MULTI_BUFFER=2` when using `livesp16-launch.sh`. Check `DIAG display` lines in `livesp16.log`. |
 | **No sound or `Device or resource busy` in log** | Stock `EP085_Main_R` did not release ALSA or `/dev/subucom_spi0.1` cleanly before handoff. | Power-cycle the unit cleanly and relaunch from `bootmenu`. Confirm `MAIN` volume pot (`VR6800`) and `PHONES` level are turned up, and check `utility.status` Tab 1 (`AUDIO XRUNS`, `DEVICE`). |
