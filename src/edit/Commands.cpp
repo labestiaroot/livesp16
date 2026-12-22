@@ -183,6 +183,13 @@ model::AfsSettings clampProjectAfs(model::AfsSettings afs) noexcept
         afs.targetKind = model::AfsTargetKind::Master;
         afs.targetRack = 0;
     }
+    if (afs.targetKind != model::AfsTargetKind::Master)
+    {
+        if (afs.routeMode == model::AfsRouteMode::Pre)
+            afs.sendMode = 0;
+        else if (afs.routeMode == model::AfsRouteMode::Post)
+            afs.sendMode = 1;
+    }
     return afs;
 }
 
