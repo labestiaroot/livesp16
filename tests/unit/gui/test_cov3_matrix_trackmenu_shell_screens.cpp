@@ -363,7 +363,7 @@ constexpr gui::RectF kMidiCards[4] = {
     {752.0f, 224.0f, 240.0f, 304.0f},
     {1016.0f, 224.0f, 232.0f, 304.0f},
 };
-constexpr gui::RectF kMatrixLinkBtn{1108.0f, 228.0f, 132.0f, 32.0f};
+constexpr gui::RectF kDeviceChainBox{640.0f, 224.0f, 608.0f, 304.0f};
 constexpr gui::RectF kSeqBlock{32.0f, 552.0f, 864.0f, 96.0f};
 constexpr gui::RectF kMotionBlock{908.0f, 552.0f, 340.0f, 96.0f};
 constexpr gui::RectF kMotionRecBtn{920.0f, 596.0f, 152.0f, 40.0f};
@@ -380,14 +380,12 @@ constexpr gui::RectF action4Rect(int i) noexcept
 }
 constexpr gui::RectF fxSlotRect(int slot) noexcept
 {
-    const int row = slot / 3;
-    const int col = slot % 3;
-    return {652.0f + 196.0f * static_cast<float>(col), 268.0f + 128.0f * static_cast<float>(row), 192.0f, 120.0f};
+    return {656.0f + 196.0f * static_cast<float>(slot), 264.0f, 184.0f, 252.0f};
 }
 constexpr gui::RectF fxBypassRect(int slot) noexcept
 {
     const auto r = fxSlotRect(slot);
-    return {r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 28.0f};
+    return {r.x + r.w - 56.0f, r.y + 8.0f, 48.0f, 28.0f};
 }
 constexpr gui::RectF shiftActionRect(int slot) noexcept
 {
@@ -1339,15 +1337,16 @@ TEST_CASE("COV3: TrackMenu Band 1/2/3 touch, Bar1-4, SHIFT bar, Rename dialog, D
     CHECK(rig.shell->current().id == "track.menu");
     rig.values.set("playback.bypass", rig.shell->state().trackScope(), 0.0f);
 
-    // Band 2 Device Chain: matrix link button, occupied open & bypass (command true and false fallbacks), empty slot.
-    rig.tapRect(tm_geom::kMatrixLinkBtn);
-    CHECK(rig.shell->current().id == "device.matrix");
-    rig.shell->back();
-    rig.frame();
+    // Band 2 Device Chain: former matrix link zone no longer navigates away; 3 large vertical cards handle open/bypass.
+    constexpr gui::RectF kRemovedMatrixLinkZone{1108.0f, 228.0f, 132.0f, 32.0f};
+    rig.cmds.clear();
+    rig.tapRect(kRemovedMatrixLinkZone);
+    CHECK(rig.shell->current().id == "track.menu");
+    CHECK(rig.cmds.empty());
 
     rig.commandResult = true;
     rig.cmds.clear();
-    rig.tap(tm_geom::fxSlotRect(0).x + 24.0f, tm_geom::fxSlotRect(0).y + 60.0f);
+    rig.tap(tm_geom::fxSlotRect(0).x + 24.0f, tm_geom::fxSlotRect(0).y + 80.0f);
     CHECK(hasCommandArgs(rig.cmds, "device.matrix.open", static_cast<int>(gui::screens::DeviceScope::Track), 0, 0));
 
     rig.cmds.clear();
@@ -1361,7 +1360,7 @@ TEST_CASE("COV3: TrackMenu Band 1/2/3 touch, Bar1-4, SHIFT bar, Rename dialog, D
     CHECK(hasCommandArgs(rig.cmds, "fx.toggleBypass", 0, 0, 0));
 
     rig.cmds.clear();
-    rig.tap(tm_geom::fxSlotRect(0).x + 24.0f, tm_geom::fxSlotRect(0).y + 60.0f);
+    rig.tap(tm_geom::fxSlotRect(0).x + 24.0f, tm_geom::fxSlotRect(0).y + 80.0f);
     CHECK(rig.shell->current().id == "device.fx");
     rig.shell->back();
     rig.frame();
