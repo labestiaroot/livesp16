@@ -16,8 +16,10 @@ const gui::ColumnSpec* SettingsValues::spec(params::SettingId id) const
 
 const gui::ColumnSpec* SettingsValues::spec(std::string_view key) const
 {
-    const auto id = params::settingIdFromString(key);
-    return id ? spec(*id) : nullptr;
+    if (const auto id = params::settingIdFromString(key))
+        return spec(*id);
+    const auto* s = gui::screens::utility::findSetting(key);
+    return s != nullptr ? &s->column : nullptr;
 }
 
 float SettingsValues::get(params::SettingId id, std::uint16_t scope) const
@@ -38,8 +40,14 @@ float SettingsValues::get(params::SettingId id, std::uint16_t scope) const
 
 float SettingsValues::get(std::string_view key, std::uint16_t scope) const
 {
-    const auto id = params::settingIdFromString(key);
-    return id ? get(*id, scope) : 0.0f;
+    if (const auto id = params::settingIdFromString(key))
+        return get(*id, scope);
+    const auto* s = gui::screens::utility::findSetting(key);
+    if (s == nullptr)
+        return 0.0f;
+    if (const auto v = project_.get(key, scope))
+        return *v;
+    return s->defaultAt(scope);
 }
 
 void SettingsValues::set(params::SettingId id, std::uint16_t scope, float value)
@@ -65,8 +73,20 @@ void SettingsValues::set(params::SettingId id, std::uint16_t scope, float value)
 
 void SettingsValues::set(std::string_view key, std::uint16_t scope, float value)
 {
+    if (! std::isfinite(value))
+        return;
     if (const auto id = params::settingIdFromString(key))
+    {
         set(*id, scope, value);
+        return;
+    }
+    const auto* s = gui::screens::utility::findSetting(key);
+    if (s == nullptr)
+        return;
+    const float v = s->column.clamp(value);
+    if (get(key, scope) == v)
+        return;
+    project_.set(key, scope, v);
 }
 
 bool SettingsValues::sequenceFollow() const noexcept

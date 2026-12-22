@@ -35,9 +35,6 @@ using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
 
 constexpr std::string_view kFxModes[] = {"BOTH", "SEND", "MASTER"};
-constexpr std::string_view kAnalogValues[] = {"MASTER",   "TRACK 1",  "TRACK 2",  "TRACK 3",  "TRACK 4",  "TRACK 5",
-                                              "TRACK 6",  "TRACK 7",  "TRACK 8",  "TRACK 9",  "TRACK 10", "TRACK 11",
-                                              "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
 
 // PR-D2 D-07 / D-18 exact 4 lpx geometry inside BodyTemplate::Full ({16, 128, 1248, 528}).
 constexpr RectF kTabsContainer{16.0f, L::contentTop, 1248.0f, L::contentH};
@@ -48,6 +45,8 @@ constexpr float kTabStripW = kTabW * 2.0f + kTabGap; // 324 lpx
 
 constexpr float kRightBtnY = L::contentTop;
 constexpr float kRightBtnH = 40.0f;
+constexpr RectF kSendAPreBtn{352.0f, kRightBtnY, 132.0f, kRightBtnH};
+constexpr RectF kSendBPreBtn{492.0f, kRightBtnY, 132.0f, kRightBtnH};
 constexpr RectF kFxModeBtn{632.0f, kRightBtnY, 180.0f, kRightBtnH};
 constexpr RectF kAfsBtn{820.0f, kRightBtnY, 172.0f, kRightBtnH};
 constexpr RectF kBusFxBtn{1000.0f, kRightBtnY, 128.0f, kRightBtnH};
@@ -76,12 +75,14 @@ constexpr bool checkMixerD2Layout() noexcept
     const RectF lastCh = ChannelStrip::d2Rect(base::kTracks, kStripTop, kStripH);
     const RectF firstBus = ChannelStrip::d2BusRect(0, kStripTop, kStripH);
     const RectF lastBus = ChannelStrip::d2BusRect(2, kStripTop, kStripH);
-    return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kFxModeBtn) && L::onGrid(kAfsBtn) &&
-           L::onGrid(kBusFxBtn) && L::onGrid(kOutputsBtn) && L::onGrid(firstCh) && L::onGrid(lastCh) &&
-           L::onGrid(firstBus) && L::onGrid(lastBus) && L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
-           L::insideTemplate(BodyTemplate::Full, kFxModeBtn) && L::insideTemplate(BodyTemplate::Full, kOutputsBtn) &&
-           L::inside(body, firstCh) && L::inside(body, lastCh) && L::inside(body, firstBus) &&
-           L::inside(body, lastBus) && (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
+    return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kSendAPreBtn) && L::onGrid(kSendBPreBtn) &&
+           L::onGrid(kFxModeBtn) && L::onGrid(kAfsBtn) && L::onGrid(kBusFxBtn) && L::onGrid(kOutputsBtn) &&
+           L::onGrid(firstCh) && L::onGrid(lastCh) && L::onGrid(firstBus) && L::onGrid(lastBus) &&
+           L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
+           L::insideTemplate(BodyTemplate::Full, kSendAPreBtn) && L::insideTemplate(BodyTemplate::Full, kFxModeBtn) &&
+           L::insideTemplate(BodyTemplate::Full, kOutputsBtn) && L::inside(body, firstCh) && L::inside(body, lastCh) &&
+           L::inside(body, firstBus) && L::inside(body, lastBus) && (lastCh.x + lastCh.w) < kDividerLineX &&
+           kDividerLineX < firstBus.x;
 }
 static_assert(checkMixerD2Layout(), "PR-D2 D-07 Mixer geometry must lie on 4 lpx grid inside BodyTemplate::Full");
 
@@ -268,8 +269,75 @@ public:
         return m;
     }
 
+    bool currentSendPreFader(int sendIdx) const noexcept
+    {
+        if (host_ == nullptr)
+            return false;
+        const auto* mv = host_->viewAs<MixerView>("mixer");
+        if (isRackLayer())
+        {
+            const int r0 = host_->state().activeScene() & (base::kRacks - 1);
+            const std::string_view key =
+                sendIdx == 0 ? std::string_view("rack.sendAPreFader") : std::string_view("rack.sendBPreFader");
+            if (host_->values().spec(key) != nullptr)
+                return host_->values().get(key, UiState::packTrackScope(r0, 0)) >= 0.5f;
+            if (mv != nullptr)
+                return sendIdx == 0 ? mv->rackSendAPre[static_cast<std::size_t>(r0)]
+                                    : mv->rackSendBPre[static_cast<std::size_t>(r0)];
+            return false;
+        }
+        const int t1 = std::clamp(host_->state().selectedTrack, 1, kTracks);
+        const std::string_view key =
+            sendIdx == 0 ? std::string_view("send.preFader") : std::string_view("send.preFaderB");
+        if (host_->values().spec(key) != nullptr)
+            return trackFlag(*host_, key, t1);
+        if (mv != nullptr)
+            return sendIdx == 0 ? mv->trackSendAPre[static_cast<std::size_t>(t1 - 1)]
+                                : mv->trackSendBPre[static_cast<std::size_t>(t1 - 1)];
+        return false;
+    }
+
+    void toggleCurrentSendPreFader(int sendIdx)
+    {
+        if (host_ == nullptr)
+            return;
+        const bool cur = currentSendPreFader(sendIdx);
+        if (isRackLayer())
+        {
+            const int r0 = host_->state().activeScene() & (base::kRacks - 1);
+            const auto cmdId = sendIdx == 0 ? cmd::kRackToggleSendAPreFader : cmd::kRackToggleSendBPreFader;
+            if (! host_->command({cmdId, r0}))
+            {
+                const std::string_view key =
+                    sendIdx == 0 ? std::string_view("rack.sendAPreFader") : std::string_view("rack.sendBPreFader");
+                if (host_->values().spec(key) != nullptr)
+                    host_->values().set(key, UiState::packTrackScope(r0, 0), cur ? 0.0f : 1.0f);
+            }
+            return;
+        }
+        const int t1 = std::clamp(host_->state().selectedTrack, 1, kTracks);
+        const std::string_view key =
+            sendIdx == 0 ? std::string_view("send.preFader") : std::string_view("send.preFaderB");
+        setTrackParam(*host_, key, t1, cur ? 0.0f : 1.0f);
+    }
+
     void drawHeaderControls(DrawList& dl, const UiContext& ctx) const
     {
+        const bool sendAPre = currentSendPreFader(0);
+        const bool sendBPre = currentSendPreFader(1);
+        drawnSendAPre_ = sendAPre;
+        drawnSendBPre_ = sendBPre;
+
+        ButtonModel preABtn;
+        preABtn.label = sendAPre ? "SND A: PRE" : "SND A: POST";
+        preABtn.style = sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain;
+        Button::draw(dl, ctx, kSendAPreBtn, preABtn);
+
+        ButtonModel preBBtn;
+        preBBtn.label = sendBPre ? "SND B: PRE" : "SND B: POST";
+        preBBtn.style = sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain;
+        Button::draw(dl, ctx, kSendBPreBtn, preBBtn);
+
         const int mode = fxMode();
         fxModeLabel_.format("FX MODE: %.*s", static_cast<int>(kFxModes[mode].size()), kFxModes[mode].data());
         ButtonModel fxBtn;
@@ -277,10 +345,7 @@ public:
         Button::draw(dl, ctx, kFxModeBtn, fxBtn);
 
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
-        const int k = insertTrack();
-        const int kind = std::clamp(static_cast<int>(std::lround(afsValue(host_, "afs.targetKind"))), 0, 2);
-        const auto owner =
-            (kind == 0 && k == 0) ? kAnalogValues[0] : formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
+        const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
         ButtonModel afsBtn;
         afsBtn.label = afsLabel_.view();
@@ -363,7 +428,8 @@ public:
         const int activeRack = host_->state().activeScene();
         const int selTrack = host_->state().selectedTrack;
         const int layer = host_->state().mixerLayer;
-        if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_)
+        if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_ ||
+            currentSendPreFader(0) != drawnSendAPre_ || currentSendPreFader(1) != drawnSendBPre_)
             return true;
         const auto& f = host_->feeds();
         const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
@@ -453,11 +519,6 @@ public:
     }
 
 private:
-    int insertTrack() const noexcept
-    {
-        return std::clamp(static_cast<int>(std::lround(afsValue(host_, "afs.insertTrack"))), 0, kTracks);
-    }
-
     int fxMode() const noexcept
     {
         if (host_ == nullptr || host_->values().spec("routing.fxMode") == nullptr)
@@ -492,56 +553,6 @@ private:
                 host_->values().set("routing.fxMode", host_->state().trackScope(), static_cast<float>(it.value));
         };
         host_->showList(std::move(req));
-    }
-
-    void analogFilterPopup()
-    {
-        static constexpr std::string_view kRows[] = {"afs.insertTrack", "afs.insertOrder", "afs.active",
-                                                     "afs.processor",   "afs.drive",       "afs.hpCutoff"};
-        SettingRequest req;
-        req.title = "ANALOG FILTER SETTING";
-        const bool master = insertTrack() == 0;
-        for (const auto key : kRows)
-        {
-            const auto* p = afsParam(key);
-            SettingRow row;
-            row.label = p->column.label;
-            const float v = afsValue(host_, key);
-            if (! p->labels.empty())
-            {
-                row.options.assign(p->labels.begin(), p->labels.end());
-                row.current = static_cast<int>(std::lround(v - p->column.minValue));
-            }
-            else
-            {
-                row.spec = &p->column;
-                row.value = v;
-            }
-            row.disabled = key == std::string_view("afs.insertOrder") && master;
-            req.rows.push_back(std::move(row));
-        }
-        req.onCommit = [this, alive = std::weak_ptr<bool>(alive_)](int row, int option, float value)
-        {
-            if (alive.expired())
-                return;
-            if (row < 0 || row >= static_cast<int>(std::size(kRows)) || host_ == nullptr)
-                return;
-            const auto* p = afsParam(kRows[row]);
-            const bool numeric = p->labels.empty();
-            const float nextVal = numeric ? value : p->column.minValue + static_cast<float>(option);
-            if (kRows[row] == std::string_view("afs.insertTrack"))
-            {
-                const int trk = std::clamp(static_cast<int>(std::lround(nextVal)), 0, kTracks);
-                const int kind = trk == 0 ? 0 : 2;
-                const int rack = trk == 0 ? 0 : host_->state().activeScene();
-                confirmMoveAfsOwner(host_, kind, rack, trk);
-                return;
-            }
-            host_->values().set(kRows[row], 0, nextVal);
-            if (kRows[row] == std::string_view("afs.processor"))
-                host_->open("mixer.afs");
-        };
-        host_->showSetting(std::move(req));
     }
 
     bool touchAt(const hal::ControlEvent& e)
@@ -580,7 +591,18 @@ private:
             return true;
         }
 
-        // 2. Right-slot rigid header actions ([FX MODE], [AFS], [BUS FX], [OUTPUTS]).
+        // 2. Right-slot rigid header actions ([SND A PRE/POST], [SND B PRE/POST], [FX MODE], [AFS], [BUS FX],
+        // [OUTPUTS]).
+        if (contains(hitArea(kSendAPreBtn), x, y))
+        {
+            toggleCurrentSendPreFader(0);
+            return true;
+        }
+        if (contains(hitArea(kSendBPreBtn), x, y))
+        {
+            toggleCurrentSendPreFader(1);
+            return true;
+        }
         if (contains(hitArea(kFxModeBtn), x, y))
         {
             openFxModePopup();
@@ -588,7 +610,7 @@ private:
         }
         if (contains(hitArea(kAfsBtn), x, y))
         {
-            analogFilterPopup();
+            openAnalogFilterPopup(host_);
             return true;
         }
         if (contains(hitArea(kBusFxBtn), x, y))
@@ -691,6 +713,8 @@ private:
     mutable int drawnActiveRack_ = -999;
     mutable int drawnSelectedTrack_ = -1;
     mutable int drawnMixerLayer_ = -1;
+    mutable bool drawnSendAPre_ = false;
+    mutable bool drawnSendBPre_ = false;
     mutable int stripFlip_ = 0;
     mutable std::array<FixedText<24>, 2> rackTab_{};
     mutable std::array<StripSpec, 2> rackStripSpecs_{};
@@ -704,11 +728,6 @@ std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)
 {
     return std::make_unique<MixerBody>(a);
 }
-
-constexpr StripSpec kMixerStrip{
-    "TRACK {track}",
-    {"track.volume", "track.pan", "send.amount", "send.amountB", "project.sendVolume", "project.sendBVolume"},
-    1u << 4};
 } // namespace
 
 void registerMixer(ScreenRegistry& screens, BodyRegistry& bodies)
@@ -721,6 +740,6 @@ void registerMixer(ScreenRegistry& screens, BodyRegistry& bodies)
                            .contextBar = ContextBarKind::Menu,
                            .rail = {},
                            .bodyComponent = "ChannelStrip",
-                           .strip = kMixerStrip});
+                           .strip = kTrackMixerStrip});
 }
 } // namespace gui::screens

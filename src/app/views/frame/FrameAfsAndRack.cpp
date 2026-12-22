@@ -231,7 +231,7 @@ void AfsValues::set(std::string_view key, std::uint16_t, float value)
     }
     else if (key == "afs.insertOrder")
     {
-        if (cfg.track < 0)
+        if (cfg.targetKind == model::AfsTargetKind::Master)
             return; // MASTER has no order (the row is greyed)
         order(v != 0);
     }

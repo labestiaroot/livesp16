@@ -60,9 +60,12 @@ struct DeviceMatrixView
     std::array<DeviceMatrixSlot, base::kMasterChainMax> master{};                           // 3
     DeviceMatrixAfs afs{};
     // Tab 4 (O1 Outputs) 1-tap patchbay snapshot:
+    bool hasUsbOutputs = false;       // true only when an external USB audio interface with outputs is running
     std::uint8_t assignMode = 0;      // 0 = M+6CH, 1 = 8CH (model::AssignMode)
     std::uint8_t headphoneSource = 0; // 0..12
     std::uint8_t fxMode = 0;          // 0 = Both, 1 = Send, 2 = Master (model::FxMode)
+    std::uint8_t sendAOutput = 0;     // model::OutputAssign (0 = Master, 2 = 3-4, 3 = 5-6, 4 = 7-8)
+    std::uint8_t sendBOutput = 0;     // model::OutputAssign (0 = Master, 2 = 3-4, 3 = 5-6, 4 = 7-8)
     std::array<DeviceMatrixOutputRow, base::kTracks> trackOutputs{};
     std::array<DeviceMatrixOutputRow, base::kRacks> rackOutputs{};
     // Currently targeted matrix slot (for fx.select / device.fx handoff):

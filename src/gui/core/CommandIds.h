@@ -23,6 +23,10 @@ inline constexpr std::string_view kSceneDelete = "scene.delete";
 
 // Mixer / rack.
 inline constexpr std::string_view kRackSetVolume = "rack.setVolume";
+inline constexpr std::string_view kRackSetSendAPreFader = "rack.setSendAPreFader";
+inline constexpr std::string_view kRackSetSendBPreFader = "rack.setSendBPreFader";
+inline constexpr std::string_view kRackToggleSendAPreFader = "rack.toggleSendAPreFader";
+inline constexpr std::string_view kRackToggleSendBPreFader = "rack.toggleSendBPreFader";
 
 // Slices.
 inline constexpr std::string_view kSliceAuto = "slice.auto";

@@ -2,8 +2,11 @@
 #include "gui/screens/utility/SettingsBody.h"
 #include "gui/screens/utility/SettingsList.h"
 
+#include "base/Limits.h"
+
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 
 namespace gui::screens
@@ -19,6 +22,8 @@ SettingsBody::SettingsBody(const ScreenSpec& screen, const BodyArgs& a, bool dra
     if (host_ == nullptr)
         return;
     devMode_ = effectiveDevMode();
+    if (isChannelMapPage())
+        midiMapRack_ = std::clamp(host_->state().activeScene(), 0, base::kRacks - 1);
     rebuildRows();
     makeSyncOptions();
     focus_ = next(-1, 1);
@@ -67,8 +72,14 @@ void SettingsBody::write(const SettingsRow& row, float v)
         values().set("ribbon.pitchBottom", 0, -cents);
         return;
     }
+    case Binding::Store::MidiRack:
+        midiMapRack_ = std::clamp(static_cast<int>(std::lround(v)), 0, base::kRacks - 1);
+        rebuildRows();
+        return;
     case Binding::Store::Param:
         values().set(b.key, b.scope, b.spec->clamp(v));
+        if (b.key == "midi.in.mapMode" || b.key == "midi.out.mapMode")
+            rebuildRows();
         if (b.settingId)
         {
             switch (*b.settingId)
@@ -179,10 +190,7 @@ void SettingsBody::write(const SettingsRow& row, float v)
                              ? syncPorts_[static_cast<std::size_t>(option)]
                              : 0;
         const float was = values().get(b.key, 0);
-        const float source = port == kSyncAudioIn     ? 3.0f
-                             : port == kSyncProDjLink ? 2.0f
-                             : port > 0               ? 1.0f
-                                                      : 0.0f;
+        const float source = port == kSyncAudioIn ? 3.0f : port == kSyncProDjLink ? 2.0f : port > 0 ? 1.0f : 0.0f;
         values().set(b.key, 0, source);
         if (port > 0)
             values().set("midi.syncPort", 0, static_cast<float>(port));
@@ -210,9 +218,41 @@ bool SettingsBody::effectiveDevMode() const
     return values().spec(key) != nullptr && values().get(key, 0) >= 0.5f;
 }
 
+bool SettingsBody::isChannelMapPage() const noexcept
+{
+    return page_ == "utility.channelMapIn" || page_ == "utility.channelMapOut";
+}
+
+int SettingsBody::currentMidiMapMode() const noexcept
+{
+    if (host_ == nullptr || ! isChannelMapPage())
+        return -1;
+    const std::string_view key = page_ == "utility.channelMapIn" ? "midi.in.mapMode" : "midi.out.mapMode";
+    if (values().spec(key) == nullptr)
+        return 0;
+    return values().get(key, 0) >= 0.5f ? 1 : 0;
+}
+
+void SettingsBody::triggerScopedMidiReset()
+{
+    if (host_ == nullptr || ! isChannelMapPage())
+        return;
+    const bool isOut = page_ == "utility.channelMapOut";
+    const bool byRack = currentMidiMapMode() == 1;
+    const int rackArg = byRack ? -1 : std::clamp(midiMapRack_, 0, base::kRacks - 1);
+    host_->command({"midi.resetChannels", isOut ? 1 : 0, 1, rackArg});
+    char msg[48];
+    if (byRack)
+        std::snprintf(msg, sizeof msg, "MIDI %s RACKS RESET", isOut ? "OUT" : "IN");
+    else
+        std::snprintf(msg, sizeof msg, "MIDI %s R%02d TRACKS RESET", isOut ? "OUT" : "IN", rackArg + 1);
+    host_->showToast(msg);
+}
+
 void SettingsBody::rebuildRows()
 {
-    rows_ = buildRows(page_, host_->values(), view(), devMode_);
+    rows_ = buildRows(page_, host_->values(), view(), devMode_, midiMapRack_);
+    drawnMidiMapMode_ = currentMidiMapMode();
     numberRows();
     settings_ = 0;
     if (isCategory(page_))

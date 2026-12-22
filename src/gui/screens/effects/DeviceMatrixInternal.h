@@ -6,8 +6,8 @@
 //                          and Selector / Pad 1..16 row jump.
 //   Tab 1 [RACKS 1-16]   : Dense 16 x 3 industrial matrix with zero scroll.
 //   Tab 2 [GLOBAL BUSES] : SEND A (2) + SEND B (2) + MASTER (3) with live stereo meters + dedicated PROPHET-6 AFS card.
-//   Tab 3 [OUTPUTS] (O1) : Rigid sub-bar (ASSIGN MODE, HP CUE, LAYER: RACKS/TRACKS) + 16 x 10 1-tap routing patchbay
-//                          ([MST/1-2] [3-4] [5-6] [7-8] [M3] [M4] [M5] [M6] [M7] [M8]) + THRU BYP indicator.
+//   Tab 3 [OUTPUTS] (O1) : Rigid sub-bar (ASSIGN MODE, HP CUE, LAYER: RACKS / TRACKS / BUSES) + analog-only 4-col
+//                          ([MST/RACK] [3-4] [5-6] [7-8]) with live row meters (USB columns only when hasUsbOutputs).
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
@@ -96,27 +96,46 @@ constexpr float kMasterSlotPitch = 172.0f;
 constexpr RectF kAfsToggleBtn{892.0f, 556.0f, 152.0f, 52.0f};
 constexpr RectF kAfsInspectBtn{1056.0f, 556.0f, 184.0f, 52.0f};
 
-// Tab 3 [OUTPUTS] (O1) geometry (strict 4 lpx grid).
+// Tab 3 [OUTPUTS] (O1 / PR-B3B) geometry (strict 4 lpx grid).
 constexpr float kOutSubY = L::contentTop + kTabH + 8.0f; // 180
 constexpr float kOutSubH = 44.0f;
-constexpr RectF kOutAssignBtn{24.0f, kOutSubY, 224.0f, kOutSubH};
-constexpr RectF kOutCueBtn{256.0f, kOutSubY, 240.0f, kOutSubH};
-constexpr RectF kOutLayerRackBtn{512.0f, kOutSubY, 128.0f, kOutSubH};
-constexpr RectF kOutLayerTrackBtn{644.0f, kOutSubY, 128.0f, kOutSubH};
+constexpr RectF kOutAssignBtn{24.0f, kOutSubY, 200.0f, kOutSubH};
+constexpr RectF kOutCueBtn{232.0f, kOutSubY, 224.0f, kOutSubH};
+constexpr RectF kOutLayerRackBtn{472.0f, kOutSubY, 116.0f, kOutSubH};
+constexpr RectF kOutLayerTrackBtn{592.0f, kOutSubY, 116.0f, kOutSubH};
+constexpr RectF kOutLayerBusBtn{712.0f, kOutSubY, 116.0f, kOutSubH};
 constexpr float kOutHeaderY = kOutSubY + kOutSubH + 8.0f; // 232
 constexpr float kOutHeaderH = 24.0f;
 constexpr float kOutVpY = kOutHeaderY + kOutHeaderH + 4.0f; // 260
 constexpr float kOutLabelX = 24.0f;
-constexpr float kOutLabelW = 192.0f;
-constexpr float kOutColX0 = 224.0f;
-constexpr float kOutColW = 92.0f;
-constexpr float kOutColPitch = 96.0f;
-constexpr int kOutCols = 10;
+constexpr float kOutLabelW = 200.0f;
+constexpr float kOutMeterX = 232.0f;
+constexpr float kOutMeterW = 180.0f;
+constexpr float kOutAnalogX0 = 424.0f;
+constexpr float kOutAnalogRackW = 200.0f;
+constexpr float kOutAnalogRackPitch = 208.0f;
+constexpr float kOutAnalogTrackW = 180.0f;
+constexpr float kOutAnalogTrackPitch = 188.0f;
+constexpr int kOutAnalogCols = 4;
+// Optional USB-extended column layout (rendered ONLY when mv->hasUsbOutputs == true).
+constexpr float kOutUsbLabelW = 152.0f;
+constexpr float kOutUsbMeterX = 180.0f;
+constexpr float kOutUsbMeterW = 68.0f;
+constexpr float kOutUsbColX0 = 256.0f;
+constexpr float kOutUsbColW = 72.0f;
+constexpr float kOutUsbColPitch = 76.0f;
+constexpr int kOutUsbTotalCols = 12; // 4 analog + 8 USB pairs
 constexpr float kOutThruX = 1184.0f;
 constexpr float kOutThruW = 68.0f;
 constexpr float kOutRowH = 24.0f;
 constexpr float kOutRowPitch = 28.0f;
 constexpr float kOutScrollTotal = kOutRowPitch * static_cast<float>(kTracks); // 448 lpx
+// OUTPUTS -> BUSES sub-tab (4 dedicated cards: SEND A, SEND B, MASTER, AFS).
+constexpr float kOutBusRowX = 24.0f;
+constexpr float kOutBusRowW = 1232.0f;
+constexpr float kOutBusRowY0 = 236.0f;
+constexpr float kOutBusRowH = 88.0f;
+constexpr float kOutBusRowPitch = 96.0f;
 
 constexpr std::array<FolderTabItem, 4> kMatrixTabs{{
     {"TRACKS"},
@@ -125,12 +144,14 @@ constexpr std::array<FolderTabItem, 4> kMatrixTabs{{
     {"OUTPUTS"},
 }};
 
-constexpr std::array<int, kOutCols> kOutValuesM6{{0, 2, 3, 4, 7, 8, 9, 10, 11, 12}};
-constexpr std::array<int, kOutCols> kOutValues8Ch{{1, 2, 3, 4, 7, 8, 9, 10, 11, 12}};
-constexpr std::array<std::string_view, kOutCols> kOutLabelsM6{
-    {"MST", "3-4", "5-6", "7-8", "M3", "M4", "M5", "M6", "M7", "M8"}};
-constexpr std::array<std::string_view, kOutCols> kOutLabels8Ch{
-    {"1-2", "3-4", "5-6", "7-8", "M3", "M4", "M5", "M6", "M7", "M8"}};
+constexpr std::array<int, kOutAnalogCols> kOutAnalogValues{{0, 2, 3, 4}};
+constexpr std::array<std::string_view, kOutAnalogCols> kOutRackLabels{{"MST", "3-4", "5-6", "7-8"}};
+constexpr std::array<std::string_view, kOutAnalogCols> kOutTrackLabels{{"RACK", "3-4", "5-6", "7-8"}};
+constexpr std::array<int, kOutUsbTotalCols> kOutUsbValues{{0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}};
+constexpr std::array<std::string_view, kOutUsbTotalCols> kOutUsbRackLabels{
+    {"MST", "3-4", "5-6", "7-8", "U1-2", "U3-4", "U5-6", "U7-8", "U9-10", "U11-12", "U13-14", "U15-16"}};
+constexpr std::array<std::string_view, kOutUsbTotalCols> kOutUsbTrackLabels{
+    {"RACK", "3-4", "5-6", "7-8", "U1-2", "U3-4", "U5-6", "U7-8", "U9-10", "U11-12", "U13-14", "U15-16"}};
 
 constexpr int kCueM6[] = {0, 2, 3, 4, 7, 8, 9, 10, 11, 12};
 constexpr int kCue8[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
@@ -150,19 +171,29 @@ constexpr bool checkDeviceMatrixLayout() noexcept
                              80.0f};
     const RectF lastMasterSlot{kBusSlotX0 + kMasterSlotPitch * static_cast<float>(kMasterSlots - 1), 420.0f,
                                kMasterSlotW, 80.0f};
-    const RectF lastOutCol{kOutColX0 + kOutColPitch * static_cast<float>(kOutCols - 1), kOutVpY, kOutColW, kOutRowH};
+    const RectF lastAnalogRack{kOutAnalogX0 + kOutAnalogRackPitch * static_cast<float>(kOutAnalogCols - 1), kOutVpY,
+                               kOutAnalogRackW, kOutRowH};
+    const RectF lastAnalogTrack{kOutAnalogX0 + kOutAnalogTrackPitch * static_cast<float>(kOutAnalogCols - 1), kOutVpY,
+                                kOutAnalogTrackW, kOutRowH};
+    const RectF lastUsbCol{kOutUsbColX0 + kOutUsbColPitch * static_cast<float>(kOutUsbTotalCols - 1), kOutVpY,
+                           kOutUsbColW, kOutRowH};
+    const RectF lastBusRow{kOutBusRowX, kOutBusRowY0 + kOutBusRowPitch * 3.0f, kOutBusRowW, kOutBusRowH};
     const RectF thruCol{kOutThruX, kOutVpY, kOutThruW, kOutRowH};
     return L::onGrid(collapsed) && L::onGrid(normal) && L::onGrid(kRackPrevBtn) && L::onGrid(kRackNameBox) &&
            L::onGrid(kRackNextBtn) && L::onGrid(kChainsBadge) && L::onGrid(lastTrackSlot) && L::onGrid(lastRackSlot) &&
            L::onGrid(kSendARow) && L::onGrid(kSendBRow) && L::onGrid(kMasterRow) && L::onGrid(kAfsCard) &&
            L::onGrid(kAfsToggleBtn) && L::onGrid(kAfsInspectBtn) && L::onGrid(lastSendSlot) &&
            L::onGrid(lastMasterSlot) && L::onGrid(kOutAssignBtn) && L::onGrid(kOutCueBtn) &&
-           L::onGrid(kOutLayerRackBtn) && L::onGrid(kOutLayerTrackBtn) && L::onGrid(lastOutCol) && L::onGrid(thruCol) &&
-           L::insideTemplate(BodyTemplate::Full, kAfsCard, false) &&
+           L::onGrid(kOutLayerRackBtn) && L::onGrid(kOutLayerTrackBtn) && L::onGrid(kOutLayerBusBtn) &&
+           L::onGrid(lastAnalogRack) && L::onGrid(lastAnalogTrack) && L::onGrid(lastUsbCol) && L::onGrid(lastBusRow) &&
+           L::onGrid(thruCol) && L::insideTemplate(BodyTemplate::Full, kAfsCard, false) &&
            L::insideTemplate(BodyTemplate::Full, kChainsBadge, false) &&
            (lastTrackSlot.x + lastTrackSlot.w) <= kTracksVpX + kTracksVpW &&
            (lastRackSlot.x + lastRackSlot.w) <= (collapsed.x + collapsed.w) - 8.0f &&
            (lastMasterSlot.x + lastMasterSlot.w) <= (kMasterRow.x + kMasterRow.w) - 4.0f &&
+           (lastAnalogRack.x + lastAnalogRack.w) <= (collapsed.x + collapsed.w) - 8.0f &&
+           (lastAnalogTrack.x + lastAnalogTrack.w) < thruCol.x && (lastUsbCol.x + lastUsbCol.w) < thruCol.x &&
+           (lastBusRow.y + lastBusRow.h) <= (normal.y + normal.h) &&
            (thruCol.x + thruCol.w) <= (collapsed.x + collapsed.w) - 8.0f;
 }
 static_assert(checkDeviceMatrixLayout(), "PR-D2 D-06 BUSES DeviceMatrix layout must lie on 4 lpx grid");
@@ -215,6 +246,11 @@ private:
     void drawGlobalBusesTab(DrawList& dl, const UiContext& ctx, const RectF&, const DeviceMatrixView* mv) const;
     int assignMode(const DeviceMatrixView* mv) const noexcept;
     int headphoneCue(const DeviceMatrixView* mv) const noexcept;
+    int sendBusOutput(const DeviceMatrixView* mv, int sendIdx) const noexcept;
+    bool outputMetersActive() const noexcept;
+    void drawRowStereoMeter(DrawList& dl, const UiContext& ctx, const RectF& area, float dbL, float dbR,
+                            bool muted) const;
+    void drawOutputsBusesSubTab(DrawList& dl, const UiContext& ctx, const DeviceMatrixView* mv) const;
     void drawOutputsTab(DrawList& dl, const UiContext& ctx, const RectF& body, const DeviceMatrixView* mv) const;
     void openAssignModePopup(const DeviceMatrixView* mv);
     void openCuePopup(const DeviceMatrixView* mv);
@@ -222,11 +258,12 @@ private:
     bool tapTracksTab(const RectF& body, const DeviceMatrixView* mv, float x, float y);
     bool tapRacksTab(const RectF& body, const DeviceMatrixView* mv, float x, float y);
     bool tapGlobalBusesTab(const DeviceMatrixView* mv, float x, float y);
+    bool tapOutputsBusesSubTab(const DeviceMatrixView* mv, float x, float y);
     bool tapOutputsTab(const RectF& body, const DeviceMatrixView* mv, float x, float y);
     ScreenHost* host_;
     RectF baseBounds_{};
     int pressedTab_ = -1;
-    int outputLayer_ = 0;
+    int outputLayer_ = 0; // 0 = RACKS, 1 = TRACKS, 2 = BUSES
     float outputScroll_ = 0.0f;
     bool touchDownInScrollVp_ = false;
     bool dragging_ = false;
@@ -234,12 +271,14 @@ private:
     float dragStartY_ = 0.0f;
     float dragStartScroll_ = 0.0f;
     mutable std::uint32_t paintedChanges_ = 0;
+    mutable bool hadOutputMeterActivity_ = false;
     mutable FixedText<32> rackTitle_{};
     mutable FixedText<24> chainsText_{};
     mutable FixedText<48> afsOwnerLine_{};
     mutable FixedText<80> afsSummaryLine_{};
     mutable FixedText<24> assignBtnText_{};
     mutable FixedText<28> cueBtnText_{};
+    mutable FixedText<36> outAfsOwner_{};
 };
 } // namespace device_matrix_detail
 } // namespace gui::screens

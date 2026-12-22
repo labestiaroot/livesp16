@@ -46,4 +46,5 @@ bool afsOwnerDiffers(ScreenHost* host, int targetKind, int targetRack, int inser
 void applyAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based);
 void confirmMoveAfsOwner(ScreenHost* host, int targetKind, int targetRack, int insertTrack1Based,
                          std::function<void()> onMoved = {});
+void openAnalogFilterPopup(ScreenHost* host);
 } // namespace gui::screens
