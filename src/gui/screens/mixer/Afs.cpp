@@ -284,6 +284,8 @@ void openAnalogFilterPopup(ScreenHost* host)
     for (const auto key : kRows)
     {
         const auto* p = afsParam(key);
+        if (p == nullptr)
+            continue;
         SettingRow row;
         row.label = p->column.label;
         const float v = afsValue(host, key);
@@ -305,6 +307,8 @@ void openAnalogFilterPopup(ScreenHost* host)
         if (row < 0 || row >= static_cast<int>(std::size(kRows)) || host == nullptr)
             return;
         const auto* p = afsParam(kRows[row]);
+        if (p == nullptr)
+            return;
         const bool numeric = p->labels.empty();
         const float nextVal = numeric ? value : p->column.minValue + static_cast<float>(option);
         if (kRows[row] == std::string_view("afs.insertTrack"))
