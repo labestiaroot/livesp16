@@ -1266,7 +1266,7 @@ TEST_CASE("COV3 touchstrip: places/formatting/contact/knobs/rail/list", "[gui][c
     h.frame();
     h.press(hal::Control::SelectorPush);
     REQUIRE(h.shell->popupDepth() == 1);
-    CHECK(h.shell->topPopup()->stripTitle() == "SELECT PARAMETER");
+    CHECK(h.shell->topPopup()->stripTitle() == "SELECT PARAMETER \xC2\xB7 TRACK");
     h.shell->back();
     h.frame();
 

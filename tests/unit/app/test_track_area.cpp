@@ -775,7 +775,7 @@ TEST_CASE("track area: LFO destinations follow the catalogue and the inserts' ef
     a.edit().scenes[0].tracks[0].insertFx[0].type = model::EffectType::InsertDelay;
     REQUIRE(indexOf(fx1) > indexOf(pitch));
     CHECK(a.view<gui::screens::LfoTargetsView>("lfo.targets")->targets[static_cast<std::size_t>(indexOf(fx1))].name
-              .substr(0, 4) == "FX1 ");
+              .substr(0, 4) == "FX1:");
 
     CHECK(a.cmd("lfo.setDestination", 0, fx1));
     CHECK(a.bus.project().scenes[0].tracks[0].lfo.destination == "fx1.p1");

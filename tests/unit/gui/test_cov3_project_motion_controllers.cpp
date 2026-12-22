@@ -1224,6 +1224,9 @@ TEST_CASE("COV3 MotionScreen: empty NO LANES state, moveFocus skipping disabled 
     CHECK(hasText(rig.dl, "NO LANES"));
     CHECK(hasText(rig.dl, "NO MOTION ON THIS TRACK"));
     CHECK(hasText(rig.dl, "T01 MOT"));
+    CHECK(hasText(rig.dl, "TRK"));
+    CHECK(hasText(rig.dl, "RCK"));
+    CHECK(hasText(rig.dl, "SND"));
 
     // Initial focus is ADD PARAM (item 0 when laneCount_ == 0). Turning down must skip disabled CLR STEP/CLEAR/CLR ALL.
     rig.selTurn(3);
@@ -1237,14 +1240,14 @@ TEST_CASE("COV3 MotionScreen: empty NO LANES state, moveFocus skipping disabled 
     rig.selPush();
     CHECK(rig.params.get("track.motionRec", rig.shell->state().trackScope()) == Catch::Approx(1.0f));
     CHECK(hasTextContaining(rig.dl, "REC ON"));
-    rig.tap(1190.0f, 148.0f); // kRecToggle center
+    rig.tap(1194.0f, 148.0f); // kRecToggle center
     CHECK(rig.params.get("track.motionRec", rig.shell->state().trackScope()) == Catch::Approx(0.0f));
 
     // Provide an unlocked slot so ADD PARAM opens motion.addParameter popup.
     const std::array<proj::MotionSlot, 1> slots{{{0, "filter.cutoff", "FILTER"}}};
     mv.slots = slots;
     rig.frame();
-    rig.tap(592.0f, 148.0f); // ADD PARAM button center
+    rig.tap(666.0f, 148.0f); // ADD PARAM button center
     CHECK(rig.shell->popupDepth() == 1);
     rig.press(hal::Control::Back);
 
@@ -1407,20 +1410,20 @@ TEST_CASE("COV3 MotionScreen: multi-slot lanes, drawAt swipe/OOB, steep ramps, z
     CHECK_FALSE(rig.params.lockOf("filter.cutoff", scope, 17, lockVal));
 
     // Lane prev / next buttons wrap around 0..5.
-    rig.tap(482.0f, 148.0f); // next
+    rig.tap(568.0f, 148.0f); // next (kLaneNext center)
     CHECK(hasText(rig.dl, "LANE 2/6"));
-    rig.tap(270.0f, 148.0f); // prev
+    rig.tap(404.0f, 148.0f); // prev (kLanePrev center)
     CHECK(hasText(rig.dl, "LANE 1/6"));
-    rig.tap(270.0f, 148.0f); // wrap to 6/6
+    rig.tap(404.0f, 148.0f); // wrap to 6/6
     CHECK(hasText(rig.dl, "LANE 6/6"));
 
     // Scroll focus across all lanes and toolbar buttons; test CLR STEP, CLEAR, CLR ALL commands.
     rig.selTurn(-10);
     rig.selTurn(8); // past lanes onto buttons (ADD PARAM = 6, CLR STEP = 7, CLEAR = 8, CLR ALL = 9)
     rig.commands.clear();
-    rig.tap(750.0f, 148.0f);  // CLR STEP
-    rig.tap(898.0f, 148.0f);  // CLEAR
-    rig.tap(1042.0f, 148.0f); // CLR ALL
+    rig.tap(808.0f, 148.0f);  // CLR STEP center
+    rig.tap(936.0f, 148.0f);  // CLEAR center
+    rig.tap(1058.0f, 148.0f); // CLR ALL center
     REQUIRE(rig.commands.size() == 3);
     CHECK(rig.commands[0].id == "motion.clearStep");
     CHECK(rig.commands[1].id == "motion.clear");
@@ -1432,7 +1435,7 @@ TEST_CASE("COV3 MotionScreen: multi-slot lanes, drawAt swipe/OOB, steep ramps, z
     CHECK(hasText(rig.dl, "LANE 7/7"));
 
     // All slots now have lanes -> ADD PARAM toasts "EVERY PARAMETER HAS A LANE".
-    rig.tap(592.0f, 148.0f);
+    rig.tap(666.0f, 148.0f); // ADD PARAM center
     CHECK(hasTextContaining(rig.dl, "EVERY PARAMETER"));
 
     // Zoom mode: enter with SelectorPush on lane 0, verify length 64 beat numbers & steep ramp.
