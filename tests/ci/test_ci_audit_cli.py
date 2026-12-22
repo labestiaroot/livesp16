@@ -70,6 +70,7 @@ def make_temp_repo(root: Path, *, fail_lint_tool: str = "") -> tuple[Path, Path]
         "tools/lint/lint-specifics.py",
         "tools/lint/rt-lint.py",
         "tools/lint/lint-mvvm.py",
+        "tools/lint/check-docs-sync.py",
         "tools/release/test_release_tools.py",
     ]
     for rel in tools:
@@ -227,7 +228,7 @@ class TestCiAuditCliArgsAndLint(unittest.TestCase):
             res = run_ci(script, ["--lint"], env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"})
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertIn("--lint PASS", res.stdout)
-            self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 6)
+            self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 7)
             self.assertIn("dummy.sh", sc_log.read_text(encoding="utf-8"))
 
             no_sc_dir = root / "no_sc"
