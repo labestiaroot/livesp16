@@ -1,4 +1,9 @@
 ﻿// All 24 built-in FX descriptors render cleanly in the EffectPanel and through EffectIcon (PR-B2 catalog regression).
+#include "app/GuiHost.h"
+#include "base/Limits.h"
+#include "domain/FxEdits.h"
+#include "edit/CommandBus.h"
+#include "engine/fx/FxModel.h"
 #include "fx/EffectRegistry.h"
 #include "gui/screens/effects/FxView.h"
 #include "gui/screens/effects/visuals/VisualModel.h"
@@ -10,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace
@@ -110,5 +116,117 @@ TEST_CASE("fx visuals all: every builtin effect renders in EffectPanel without N
         REQUIRE(img.h == 768);
         REQUIRE(static_cast<int>(img.px.size()) == img.w * img.h);
         CHECK(hasLitPixel(img));
+    }
+}
+
+TEST_CASE("fx visuals all: fx.type command reaches every slot kind and reports refusals",
+          "[snapshot][fx][catalog][router]")
+{
+    edit::CommandBus bus;
+    app::GuiHost host{bus, nullptr, ""};
+    auto& router = host.router();
+    gui::DrawList dl;
+    double now = 1000.0;
+    auto render = [&]
+    {
+        dl.clear();
+        host.shell().frame(dl, now += 20.0);
+        CHECK(! dl.commands().empty());
+    };
+    const auto& all = fx::EffectRegistry::builtin().all();
+    REQUIRE(all.size() == 24);
+    constexpr int scene = 0, track = 0;
+    const int packed = (scene << 4) | track;
+
+    SECTION("registry indices outside the catalog are refused")
+    {
+        CHECK_FALSE(router.command({"fx.type", 0, packed, -1}));
+        CHECK_FALSE(router.command({"fx.type", 0, packed, static_cast<int>(all.size())}));
+        CHECK_FALSE(router.command({"fx.type", 3, packed, std::numeric_limits<int>::min()}));
+    }
+
+    SECTION("every slot kind accepts a registry index, updates its EffectType and renders")
+    {
+        for (int slot = 0; slot < 4; ++slot)
+        {
+            int tried = 0;
+            for (std::size_t i = 0; i < all.size() && tried < 2; ++i)
+            {
+                const auto type = engine::fxbank::effectTypeOf(all[i].id);
+                if (type == model::EffectType::Off || type == model::EffectType::Plugin ||
+                    ! domain::fxTypeAllowed(slot, type))
+                    continue;
+                INFO("slot " << slot << " registry index " << i << " effect " << all[i].id);
+                CHECK(router.command({"fx.type", slot, packed, static_cast<int>(i)}));
+                CHECK(domain::fxSlotOf(bus.project(), slot, scene, track).type == type);
+                render();
+                ++tried;
+            }
+            CHECK(tried == 2);
+        }
+    }
+
+    SECTION("an effect the slot kind cannot hold leaves the slot unchanged")
+    {
+        int incompatible = -1;
+        for (std::size_t i = 0; i < all.size(); ++i)
+        {
+            const auto type = engine::fxbank::effectTypeOf(all[i].id);
+            if (type != model::EffectType::Off && domain::fxTypeAllowed(0, type) && ! domain::fxTypeAllowed(2, type))
+            {
+                incompatible = static_cast<int>(i);
+                break;
+            }
+        }
+        REQUIRE(incompatible >= 0);
+        const auto before = domain::fxSlotOf(bus.project(), 2, scene, track);
+        // selectFxType refuses the pair with an empty error, so the command reports success but changes nothing.
+        CHECK(router.command({"fx.type", 2, packed, incompatible}));
+        CHECK(domain::fxSlotOf(bus.project(), 2, scene, track).type == before.type);
+        render();
+    }
+
+    SECTION("device.select reaches Track, Rack, Send and Master")
+    {
+        for (int scope = 0; scope <= 4; ++scope) // Master, Scene, Track, Send A, Send B
+        {
+            INFO("device scope " << scope);
+            CHECK(router.command({"device.setScope", scope, 0, 0}));
+            CHECK(router.command({"device.select", scope, 0, 0}));
+            render();
+        }
+    }
+
+    SECTION("the 64 active Track FX chains limit is reported as a refusal")
+    {
+        int insertIndex = -1;
+        for (std::size_t i = 0; i < all.size(); ++i)
+        {
+            const auto type = engine::fxbank::effectTypeOf(all[i].id);
+            if (type != model::EffectType::Off && domain::fxTypeAllowed(0, type))
+            {
+                insertIndex = static_cast<int>(i);
+                break;
+            }
+        }
+        REQUIRE(insertIndex >= 0);
+        int filled = 0;
+        bool refused = false;
+        for (int s = 0; s < base::kRacks && ! refused; ++s)
+            for (int t = 0; t < base::kTracks && ! refused; ++t)
+            {
+                const int p = (s << 4) | t;
+                const bool ok = router.command({"fx.type", 0, p, insertIndex});
+                bus.history().clear(); // the fill is setup: keep only the document's memory
+                if (! ok)
+                {
+                    refused = true;
+                    break;
+                }
+                ++filled;
+            }
+        CHECK(filled == base::kMaxActiveTrackChains);
+        CHECK(refused);
+        CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     }
 }

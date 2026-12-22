@@ -1,5 +1,7 @@
 ﻿// Popup registry/catalog regression (PR-B2): every registered PopupSpec is enumerable and representative popups
 // open/dismiss cleanly through the real shell.
+#include "app/GuiHost.h"
+#include "edit/CommandBus.h"
 #include "gui/screens/Screens.h"
 #include "snapshot/Fixture.h"
 
@@ -97,4 +99,12 @@ TEST_CASE("popup catalog: representative popups open and dismiss cleanly", "[sna
         fx.settle(4);
         CHECK(fx.shell->popupDepth() == 0);
     }
+}
+
+TEST_CASE("popup catalog: GuiHost exposes the registered screen and popup catalogs", "[snapshot][popup][catalog]")
+{
+    edit::CommandBus bus;
+    app::GuiHost host{bus, nullptr, ""};
+    CHECK(host.screens().all().size() >= 54);
+    CHECK(host.popups().all().size() >= 45);
 }
