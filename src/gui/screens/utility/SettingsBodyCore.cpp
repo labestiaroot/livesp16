@@ -77,12 +77,14 @@ void SettingsBody::write(const SettingsRow& row, float v)
         rebuildRows();
         return;
     case Binding::Store::Param:
+    {
+        const bool rebuildMapMode = (b.key == "midi.in.mapMode" || b.key == "midi.out.mapMode");
+        const auto settingId = b.settingId;
         values().set(b.key, b.scope, b.spec->clamp(v));
-        if (b.key == "midi.in.mapMode" || b.key == "midi.out.mapMode")
-            rebuildRows();
-        if (b.settingId)
+        bool rebuilt = false;
+        if (settingId)
         {
-            switch (*b.settingId)
+            switch (*settingId)
             {
             case params::SettingId::UiTheme:
                 host_->state().dark = true; // PR-D2 D-19: TORAIZ PRO STUDIO dark-only canonical theme
@@ -94,6 +96,7 @@ void SettingsBody::write(const SettingsRow& row, float v)
                 host_->state().developerMode = v >= 0.5f;
                 devMode_ = host_->state().developerMode;
                 rebuildRows();
+                rebuilt = true;
                 break;
             case params::SettingId::MidiInClock:
             case params::SettingId::MidiInStartStop:
@@ -175,7 +178,10 @@ void SettingsBody::write(const SettingsRow& row, float v)
                 break;
             }
         }
+        if (rebuildMapMode && ! rebuilt)
+            rebuildRows();
         return;
+    }
     case Binding::Store::Choice:
     {
         const auto o = static_cast<std::size_t>(
