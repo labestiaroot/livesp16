@@ -3,7 +3,8 @@
 # committed; test_fuzz_corpus.cpp feeds each one verbatim, truncated and bit-flipped, so the corpus stays honest on
 # every host and sanitizer without libFuzzer.
 add_executable(tests_fuzz test_fuzz_corpus.cpp)
-target_link_libraries(tests_fuzz PRIVATE app::services app::model app::midi app::sync Catch2::Catch2WithMain)
+target_link_libraries(tests_fuzz PRIVATE app::services app::model app::midi app::sync app::plugin
+                                             Catch2::Catch2WithMain)
 target_include_directories(tests_fuzz PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(tests_fuzz PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
                                               APP_ARTIFACT_DIR="${APP_TEST_ARTIFACTS}")
@@ -23,8 +24,13 @@ if(APP_FUZZERS)
         target_link_options(${name} PRIVATE -fsanitize=fuzzer,address,undefined)
     endfunction()
 
-    app_fuzz_target(fuzz_audio_file fuzz_audio_file.cpp DEPS app::services)
-    app_fuzz_target(fuzz_cbor_and_model fuzz_cbor_and_model.cpp DEPS app::services app::model)
-    app_fuzz_target(fuzz_midi_parser fuzz_midi_parser.cpp DEPS app::midi)
-    app_fuzz_target(fuzz_pdjl_packet fuzz_pdjl_packet.cpp DEPS app::sync)
+    # FuzzEntries.h (shared by every target) includes plugin/clap/Events.h: the CLAP ABI headers (app::clap) come
+    # with each one; fuzz_clap_events calls the plugin's symbols too (app::plugin).
+    app_fuzz_target(fuzz_audio_file fuzz_audio_file.cpp DEPS app::services app::clap)
+    app_fuzz_target(fuzz_cbor_and_model fuzz_cbor_and_model.cpp DEPS app::services app::model app::clap)
+    app_fuzz_target(fuzz_midi_parser fuzz_midi_parser.cpp DEPS app::midi app::clap)
+    app_fuzz_target(fuzz_pdjl_packet fuzz_pdjl_packet.cpp DEPS app::sync app::clap)
+    app_fuzz_target(fuzz_sp16_prj fuzz_sp16_prj.cpp DEPS app::services app::clap)
+    app_fuzz_target(fuzz_clap_events fuzz_clap_events.cpp DEPS app::plugin)
+    app_fuzz_target(fuzz_store_bundle fuzz_store_bundle.cpp DEPS app::services app::model app::clap)
 endif()

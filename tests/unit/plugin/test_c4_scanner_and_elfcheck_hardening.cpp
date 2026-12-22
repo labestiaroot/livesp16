@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -33,10 +34,10 @@ struct TempDir
     std::string path;
     TempDir()
     {
-        static std::atomic<unsigned> seq {0};
+        static std::atomic<unsigned> seq{0};
         const unsigned n = seq.fetch_add(1u);
-        path = base::os::tempDirectory() + "/c4-scan-" + std::to_string(base::os::processId()) + "-" +
-               std::to_string(n);
+        path =
+            base::os::tempDirectory() + "/c4-scan-" + std::to_string(base::os::processId()) + "-" + std::to_string(n);
         std::error_code ec;
         fs::remove_all(path, ec);
         fs::create_directories(path, ec);
@@ -107,21 +108,18 @@ std::size_t countProbeArtifacts(const std::string& dir)
 std::string makeIncompleteProbeStub(const TempDir& t)
 {
     const std::string p = t.path + "/probe_stub.sh";
-    const std::string script =
-        "#!/bin/sh\n"
-        "echo \"probe stdout noise\"\n"
-        "echo \"probe stderr noise\" 1>&2\n"
-        "result=\"\"\n"
-        "for result do :; done\n"
-        "printf 'plugin\\tbogus\\n' > \"$result\"\n"
-        "exit 0\n";
-    REQUIRE(base::os::writeFileSynced(
-        p, {reinterpret_cast<const std::byte*>(script.data()), script.size()}));
+    const std::string script = "#!/bin/sh\n"
+                               "echo \"probe stdout noise\"\n"
+                               "echo \"probe stderr noise\" 1>&2\n"
+                               "result=\"\"\n"
+                               "for result do :; done\n"
+                               "printf 'plugin\\tbogus\\n' > \"$result\"\n"
+                               "exit 0\n";
+    REQUIRE(base::os::writeFileSynced(p, {reinterpret_cast<const std::byte*>(script.data()), script.size()}));
     std::error_code ec;
     fs::permissions(p,
-                    fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write |
-                        fs::perms::group_exec | fs::perms::group_read |
-                        fs::perms::others_exec | fs::perms::others_read,
+                    fs::perms::owner_exec | fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_exec |
+                        fs::perms::group_read | fs::perms::others_exec | fs::perms::others_read,
                     fs::perm_options::replace, ec);
     REQUIRE(! ec);
     return p;
@@ -146,7 +144,7 @@ TEST_CASE("c4: ElfCheck permits benign auxiliary exports alongside clap_entry", 
     CHECK(checkCompatible(synth, *host, unit));
 
     // Desktop policy also accepts the multi-export binary.
-    CHECK(checkCompatible(synth, *host, AbiPolicy {}));
+    CHECK(checkCompatible(synth, *host, AbiPolicy{}));
 }
 
 TEST_CASE("c4: ElfCheck rejects forbidden host-interposition exports", "[plugin][c4]")
@@ -156,9 +154,8 @@ TEST_CASE("c4: ElfCheck rejects forbidden host-interposition exports", "[plugin]
     auto base = readElf(plugintest::exampleSynth());
     REQUIRE(base);
 
-    const std::vector<std::string> forbidden = {"malloc",  "free",   "dlopen", "main",
-                                                "abort",   "_ZnwmPv", "_ZnaPv", "_ZdlPv",
-                                                "_ZdaPv",  "dlsym",  "exit"};
+    const std::vector<std::string> forbidden = {"malloc", "free",   "dlopen", "main",  "abort", "_ZnwmPv",
+                                                "_ZnaPv", "_ZdlPv", "_ZdaPv", "dlsym", "exit"};
     AbiPolicy unit;
     unit.unit = true;
 
@@ -185,7 +182,7 @@ TEST_CASE("c4: ElfCheck still requires clap_entry", "[plugin][c4]")
     setSortedExports(missing, {"_init", "_fini", "helper_sym"});
     CHECK_FALSE(missing.exportsSymbol("clap_entry"));
 
-    auto desktop = checkCompatible(missing, *host, AbiPolicy {});
+    auto desktop = checkCompatible(missing, *host, AbiPolicy{});
     REQUIRE_FALSE(desktop);
     CHECK(desktop.error().message == "Not a CLAP plug-in");
 
@@ -221,8 +218,7 @@ TEST_CASE("c4: Scanner rejects oversized binaries before probe", "[plugin][c4]")
     // through to the ELF check instead.
     const std::string tiny = t.path + "/tiny.clap";
     const char junk[] = "not a binary at all";
-    REQUIRE(base::os::writeFileSynced(
-        tiny, {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
+    REQUIRE(base::os::writeFileSynced(tiny, {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
     const auto& small = s.scan(tiny);
     CHECK(small.blocked != "The plug-in file is too large");
     CHECK(small.blocked == "Not a plug-in binary");
@@ -240,8 +236,7 @@ TEST_CASE("c4: Scanner caps scanned binaries and reports truncation", "[plugin][
     for (int i = 0; i < 5; ++i)
     {
         const std::string p = dir + "/p0" + std::to_string(i) + ".clap";
-        REQUIRE(base::os::writeFileSynced(
-            p, {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
+        REQUIRE(base::os::writeFileSynced(p, {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
     }
     REQUIRE(Scanner::findBinaries({dir}).size() == 5u);
 
@@ -292,6 +287,80 @@ TEST_CASE("c4: Scanner prunes failure logs FIFO to maxFailureLogs", "[plugin][c4
     CHECK(logs <= static_cast<std::size_t>(2));
 }
 
+TEST_CASE("c4: retained failure logs are the newest probes, and maxFailureLogs 0 keeps none (BL-02)",
+          "[plugin][c4][bl02]")
+{
+    const std::string crash = plugintest::fixture("clap_crash_fixture.clap");
+    REQUIRE(fs::exists(crash));
+
+    // The serial suffix of clap-probe-<pid>-<serial>.log: this Scanner's probe order.
+    const auto probeSerials = [](const std::string& dir)
+    {
+        std::vector<std::uint64_t> out;
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; ! ec && it != end; it.increment(ec))
+        {
+            if (! it->is_regular_file(ec))
+                continue;
+            const std::string name = it->path().filename().string();
+            if (! name.starts_with("clap-probe-") || ! name.ends_with(".log"))
+                continue;
+            const std::size_t dash = name.rfind('-');
+            const std::size_t dot = name.size() - 4; // ".log"
+            REQUIRE(dot > dash + 1);
+            std::uint64_t serial = 0;
+            const char* first = name.data() + dash + 1;
+            const char* last = name.data() + dot;
+            REQUIRE(std::from_chars(first, last, serial).ec == std::errc{});
+            out.push_back(serial);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+
+    SECTION("the oldest probe log is the one evicted")
+    {
+        TempDir t;
+        std::vector<std::string> copies;
+        for (int i = 0; i < 3; ++i)
+        {
+            const std::string p = t.path + "/crash" + std::to_string(i) + ".clap";
+            fs::copy_file(crash, p);
+            copies.push_back(p);
+        }
+        ScanOptions o = baseOptions(t);
+        o.cacheFile.clear();
+        o.maxFailureLogs = static_cast<std::size_t>(2);
+        Scanner s(o);
+        for (const auto& p : copies)
+            REQUIRE(s.scan(p).crashed);
+        CHECK(s.probesRun() == static_cast<std::size_t>(3));
+
+        // This Scanner probed serials 1, 2, 3: retention keeps the newest two and evicts the first.
+        const std::vector<std::uint64_t> serials = probeSerials(t.path);
+        REQUIRE(serials.size() == static_cast<std::size_t>(2));
+        CHECK(serials[0] == 2);
+        CHECK(serials[1] == 3);
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(2));
+    }
+
+    SECTION("maxFailureLogs 0 deletes the probe log immediately")
+    {
+        TempDir t;
+        const std::string p = t.path + "/crash.clap";
+        fs::copy_file(crash, p);
+        ScanOptions o = baseOptions(t);
+        o.cacheFile.clear();
+        o.maxFailureLogs = 0;
+        Scanner s(o);
+        REQUIRE(s.scan(p).crashed);
+        CHECK(s.probesRun() == static_cast<std::size_t>(1));
+        CHECK(s.retainedFailureLogCount() == static_cast<std::size_t>(0));
+        CHECK(probeSerials(t.path).empty());
+        CHECK(countLogFiles(t.path) == static_cast<std::size_t>(0));
+    }
+}
+
 TEST_CASE("c4: Scanner rejects oversized cache without loading", "[plugin][c4]")
 {
     TempDir t;
@@ -319,8 +388,7 @@ TEST_CASE("c4: Scanner rejects oversized cache without loading", "[plugin][c4]")
     fs::create_directories(vdir, ec);
     REQUIRE(! ec);
     const char junk[] = "not a binary";
-    REQUIRE(base::os::writeFileSynced(
-        vdir + "/x.clap", {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
+    REQUIRE(base::os::writeFileSynced(vdir + "/x.clap", {reinterpret_cast<const std::byte*>(junk), sizeof(junk) - 1u}));
 
     ScanOptions wide = baseOptions(t);
     wide.cacheFile = t.path + "/valid-cache.txt";
@@ -356,7 +424,8 @@ TEST_CASE("c4: Scanner reports incomplete probe result and prunes retained failu
         const std::string src = plugintest::exampleSynth();
         REQUIRE(fs::exists(src));
 
-        const auto makeCopy = [&](const std::string& name) {
+        const auto makeCopy = [&](const std::string& name)
+        {
             const std::string p = t.path + "/" + name;
             fs::copy_file(src, p);
             return p;
@@ -415,11 +484,11 @@ TEST_CASE("c4: DD-B-01 a new Scanner instance prunes a previous run's persisted 
 {
     // One clap-probe-*.log as a previous run could have left it, aged by an exact number of hours so the
     // FIFO order on disk is deterministic.
-    const auto makeAgedLog = [](const std::string& dir, const char* name, int ageHours) {
+    const auto makeAgedLog = [](const std::string& dir, const char* name, int ageHours)
+    {
         const std::string p = dir + "/" + name;
         const char body[] = "clap probe failure log\n";
-        REQUIRE(base::os::writeFileSynced(
-            p, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
+        REQUIRE(base::os::writeFileSynced(p, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
         std::error_code ec;
         fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::hours(ageHours), ec);
         REQUIRE(! ec);
@@ -466,8 +535,7 @@ TEST_CASE("c4: DD-B-01 a new Scanner instance prunes a previous run's persisted 
 
         const std::string junk = t.path + "/junk.clap";
         const char body[] = "not a binary at all";
-        REQUIRE(base::os::writeFileSynced(
-            junk, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
+        REQUIRE(base::os::writeFileSynced(junk, {reinterpret_cast<const std::byte*>(body), sizeof(body) - 1u}));
         const auto& entry = s.scan(junk);
         CHECK(entry.blocked == "Not a plug-in binary");
         CHECK(s.probesRun() == 0u); // no new log: only the previous run's four were on the table

@@ -510,6 +510,21 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         report.warn("settings.afs.routeMode", "invalid routeMode (reset to Off)");
         s.afs.routeMode = model::AfsRouteMode::Off;
     }
+    const bool nonMasterAfsOwner = s.afs.targetKind == model::AfsTargetKind::Rack ||
+                                   (s.afs.targetKind == model::AfsTargetKind::Track && s.afs.sendTrack >= 0);
+    if (nonMasterAfsOwner)
+    {
+        if (s.afs.routeMode == model::AfsRouteMode::Pre && s.afs.sendMode != 0)
+        {
+            report.warn("settings.afs.sendMode", "normalized to PreFx to match Pre routeMode");
+            s.afs.sendMode = 0;
+        }
+        else if (s.afs.routeMode == model::AfsRouteMode::Post && s.afs.sendMode != 1)
+        {
+            report.warn("settings.afs.sendMode", "normalized to PostFx to match Post routeMode");
+            s.afs.sendMode = 1;
+        }
+    }
 
     for (int u = 0; u < model::Project::sendChainCount(); ++u)
         sanitizeEffectSlot(project.sendChainSlot(u), "sendChain[" + std::to_string(u) + "]", report);

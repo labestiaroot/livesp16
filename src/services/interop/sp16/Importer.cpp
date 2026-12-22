@@ -883,6 +883,13 @@ void mapGlobalRouting(Ctx& c, const ir::Routing& rt, model::ProjectRouting& rout
     }
     afs.targetKind = afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
     afs.targetRack = targetRack;
+    if (afs.targetKind == model::AfsTargetKind::Track)
+    {
+        if (afs.routeMode == model::AfsRouteMode::Pre)
+            afs.sendMode = 0;
+        else if (afs.routeMode == model::AfsRouteMode::Post)
+            afs.sendMode = 1;
+    }
 }
 
 void mapTrackOutputs(Ctx& c, const ir::Scene& isc, const ir::Routing& rt, model::Scene& sc, const std::string& path)
@@ -939,6 +946,13 @@ void mapProjectProps(Ctx& c, const ir::ProjectProps& in, model::Project& p)
     c.integer(in.patternIndex, s.currentPattern, 0, base::kPatterns - 1, w + "patternIndex", Doc);
     s.afs.targetKind = s.afs.sendTrack >= 0 ? model::AfsTargetKind::Track : model::AfsTargetKind::Master;
     s.afs.targetRack = s.currentScene;
+    if (s.afs.targetKind == model::AfsTargetKind::Track)
+    {
+        if (s.afs.routeMode == model::AfsRouteMode::Pre)
+            s.afs.sendMode = 0;
+        else if (s.afs.routeMode == model::AfsRouteMode::Post)
+            s.afs.sendMode = 1;
+    }
     p.origin.sourceVersion = in.versionNo ? static_cast<int>(*in.versionNo) : 0;
     p.origin.sourceMinorVersion = in.minorVersionNo ? static_cast<int>(*in.minorVersionNo) : 0;
 }

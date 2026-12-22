@@ -1,0 +1,12 @@
+{
+  "name": "AfsOff",
+  "schema": "observed",
+  "project": {"daveSmithRouteMode": "DaveSmithRouteMode_Off", "daveSmithSendMode": "DaveSmithSendMode_PostFx",
+              "daveSmithSendTrack": -1},
+  "scenes": {
+    "1": {
+      "RoutingData": {"daveSmithRouteMode": "DaveSmithRouteMode_Off",
+                      "daveSmithSendMode": "DaveSmithSendMode_PostFx", "daveSmithSendTrack": -1}
+    }
+  }
+}

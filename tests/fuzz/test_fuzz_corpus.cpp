@@ -94,3 +94,33 @@ TEST_CASE("fuzz corpus: PRO DJ LINK packet parse and follower", "[fuzz]")
 {
     runCorpus("pdjl_packet", livesp16_fuzz::fuzzPdjlPacket);
 }
+
+TEST_CASE("fuzz corpus: SP-16 .prj importer and StockIR", "[fuzz]")
+{
+    runCorpus("sp16_prj", livesp16_fuzz::fuzzSp16Prj);
+}
+
+TEST_CASE("fuzz corpus: CLAP/MIDI event translation", "[fuzz]")
+{
+    runCorpus("clap_events", livesp16_fuzz::fuzzClapEvents);
+}
+
+TEST_CASE("fuzz corpus: store bundle / ModelCodec / sanitizeProject", "[fuzz]")
+{
+    runCorpus("store_bundle", livesp16_fuzz::fuzzStoreBundle);
+}
+
+TEST_CASE("fuzz corpus: stock .prj container import, sanitize and re-encode", "[fuzz]")
+{
+    runCorpus("sp16_prj", livesp16_fuzz::fuzzSp16Prj);
+}
+
+TEST_CASE("fuzz corpus: CLAP event lists and note translation", "[fuzz]")
+{
+    runCorpus("clap_events", livesp16_fuzz::fuzzClapEvents);
+}
+
+TEST_CASE("fuzz corpus: bundle payload decode, sanitize and re-encode", "[fuzz]")
+{
+    runCorpus("store_bundle", livesp16_fuzz::fuzzStoreBundle);
+}

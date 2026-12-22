@@ -1,0 +1,12 @@
+{
+  "name": "AfsTrackPost",
+  "schema": "observed",
+  "project": {"daveSmithRouteMode": "DaveSmithRouteMode_Post", "daveSmithSendMode": "DaveSmithSendMode_PreFx",
+              "daveSmithSendTrack": 2},
+  "scenes": {
+    "1": {
+      "RoutingData": {"daveSmithRouteMode": "DaveSmithRouteMode_Post", "daveSmithSendMode": "DaveSmithSendMode_PreFx",
+                      "daveSmithSendTrack": 2}
+    }
+  }
+}
