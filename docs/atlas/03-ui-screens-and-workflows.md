@@ -106,6 +106,13 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 
 *(Plus `utility` hub root `SettingsHub` registered at `SettingsBodyCore.cpp:270`, `parent: "home"`, `modal: true`.)*
 
+### LFO Auto-Discover & Two-Layer Modulation (`#169`)
+
+- **LFO 4-Target Matrix:** Up to 4 simultaneous modulation targets per track with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. 2-panel `LfoScreen` redesign with draggable bipolar depth bars and `+MAP` Touch-to-Learn. Backward-compatible CBOR migration of legacy destination/depth into target 0.
+- **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
+- **Touch Strip USER1/USER2 Two-Layer:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
+- **CLAP/SendB Modulation:** `StripPlugMod` handles 3-slot FX/CLAP parameter modulation, hiding empty slots and showing real CLAP parameter names.
+
 ### 2.4 `PR-D2` (`#49`) Screen & Modal Architecture Overhaul
 
 - **`SceneView` (`home`, Asymmetric Dual `4×4`):** Splits body into `RACKS` (`~44%`) and `TRACKS` (`~56%`) with zero blue `PAD FOCUS` banner, zero `"HOLD PAD"` hint, zero central `EDIT` rail, and zero bottom `1×16` strip (edit tools `COPY/PASTE/DUP/DEL/UNDO/REDO` appear in the transient `SHIFT` overlay). Active matrix carries a `2 lpx` rigid accent frame; inactive matrix dims via `theme::faded()`.
