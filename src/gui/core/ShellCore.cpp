@@ -152,14 +152,12 @@ void Shell::enterScreen(double nowMs)
     selectionKeeper_ = nullptr;
     body_.reset(); // lazy destroy on exit: 0 bytes body RAM when closed (PR-D2 D-08)
     const auto make = s.bodyComponent.empty() ? nullptr : bodies_.find(s.bodyComponent);
-    const RectF modalRect = initialCollapsed
-                                ? L::modalPanel
-                                : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
-                                        L::stripY - (L::bodyY + L::gap) - L::gap};
-    const RectF bodyContentRect =
-        s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad, modalRect.w - 2 * L::pad,
-                        modalRect.h - L::modalTitleH - 2 * L::pad}
-                : rects.content;
+    const RectF modalRect = initialCollapsed ? L::modalPanel
+                                             : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
+                                                     L::stripY - (L::bodyY + L::gap) - L::gap};
+    const RectF bodyContentRect = s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad,
+                                                  modalRect.w - 2 * L::pad, modalRect.h - L::modalTitleH - 2 * L::pad}
+                                          : rects.content;
     body_ = make != nullptr ? make(s, BodyArgs{bodyContentRect, {}, this}) : nullptr;
     railOwner_ = dynamic_cast<RailOwner*>(body_.get());
     stripOwner_ = dynamic_cast<StripOwner*>(body_.get());
@@ -256,7 +254,7 @@ void Shell::selectTrack(int t)
     if (t < 1 || t > base::kTracks || t == state_.selectedTrack)
         return;
     if (selectionKeeper_ != nullptr && selectionKeeper_->keepsSelection(t))
-        return; // the pad still plays; the screen keeps its track (the PLUGIN page keeps its instrument)
+        return;               // the pad still plays; the screen keeps its track (the PLUGIN page keeps its instrument)
     state_.selectedTrack = t; // screens follow the selection (UI-205, UI-405)
     changedSinceFrame_ = true;
 }

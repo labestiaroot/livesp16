@@ -31,8 +31,8 @@ TrackGrid::TrackGrid(const BodyArgs& a, TrackTileModel::Variant v) noexcept : ho
 
 RectF TrackGrid::bounds() const noexcept
 {
-    return variant_ == TrackTileModel::Variant::Home ? RectF {16.0f, L::contentTop, 1248.0f, L::contentH}
-                                                     : RectF {16.0f, L::contentTop, 1144.0f, L::contentH};
+    return variant_ == TrackTileModel::Variant::Home ? RectF{16.0f, L::contentTop, 1248.0f, L::contentH}
+                                                     : RectF{16.0f, L::contentTop, 1144.0f, L::contentH};
 }
 
 TrackTileModel TrackGrid::model(int t, const UiContext& ctx) const noexcept
@@ -112,8 +112,8 @@ bool TrackGrid::dirty(double nowMs) const
                 return true;
             if (state.racks[si].mute)
                 continue;
-            const float rackDb = feeds.live() ? std::max(feeds.rack(s + 1).db[0], feeds.rack(s + 1).db[1])
-                                              : state.racks[si].levelDb;
+            const float rackDb =
+                feeds.live() ? std::max(feeds.rack(s + 1).db[0], feeds.rack(s + 1).db[1]) : state.racks[si].levelDb;
             if (rackDb > -120.0f)
                 return true;
         }
@@ -125,8 +125,8 @@ void TrackGrid::swapSelection(int picked)
 {
     // Track exchange was intentionally retired in favour of the HOME SHIFT edit overlay (copy/paste/dup/del);
     // selecting a tile in TRACK SETTING simply focuses that track for strip editing.
-    (void) sourceScene_;
-    (void) sourceTrack_;
+    (void)sourceScene_;
+    (void)sourceTrack_;
     host_->selectTrack(picked);
 }
 
@@ -139,14 +139,14 @@ std::unique_ptr<Widget> makeTrackTileGrid(const ScreenSpec& s, const BodyArgs& a
 void registerHome(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("TrackTile", &makeTrackTileGrid);
-    screens.add(ScreenSpec {.id = "home",
-                            .title = "HOME",
-                            .parent = {},
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "TrackTile",
-                            .strip = kHomeStrip,
-                            .meter = {}});
+    screens.add(ScreenSpec{.id = "home",
+                           .title = "HOME",
+                           .parent = {},
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "TrackTile",
+                           .strip = kHomeStrip,
+                           .meter = {}});
 }
 } // namespace gui::screens

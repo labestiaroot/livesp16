@@ -34,8 +34,7 @@ void ProjectTable::build(DrawList& dl, const UiContext& ctx) const
     const bool byName = memory().sort == ProjectSort::Name;
     summary_.format("%d %s%s \xC2\xB7 sorted by %s \xE2\x8C\x84", static_cast<int>(rows_.size()),
                     importing_ ? "scene file" : "project", rows_.size() == 1 ? "" : "s", byName ? "name" : "date");
-    panelTitle(dl, ctx, importing_ ? "IMPORT SCENE" : (deleting_ ? "DELETE PROJECT" : "OPEN PROJECT"),
-               summary_.view());
+    panelTitle(dl, ctx, importing_ ? "IMPORT SCENE" : (deleting_ ? "DELETE PROJECT" : "OPEN PROJECT"), summary_.view());
     dl.fill(kTableHeader, p.surface3, rad);
     dl.stroke(kTableHeader, p.borderStrong, 1.0f, rad);
     const float hdrCy = kTableHeader.y + kTableHeader.h * 0.5f;
@@ -48,7 +47,7 @@ void ProjectTable::build(DrawList& dl, const UiContext& ctx) const
     if (rows_.empty())
     {
         dl.text(kModalInner.x + kModalInner.w * 0.5f, 440, Align::Centre, TextStyleId::Body, p.text3,
-                importing_ ? "No scene files yet. EXPORT SCENE makes one."
+                importing_  ? "No scene files yet. EXPORT SCENE makes one."
                 : deleting_ ? "No projects yet. CREATE NEW makes one."
                             : "No projects here, on the internal disk or a USB stick. CREATE NEW makes one.");
         return;
@@ -80,8 +79,7 @@ void ProjectTable::build(DrawList& dl, const UiContext& ctx) const
         dl.text(900, cy, Align::Left, TextStyleId::Body, disabled ? p.text3 : p.text2, scenes_.view());
         if (r.external || r.v1)
         {
-            const std::string_view badge =
-                r.location.empty() ? std::string_view("USB") : std::string_view(r.location);
+            const std::string_view badge = r.location.empty() ? std::string_view("USB") : std::string_view(r.location);
             const float w = std::max(48.0f, (ctx.measure ? ctx.measure(TextStyleId::Caption, badge) : 24.0f) + 16);
             dl.fill({1024, y + 11, w, 22}, p.surface3, rad);
             dl.text(1024 + w / 2, y + 23, Align::Centre, TextStyleId::Caption, p.text1, badge);
@@ -178,8 +176,9 @@ void ProjectTable::run(int i)
 {
     if (rows_.empty()) // a push on an empty list says so (it did nothing before)
     {
-        toast(*shell_, importing_ ? "No scene file to import"
-                       : deleting_ ? "No project to delete" : "No project to open");
+        toast(*shell_, importing_  ? "No scene file to import"
+                       : deleting_ ? "No project to delete"
+                                   : "No project to open");
         return;
     }
     if (i < 0 || i >= static_cast<int>(rows_.size()) || disabled(i))

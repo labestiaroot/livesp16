@@ -45,8 +45,9 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             // Global preview: UI-only cursor, zero audio commands; UiSync shows its tracks immediately
             // while queued launch is preserved (no queue while playing).
             const int eff =
-                globalSceneCursor_ >= 0 ? globalSceneCursor_
-                                        : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
+                globalSceneCursor_ >= 0
+                    ? globalSceneCursor_
+                    : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
             const int next = ((eff + e.value) % kScenes + kScenes) % kScenes;
             globalSceneCursor_ = next;
             state.previewRack = next;
@@ -75,8 +76,9 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             if (state.focusedScene < 0)
             {
                 const int target =
-                    globalSceneCursor_ >= 0 ? globalSceneCursor_
-                                            : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
+                    globalSceneCursor_ >= 0
+                        ? globalSceneCursor_
+                        : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
                 state.previewRack = -1;
                 host_->command({"scene.focus", target});
@@ -117,12 +119,10 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                     continue;
                 const bool isTrackCtx = state.focusedScene >= 0;
                 const int activeScene = std::clamp(state.scene - 1, 0, kScenes - 1);
-                const int effCursor = globalSceneCursor_ >= 0 ? globalSceneCursor_
-                                                              : ((state.previewRack >= 0) ? state.previewRack : -1);
-                const int globalTarget =
-                    effCursor >= 0 ? std::clamp(effCursor, 0, kScenes - 1) : activeScene;
-                const int targetScene =
-                    isTrackCtx ? std::clamp(state.focusedScene, 0, kScenes - 1) : globalTarget;
+                const int effCursor =
+                    globalSceneCursor_ >= 0 ? globalSceneCursor_ : ((state.previewRack >= 0) ? state.previewRack : -1);
+                const int globalTarget = effCursor >= 0 ? std::clamp(effCursor, 0, kScenes - 1) : activeScene;
+                const int targetScene = isTrackCtx ? std::clamp(state.focusedScene, 0, kScenes - 1) : globalTarget;
                 const int targetTrack = std::clamp(state.selectedTrack - 1, 0, kTracks - 1);
                 switch (i)
                 {
@@ -208,10 +208,10 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             const bool alreadyTracks = state.focusedScene >= 0;
             if (! alreadyTracks)
             {
-                const int targetRack =
-                    globalSceneCursor_ >= 0 ? std::clamp(globalSceneCursor_, 0, kScenes - 1)
-                                            : ((state.previewRack >= 0) ? std::clamp(state.previewRack, 0, kScenes - 1)
-                                                                        : std::clamp(state.scene - 1, 0, kScenes - 1));
+                const int targetRack = globalSceneCursor_ >= 0
+                                           ? std::clamp(globalSceneCursor_, 0, kScenes - 1)
+                                           : ((state.previewRack >= 0) ? std::clamp(state.previewRack, 0, kScenes - 1)
+                                                                       : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
                 state.previewRack = -1;
                 host_->command({"scene.focus", targetRack});

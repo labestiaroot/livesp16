@@ -40,7 +40,7 @@ constexpr std::string_view kAnalogValues[] = {"MASTER",   "TRACK 1",  "TRACK 2",
                                               "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
 
 // PR-D2 D-07 / D-18 exact 4 lpx geometry inside BodyTemplate::Full ({16, 128, 1248, 528}).
-constexpr RectF kTabsContainer {16.0f, L::contentTop, 1248.0f, L::contentH};
+constexpr RectF kTabsContainer{16.0f, L::contentTop, 1248.0f, L::contentH};
 constexpr float kTabH = 44.0f;
 constexpr float kTabW = 160.0f;
 constexpr float kTabGap = 4.0f;
@@ -48,21 +48,22 @@ constexpr float kTabStripW = kTabW * 2.0f + kTabGap; // 324 lpx
 
 constexpr float kRightBtnY = L::contentTop;
 constexpr float kRightBtnH = 40.0f;
-constexpr RectF kFxModeBtn {632.0f, kRightBtnY, 180.0f, kRightBtnH};
-constexpr RectF kAfsBtn {820.0f, kRightBtnY, 172.0f, kRightBtnH};
-constexpr RectF kBusFxBtn {1000.0f, kRightBtnY, 128.0f, kRightBtnH};
-constexpr RectF kOutputsBtn {1136.0f, kRightBtnY, 128.0f, kRightBtnH};
+constexpr RectF kFxModeBtn{632.0f, kRightBtnY, 180.0f, kRightBtnH};
+constexpr RectF kAfsBtn{820.0f, kRightBtnY, 172.0f, kRightBtnH};
+constexpr RectF kBusFxBtn{1000.0f, kRightBtnY, 128.0f, kRightBtnH};
+constexpr RectF kOutputsBtn{1136.0f, kRightBtnY, 128.0f, kRightBtnH};
 
-constexpr float kStripTop = L::contentTop + kTabH + 8.0f; // 180 lpx
+constexpr float kStripTop = L::contentTop + kTabH + 8.0f;      // 180 lpx
 constexpr float kStripH = L::contentBottom - 8.0f - kStripTop; // 468 lpx (ends y = 648, 8 lpx inside S1 body)
-constexpr float kDividerLineX = ChannelStrip::kD2DividerX + 4.0f; // 1108 lpx (centred between ch 16 @ 1100 and bus 0 @ 1116)
+constexpr float kDividerLineX =
+    ChannelStrip::kD2DividerX + 4.0f; // 1108 lpx (centred between ch 16 @ 1100 and bus 0 @ 1116)
 
-constexpr std::array<FolderTabItem, 2> kLayerTabs {{{"RACKS"}, {"TRACKS"}}};
-constexpr std::array<std::string_view, 3> kBusFooters {{"SND A", "SND B", "MST"}};
+constexpr std::array<FolderTabItem, 2> kLayerTabs{{{"RACKS"}, {"TRACKS"}}};
+constexpr std::array<std::string_view, 3> kBusFooters{{"SND A", "SND B", "MST"}};
 
 constexpr bool checkMixerD2Layout() noexcept
 {
-    const FolderTabsModel tabs {
+    const FolderTabsModel tabs{
         .container = kTabsContainer,
         .tabHeight = kTabH,
         .tabWidth = kTabW,
@@ -77,20 +78,17 @@ constexpr bool checkMixerD2Layout() noexcept
     const RectF lastBus = ChannelStrip::d2BusRect(2, kStripTop, kStripH);
     return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kFxModeBtn) && L::onGrid(kAfsBtn) &&
            L::onGrid(kBusFxBtn) && L::onGrid(kOutputsBtn) && L::onGrid(firstCh) && L::onGrid(lastCh) &&
-           L::onGrid(firstBus) && L::onGrid(lastBus) &&
-           L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
-           L::insideTemplate(BodyTemplate::Full, kFxModeBtn) &&
-           L::insideTemplate(BodyTemplate::Full, kOutputsBtn) &&
-           L::inside(body, firstCh) && L::inside(body, lastCh) &&
-           L::inside(body, firstBus) && L::inside(body, lastBus) &&
-           (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
+           L::onGrid(firstBus) && L::onGrid(lastBus) && L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
+           L::insideTemplate(BodyTemplate::Full, kFxModeBtn) && L::insideTemplate(BodyTemplate::Full, kOutputsBtn) &&
+           L::inside(body, firstCh) && L::inside(body, lastCh) && L::inside(body, firstBus) &&
+           L::inside(body, lastBus) && (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
 }
 static_assert(checkMixerD2Layout(), "PR-D2 D-07 Mixer geometry must lie on 4 lpx grid inside BodyTemplate::Full");
 
-constexpr StripSpec kTrackMixerStrip {"TRACK {track}",
-                                      {"track.volume", "track.pan", "send.amount", "send.amountB",
-                                       "project.sendVolume", "project.sendBVolume"},
-                                      1u << 4};
+constexpr StripSpec kTrackMixerStrip{
+    "TRACK {track}",
+    {"track.volume", "track.pan", "send.amount", "send.amountB", "project.sendVolume", "project.sendBVolume"},
+    1u << 4};
 
 int volumeIndexAtYInRange(float y, float top, float bottom) noexcept
 {
@@ -122,7 +120,7 @@ public:
 
     FolderTabsModel tabsModel() const noexcept
     {
-        return FolderTabsModel {
+        return FolderTabsModel{
             .container = kTabsContainer,
             .tabHeight = kTabH,
             .tabWidth = kTabW,
@@ -252,7 +250,7 @@ public:
         if (host_ == nullptr)
             return m;
         const auto& f = host_->feeds();
-        const auto busId = bus0 == 0 ? params::MeterBusId::Send
+        const auto busId = bus0 == 0   ? params::MeterBusId::Send
                            : bus0 == 1 ? params::MeterBusId::SendB
                                        : params::MeterBusId::Master;
         const auto& lvl = f.bus(busId);
@@ -281,8 +279,8 @@ public:
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
         const int k = insertTrack();
         const int kind = std::clamp(static_cast<int>(std::lround(afsValue(host_, "afs.targetKind"))), 0, 2);
-        const auto owner = (kind == 0 && k == 0) ? kAnalogValues[0]
-                                                 : formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
+        const auto owner =
+            (kind == 0 && k == 0) ? kAnalogValues[0] : formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
         ButtonModel afsBtn;
         afsBtn.label = afsLabel_.view();
@@ -388,8 +386,8 @@ public:
                 if (live)
                 {
                     const auto& lv = f.rack(r + 1);
-                    if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f ||
-                        lv.peakDb[1] > -120.0f || std::fabs(f.rackGrDb(r + 1)) > 0.05f)
+                    if (lv.db[0] > -120.0f || lv.db[1] > -120.0f || lv.peakDb[0] > -120.0f || lv.peakDb[1] > -120.0f ||
+                        std::fabs(f.rackGrDb(r + 1)) > 0.05f)
                         return true;
                 }
                 else if (rack.levelDb > -120.0f || std::fabs(rack.grDb) > 0.05f)
@@ -694,12 +692,12 @@ private:
     mutable int drawnSelectedTrack_ = -1;
     mutable int drawnMixerLayer_ = -1;
     mutable int stripFlip_ = 0;
-    mutable std::array<FixedText<24>, 2> rackTab_ {};
-    mutable std::array<StripSpec, 2> rackStripSpecs_ {};
-    mutable char analogOwnerBuf_[24] {};
-    mutable FixedText<28> fxModeLabel_ {};
-    mutable FixedText<28> afsLabel_ {};
-    mutable FixedText<20> busFxLabel_ {};
+    mutable std::array<FixedText<24>, 2> rackTab_{};
+    mutable std::array<StripSpec, 2> rackStripSpecs_{};
+    mutable char analogOwnerBuf_[24]{};
+    mutable FixedText<28> fxModeLabel_{};
+    mutable FixedText<28> afsLabel_{};
+    mutable FixedText<20> busFxLabel_{};
 };
 
 std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)
@@ -707,22 +705,22 @@ std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)
     return std::make_unique<MixerBody>(a);
 }
 
-constexpr StripSpec kMixerStrip {"TRACK {track}",
-                                 {"track.volume", "track.pan", "send.amount", "send.amountB",
-                                  "project.sendVolume", "project.sendBVolume"},
-                                 1u << 4};
+constexpr StripSpec kMixerStrip{
+    "TRACK {track}",
+    {"track.volume", "track.pan", "send.amount", "send.amountB", "project.sendVolume", "project.sendBVolume"},
+    1u << 4};
 } // namespace
 
 void registerMixer(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("ChannelStrip", &makeMixer);
-    screens.add(ScreenSpec {.id = "mixer",
-                            .title = "MIXER",
-                            .parent = "home",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "ChannelStrip",
-                            .strip = kMixerStrip});
+    screens.add(ScreenSpec{.id = "mixer",
+                           .title = "MIXER",
+                           .parent = "home",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "ChannelStrip",
+                           .strip = kMixerStrip});
 }
 } // namespace gui::screens

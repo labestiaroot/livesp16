@@ -82,13 +82,12 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
     const std::uint32_t colourDim = theme::withOpacity(theme::trackColour(colIdx, true), blockOpacity);
 
     const bool activeScene = (r1 == state.scene);
-    const int cursorIdx =
-        globalSceneCursor >= 0 ? std::clamp(globalSceneCursor, 0, kScenes - 1) : std::clamp(state.scene - 1, 0, kScenes - 1);
+    const int cursorIdx = globalSceneCursor >= 0 ? std::clamp(globalSceneCursor, 0, kScenes - 1)
+                                                 : std::clamp(state.scene - 1, 0, kScenes - 1);
     const bool isTargetRack = racksFocused ? (idx == cursorIdx) : (idx == state.activeScene());
 
-    const float liveDb = (feeds != nullptr && feeds->live())
-                             ? std::max(feeds->rack(r1).db[0], feeds->rack(r1).db[1])
-                             : rack.levelDb;
+    const float liveDb =
+        (feeds != nullptr && feeds->live()) ? std::max(feeds->rack(r1).db[0], feeds->rack(r1).db[1]) : rack.levelDb;
     const float rackDb = rack.mute ? -120.0f : liveDb;
     const bool maskPlaying = (((state.playingRacksMask | state.activeRacksMask) >> idx) & 1u) != 0;
     const bool liveActive = feeds != nullptr && feeds->live() && rackDb > -90.0f;
@@ -178,7 +177,8 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
     dl.fill({b.x + 8.0f, b.y + 94.0f, barW, 8.0f}, p.surface3, 1.0f);
     if (segs > 0)
     {
-        const float fillW = std::max(4.0f, barW * static_cast<float>(segs) / static_cast<float>(TrackTile::kLevelSegments));
+        const float fillW =
+            std::max(4.0f, barW * static_cast<float>(segs) / static_cast<float>(TrackTile::kLevelSegments));
         dl.fill({b.x + 8.0f, b.y + 94.0f, fillW, 8.0f}, vuColour, 1.0f);
     }
 
@@ -196,7 +196,7 @@ void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTile
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
     const float chipRad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
     const RectF b = trackTileD2Rect(t1);
-    static const TrackSummary kEmpty {};
+    static const TrackSummary kEmpty{};
     const auto& s = m.summary != nullptr ? *m.summary : kEmpty;
     const int colourIndex = m.colour > 0 ? m.colour : t1;
     const std::uint32_t colour = theme::withOpacity(theme::trackColour(colourIndex), blockOpacity);
@@ -287,10 +287,9 @@ void drawShiftEditOverlay(DrawList& dl, const UiContext& ctx, const UiState& sta
     dl.stroke(kShiftOverlay, p.accent, ctx.style.focusOutlineWidth, rad);
 
     const bool focusTracks = state.focusedScene >= 0;
-    const int targetRack = focusTracks
-                               ? std::clamp(state.focusedScene, 0, kScenes - 1)
-                               : (globalSceneCursor >= 0 ? std::clamp(globalSceneCursor, 0, kScenes - 1)
-                                                         : std::clamp(state.scene - 1, 0, kScenes - 1));
+    const int targetRack = focusTracks ? std::clamp(state.focusedScene, 0, kScenes - 1)
+                                       : (globalSceneCursor >= 0 ? std::clamp(globalSceneCursor, 0, kScenes - 1)
+                                                                 : std::clamp(state.scene - 1, 0, kScenes - 1));
     char badge[32];
     if (focusTracks)
         std::snprintf(badge, sizeof badge, "SHIFT \xC2\xB7 T%02d", std::clamp(state.selectedTrack, 1, kTracks));
@@ -315,7 +314,7 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 {
     if (variant_ == TrackTileModel::Variant::Home)
     {
-        static const UiState kDefaultState {};
+        static const UiState kDefaultState{};
         const auto& state = host_ != nullptr ? host_->state() : kDefaultState;
         const auto* feeds = host_ != nullptr ? &host_->feeds() : nullptr;
         bindStripForMode();
@@ -331,8 +330,7 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
             // and Shell::back reset or retarget it. The local Selector shadow re-syncs to it every build (cleared on
             // an external reset), so a stale globalSceneCursor_ can never override it: the rack highlight follows the
             // exact rack UiSync shows in TRACKS, and the Selector turns from what is on screen.
-            globalSceneCursor_ =
-                (state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1;
+            globalSceneCursor_ = (state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1;
         }
         for (int s = 0; s < kScenes; ++s)
             if (((state.sceneTriggeredMask >> s) & 1u) != 0)
@@ -348,16 +346,17 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         // Effective Global cursor (SSOT, W8): the synced Selector shadow — previewRack when one is set, else none —
         // so header + rack highlight + TRACKS (via UiSync) always follow the same rack.
         const int effectiveCursor =
-            globalSceneCursor_ >= 0 ? globalSceneCursor_
-                                    : ((state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1);
+            globalSceneCursor_ >= 0
+                ? globalSceneCursor_
+                : ((state.previewRack >= 0 && state.previewRack < kScenes) ? state.previewRack : -1);
 
         const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
         const float racksOp = focusTracks ? 0.60f : 1.0f;
         const float tracksOp = focusTracks ? 1.0f : 0.35f;
         const auto racksPal = focusTracks ? theme::faded(ctx.palette, racksOp) : ctx.palette;
         const auto tracksPal = focusTracks ? ctx.palette : theme::faded(ctx.palette, tracksOp);
-        const UiContext racksCtx {racksPal, ctx.measure, ctx.nowMs, ctx.focus, ctx.style};
-        const UiContext tracksCtx {tracksPal, ctx.measure, ctx.nowMs, ctx.focus, ctx.style};
+        const UiContext racksCtx{racksPal, ctx.measure, ctx.nowMs, ctx.focus, ctx.style};
+        const UiContext tracksCtx{tracksPal, ctx.measure, ctx.nowMs, ctx.focus, ctx.style};
 
         // --- Left Block: RACKS 4×4 (544 lpx) ------------------------------------------------------------------------
         dl.fill(kRacksPanel, racksPal.surface1, rad);
@@ -382,8 +381,8 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         dl.fill(kTracksHeader, tracksPal.surface2, rad);
         draw::hline(dl, kTracksHeader.x, kTracksHeader.right(), kTracksHeader.bottom(), tracksPal.border);
 
-        const viewmodel::RackCursorView rackCursor {state.focusedScene, effectiveCursor,
-                                                    std::clamp(state.scene - 1, 0, kScenes - 1)};
+        const viewmodel::RackCursorView rackCursor{state.focusedScene, effectiveCursor,
+                                                   std::clamp(state.scene - 1, 0, kScenes - 1)};
         const int viewedRack0 = rackCursor.effectiveRack();
         const auto rackName = state.racks[static_cast<std::size_t>(viewedRack0)].name.view();
         char tracksHdr[64];

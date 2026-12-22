@@ -57,11 +57,12 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-// PR-D2 D-15: Project screens as centered floating modals (0 knobs -> KnobStrip collapses -> L::modalPanel {88,64,1104,640},
-// inner {104,136,1072,552}). Clean 2-column tactile grid for `project` + modal table for open/delete/importScene.
-constexpr RectF kModalInner {104, 136, 1072, 552};
-constexpr RectF kStatusBar {104, 136, 1072, 48};
-constexpr RectF kTableHeader {104, 188, 1072, 40};
+// PR-D2 D-15: Project screens as centered floating modals (0 knobs -> KnobStrip collapses -> L::modalPanel
+// {88,64,1104,640}, inner {104,136,1072,552}). Clean 2-column tactile grid for `project` + modal table for
+// open/delete/importScene.
+constexpr RectF kModalInner{104, 136, 1072, 552};
+constexpr RectF kStatusBar{104, 136, 1072, 48};
+constexpr RectF kTableHeader{104, 188, 1072, 40};
 constexpr float kTableRowY0 = 228.0f, kRowH = 44.0f;
 constexpr RectF projectCardRect(int i) noexcept
 {
@@ -75,19 +76,14 @@ static_assert(L::onGrid(projectCardRect(0)) && L::onGrid(projectCardRect(4)) && 
 
 constexpr std::string_view kRows[] = {"CREATE NEW",      "OPEN",         "SAVE",         "SAVE AS",     "DELETE",
                                       "SAVE AS PACKAGE", "RENDER AUDIO", "EXPORT SCENE", "IMPORT SCENE"};
-constexpr std::string_view kRowHints[] = {"Start an empty project",
-                                          "Load from internal or USB",
-                                          "Overwrite current project",
-                                          "Save a copy or to USB",
-                                          "Move a project to Trash",
-                                          "Bundle project + samples",
-                                          "Export racks & track stems",
-                                          "Save active scene (.scn)",
-                                          "Load scene file (.scn)"};
+constexpr std::string_view kRowHints[] = {
+    "Start an empty project",     "Load from internal or USB", "Overwrite current project",
+    "Save a copy or to USB",      "Move a project to Trash",   "Bundle project + samples",
+    "Export racks & track stems", "Save active scene (.scn)",  "Load scene file (.scn)"};
 constexpr int kRowCount = 9;
 constexpr std::size_t kMissingMaxLines = 6; // Message::kMaxLines: <= 6 names verbatim; > 6 shows 5 names + "and N more"
 constexpr const char* kHint = "1\xE2\x80\x93"
-                             "64 characters; not / \\ : * ? \" < > |";
+                              "64 characters; not / \\ : * ? \" < > |";
 
 void toast(ScreenHost& shell, std::string_view text);
 void message(ScreenHost& shell, glyph::Kind icon, std::string title, std::vector<std::string> lines,

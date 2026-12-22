@@ -68,7 +68,7 @@ void MotionBody::refresh() const
         zoomSlot_ = -1;
     }
     const auto* v = view();
-    length_ = std::clamp(v != nullptr ? v->length : MotionView {}.length, 1, kSteps);
+    length_ = std::clamp(v != nullptr ? v->length : MotionView{}.length, 1, kSteps);
     cursor_ = std::clamp(cursor_, 0, length_ - 1);
     if (h.state().playing && h.state().sequenceFollow && v != nullptr && v->playStep > 0)
     {
@@ -127,7 +127,7 @@ void MotionBody::refresh() const
             top_ = sel - kVisibleLanes + 1;
     }
     top_ = std::clamp(top_, 0, std::max(0, laneCount_ - kVisibleLanes));
-    bindStrip(sel >= 0 ? lane(sel).key : std::string_view {});
+    bindStrip(sel >= 0 ? lane(sel).key : std::string_view{});
 }
 
 void MotionBody::bindStrip(std::string_view key) const
@@ -176,13 +176,13 @@ std::unique_ptr<Widget> makeMotionBody(const ScreenSpec&, const BodyArgs& a)
 void registerMotion(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("MotionEditor", &makeMotionBody);
-    screens.add(ScreenSpec {.id = "track.motion",
-                            .title = "MOTION",
-                            .parent = "track.menu",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::TrackContext,
-                            .rail = {},
-                            .bodyComponent = "MotionEditor",
-                            .strip = {"MOTION", {"motion.step", "", "", "", "", ""}}});
+    screens.add(ScreenSpec{.id = "track.motion",
+                           .title = "MOTION",
+                           .parent = "track.menu",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::TrackContext,
+                           .rail = {},
+                           .bodyComponent = "MotionEditor",
+                           .strip = {"MOTION", {"motion.step", "", "", "", "", ""}}});
 }
 } // namespace gui::screens

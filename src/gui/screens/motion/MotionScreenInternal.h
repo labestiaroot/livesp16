@@ -59,12 +59,12 @@ constexpr int kBeatSteps = 4, kBarSteps = base::kStepsPerPattern / 4;
 // lanes fill y=176..656 (480 lpx) in rigid Pioneer aesthetic (radius <= 2 lpx, 2 lpx outlines).
 constexpr float kBarY = L::contentTop; // 128
 constexpr float kBarH = 40.0f;
-constexpr RectF kTrackBadge {16, kBarY, 96, kBarH};
-constexpr RectF kBarReadout {120, kBarY, 120, kBarH};
-constexpr RectF kLanePrev {248, kBarY, 44, kBarH};
-constexpr RectF kLaneInfo {296, kBarY, 160, kBarH};
-constexpr RectF kLaneNext {460, kBarY, 44, kBarH};
-constexpr RectF kRecToggle {1116, kBarY, 148, kBarH};
+constexpr RectF kTrackBadge{16, kBarY, 96, kBarH};
+constexpr RectF kBarReadout{120, kBarY, 120, kBarH};
+constexpr RectF kLanePrev{248, kBarY, 44, kBarH};
+constexpr RectF kLaneInfo{296, kBarY, 160, kBarH};
+constexpr RectF kLaneNext{460, kBarY, 44, kBarH};
+constexpr RectF kRecToggle{1116, kBarY, 148, kBarH};
 constexpr int kButtons = 4;
 constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAM", "CLR STEP", "CLEAR", "CLR ALL"};
 constexpr RectF kButtonRects[kButtons] = {
@@ -79,7 +79,7 @@ constexpr RectF laneRect(int row) noexcept
 {
     return {16, kLaneY + (kLaneH + kLaneGap) * static_cast<float>(row), 1248, kLaneH - 4};
 }
-constexpr RectF kZoomRect {16, kLaneY, 1248, L::contentBottom - kLaneY};
+constexpr RectF kZoomRect{16, kLaneY, 1248, L::contentBottom - kLaneY};
 constexpr float kZoomScaleW = 120, kZoomStepsH = 32;
 static_assert(L::onGrid(kTrackBadge) && L::onGrid(kBarReadout) && L::onGrid(kLanePrev) && L::onGrid(kLaneInfo) &&
               L::onGrid(kLaneNext) && L::onGrid(kRecToggle));
@@ -88,7 +88,8 @@ static_assert(L::onGrid(buttonRect(0)) && L::onGrid(buttonRect(3)) && L::onGrid(
 static_assert(L::insideTemplate(BodyTemplate::Full, kZoomRect) && L::insideTemplate(BodyTemplate::Full, kRecToggle));
 
 // The STEP column (v1's UI-only motion.step: never saved, never sent; the page handles its turns).
-inline const ColumnSpec kStepColumn = [] {
+inline const ColumnSpec kStepColumn = []
+{
     ColumnSpec c;
     c.label = "STEP";
     c.kind = ColumnSpec::Kind::Integer;
@@ -123,7 +124,7 @@ private:
     struct Lane
     {
         int slot = 0;
-        std::string_view key {};
+        std::string_view key{};
         const ColumnSpec* spec = nullptr;
     };
     static constexpr int kRecItem = -1;
@@ -183,21 +184,21 @@ private:
     static void segment(DrawList& dl, float xa, float ya, float xb, float yb, std::uint32_t c, float t);
 
     ScreenHost* host_;
-    mutable int track_ = 1, length_ = MotionView {}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
+    mutable int track_ = 1, length_ = MotionView{}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
     mutable int laneCount_ = 0, stripIndex_ = 0, zoomSlot_ = -1; // zoomSlot_: zoomed lane's lock slot, -1 on the lanes
     mutable bool fresh_ = true, bound_ = false;
-    mutable std::array<Lane, kSlots> lanes_ {};
+    mutable std::array<Lane, kSlots> lanes_{};
     mutable std::uint64_t added_ = 0; // the view's added lanes seen last
     mutable std::string_view boundKey_{};
-    mutable std::array<StripSpec, 2> strips_ {};
+    mutable std::array<StripSpec, 2> strips_{};
     bool drawing_ = false;
     int drawLane_ = -1, lastDrawStep_ = -1;
     float lastDrawY_ = 0;
-    mutable FixedText<24> header_ {}, scroll_ {}, stepText_ {};
-    mutable FixedText<64> info_ {};
-    mutable std::array<FixedText<40>, kVisibleLanes> valueText_ {};
-    mutable std::array<FixedText<24>, 3> scaleText_ {};
-    mutable std::array<FixedText<4>, kSteps> stepNumbers_ {};
+    mutable FixedText<24> header_{}, scroll_{}, stepText_{};
+    mutable FixedText<64> info_{};
+    mutable std::array<FixedText<40>, kVisibleLanes> valueText_{};
+    mutable std::array<FixedText<24>, 3> scaleText_{};
+    mutable std::array<FixedText<4>, kSteps> stepNumbers_{};
 };
 } // namespace motion_detail
 } // namespace gui::screens

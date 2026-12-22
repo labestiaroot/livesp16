@@ -14,9 +14,9 @@
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/lfo/LfoView.h"
 #include "gui/screens/motion/MotionView.h"
+#include "gui/screens/playback/SampleView.h"
 #include "gui/screens/sampling/SamplingView.h"
 #include "gui/screens/setslice/SliceView.h"
-#include "gui/screens/playback/SampleView.h"
 #include "gui/widgets/Dialog.h"
 #include "gui/widgets/ListPopup.h"
 #include "gui/widgets/Message.h"
@@ -53,12 +53,15 @@ void enumItems(std::string_view key, std::vector<ListItem>& out)
     for (std::size_t i = 0; i < p->enumLabels.size(); ++i)
         out.push_back({p->enumLabels[i], {}, {}, lo + static_cast<int>(i)});
 }
-constexpr ListSpec kScaleList {.id = "scale.type", .title = "SCALE", .source = &enumItems, .argument = "scale.type",
-                               .binds = "scale.type"};
-constexpr ListSpec kMidiScaleList {.id = "midi.scale.type", .title = "SCALE", .source = &enumItems,
-                                   .argument = "midi.scale.type", .binds = "midi.scale.type"};
-constexpr ListSpec kLfoShapeList {.id = "lfo.shape", .title = "SHAPE", .source = &enumItems, .argument = "lfo.shape",
-                                  .binds = "lfo.shape"};
+constexpr ListSpec kScaleList{
+    .id = "scale.type", .title = "SCALE", .source = &enumItems, .argument = "scale.type", .binds = "scale.type"};
+constexpr ListSpec kMidiScaleList{.id = "midi.scale.type",
+                                  .title = "SCALE",
+                                  .source = &enumItems,
+                                  .argument = "midi.scale.type",
+                                  .binds = "midi.scale.type"};
+constexpr ListSpec kLfoShapeList{
+    .id = "lfo.shape", .title = "SHAPE", .source = &enumItems, .argument = "lfo.shape", .binds = "lfo.shape"};
 
 // ---- SETTING popups over track parameters: enum rows step the labels, numeric rows the parameter's column.
 struct SettingKey
@@ -107,8 +110,10 @@ std::unique_ptr<PopupWidget> settingOf(ScreenHost& h, std::string_view title, st
 
 constexpr SettingKey kEnvSetting[] = {
     {"ATTACK CURVE", "env.attackCurve"}, {"RELEASE CURVE", "env.releaseCurve"}, {"RETRIGGER", "env.retrigger"}};
-constexpr SettingKey kLfoSetting[] = {
-    {"MODE", "lfo.triggerMode"}, {"TRIGGER ON", "lfo.triggerOn"}, {"RANDOM START", "lfo.randomSeeds"}, {"SYNC TABLE", "lfo.syncTable"}};
+constexpr SettingKey kLfoSetting[] = {{"MODE", "lfo.triggerMode"},
+                                      {"TRIGGER ON", "lfo.triggerOn"},
+                                      {"RANDOM START", "lfo.randomSeeds"},
+                                      {"SYNC TABLE", "lfo.syncTable"}};
 
 std::unique_ptr<PopupWidget> makeEnvSetting(const PopupSpec& s, ScreenHost& h)
 {
@@ -120,7 +125,7 @@ std::unique_ptr<PopupWidget> makeLfoSetting(const PopupSpec& s, ScreenHost& h)
 }
 
 // ---- GRID SLICE: 2 … 64; a count change that discards edited points asks first (UI-296).
-constexpr std::array<int, 6> kGridCounts {2, 4, 8, 16, 32, 64}; // lint-ok: GRID SLICE's rows (SLC-001)
+constexpr std::array<int, 6> kGridCounts{2, 4, 8, 16, 32, 64}; // lint-ok: GRID SLICE's rows (SLC-001)
 constexpr std::string_view kGridLabels[] = {"2", "4", "8", "16", "32", "64"};
 
 std::unique_ptr<PopupWidget> makeSliceGrid(const PopupSpec& s, ScreenHost& h)
@@ -128,7 +133,7 @@ std::unique_ptr<PopupWidget> makeSliceGrid(const PopupSpec& s, ScreenHost& h)
     ListRequest req;
     req.title = s.title;
     const auto* v = h.viewAs<screens::SliceView>("slices");
-    const int now = v != nullptr ? v->gridCount : screens::SliceView {}.gridCount;
+    const int now = v != nullptr ? v->gridCount : screens::SliceView{}.gridCount;
     const int edited = v != nullptr ? std::popcount(v->edited) : 0;
     for (std::size_t i = 0; i < kGridCounts.size(); ++i)
     {
@@ -261,7 +266,8 @@ void searchDialog(ScreenHost& h)
     {
         if (button != 1 || text.empty())
             return;
-        const std::string id = std::string(cmd::kBrowseSearchPrefix) + std::string(text); // the text rides on the id (UiCommand has none)
+        const std::string id =
+            std::string(cmd::kBrowseSearchPrefix) + std::string(text); // the text rides on the id (UiCommand has none)
         h.command({id});
     };
     h.showDialog(std::move(d));
@@ -327,7 +333,9 @@ std::unique_ptr<PopupWidget> makeSamplingDiscard(const PopupSpec&, ScreenHost& h
     m.icon = glyph::Kind::Caution;
     m.title = "Unsaved recording";
     m.lines = {"Discard the recording?"};
-    m.buttons = {{"CANCEL", ButtonStyle::Plain}, {"DISCARD", ButtonStyle::Destructive}, {"SAVE\xE2\x80\xA6", ButtonStyle::Primary}};
+    m.buttons = {{"CANCEL", ButtonStyle::Plain},
+                 {"DISCARD", ButtonStyle::Destructive},
+                 {"SAVE\xE2\x80\xA6", ButtonStyle::Primary}};
     m.defaultButton = 0;
     const int t = track0(h), scene = h.state().activeScene();
     m.onResult = [&h, t, scene](int button)
@@ -352,7 +360,8 @@ std::unique_ptr<PopupWidget> makeSaveSelection(const PopupSpec& s, ScreenHost& h
     d.prompt = "Save selection as:";
     const auto sample = screens::sampleOf(h, h.state().selectedTrack);
     d.text = sample.name.empty() ? std::string("SELECTION") : std::string(sample.name) + " SEL";
-    d.buttons = {{"CANCEL", ButtonStyle::Plain}, {"SAVE & REPLACE", ButtonStyle::Primary}, {"SAVE", ButtonStyle::Plain}};
+    d.buttons = {
+        {"CANCEL", ButtonStyle::Plain}, {"SAVE & REPLACE", ButtonStyle::Primary}, {"SAVE", ButtonStyle::Plain}};
     d.validate = [](std::string_view text) -> std::string
     {
         if (text.empty())
@@ -366,7 +375,8 @@ std::unique_ptr<PopupWidget> makeSaveSelection(const PopupSpec& s, ScreenHost& h
     {
         if ((button != 1 && button != 2) || text.empty())
             return;
-        const std::string id = std::string(cmd::kSamplingSaveSelectionPrefix) + std::string(text); // the name rides on the id
+        const std::string id =
+            std::string(cmd::kSamplingSaveSelectionPrefix) + std::string(text); // the name rides on the id
         h.command({id, t, sc, button == 1 ? 1 : 0});
     };
     return std::make_unique<Dialog>(std::move(d));
@@ -440,7 +450,10 @@ void registerTrackScreenPopups(PopupRegistry& r)
     r.add({.kind = K::List, .id = "motion.addParameter", .title = "ADD PARAMETER", .create = &makeAddParameter});
     r.add({.kind = K::List, .id = "browse.filterType", .title = "FILTER TYPE", .create = &makeFilterType});
     r.add({.kind = K::Setting, .id = cmd::kBrowseSetting, .title = "SETTING", .create = &makeBrowseSetting});
-    r.add({.kind = K::Message, .id = cmd::kSamplingDiscard, .title = "Unsaved recording", .create = &makeSamplingDiscard});
+    r.add({.kind = K::Message,
+           .id = cmd::kSamplingDiscard,
+           .title = "Unsaved recording",
+           .create = &makeSamplingDiscard});
     r.add({.kind = K::Setting, .id = "sampling.editList", .title = "EDIT", .create = &makeEditList});
     r.add({.kind = K::Dialog, .id = "sampling.saveSelection", .title = "SAVE SELECTION", .create = &makeSaveSelection});
     r.add({.kind = K::Setting, .id = "playback.sampleEdit", .title = "EDIT SAMPLE", .create = &makeSampleEdit});

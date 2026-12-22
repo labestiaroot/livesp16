@@ -220,7 +220,7 @@ void MotionBody::addParameter()
     const auto* v = view();
     std::uint64_t present = 0;
     for (int i = 0; i < laneCount_; ++i)
-        present |= std::uint64_t {1} << lane(i).slot;
+        present |= std::uint64_t{1} << lane(i).slot;
     bool any = false;
     for (int i = 0; v != nullptr && i < static_cast<int>(v->slots.size()) && ! any; ++i)
     {
@@ -277,8 +277,8 @@ int MotionBody::stepAtX(const RectF& plot, float x) const noexcept
     const float w = plot.w - 2 * kPlotPad;
     if (w <= 0.0f || length_ <= 0 || ! std::isfinite(x))
         return 0;
-    return static_cast<int>(std::clamp((x - plot.x - kPlotPad) / w * static_cast<float>(length_), 0.0f,
-                                       static_cast<float>(length_ - 1)));
+    return static_cast<int>(
+        std::clamp((x - plot.x - kPlotPad) / w * static_cast<float>(length_), 0.0f, static_cast<float>(length_ - 1)));
 }
 
 void MotionBody::drawAt(int i, float x, float y)

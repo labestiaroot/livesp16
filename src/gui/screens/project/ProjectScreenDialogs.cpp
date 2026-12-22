@@ -40,8 +40,8 @@ void panelTitle(DrawList& dl, const UiContext& ctx, std::string_view title, std:
     dl.stroke(kStatusBar, p.borderStrong, ctx.style.outlineWidth, rad);
     dl.text(kStatusBar.x + 20, kStatusBar.y + kStatusBar.h / 2, Align::Left, TextStyleId::Label, p.text2, title);
     if (! right.empty())
-        dl.text(kStatusBar.x + kStatusBar.w - 20, kStatusBar.y + kStatusBar.h / 2, Align::Right, TextStyleId::BodyStrong,
-                p.text1, right);
+        dl.text(kStatusBar.x + kStatusBar.w - 20, kStatusBar.y + kStatusBar.h / 2, Align::Right,
+                TextStyleId::BodyStrong, p.text1, right);
 }
 
 void nameDialog(ScreenHost& shell, std::string title, std::string prompt, std::string text,
@@ -144,13 +144,13 @@ void createNew(ScreenHost& shell)
                        if (button != 1)
                            return;
                        projectSource(&shell).create(name,
-                                                       [&shell](bool ok, std::string why)
-                                                       {
-                                                           if (! ok)
-                                                               error(shell, std::move(why));
-                                                           else
-                                                               shell.home(); // after CREATE NEW: HOME
-                                                       });
+                                                    [&shell](bool ok, std::string why)
+                                                    {
+                                                        if (! ok)
+                                                            error(shell, std::move(why));
+                                                        else
+                                                            shell.home(); // after CREATE NEW: HOME
+                                                    });
                    });
     };
     auto& src = projectSource(&shell);

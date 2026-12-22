@@ -24,8 +24,7 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
     header_.format("T%02d MOT", t);
     dl.fill(kTrackBadge, colour, rad);
     dl.stroke(kTrackBadge, p.borderStrong, ctx.style.outlineWidth, rad);
-    dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.onAccent,
-            header_.view());
+    dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
 
     // Passive BAR x/y readout (responds to physical Bar1..Bar4 keys & state.sequenceFollow).
     const int bars = std::clamp((length_ + kBarSteps - 1) / kBarSteps, 1, 4);
@@ -76,7 +75,7 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
     // Lanes (full height below top 40 lpx toolbar).
     if (laneCount_ == 0)
     {
-        const RectF emptyBox {16, kLaneY, 1248, kLaneH * kVisibleLanes - 4};
+        const RectF emptyBox{16, kLaneY, 1248, kLaneH * kVisibleLanes - 4};
         const float cy = emptyBox.y + emptyBox.h * 0.5f;
         dl.fill(emptyBox, p.surface1, rad);
         dl.stroke(emptyBox, p.borderStrong, ctx.style.outlineWidth, rad);
@@ -131,8 +130,7 @@ void MotionBody::drawZoom(DrawList& dl, const UiContext& ctx, int i, std::uint32
     dl.stroke(r, p.borderStrong, ctx.style.focusOutlineWidth, rad);
     dl.text(kNameX, r.y + 24, Align::Left, TextStyleId::Title, p.text1, spec.label);
     const bool locked = cursorText(i, valueText_[0], true);
-    dl.text(kNameX + 360, r.y + 24, Align::Left, TextStyleId::Label, locked ? colour : p.text2,
-            valueText_[0].view());
+    dl.text(kNameX + 360, r.y + 24, Align::Left, TextStyleId::Label, locked ? colour : p.text2, valueText_[0].view());
     if (laneCount_ > 1)
     {
         scroll_.format("%d / %d", i + 1, laneCount_);
@@ -205,8 +203,8 @@ void MotionBody::drawPlot(DrawList& dl, const UiContext& ctx, const RectF& plot,
     dl.fill({x0, baseY - 0.5f, w, 1}, theme::withOpacity(p.text3, 0.6f));
 
     // The value each step plays, joined by straight lines (columns of 2 lpx where the line slopes).
-    std::array<float, kSteps> ys {};
-    std::array<bool, kSteps> lk {};
+    std::array<float, kSteps> ys{};
+    std::array<bool, kSteps> lk{};
     for (int s = 0; s < length_; ++s)
     {
         float lv = 0;

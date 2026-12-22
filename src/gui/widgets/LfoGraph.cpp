@@ -14,7 +14,7 @@ namespace
 {
 namespace tk = ::gui::tokens;
 constexpr double kTwoPi = 6.283185307179586;
-constexpr int kRandom = 5;               // model::LfoShape::Random
+constexpr int kRandom = 5;             // model::LfoShape::Random
 constexpr int kMaxRandomCycles = 4096; // a 40 Hz LFO over 4 s is 160 cycles: far below
 
 double frac(double x) noexcept
@@ -88,7 +88,7 @@ void LfoGraph::sample(const LfoView& v, RectF plot, std::array<float, kColumns +
 void LfoGraph::setShape(int shape, float depth01, float phase01, bool sync, double bpm, float cycles,
                         std::uint32_t seed, bool oneShot) noexcept
 {
-    (void) bpm; // BL-10: tempo is read live each frame from UiState/feed, never cached in LfoGraph
+    (void)bpm; // BL-10: tempo is read live each frame from UiState/feed, never cached in LfoGraph
     const LfoView v{std::clamp(shape, 0, 7), depth01, phase01, cycles, seed, oneShot};
     sync_ = sync;
     if (fresh_ && v == view_)

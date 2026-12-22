@@ -32,8 +32,8 @@ void ProjectList::build(DrawList& dl, const UiContext& ctx) const
                   focused ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth, rad);
         dl.text(r.x + 20, r.y + 30, Align::Left, TextStyleId::Title, destructive ? p.rec : p.text1, kRows[i]);
         dl.text(r.x + 20, r.y + 58, Align::Left, TextStyleId::Caption, p.text2, kRowHints[i]);
-        dl.text(r.right() - 20, r.y + r.h * 0.5f, Align::Right, TextStyleId::Title,
-                focused ? p.accent : p.text3, "\xE2\x80\xBA");
+        dl.text(r.right() - 20, r.y + r.h * 0.5f, Align::Right, TextStyleId::Title, focused ? p.accent : p.text3,
+                "\xE2\x80\xBA");
     }
 }
 
@@ -89,8 +89,7 @@ void ProjectList::run(int row)
         shell.open("project.delete");
         break;
     case 5:
-        nameDialog(shell, "SAVE AS PACKAGE",
-                   "Save current PROJECT as a package:", projectSource(shell_).currentName(),
+        nameDialog(shell, "SAVE AS PACKAGE", "Save current PROJECT as a package:", projectSource(shell_).currentName(),
                    {{"CANCEL", ButtonStyle::Plain}, {"SAVE PACKAGE", ButtonStyle::Primary}},
                    [&shell](int b, std::string name)
                    {
@@ -141,42 +140,42 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("ProjectList", &makeProjectList);
     bodies.add("ProjectTable", &makeProjectTable);
-    screens.add(ScreenSpec {.id = "project",
-                            .title = "PROJECT",
-                            .parent = "home",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "ProjectList",
-                            .strip = {"PROJECT", {}, 0},
-                            .modal = true});
-    screens.add(ScreenSpec {.id = "project.open",
-                            .title = "OPEN PROJECT",
-                            .parent = "project",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "ProjectTable",
-                            .strip = {"OPEN PROJECT", {}, 0},
-                            .modal = true});
-    screens.add(ScreenSpec {.id = "project.delete",
-                            .title = "DELETE PROJECT",
-                            .parent = "project",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "ProjectTable",
-                            .strip = {"DELETE PROJECT", {}, 0},
-                            .modal = true});
-    screens.add(ScreenSpec {.id = "project.importScene",
-                            .title = "IMPORT SCENE",
-                            .parent = "project",
-                            .body = BodyTemplate::Full,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = {},
-                            .bodyComponent = "ProjectTable",
-                            .strip = {"IMPORT SCENE", {}, 0},
-                            .modal = true});
+    screens.add(ScreenSpec{.id = "project",
+                           .title = "PROJECT",
+                           .parent = "home",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "ProjectList",
+                           .strip = {"PROJECT", {}, 0},
+                           .modal = true});
+    screens.add(ScreenSpec{.id = "project.open",
+                           .title = "OPEN PROJECT",
+                           .parent = "project",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "ProjectTable",
+                           .strip = {"OPEN PROJECT", {}, 0},
+                           .modal = true});
+    screens.add(ScreenSpec{.id = "project.delete",
+                           .title = "DELETE PROJECT",
+                           .parent = "project",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "ProjectTable",
+                           .strip = {"DELETE PROJECT", {}, 0},
+                           .modal = true});
+    screens.add(ScreenSpec{.id = "project.importScene",
+                           .title = "IMPORT SCENE",
+                           .parent = "project",
+                           .body = BodyTemplate::Full,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = {},
+                           .bodyComponent = "ProjectTable",
+                           .strip = {"IMPORT SCENE", {}, 0},
+                           .modal = true});
     // RENDER AUDIO (project.renderAudio): gui/screens/render/RenderScreen.cpp.
 }
 } // namespace gui::screens
