@@ -399,7 +399,7 @@ class TestStdlibFallbackIntegration(_SheetsBase):
             with mock.patch.object(mod, "HAS_PIL", False):
                 mod.build_grid_sheet("fallback", 1, [shot], screens, meta, out)
             out_w, out_h, _ = mod.read_png_rgb(out)
-        pad, gap, header_h, card_w, card_h, label_h = 28, 20, 68, 560, 336, 54
+        pad, _gap, header_h, card_w, card_h, label_h = 28, 20, 68, 560, 336, 54
         self.assertEqual(out_w, pad * 2 + card_w)
         self.assertEqual(out_h, header_h + pad + card_h + label_h + pad)
 
