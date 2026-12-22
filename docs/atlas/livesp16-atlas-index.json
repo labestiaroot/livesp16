@@ -28,8 +28,8 @@
     "dagIncludeEdgesChecked": 3095,
     "dagModuleEdges": 124,
     "dagViolations": 0,
-    "realtimeFiles": 313,
-    "realtimeLines": 61285,
+    "realtimeFiles": 333,
+    "realtimeLines": 68433,
     "rtLintFindings": 0,
     "screensCount": 61,
     "uniqueScreenIds": 53,
@@ -268,7 +268,7 @@
     {
       "id": "developer-ssot-guide",
       "path": "../DEVELOPER-SSOT-GUIDE.md",
-      "title": "SP16:LIVE Developer SSOT Guide \u2014 Maintaining the Engine Without Shadow States or Patches",
+      "title": "SP16:LIVE Developer SSOT Guide — Maintaining the Engine Without Shadow States or Patches",
       "topics": [
         "SSOT",
         "anti-patch",
@@ -475,17 +475,17 @@
       "p0GapsRemaining": 0,
       "verdict": "ECO-Go: 0 P0 SSOT gaps remaining across all 9 partitions",
       "lateralBugBacklog": [
-        "BL-01 (W4) Arranger::afterSwitch() timing \u2014 src/engine/seq/Arranger.h:87, probe tests/unit/domain/test_render.cpp:434",
-        "BL-02 (W3) Scanner.cpp probe .log leak \u2014 src/plugin/scan/Scanner.cpp:268",
-        "BL-03 (W3) Events.cpp:236 NoteOff velocity semantics \u2014 src/plugin/clap/Events.cpp:233-236",
-        "BL-04 (W3) ~DeviceManager retire-grace bypass \u2014 src/audio/DeviceManager.cpp:14,300-306",
-        "BL-05 (W5) swing unit semantics 0..75 vs 50..75 \u2014 src/model/Project.h:26, src/services/store/Bundle.cpp:576-577",
-        "BL-06 (W5) sanitizeProject afs.sendMode normalization \u2014 src/services/store/ModelCodec.h:366",
-        "BL-07 (W6) MidiStage nudge rate double-count \u2014 src/engine/midi_rt/MidiStage.cpp:160-163 vs src/engine/transport/Transport.h:83",
-        "BL-08 (W7) browse.* persistence split \u2014 src/app/views/track/Browse.cpp:361",
-        "BL-09 (W8) MixerScreen [this] popup lambdas \u2014 src/gui/screens/mixer/MixerScreen.cpp:466,500",
-        "BL-10 (W8) LfoGraph::bpm_ shadow \u2014 src/gui/widgets/LfoGraph.cpp:93",
-        "BL-11 (W9) stuck sceneHeld_/patternHeld_ watchdog \u2014 src/surface/InputRouter.cpp:396-460",
+        "BL-01 (W4) Arranger::afterSwitch() timing — src/engine/seq/Arranger.h:87, probe tests/unit/domain/test_render.cpp:434",
+        "BL-02 (W3) Scanner.cpp probe .log leak — src/plugin/scan/Scanner.cpp:268",
+        "BL-03 (W3) Events.cpp:236 NoteOff velocity semantics — src/plugin/clap/Events.cpp:233-236",
+        "BL-04 (W3) ~DeviceManager retire-grace bypass — src/audio/DeviceManager.cpp:14,300-306",
+        "BL-05 (W5) swing unit semantics 0..75 vs 50..75 — src/model/Project.h:26, src/services/store/Bundle.cpp:576-577",
+        "BL-06 (W5) sanitizeProject afs.sendMode normalization — src/services/store/ModelCodec.h:366",
+        "BL-07 (W6) MidiStage nudge rate double-count — src/engine/midi_rt/MidiStage.cpp:160-163 vs src/engine/transport/Transport.h:83",
+        "BL-08 (W7) browse.* persistence split — src/app/views/track/Browse.cpp:361",
+        "BL-09 (W8) MixerScreen [this] popup lambdas — src/gui/screens/mixer/MixerScreen.cpp:466,500",
+        "BL-10 (W8) LfoGraph::bpm_ shadow — src/gui/widgets/LfoGraph.cpp:93",
+        "BL-11 (W9) stuck sceneHeld_/patternHeld_ watchdog — src/surface/InputRouter.cpp:396-460",
         "(deferred, W9) PR-UX-MIXER-NAV deferred UX follow-up (not a bug)"
       ],
       "developerGuide": "../DEVELOPER-SSOT-GUIDE.md"
@@ -495,10 +495,10 @@
     {
       "name": "base",
       "dir": "src/base",
-      "files": 64,
-      "loc": 6441,
-      "functions": 467,
-      "classes": 72,
+      "files": 68,
+      "loc": 6707,
+      "functions": 484,
+      "classes": 73,
       "realtime": true,
       "subBoundaries": [
         "base/os"
@@ -512,8 +512,8 @@
       "name": "hal",
       "dir": "src/hal",
       "files": 11,
-      "loc": 1091,
-      "functions": 66,
+      "loc": 1119,
+      "functions": 68,
       "classes": 62,
       "realtime": false,
       "allowedTargets": [
@@ -524,10 +524,10 @@
     {
       "name": "dsp",
       "dir": "src/dsp",
-      "files": 47,
-      "loc": 8514,
-      "functions": 522,
-      "classes": 82,
+      "files": 49,
+      "loc": 8892,
+      "functions": 541,
+      "classes": 83,
       "realtime": true,
       "allowedTargets": [
         "base"
@@ -538,8 +538,8 @@
       "name": "presets",
       "dir": "src/presets",
       "files": 2,
-      "loc": 772,
-      "functions": 39,
+      "loc": 885,
+      "functions": 41,
       "classes": 5,
       "realtime": false,
       "allowedTargets": [
@@ -551,9 +551,9 @@
       "name": "model",
       "dir": "src/model",
       "files": 18,
-      "loc": 2178,
-      "functions": 112,
-      "classes": 86,
+      "loc": 2258,
+      "functions": 113,
+      "classes": 87,
       "realtime": false,
       "allowedTargets": [
         "base"
@@ -563,10 +563,10 @@
     {
       "name": "params",
       "dir": "src/params",
-      "files": 4,
-      "loc": 706,
-      "functions": 39,
-      "classes": 7,
+      "files": 7,
+      "loc": 1214,
+      "functions": 55,
+      "classes": 14,
       "realtime": false,
       "allowedTargets": [
         "base",
@@ -578,9 +578,9 @@
       "name": "fx",
       "dir": "src/fx",
       "files": 90,
-      "loc": 18146,
-      "functions": 891,
-      "classes": 121,
+      "loc": 18654,
+      "functions": 924,
+      "classes": 123,
       "realtime": true,
       "allowedTargets": [
         "base",
@@ -592,10 +592,10 @@
     {
       "name": "engine",
       "dir": "src/engine",
-      "files": 151,
-      "loc": 30798,
-      "functions": 1857,
-      "classes": 249,
+      "files": 169,
+      "loc": 36487,
+      "functions": 2136,
+      "classes": 286,
       "realtime": true,
       "allowedTargets": [
         "base",
@@ -610,8 +610,8 @@
       "name": "edit",
       "dir": "src/edit",
       "files": 11,
-      "loc": 1815,
-      "functions": 206,
+      "loc": 1827,
+      "functions": 207,
       "classes": 35,
       "realtime": false,
       "allowedTargets": [
@@ -625,9 +625,9 @@
       "name": "audio",
       "dir": "src/audio",
       "files": 15,
-      "loc": 2577,
-      "functions": 137,
-      "classes": 30,
+      "loc": 2774,
+      "functions": 142,
+      "classes": 32,
       "realtime": true,
       "allowedTargets": [
         "base",
@@ -641,8 +641,8 @@
       "name": "midi",
       "dir": "src/midi",
       "files": 10,
-      "loc": 1446,
-      "functions": 61,
+      "loc": 1508,
+      "functions": 65,
       "classes": 19,
       "realtime": false,
       "allowedTargets": [
@@ -656,8 +656,8 @@
       "name": "sync",
       "dir": "src/sync",
       "files": 4,
-      "loc": 573,
-      "functions": 42,
+      "loc": 642,
+      "functions": 45,
       "classes": 8,
       "realtime": false,
       "allowedTargets": [
@@ -671,9 +671,9 @@
       "name": "plugin",
       "dir": "src/plugin",
       "files": 43,
-      "loc": 7210,
-      "functions": 425,
-      "classes": 49,
+      "loc": 8314,
+      "functions": 462,
+      "classes": 55,
       "realtime": true,
       "allowedTargets": [
         "base",
@@ -687,8 +687,8 @@
       "name": "services",
       "dir": "src/services",
       "files": 69,
-      "loc": 17267,
-      "functions": 766,
+      "loc": 18022,
+      "functions": 785,
       "classes": 180,
       "realtime": false,
       "allowedTargets": [
@@ -705,9 +705,9 @@
       "name": "domain",
       "dir": "src/domain",
       "files": 41,
-      "loc": 8460,
-      "functions": 565,
-      "classes": 63,
+      "loc": 8983,
+      "functions": 579,
+      "classes": 64,
       "realtime": false,
       "allowedTargets": [
         "base",
@@ -731,8 +731,8 @@
       "name": "surface",
       "dir": "src/surface",
       "files": 14,
-      "loc": 2608,
-      "functions": 136,
+      "loc": 2784,
+      "functions": 137,
       "classes": 28,
       "realtime": false,
       "allowedTargets": [
@@ -745,10 +745,10 @@
     {
       "name": "gui",
       "dir": "src/gui",
-      "files": 222,
-      "loc": 41992,
-      "functions": 2144,
-      "classes": 399,
+      "files": 264,
+      "loc": 44555,
+      "functions": 2166,
+      "classes": 385,
       "realtime": false,
       "allowedTargets": [
         "base",
@@ -762,9 +762,9 @@
       "name": "platform",
       "dir": "src/platform",
       "files": 131,
-      "loc": 16753,
-      "functions": 990,
-      "classes": 157,
+      "loc": 17627,
+      "functions": 1027,
+      "classes": 160,
       "realtime": false,
       "subTargets": [
         "platform/imx6",
@@ -783,10 +783,10 @@
     {
       "name": "app",
       "dir": "src/app",
-      "files": 83,
-      "loc": 18958,
-      "functions": 813,
-      "classes": 116,
+      "files": 105,
+      "loc": 21606,
+      "functions": 915,
+      "classes": 124,
       "realtime": false,
       "allowedTargets": [
         "base",
@@ -1049,7 +1049,7 @@
       "parent": "home",
       "body": "RailContentMeter",
       "component": "DataTable",
-      "source": "src/gui/screens/arranger/ArrangerScreen.cpp:673"
+      "source": "src/gui/screens/arranger/ArrangerScreen.cpp:678"
     },
     {
       "id": "device.fx",
@@ -1057,7 +1057,7 @@
       "parent": "home",
       "body": "Full",
       "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreens.cpp:1823"
+      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:65"
     },
     {
       "id": "device.matrix",
@@ -1065,7 +1065,7 @@
       "parent": "home",
       "body": "Full",
       "component": "DeviceMatrix",
-      "source": "src/gui/screens/effects/DeviceMatrixScreen.cpp:1274"
+      "source": "src/gui/screens/effects/DeviceMatrixScreen.cpp:167"
     },
     {
       "id": "home",
@@ -1073,7 +1073,7 @@
       "parent": "",
       "body": "Full",
       "component": "TrackTile",
-      "source": "src/gui/screens/home/HomeScreen.cpp:808"
+      "source": "src/gui/screens/home/HomeScreen.cpp:142"
     },
     {
       "id": "mixer",
@@ -1081,7 +1081,7 @@
       "parent": "home",
       "body": "Full",
       "component": "ChannelStrip",
-      "source": "src/gui/screens/mixer/MixerScreen.cpp:664"
+      "source": "src/gui/screens/mixer/MixerScreen.cpp:717"
     },
     {
       "id": "mixer.afs",
@@ -1097,7 +1097,7 @@
       "parent": "mixer",
       "body": "Full",
       "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreens.cpp:1815"
+      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:57"
     },
     {
       "id": "mixer.output",
@@ -1105,7 +1105,7 @@
       "parent": "mixer",
       "body": "RailContentMeters2",
       "component": "OutputStrips",
-      "source": "src/gui/screens/output/OutputScreen.cpp:352"
+      "source": "src/gui/screens/output/OutputScreen.cpp:368"
     },
     {
       "id": "project",
@@ -1113,7 +1113,7 @@
       "parent": "home",
       "body": "Full",
       "component": "ProjectList",
-      "source": "src/gui/screens/project/ProjectScreen.cpp:783"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:143"
     },
     {
       "id": "project.delete",
@@ -1121,7 +1121,7 @@
       "parent": "project",
       "body": "Full",
       "component": "ProjectTable",
-      "source": "src/gui/screens/project/ProjectScreen.cpp:801"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:161"
     },
     {
       "id": "project.importScene",
@@ -1129,7 +1129,7 @@
       "parent": "project",
       "body": "Full",
       "component": "ProjectTable",
-      "source": "src/gui/screens/project/ProjectScreen.cpp:810"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:170"
     },
     {
       "id": "project.open",
@@ -1137,7 +1137,7 @@
       "parent": "project",
       "body": "Full",
       "component": "ProjectTable",
-      "source": "src/gui/screens/project/ProjectScreen.cpp:792"
+      "source": "src/gui/screens/project/ProjectScreen.cpp:152"
     },
     {
       "id": "project.renderAudio",
@@ -1145,7 +1145,7 @@
       "parent": "project",
       "body": "Grid",
       "component": "RenderAudio",
-      "source": "src/gui/screens/render/RenderScreen.cpp:639"
+      "source": "src/gui/screens/render/RenderScreen.cpp:631"
     },
     {
       "id": "sampling.edit",
@@ -1169,7 +1169,7 @@
       "parent": "home",
       "body": "RailContent",
       "component": "SceneManager",
-      "source": "src/gui/screens/scenemanager/SceneManagerScreen.cpp:1227"
+      "source": "src/gui/screens/scenemanager/SceneManagerScreen.cpp:393"
     },
     {
       "id": "track.ampEnvelope",
@@ -1185,7 +1185,7 @@
       "parent": "track.menu",
       "body": "RailContent",
       "component": "ListTable",
-      "source": "src/gui/screens/browse/BrowseScreen.cpp:502"
+      "source": "src/gui/screens/browse/BrowseScreen.cpp:511"
     },
     {
       "id": "track.cc1",
@@ -1209,7 +1209,7 @@
       "parent": "track.menu",
       "body": "Full",
       "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreens.cpp:1799"
+      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:41"
     },
     {
       "id": "track.fx2",
@@ -1217,7 +1217,7 @@
       "parent": "track.menu",
       "body": "Full",
       "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreens.cpp:1807"
+      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:49"
     },
     {
       "id": "track.lfo",
@@ -1225,7 +1225,7 @@
       "parent": "track.menu",
       "body": "RailContent",
       "component": "LfoGraph",
-      "source": "src/gui/screens/lfo/LfoScreen.cpp:322"
+      "source": "src/gui/screens/lfo/LfoScreen.cpp:327"
     },
     {
       "id": "track.menu",
@@ -1233,7 +1233,7 @@
       "parent": "home",
       "body": "Full",
       "component": "TrackPanel",
-      "source": "src/gui/screens/trackmenu/TrackMenuScreen.cpp:1484"
+      "source": "src/gui/screens/trackmenu/TrackMenuCore.cpp:374"
     },
     {
       "id": "track.motion",
@@ -1241,7 +1241,7 @@
       "parent": "track.menu",
       "body": "Full",
       "component": "MotionEditor",
-      "source": "src/gui/screens/motion/MotionScreen.cpp:834"
+      "source": "src/gui/screens/motion/MotionScreen.cpp:179"
     },
     {
       "id": "track.note",
@@ -1313,7 +1313,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.audio",
@@ -1321,7 +1321,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.audioDevice",
@@ -1329,7 +1329,7 @@
       "parent": "utility.audio",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1543"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:285"
     },
     {
       "id": "utility.channelMapIn",
@@ -1337,7 +1337,7 @@
       "parent": "utility.midi",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1540"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:281"
     },
     {
       "id": "utility.channelMapOut",
@@ -1345,7 +1345,7 @@
       "parent": "utility.midi",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1541"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:282"
     },
     {
       "id": "utility.controllers",
@@ -1353,7 +1353,7 @@
       "parent": "utility.midi",
       "body": "Full",
       "component": "ControllersPage",
-      "source": "src/gui/screens/controllers/ControllerPages.cpp:477"
+      "source": "src/gui/screens/controllers/ControllerPages.cpp:484"
     },
     {
       "id": "utility.display",
@@ -1361,7 +1361,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.display",
@@ -1369,7 +1369,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.info",
@@ -1377,7 +1377,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.info",
@@ -1385,7 +1385,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.keyboardMap",
@@ -1393,7 +1393,7 @@
       "parent": "utility.system",
       "body": "Full",
       "component": "KeyboardMapPage",
-      "source": "src/gui/screens/controllers/ControllerPages.cpp:485"
+      "source": "src/gui/screens/controllers/ControllerPages.cpp:492"
     },
     {
       "id": "utility.library",
@@ -1401,7 +1401,7 @@
       "parent": "utility.system",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1545"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:287"
     },
     {
       "id": "utility.midi",
@@ -1409,7 +1409,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.midi",
@@ -1417,7 +1417,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.midiPorts",
@@ -1425,7 +1425,7 @@
       "parent": "utility.midi",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1542"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:284"
     },
     {
       "id": "utility.outputMap",
@@ -1433,7 +1433,7 @@
       "parent": "utility.audio",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1544"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:286"
     },
     {
       "id": "utility.pads",
@@ -1441,7 +1441,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.pads",
@@ -1449,7 +1449,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.playback",
@@ -1457,7 +1457,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.playback",
@@ -1465,7 +1465,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.sync",
@@ -1473,7 +1473,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.sync",
@@ -1481,7 +1481,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.system",
@@ -1489,7 +1489,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1529"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:270"
     },
     {
       "id": "utility.system",
@@ -1497,7 +1497,7 @@
       "parent": "utility",
       "body": "Full",
       "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsList.cpp:1539"
+      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
     },
     {
       "id": "utility.touchCalibration",
@@ -1513,7 +1513,7 @@
       "parent": "utility.pads",
       "body": "RailContent",
       "component": "TouchStripSetting",
-      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:307"
+      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:430"
     },
     {
       "id": "utility.touchStrip.user2",
@@ -1521,7 +1521,7 @@
       "parent": "utility.pads",
       "body": "RailContent",
       "component": "TouchStripSetting",
-      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:315"
+      "source": "src/gui/screens/touchstrip/TouchStripScreen.cpp:438"
     },
     {
       "id": "xyfx",
@@ -1529,19 +1529,19 @@
       "parent": "home",
       "body": "Full",
       "component": "XyFx",
-      "source": "src/gui/screens/xyfx/XyFxScreen.cpp:721"
+      "source": "src/gui/screens/xyfx/XyFxScreen.cpp:720"
     }
   ],
   "popups": [
     {
       "id": "as1.bankSelect",
       "title": "BANK SELECT",
-      "source": "src/gui/popups/TrackPopups.cpp:260"
+      "source": "src/gui/popups/TrackPopups.cpp:267"
     },
     {
       "id": "as1.progChange",
       "title": "PROG CHANGE",
-      "source": "src/gui/popups/TrackPopups.cpp:261"
+      "source": "src/gui/popups/TrackPopups.cpp:268"
     },
     {
       "id": "bpmQuantize",
@@ -1552,7 +1552,7 @@
     {
       "id": "browse.filterType",
       "title": "FILTER TYPE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:433"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:451"
     },
     {
       "id": "browse.setting",
@@ -1562,17 +1562,17 @@
     {
       "id": "confirm.deleteScene",
       "title": "DELETE SCENE",
-      "source": "src/gui/popups/CopyTargetPopup.cpp:696"
+      "source": "src/gui/popups/CopyTargetPopup.cpp:690"
     },
     {
       "id": "confirm.deleteTrack",
       "title": "DELETE TRACK",
-      "source": "src/gui/popups/CopyTargetPopup.cpp:692"
+      "source": "src/gui/popups/CopyTargetPopup.cpp:686"
     },
     {
       "id": "env.setting",
       "title": "SETTING",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:428"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:446"
     },
     {
       "id": "fx.pluginSelect",
@@ -1587,42 +1587,42 @@
     {
       "id": "lfo.destination",
       "title": "DESTINATION",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:431"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:449"
     },
     {
       "id": "lfo.setting",
       "title": "SETTING",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:429"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:447"
     },
     {
       "id": "lfo.shape",
       "title": "SHAPE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:427"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:445"
     },
     {
       "id": "midi.bankSelect",
       "title": "BANK SELECT",
-      "source": "src/gui/popups/TrackPopups.cpp:258"
+      "source": "src/gui/popups/TrackPopups.cpp:265"
     },
     {
       "id": "midi.progChange",
       "title": "PROG CHANGE",
-      "source": "src/gui/popups/TrackPopups.cpp:259"
+      "source": "src/gui/popups/TrackPopups.cpp:266"
     },
     {
       "id": "midi.scale.type",
       "title": "SCALE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:426"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:444"
     },
     {
       "id": "motion.addParameter",
       "title": "ADD PARAMETER",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:432"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:450"
     },
     {
       "id": "playback.sampleEdit",
       "title": "EDIT SAMPLE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:438"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:459"
     },
     {
       "id": "plugin.presets",
@@ -1632,7 +1632,7 @@
     {
       "id": "plugin.select",
       "title": "SELECT PLUGIN",
-      "source": "src/gui/popups/TrackPopups.cpp:262"
+      "source": "src/gui/popups/TrackPopups.cpp:269"
     },
     {
       "id": "sampling.discard",
@@ -1642,12 +1642,12 @@
     {
       "id": "sampling.editList",
       "title": "EDIT",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:436"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:457"
     },
     {
       "id": "sampling.saveSelection",
       "title": "SAVE SELECTION",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:437"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:458"
     },
     {
       "id": "sampling.source",
@@ -1657,32 +1657,32 @@
     {
       "id": "scale.type",
       "title": "SCALE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:425"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:443"
     },
     {
       "id": "scene.copyToScene",
       "title": "COPY SCENE TO",
-      "source": "src/gui/popups/CopyTargetPopup.cpp:688"
+      "source": "src/gui/popups/CopyTargetPopup.cpp:682"
     },
     {
       "id": "slice.grid",
       "title": "GRID SLICE",
-      "source": "src/gui/popups/TrackScreenPopups.cpp:430"
+      "source": "src/gui/popups/TrackScreenPopups.cpp:448"
     },
     {
       "id": "track.copyToScene",
       "title": "COPY TRACK TO SCENES",
-      "source": "src/gui/popups/CopyTargetPopup.cpp:684"
+      "source": "src/gui/popups/CopyTargetPopup.cpp:678"
     },
     {
       "id": "track.copyToTrack",
       "title": "COPY TRACK TO",
-      "source": "src/gui/popups/CopyTargetPopup.cpp:680"
+      "source": "src/gui/popups/CopyTargetPopup.cpp:674"
     },
     {
       "id": "track.midiChannel",
       "title": "SELECT CH",
-      "source": "src/gui/popups/TrackPopups.cpp:257"
+      "source": "src/gui/popups/TrackPopups.cpp:264"
     },
     {
       "id": "track.source",
@@ -1692,7 +1692,7 @@
     {
       "id": "track.type",
       "title": "TRACK TYPE",
-      "source": "src/gui/popups/TrackPopups.cpp:256"
+      "source": "src/gui/popups/TrackPopups.cpp:263"
     },
     {
       "id": "utility.channelMapReset.in",
@@ -1747,7 +1747,7 @@
     {
       "id": "scene.bpmPrompt",
       "title": "SCENE BPM",
-      "source": "src/gui/popups/SceneBpmPromptPopup.cpp:48"
+      "source": "src/gui/popups/SceneBpmPromptPopup.cpp:50"
     }
   ],
   "fileFormats": [
@@ -1755,7 +1755,7 @@
       "id": "sixteen",
       "extension": ".sixteen",
       "codec": "services::store::Bundle / ModelCodec / AtomicWriter",
-      "bundleFormat": "freesp16-bundle",
+      "bundleFormat": "cbor-v1-bundle",
       "bundleSchema": 1,
       "projectSchema": 1,
       "sceneSchema": 1,

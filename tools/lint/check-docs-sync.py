@@ -12,6 +12,10 @@ import sys
 from pathlib import Path
 
 KA_C_HEADINGS = {"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"}
+FORBIDDEN_PATTERN = re.compile(r"[Ll]ive\s+[Ss]ixteen|LiveSP16|LiveSixteen")
+FORBIDDEN_LEGACY_NAME = re.compile(r"freesp16|\bfreesp\b", re.IGNORECASE)
+PR_TOKEN_RE = re.compile(r"#(\d+)\b")
+MAX_PR_TOKENS_PER_LINE = 8
 
 
 def normalize_git_path(path: str) -> str:
@@ -57,7 +61,14 @@ def run_git(repo_root: Path, args: list[str]) -> tuple[int, str, str]:
 
 
 def extract_pr_tokens(text: str) -> set[str]:
-    return set(re.findall(r"#(\d+)", text))
+    return set(PR_TOKEN_RE.findall(text))
+
+
+def changelog_active_text(text: str) -> str:
+    idx = text.find("## [0.2.3]")
+    if idx != -1:
+        return text[:idx]
+    return text
 
 
 def check_changelog(repo_root: Path, errors: list[str]) -> None:
@@ -67,6 +78,21 @@ def check_changelog(repo_root: Path, errors: list[str]) -> None:
         return
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
+
+    if not any(re.match(r"^#\s+Changelog\b", line.strip(), re.IGNORECASE) for line in lines[:20]):
+        errors.append("CHANGELOG.md: missing '# Changelog' title")
+
+    # Anti-cheat: forbid lazy PR dump / coverage-index lines in active sections.
+    active_text = changelog_active_text(text)
+    for lineno, line in enumerate(active_text.splitlines(), start=1):
+        if re.search(r"\bpr\s+coverage\s+index\b", line, re.IGNORECASE):
+            errors.append(f"CHANGELOG.md:{lineno}: lazy 'PR coverage index' shortcut is forbidden")
+        line_tokens = PR_TOKEN_RE.findall(line)
+        if len(line_tokens) > MAX_PR_TOKENS_PER_LINE:
+            errors.append(
+                f"CHANGELOG.md:{lineno}: line packs {len(line_tokens)} PR tokens "
+                f"(max {MAX_PR_TOKENS_PER_LINE}); write real per-change Keep a Changelog bullets"
+            )
 
     # Locate version blocks.
     blocks: list[tuple[str, list[str]]] = []
@@ -78,51 +104,75 @@ def check_changelog(repo_root: Path, errors: list[str]) -> None:
                 blocks.append((current_header, current_lines))
             current_header = line.strip()
             current_lines = []
-        else:
-            if current_header is not None:
-                current_lines.append(line)
+        elif current_header is not None:
+            current_lines.append(line)
     if current_header is not None:
         blocks.append((current_header, current_lines))
 
+    if not blocks or not blocks[0][0].startswith("## [Unreleased]"):
+        errors.append("CHANGELOG.md: first version block must be '## [Unreleased]'")
 
+    has_001 = any(header.startswith("## [0.0.1]") for header, _ in blocks)
 
     for header, body in blocks:
-        # Determine if historical upstream block.
-        is_historical = any(tok in header for tok in ("[0.2.0]", "[0.1.0]", "[0.2.1]", "[0.2.2]", "[0.2.3]"))
-        # Collect ### subsections.
+        is_historical = any(
+            tok in header for tok in ("[0.2.0]", "[0.1.0]", "[0.2.1]", "[0.2.2]", "[0.2.3]")
+        )
+        is_unreleased = header.startswith("## [Unreleased]")
         subsections: list[str] = []
+        current_sub: str | None = None
+        sub_bullets: dict[str, int] = {}
+
         for line in body:
+            if re.match(r"^\[[^\]]+\]:\s+\S+", line.strip()):
+                continue
             m = re.match(r"^###\s+(.+?)\s*$", line)
             if m:
-                subsections.append(m.group(1).strip())
-        # Duplicate check.
+                current_sub = m.group(1).strip()
+                subsections.append(current_sub)
+                sub_bullets.setdefault(current_sub, 0)
+                continue
+            stripped = line.lstrip()
+            if stripped.startswith("- "):
+                if is_unreleased and current_sub is None:
+                    errors.append(
+                        f"CHANGELOG.md: bullet '{line.strip()[:60]}' in {header} sits outside a '###' heading"
+                    )
+                elif current_sub is not None:
+                    sub_bullets[current_sub] = sub_bullets.get(current_sub, 0) + 1
+
         seen: set[str] = set()
         for sub in subsections:
             if sub in seen:
                 errors.append(f"CHANGELOG.md: duplicate '### {sub}' in block {header}")
             seen.add(sub)
-        # Validity check for non-historical blocks.
         if not is_historical:
             for sub in subsections:
-                # Allow standard headings or suffixed variants for upstream lineage? only exact allowlist.
-                # Normalize: standard heading may have trailing text only in historical blocks.
                 if sub not in KA_C_HEADINGS:
                     errors.append(
                         f"CHANGELOG.md: invalid KaC subsection '### {sub}' in block {header}"
                     )
+        if is_unreleased:
+            if not subsections:
+                errors.append("CHANGELOG.md: '## [Unreleased]' must contain at least one '###' subsection")
+            for sub, count in sub_bullets.items():
+                if count == 0:
+                    errors.append(f"CHANGELOG.md: empty '### {sub}' subsection in {header}")
 
-    # [Unreleased] link reference at bottom.
-    if not re.search(r"^\[Unreleased\]:", text, re.MULTILINE):
+    if not re.search(r"^\[Unreleased\]:\s+\S+", text, re.MULTILINE):
         errors.append("CHANGELOG.md: missing [Unreleased] link reference at bottom")
+    if has_001 and not re.search(r"^\[0\.0\.1\]:\s+\S+", text, re.MULTILINE):
+        errors.append("CHANGELOG.md: missing [0.0.1] link reference at bottom")
 
-    # PR token check.
+    # PR token check with word boundary matching against git log HEAD.
     rc, stdout, _ = run_git(repo_root, ["log", "--format=%B", "HEAD"])
     if rc == 0 and stdout.strip():
         pr_tokens = extract_pr_tokens(stdout)
-        missing = []
-        for tok in sorted(pr_tokens, key=lambda x: int(x)):
-            if f"#{tok}" not in text:
-                missing.append(tok)
+        missing = [
+            tok
+            for tok in sorted(pr_tokens, key=int)
+            if not re.search(rf"#{re.escape(tok)}\b", text)
+        ]
         if missing:
             errors.append(
                 "CHANGELOG.md: missing PR tokens: " + ", ".join(f"#{t}" for t in missing)
@@ -152,32 +202,69 @@ def check_atlas(repo_root: Path, errors: list[str]) -> None:
             f"atlas: registeredPopups {metrics.get('registeredPopups')} != len(popups) {len(popups)}"
         )
 
-    # INDEX.md contains exact values.
     index_path = repo_root / "docs" / "atlas" / "INDEX.md"
     if index_path.is_file():
         index_text = index_path.read_text(encoding="utf-8")
         normalized = index_text.replace(",", "")
         checks = {
+            "dagModules": metrics.get("dagModules"),
             "sourceFiles": metrics.get("sourceFiles"),
+            "cppFiles": metrics.get("cppFiles"),
+            "headerFiles": metrics.get("headerFiles"),
             "testFiles": metrics.get("testFiles"),
             "totalLoc": metrics.get("totalLoc"),
             "functionsCount": metrics.get("functionsCount"),
             "classesCount": metrics.get("classesCount"),
+            "callgraphEdges": metrics.get("callgraphEdges"),
+            "dagViolations": metrics.get("dagViolations"),
+            "rtLintFindings": metrics.get("rtLintFindings"),
             "screensCount": metrics.get("screensCount"),
+            "uniqueScreenIds": metrics.get("uniqueScreenIds"),
             "registeredPopups": metrics.get("registeredPopups"),
             "registeredParams": metrics.get("registeredParams"),
+            "hwXrefsCount": metrics.get("hwXrefsCount"),
         }
         for key, val in checks.items():
             if val is None:
                 continue
-            if str(val) not in normalized:
+            if not re.search(rf"(?<!\d){re.escape(str(val))}(?!\d)", normalized):
                 errors.append(f"INDEX.md: missing value for {key} ({val})")
-        # baselineManifestCommit may be in metrics or top-level.
         baseline_val = metrics.get("baselineManifestCommit") or data.get("baselineManifestCommit")
         if baseline_val and str(baseline_val) not in index_text:
             errors.append(f"INDEX.md: missing baselineManifestCommit value ({baseline_val})")
     else:
         errors.append("INDEX.md missing")
+
+
+def manifest_metric(manifest: dict, key: str):
+    m_metrics = manifest.get("metrics")
+    if isinstance(m_metrics, dict) and key in m_metrics:
+        return m_metrics[key]
+    if key in manifest and key not in ("totals", "counts", "metrics"):
+        return manifest[key]
+
+    totals = manifest.get("totals", {})
+    counts = manifest.get("counts", {})
+    src_by_ext = totals.get("srcByExt", {}) if isinstance(totals, dict) else {}
+
+    mapping = {
+        "sourceFiles": totals.get("srcFiles"),
+        "cppFiles": src_by_ext.get("cpp"),
+        "headerFiles": src_by_ext.get("h"),
+        "testFiles": totals.get("testFiles"),
+        "totalLoc": totals.get("totalLoc"),
+        "functionsCount": totals.get("functionsCount"),
+        "classesCount": totals.get("classesCount"),
+        "callgraphEdges": totals.get("edgesCount"),
+        "dagViolations": totals.get("dagViolations"),
+        "rtLintFindings": totals.get("rtLintFindings"),
+        "screensCount": totals.get("screensCount"),
+        "registeredPopups": totals.get("popupsCount"),
+        "registeredParams": totals.get("paramsCount"),
+        "hwXrefsCount": totals.get("hwXrefsCount"),
+        "dagModules": counts.get("modules"),
+    }
+    return mapping.get(key)
 
 
 def check_manifest(repo_root: Path, args, errors: list[str], json_result: dict) -> None:
@@ -205,29 +292,60 @@ def check_manifest(repo_root: Path, args, errors: list[str], json_result: dict) 
     except (OSError, json.JSONDecodeError) as exc:
         errors.append(f"manifest parse error: {exc}")
         return
-    # Compare gitCommit and totals.
+
     json_path = repo_root / "docs" / "atlas" / "livesp16-atlas-index.json"
-    data = json.loads(json_path.read_text(encoding="utf-8"))
+    if not json_path.is_file():
+        errors.append("atlas index json missing for manifest comparison")
+        return
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append(f"atlas index json parse error: {exc}")
+        return
+
     metrics = data.get("metrics", {})
-    # manifest may store metrics at top-level or under metrics.
     m_metrics = manifest.get("metrics", manifest)
-    # gitCommit
+
     doc_commit = data.get("gitCommit")
-    man_commit = manifest.get("gitCommit") or m_metrics.get("gitCommit")
+    base_commit = metrics.get("baselineManifestCommit")
+    man_commit = manifest.get("gitCommit") or (
+        m_metrics.get("gitCommit") if isinstance(m_metrics, dict) else None
+    )
     if doc_commit and man_commit and doc_commit != man_commit:
         errors.append(f"manifest gitCommit mismatch: doc={doc_commit} manifest={man_commit}")
-    # totals
-    for key in ("sourceFiles", "testFiles", "totalLoc", "functionsCount", "classesCount",
-                "screensCount", "registeredPopups", "registeredParams"):
+    if base_commit and man_commit and base_commit != man_commit:
+        errors.append(
+            f"manifest baselineManifestCommit mismatch: doc={base_commit} manifest={man_commit}"
+        )
+
+    for key in (
+        "dagModules",
+        "sourceFiles",
+        "cppFiles",
+        "headerFiles",
+        "testFiles",
+        "totalLoc",
+        "functionsCount",
+        "classesCount",
+        "callgraphEdges",
+        "dagViolations",
+        "rtLintFindings",
+        "screensCount",
+        "registeredPopups",
+        "registeredParams",
+        "hwXrefsCount",
+    ):
         dv = metrics.get(key)
-        mv = m_metrics.get(key)
+        mv = manifest_metric(manifest, key)
         if dv is not None and mv is not None and dv != mv:
             errors.append(f"manifest {key} mismatch: doc={dv} manifest={mv}")
     json_result["manifest"] = "checked"
 
 
-def strip_html_comments(text: str) -> str:
-    return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+def strip_ignored_markdown(text: str) -> str:
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    return text
 
 
 def check_links(repo_root: Path, errors: list[str]) -> None:
@@ -236,56 +354,47 @@ def check_links(repo_root: Path, errors: list[str]) -> None:
     if docs_dir.is_dir():
         files.extend(docs_dir.rglob("*.md"))
     link_re = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+    resolved_root = repo_root.resolve()
     for f in files:
         if not f.is_file():
             continue
-        text = strip_html_comments(f.read_text(encoding="utf-8"))
+        text = strip_ignored_markdown(f.read_text(encoding="utf-8"))
         for m in link_re.finditer(text):
-            url = m.group(1).strip()
-            if not url or url.startswith("#"):
+            raw = m.group(1).strip()
+            if not raw or raw.startswith("#"):
                 continue
-            if url.startswith(("http://", "https://", "mailto:")):
+            url = raw.strip("<>").split()[0]
+            if url.startswith(("http://", "https://", "mailto:", "data:")):
                 continue
-            # remove fragment/query
             url = url.split("#", 1)[0].split("?", 1)[0]
-            if not url:
-                continue
-            # skip absolute
-            if url.startswith("/"):
+            if not url or url.startswith("/"):
                 continue
             target = (f.parent / url).resolve()
             try:
-                target.relative_to(repo_root.resolve())
+                target.relative_to(resolved_root)
             except ValueError:
-                # escapes repo root; skip (standalone)
                 continue
             if not target.exists():
                 errors.append(f"broken link in {f.relative_to(repo_root)}: {url}")
 
 
-FORBIDDEN_PATTERN = re.compile(r"[Ll]ive\s+[Ss]ixteen|LiveSP16|LiveSixteen")
-
-
-def changelog_active_text(repo_root: Path) -> str:
-    path = repo_root / "CHANGELOG.md"
-    if not path.is_file():
-        return ""
-    text = path.read_text(encoding="utf-8")
-    # above historical upstream [0.2.3] line
-    idx = text.find("## [0.2.3]")
-    if idx != -1:
-        return text[:idx]
-    return text
-
-
 def check_naming(repo_root: Path, errors: list[str]) -> None:
-    paths = [repo_root / "README.md"]
     docs_dir = repo_root / "docs"
+    all_doc_paths = [repo_root / "README.md"]
+    active_doc_paths = [repo_root / "README.md"]
+
     if docs_dir.is_dir():
-        for p in docs_dir.rglob("*"):
-            if p.is_file():
-                paths.append(p)
-    for f in paths:
+        for p in sorted(docs_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            all_doc_paths.append(p)
+            rel = p.relative_to(repo_root).as_posix()
+            # Historical inception/verification records document [LEGACY-SYMBOL] ELF audit gates.
+            if rel.startswith("docs/00-inception/") or rel.startswith("docs/02-verification/"):
+                continue
+            active_doc_paths.append(p)
+
+    for f in all_doc_paths:
         if not f.is_file():
             continue
         try:
@@ -293,16 +402,32 @@ def check_naming(repo_root: Path, errors: list[str]) -> None:
         except (OSError, UnicodeDecodeError):
             continue
         if FORBIDDEN_PATTERN.search(text):
-            errors.append(f"deprecated legacy naming in {f.relative_to(repo_root)}")
-    # active changelog sections
-    active = changelog_active_text(repo_root)
-    if FORBIDDEN_PATTERN.search(active):
-        errors.append("deprecated legacy naming in active CHANGELOG.md sections")
+            errors.append(f"deprecated PascalCase naming in {f.relative_to(repo_root)}")
+
+    for f in active_doc_paths:
+        if not f.is_file():
+            continue
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if FORBIDDEN_LEGACY_NAME.search(text):
+            errors.append(f"prohibited legacy project naming in {f.relative_to(repo_root)}")
+
+    changelog_path = repo_root / "CHANGELOG.md"
+    if changelog_path.is_file():
+        active = changelog_active_text(changelog_path.read_text(encoding="utf-8"))
+        if FORBIDDEN_PATTERN.search(active):
+            errors.append("deprecated PascalCase naming in active CHANGELOG.md sections")
+        if FORBIDDEN_LEGACY_NAME.search(active):
+            errors.append("prohibited legacy project naming in active CHANGELOG.md sections")
 
 
 def check_pr_base(repo_root: Path, base_sha: str, errors: list[str]) -> None:
-    rc, stdout, _ = run_git(repo_root, ["diff", "--name-only", f"{base_sha}..HEAD"])
+    rc, stdout, stderr = run_git(repo_root, ["diff", "--name-only", f"{base_sha}..HEAD"])
     if rc != 0:
+        detail = stderr.strip() or f"exit {rc}"
+        errors.append(f"--pr-base: failed to diff {base_sha}..HEAD ({detail})")
         return
     changed = [line.strip() for line in stdout.splitlines() if line.strip()]
     src_changed = any(p.startswith("src/") for p in changed)

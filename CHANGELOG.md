@@ -1,30 +1,35 @@
 # Changelog
 
-All notable changes to **SP16:LIVE (`livesp16`)**, downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16),
-newest first. Format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Upstream `freesp16`
+All notable changes to **SP16:LIVE (`livesp16`)**, built on the upstream v1/v2 open-source baseline,
+newest first. Format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Historical upstream
 release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 
 ## [Unreleased]
 
 ### Added
-- **SSOT Campaign Closure — P0 Gaps SSOT-01..SSOT-10 Remediated (`PR-SSOT-AUDIO`–`PR-SSOT-LOOP-1`, `#117`–`#122`, `5c6dca44..ee33cb0a`):**
+- **Bloque 1 — Wave F, Coverage & Hardening Tooling (`#146`–`#153`):**
+  - **Ola F2/F3/F5 (`#146`, `#147`, `#149`):** Exposed 8 advanced `XyFx` fields (`Option`, `Release`, `XParam`, `YParam`, `Tracks`, `Limiter`, `Reverse`, `LooperSpeed`), readable `OUTPUT`, encoder polish, and `LFO` `SyncTable::Musical` in `lfo.setting` (`#146`); wired `PluginHost::rescan()`, `Utility` backend settings, `midi.outLatency`, and `DEV STAGE` policy (`#147`); added the permanent MVVM & god-file CI lint gate `tools/lint/lint-mvvm.py` into `scripts/ci-audit.sh --lint` (`#149`).
+  - **Tooling, LibFuzzer & RT Chaos (`#151`–`#153`):** Added `tools/lint/check-include-cycles.py`, `shellcheck`, `ruff`, changed-hunk `git-clang-format` CI gates, and RT `-Wstack-usage=16384` (`#151`); added `APP_FUZZERS` / `fuzz-clang` preset, `4` Clang libFuzzer targets (`fuzz_audio_file`, `fuzz_cbor_and_model`, `fuzz_midi_parser`, `fuzz_pdjl_packet`) with seed corpora, Catch2 fuzz regressions, and `fuzz-nightly` (`#152`); added the RT chaos and ARMv7 weak-memory litmus suite `tests_chaos` (`#153`).
+- **UX Navigation & Mixer Surface (`PR-UX-MIXER-NAV`, `#124`, `d3d88e86`):**
+  - Added screen-by-screen `Navigator` `BACK` history, `MixerScreen` `SelectorPush` → `TrackMenu` navigation, `Send B` VU/dirty tracking, `audio.masterLimiter` setting, and `StatusRow` `idle-sleep` badge.
+- **SSOT Campaign Closure — P0 Gaps SSOT-01..SSOT-10 Remediated (`#116`–`#123`, `5c42f84d..ee72557d`):**
+  - **5th Pillar SSOT Atlas (`#116`, `5c42f84d`):** Added `docs/atlas/05-ssot-state-machines-and-anti-patch-contract.md` codifying the 4 canonical owners, 19-module state inventory (`W1..W9`), and 5 anti-patch rules (`SOR`/`COCM`/`APR`/`TPR`/`ISS`).
   - **`PR-SSOT-AUDIO` (`#117`, `5c6dca44`):** `CodecMap.cpp` 32-bit hi/lo TDM packing + NEON parity, `PhonesOutput` 64-frame `S24_LE` PHONES delay ring, and the C1-transparent `softClipDacUnit` DAC shaper (`>0.95f` DAC → `tanh` asymptote `0.999f`, NaN → `0`); `CodecGroup` `-mainGain`/`-phonesGain` phase-inverting stock DAC law plus `auxDrops`/`captureGaps` telemetry into `Audio.h`, `Telemetry.h`, and `Bootstrap.cpp` (closes **SSOT-10**).
   - **`PR-SSOT-POOLS` (`#118`, `a6e58fbb`):** `AmpEnvelopeBank.h` `MovableAtomicU64` + `GlobalVoicePool::envelopes().droppedEvents()` export and `device_pool_*`/`bridge_*_dropped`/`voice_dropped_events`/`stretch_lane_fallbacks` counters in `Bootstrap.cpp`/`Telemetry.h`; `DevicePool::residentBytes()` + `FxSlotBank::onDemandBytes()` + `xyFx_.onDemandBytes()` in `Engine::governorInput`; `Mixer.h/cpp` `kMeterSendB` + `UiSync.cpp` `sendBPeak`; `DeviceManager.cpp::poll()` draining `SecondaryBridge::collectRetired()` (closes **SSOT-01**, **SSOT-02**, **SSOT-05**).
   - **`PR-SSOT-SLEEP-RT` (`#119`, `afca7dd8`):** `Mixer::Hooks::xyFxAwake` from `!xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged()`; `OutputRouterStage` unified onto `HeadphoneRouter::sleeping()` (duplicate `phonesIdleBlocks_` removed); `HostedEffect::pendingWake()` waking `tailSleeping_` CLAP slots in `FxProcessor`; lock-free immutable `ParamSnapshot` (`std::make_unique<std::atomic<double>[]>`) in `clap/Instance`; atomic `bus_`/`busSlot_` & `busSceneMask_` ordering in `PluginEffect`; atomic counters in `ForkJoin` and `Log` (closes **SSOT-03**, **SSOT-04**, **SSOT-06**, **SSOT-07**).
   - **`PR-SSOT-PREVIEW` (`#120`, `22fd5fd7`):** `PreviewVoice` one-shot re-trigger (`installed_ = nullptr` in `render()`) + `forcedSteals_ = 0` in `prepare()`; `Browse.cpp` `syncPreviewState()` in `open()` and `resume()`; `PreviewService` bounded retry (`kMaxPublishRetries = 4`) with `playing_ = file` set before `clearPendingPlay()` (closes **SSOT-09**).
   - **`PR-SSOT-RACK` (`#121`, `3ac61d38`):** `ShellPort::isGlobalRackView()`; `LampModel`/`PadModes` Global Rack `(pad,pad)` diagonal & focused `lampScene = edit` MUTE/SOLO parity; `SurfaceHost` single-owner `sequenceFollow`/`developerMode`/`dark` writes (`GuiHost`/`UiSync` single owner); `HomeScreen` `globalSceneCursor_` synced to `previewRack`; `Shell` fallback clearing `previewRack = -1`; `Engine::setFocusedRack()` parity (`outputs_`, `slots_`, `slicePads_`); `ScenePatternSwitcher` `patternVersion_` bump; `FrameOps::afsOf` global-AFS alignment (closes **SSOT-08**).
   - **`PR-SSOT-LOOP-1` (`#122`, `ee33cb0a`, W1..W9 Convergence):** `PadModes.cpp` all 8 bare `focusedScene() < 0` sites unified onto `isGlobalRackView(shell_)`; `SurfaceHost.cpp` `mixerLayer` delegated to `mixer.toggleLayer`; `Effects.cpp` stale `matrixRack` shadow removed (reads `UiState::deviceMatrixRack` directly); `Browse.cpp` `bus.generation()` guard on async load completions; `Document.cpp` `APP_LOG_WARN` on periodic autosave failure; `Bootstrap.cpp` refuses USB mass storage if `document->save()` fails.
-  - **Post-Campaign ECO-Go Re-Audit (W1..W9):** **`0` P0 SSOT gaps remaining** across all 9 partitions; the discovered lateral bugs are recorded as the structured `BL-01..BL-11` backlog (plus deferred `PR-UX-MIXER-NAV` UX) in `docs/atlas/05-ssot-state-machines-and-anti-patch-contract.md` §7.
-- **Developer SSOT Guide (`docs/DEVELOPER-SSOT-GUIDE.md`):** Added the practical anti-patch handbook for maintaining SP16:LIVE without shadow states or patches — the 4 canonical SSOT owners (Model/CommandBus, Engine RT & sleep FSMs, UiState/GuiHost/UiSync, hardware surface via `ShellPort::isGlobalRackView()`), six how-to recipes (parameters/settings via single-owner `CommandBus` revision; RT telemetry counters via `MovableAtomicU64` → `Bootstrap.cpp` 1 Hz snapshot → `Telemetry.h` JSON; pool-backed DSP objects via `footprintBytes()`/`residentBytes()`/`onDemandBytes()`/`pendingWake()`; async UI operations via `bus.generation()` guards; pad/LED modes gated on `isGlobalRackView(shell_)` in both `LampModel` and `PadModes`/`InputRouter`; RT-safe cross-thread `ParamSnapshot`s under `ScopedAudioCall`), the Anti-Patch PR Checklist, and the WSL2 (`D:\`, `ulimit -c 0`) + 16/16 CI verification workflow; linked from `docs/atlas/INDEX.md` and the machine index.
-- **Wave E — MIDI, PRO DJ LINK & Sequencer Timing Certification (`PR-E1`–`PR-E-QA`):**
+  - **SSOT Campaign Closure & Developer SSOT Guide (`#123`, `ee72557d`, `docs/DEVELOPER-SSOT-GUIDE.md`):** Sealed post-campaign ECO-Go W1..W9 re-audit (`0` P0 SSOT gaps remaining; lateral bugs logged as `BL-01..BL-11` in Atlas `05` §7) and published the practical anti-patch handbook covering the 4 canonical owners, six recipes, Pre-PR checklist, and WSL2 (`D:\`, `ulimit -c 0`) verification workflow.
+- **Wave E — MIDI, PRO DJ LINK & Sequencer Timing Certification (`PR-E1`–`PR-E-QA`, `#115`):**
   - **`PR-E1` (`#111`):** Separated MIDI `Writer` lost-port drops vs backpressure retries (`lostPortDrops()` / `backpressureRetries()`) and clarified `PortManager::attach()` two-phase SPSC ownership.
   - **`PR-E2` (`#112`):** Added `ProDjLink` `ignoredDevices()` 9th-device telemetry and `kMaxPacketsPerWake = 64` / `burstTruncations()` UDP storm starvation guard (passive IPv4-only, `ERR-05`).
-  - **`PR-E-QA`:** Certified Wave E with `10/10` (`100%`) L4 Mutation Testing and de-flaked `tests/unit/midi/test_ports.cpp` wall-clock jitter under sanitizers/CI.
-- **Block 2 (`Ola SSOT-Deep P1`, `PR-SSOT-1`–`PR-SSOT-QA`):**
+  - **`PR-E-QA` (`#115`, `e3bbd3a9`):** Certified Wave E with `10/10` (`100%`) L4 Mutation Testing (`M-E1-03` closed) and de-flaked `tests/unit/midi/test_ports.cpp` wall-clock jitter under sanitizers/CI.
+- **Block 2 (`Ola SSOT-Deep P1`, `PR-SSOT-1`–`PR-SSOT-QA`, `#108`):**
   - **`PR-SSOT-1` (`#105`):** Monotonic `UiFeed::transportSeq`, effective-BPM `heardPpq` (`ppqPerFrame()`), shared `UiSync::heardPatternStep()` helper, and ARMv7 `FPSCR.FZ | FPSCR.DN` regression guard.
   - **`PR-SSOT-2` (`#106`):** Unified `dsp::GainLaw` semantic helpers (`masterGain`, `headphoneGain`, `sendGain`) and RED-01 signed ping correlation guard.
   - **`PR-SSOT-3` (`#107`):** Unified `domain::effectiveTrackMuted()` and `Performer::resetStripState()` on project load (preserving PR `#99` `xyFxStripActive_` routing).
-  - **`PR-SSOT-QA`:** `10/10` (`100%`) L4 Mutation Testing certification across Block 2 (`M-S1-01`..`M-S3-02`) with forensic killer tests in `test_engine.cpp`, `test_gui_glue.cpp`, and `test_surface_host.cpp`.
+  - **`PR-SSOT-QA` (`#108`, `15e3ece6`):** `10/10` (`100%`) L4 Mutation Testing certification across Block 2 (`M-S1-01`..`M-S3-02`) with forensic killer tests in `test_engine.cpp`, `test_gui_glue.cpp`, and `test_surface_host.cpp`.
 - **CI Upgrade (`PR-CI-1`–`PR-CI-3`):**
   - **Stage 1 Clang Fast-Fail Gate (`PR-CI-1`):** Added `clang-compile-gate` (`linux-clang`, `APP_BUILD_TESTS=OFF`) blocking heavy downstream CI jobs on Clang/Werror regressions.
   - **GHCR CI Containers (`PR-CI-2a` / `PR-CI-2b`):** Added `toolchain/ci-host.Dockerfile` (`ubuntu:24.04` + LLVM/Clang/GCC/dev deps) and `.github/workflows/ci-images.yml` publishing `livesp16-toolchain:v2-gcc13` and `livesp16-ci-host:ubuntu-24.04` to GHCR.
@@ -138,6 +143,24 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     audio profile.
 
 ### Changed
+- **Ola F MVVM Migration & God-File Splits (`#145`, `#148`):**
+  - **`PR-F1` (`#145`):** Migrated `ArrangerView`, `DeviceMatrixView`, `MixerView`, and `SceneManagerView` to `src/viewmodel/`, centralized `UiSessionMemory.h`, and introduced typed `RouteId`/`MeterBusId`.
+  - **`PR-F4` (`#148`):** Split `DeviceMatrixScreen`, `SceneManagerScreen`, and `Bootstrap` into `<= 500` LOC modules (and hoisted `TestTone` lifetime in `Bootstrap`).
+- **PR-R1..R4 Architecture Refactoring (`#135`–`#138`):**
+  - **`PR-R1` (`#135`):** Introduced typed parameter/meter IDs (`src/params/Ids.{h,cpp}`, `Formatters.h`), single-writer rack SSOT, and P2 `SettingsColumns`/`Meter` cleanup.
+  - **`PR-R2` (`#136`):** Activated the `src/viewmodel/` (`app::viewmodel`) module and extracted pure projection structs (`FeedsView.h`, `UiStateView.h`).
+  - **`PR-R3` (`#137`):** Split UI/app god-files (`FrameArea`, `Effects`, `Sampling`, `Shell`, `EffectScreens`, `TrackMenuScreen`, `SettingsList`) into `<= 500` LOC files and separated `ProjectSettingsStore` / `MachinePrefsStore`.
+  - **`PR-R4` (`#138`):** Split RT/Cold engine god-files (`Engine`, `FxSlotBank`, `Mixer`, `GlobalVoicePool`) into `<= 600` LOC translation units with cross-TU parity coverage.
+- **CI Path-Filtering, Utility Reorganization & Workflow Optimization (`#130`, `#132`–`#134`):**
+  - **Fail-Safe CI Path Gates (`#130`):** Added `scripts/ci-path-gates.py`, deduplicated CI builds, and tuned `ccache` across `.github/workflows/ci.yml`.
+  - **Utility Menu & UI Atlas U1-U5 (`PR-C0b`, `#132`):** Reordered `UTILITY` menus, promoted hardware settings, marked non-wired rows honestly, cleaned `SSOT-W1` paths, and documented the UI Atlas U1-U5 audit.
+  - **Nightly & Release Workflow Optimization (`#133`, `#134`):** Decoupled `publish-nightly` pre-releases from the full PR matrix via `ci-path-gates.py` (`#133`), and migrated `nightly-hardening.yml` / `release.yml` onto pre-baked GHCR images + `ccache` v1.2 (`#134`).
+- **Block 2 SSOT Projection & Hardware Feedback (`PR-SSOT-2`–`PR-SSOT-3`):**
+  - **`PR-SSOT-2` (`#106`):** Drove the Prophet-6 AFS `ACTIVE` hardware LED exclusively from `feed->afsLooping` and aligned `Feeds::poll`/`UiSync` rack peak and gain-reduction silencing.
+  - **`PR-SSOT-3` (`#107`):** Enforced strict `CommandBus::dirty()` projection in `UiSync`.
+- **CI Containerization, Sharding & ARMv7 Parallelism (`PR-CI-1`–`PR-CI-2b`):**
+  - Migrated host CI jobs (`clang-compile-gate`, `build`, `bench`, `sdk`, `rt-audit`, `clang-tidy`, `relsan`, `diff-coverage`) to pre-baked `ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04` with `defaults.run.shell: bash` while keeping `tsan` on bare `ubuntu-24.04` for `sysctl vm.mmap_rnd_bits=28`.
+  - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
 - **Blocking Clang-Tidy Wave 2, Full-Tree Sweep & `9/9` Gate Promotion (`PR #55` / PR-E1B-3, `ca520d67`):**
   - **`.github/clang-tidy-wave2-excludes.txt`:** Removed the Wave 2 exclusion manifest now that every finding is remediated, restoring unhidden full-tree analysis.
   - **`.github/workflows/ci.yml`:** Promoted all `9/9` CI jobs (including full-tree `clang-tidy` across all `19` modules) from advisory to strictly blocking.
@@ -164,6 +187,34 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **Block 1 — Interop/Fuzz & GUI/Surface Screen Splits (`PR-B1A` / `PR-B1B`, `#161`–`#162`):**
+  - **`PR-B1A` (`#162`, `dde77161`):** Normalized `BL-06` `afs.sendMode` across `ModelCodec`/`Commands`/`Importer`, added `3` libFuzzer targets (`fuzz_clap_events`, `fuzz_sp16_prj`, `fuzz_store_bundle`) with aligned ARMv7 event buffers, and added the interop/schema compatibility suite.
+  - **`PR-B1B` (`#161`, `f534a2f4`):** Clamped LFO `PULSE12`, hardened `BL-09` `MixerScreen` popup lifetimes and `BL-11` `InputRouter` held-key watchdog, centralized `CommandIds.h` SSOT, and split `HomeScreen`, `MotionScreen`, and `ProjectScreen` into `<= 500` LOC modules.
+- **Full-Repo Coverage & Bughunt Remediation (`PR-COV-1`..`PR-COV-5B`, `#155`–`#160`):**
+  - **`PR-COV-1` (`#155`):** Fixed P0/P1 bughunt defects in `FlacDecoder`, `Params`, `ModelCodec`, `ValueTreeCodec`, CLAP `Instance`, and `base`/`hal`/`model`/`presets` plus 60 forensic regression tests.
+  - **`PR-COV-2` (`#156`):** Fixed P0/P1 RT Engine/FX defects in `XyFx`, `xy_limiter_kernels`, `XyOwn`, `TrackSlot`, and `SidechainGraph` plus 4,569-LOC coverage suites.
+  - **`PR-COV-5B` (`#157`):** Hardened 19 Python/Shell tools (`prj-synth`, `deploy-sp16`, `check-glibc`, `ci-audit`, linters), pooled `llvm-cov` diff-coverage gate (`ci-diff-coverage.py`), and added the 282-test `tests/ci/` suite.
+  - **`PR-COV-3` (`#158`):** Hardened `SceneManager`, `RingView`, `ControllerPages`, `ProjectScreen`, and `MotionScreen` guards plus 8,059-LOC interactive GUI coverage suites.
+  - **`PR-COV-5A` (`#159`):** Fixed 4 P0 / 14 P1 platform/SDK/tools bugs (`Imx6Storage`, `Imx6Tuning`, `TouchCalibrationFile`, `UsbGadget`, `ExampleSynth`/`ExampleScreen`, `FileAudioDevice`/`WavWriter`), added `StorageOps`/`TuningOps` seams, and added 5,140-LOC QA suites.
+  - **`PR-COV-4` (`#160`):** Fixed 20 discovered P0/P1 bugs (moving `XyFx` `routeOutput`/buffer install off the UI thread for TSan, `StockIR` heap allocation, `LinuxStorage` label normalization, `Log`/`Cpu` bounds) and added 13,784-LOC full-repo coverage suites.
+- **Tooling/Chaos Audit & Ola F Post-Merge Fixes (`#144`, `#150`, `#154`):**
+  - **`PR-T4` (`#154`):** Remediated PR-T1..T3 audit P1/P2 findings (routed `tests/chaos` & `tests/fuzz` to TSan/RelSan/armel-qemu, hardened `ForkJoin` `deferredReap` chaos, `fuzz` `sanitizeProject`, and merge-base `clang-format`).
+  - **`PR-F6` (`#150`):** Remediated 6 post-merge Ola F audit P1s (`consoleOn`, `looperSpeed`, LFO `SyncTable` SSOT, `Utility` `resume`/`autosave` wiring, and `lint-mvvm.py` rules).
+  - **`PR-F0` (`#144`):** Polished SSOT state, atomic CLAP drop counter, shared `Base/Thresholds.h` constants, NaN guards, and lamp step-flash coherence.
+- **Block C Runtime, Store, CLAP & MIDI/Sync Hardening (`PR-C1`–`PR-C4`, `#140`–`#143`):**
+  - **`PR-C1` (`#140`):** GUI/surface hygiene, Global Rack SSOT, `TransportView` MVVM projection, `Navigator` LRU, `InputRouter` watchdog (`BL-11`), `MixerScreen` `[this]` safety (`BL-09`), and `LfoGraph` tempo (`BL-10`).
+  - **`PR-C2` (`#141`):** Store CBOR/CRC/autosave hardening, `UndoStack`/`PresetFiles` fixes, FAT32 `MachinePrefsStore` batching, and `ForkJoin` worker stop TOCTOU SIGSEGV fix.
+  - **`PR-C3` (`#142`):** CLAP `Instance`/`PluginTracks`/`PluginScreen`/`RemoteControls` teardown & NaN/Dekker hardening, `XyFx` fade/latch bounds, `MultiReverb` NaN guard, `Log` ring reset, and `Imx6Tuning` `from_chars`.
+  - **`PR-C4` (`#143`):** `MidiStage`/`ClockFollower`/`OutScheduler`/`PortManager` & `ProDjLink` latency/bounds hardening, `writerDropped`/`tapDropped`/`parseDropped` telemetry, and `Pattern.trackMutes` SSOT boundary (`P1-07`).
+- **PR-R5 & PR-C0a UI/Utility Bugfixes (`#131`, `#139`):**
+  - **`PR-R5` (`#139`):** Unified `UtilitySync` `stretchBackend` post accounting and added direct headers in `EffectPanel.h`.
+  - **`PR-C0a` (`#131`):** Fixed `Arranger` encoder bindings (`UI-P1-01`), `OutputScreen` HP VU & `dirty()` (`UI-P1-02`), `scene.bpmPrompt` popup, and `UtilitySync` backend wiring (`audio.stretchBackend`, `scene.switchMode`, `scene.bpmPolicy`).
+- **Backlog BL-01..BL-08 & Hotfix Series (`#125`–`#129`):**
+  - **`PR-BL08` (`#125`):** Unified `SettingsValues` persistence for `browse.*` keys and eliminated the `BrowsePart` split cache (`BL-08`).
+  - **`PR-B1` (`#126`):** Fixed external MIDI nudge 1× rate (`BL-07`), wired `Arranger::afterSwitch()` in `Engine` (`BL-01`), and unified `0..75` swing semantics (`BL-05`).
+  - **`PR-B2` (`#127`):** Extended `Scanner` `.log` FIFO pruning (`BL-02`), clamped CLAP `Events` NoteOff velocity (`BL-03`), fixed `InstanceProcess` cookie (`BL-W3-01`), and drained `DeviceManager` teardown (`BL-04`).
+  - **`PR-H1` (`#128`):** Moved `XyFx` ring install/reclaim to an off-RT supervisor thread (P0), fixed `DeviceManager` active wait, `Shell` SLP dirty gate, single-writer `ControlId::MasterLimiter`, and `Scanner` disk FIFO pruning.
+  - **`PR-H2` (`#129`):** Wired `SurfaceHost` `engineEvent` activity, `live.inputLatency` SSOT key, `Arranger`/`ChainPlayer` `ARR-007`, single `massStorage` owner, retired dead `track.exchange`, and documented `SSOT-W1..W3`.
 - **Wave D hardware/storage/telemetry stability (`PR #92`–`#94` + QA):**
   - **PR-D1/D2 (`#92`):** Wired `hal::Power::setAudioDrain` / `enterStandbyStandalone` into `Imx6Power` slave-first ALSA teardown (`RED-09`) and standalone Trap C shutdown in `Bootstrap`, preserving frozen `rc=76` `bootmenu 1.3.0` receipt handoff; separated `PanelLink` `n==0` `EAGAIN` idle from torn-frame `shortReads` with `10 ms` backoff; routed `Imx6MidiSystem` DIN realtime ioctl explicitly through `queueDinRealtimeVerified` (`155:0` `fstat` guard vs `156:0` backlight); logged exact refused IRQ IDs in `Imx6Tuning`.
   - **PR-D3 (`#93`):** Added `ERR-12`-safe worker-thread `4 KiB` page pre-touch (`SamplePool::pretouchPages` / `pretouchSampleBuffer` and `StreamRing::pretouch` in `DiskStreamer::openStream`, strictly `MCL_CURRENT`-only, never `MCL_FUTURE`) with atomic `pretouchedPages` / `pretouchedBytes` telemetry; hardened `SamplePool::makeRoom` and `Decoder::decodedBytes` / `framesWanted` against signed overflow and non-finite rates while preserving `1 GiB` / `0`-swap RAM caps.
@@ -202,7 +253,7 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 - **RT Lock-Free Guarantees, TSan/RelSan/ELF Fixes & Sync Hardening (`PR #51` / PR-E1B-1, `7bb8858d`):**
   - **`.rodata` `GainLaw` & `Mixer::outputTrimGain` (`0` `__cxa_guard_acquire`):** Replaced function-local static initialization with compile-time `constexpr` `.rodata` bit-cast tables in `src/dsp/GainLaw.h` and `src/engine/mix/Mixer.cpp`, eliminating `__cxa_guard_acquire` / `__cxa_guard_release` relocations from RT audio and control paths.
   - **`-O2` Sanitizer Compile Blockers:** Resolved GCC `-O2` `-Werror=array-bounds` in `src/engine/Engine.cpp` (`uint16_t` + `std::countr_zero` bitmask loops), `-Werror=null-dereference` under TSan in `sdk/sp16-clap/example/SynthCore.h` (`&voices_[0]` stealing seed), and `-O2` vector-assign diagnostics in `src/gui/screens/utility/SettingsList.cpp`.
-  - **Embedded Atlas Legacy Symbol Removal (`EmbeddedAtlas.cpp`):** Renamed `APP_EMBED_ATLAS_0625` assembly symbols in `src/gui/render/EmbeddedAtlas.cpp` from `freesp16_atlas_0625_{begin,end}` to `livesp16_atlas_0625_{begin,end}` (`.hidden`), clearing `[LEGACY-SYMBOL]` ELF audit findings on `imx6` (`unit-armel` / `armel-headless`).
+  - **Embedded Atlas Legacy Symbol Removal (`EmbeddedAtlas.cpp`):** Renamed `APP_EMBED_ATLAS_0625` legacy assembly symbols in `src/gui/render/EmbeddedAtlas.cpp` to `livesp16_atlas_0625_{begin,end}` (`.hidden`), clearing `[LEGACY-SYMBOL]` ELF audit findings on `imx6` (`unit-armel` / `armel-headless`).
   - **`CaptureRing` C++20 Atomic Seqlock (`CaptureHub.h`):** Migrated `CaptureRing` backing buffers to `std::atomic<std::uint32_t>[]` with `std::bit_cast`, relaxed word stores, `seq_cst` head publication, and `acquire` + `std::atomic_thread_fence(std::memory_order_seq_cst)` reads (`is_always_lock_free`), eliminating C++20 data races during wraparound.
   - **`PortManager`, `MidiWire` & `SpscQueue` Synchronization Hardening:** Added startup `base::os::Event` barriers and clean spawn-failure rollback in `src/midi/PortManager.cpp`, cleared slot/mask (`release` on `outMask_`) and bumped generation prior to thread teardown, added directional `releaseProducer()` / `releaseConsumer()` ownership resets in `src/base/rt/SpscQueue.h` so re-attaching a slot never disturbs peer or audio threads, and enforced `release`/`acquire` ordering on `own_` / `unitOut_` in `src/engine/midi_rt/MidiWire.h`.
   - **`ForkJoin`, `TrackSlot`, `FxSlotBank` & `SourceBank` TSan Race Fixes:** Replaced relaxed loads + trailing fence with direct `memory_order_acquire` loads on `done_` in `src/engine/parallel/ForkJoin.cpp`, scoped `FxSlotBank::setParallelProcessing` / `commitParallelSlotUpdates` cleanly around worker dispatch in `src/engine/mix/TrackSlot.cpp` (`src/engine/fx/FxSlotBank.h`), and converted `SourceBank::multiRack_` to `std::atomic<bool>` (`is_always_lock_free`) in `src/engine/sources/SourceBank.h` and `src/engine/sources/SourceBank.cpp`.
@@ -217,34 +268,23 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
   - Fixed memory-mapped ALSA playback stream startup after prefill, replaced unbounded teardown waits with bounded checks
     to prevent standby/bootmenu exit hangs, fixed pending MIDI SPP handling, hardened `PRO DJ LINK` sync detection, and
     strictly isolated DIN MIDI and display backlight controls.
-
-- **Block 2 SSOT Projection & Hardware Feedback (`PR-SSOT-2`–`PR-SSOT-3`):**
-  - **`PR-SSOT-2` (`#106`):** Drove the Prophet-6 AFS `ACTIVE` hardware LED exclusively from `feed->afsLooping` and aligned `Feeds::poll`/`UiSync` rack peak and gain-reduction silencing.
-  - **`PR-SSOT-3` (`#107`):** Enforced strict `CommandBus::dirty()` projection in `UiSync`.
-- **CI Containerization, Sharding & ARMv7 Parallelism (`PR-CI-1`–`PR-CI-2b`):**
-  - Migrated host CI jobs (`clang-compile-gate`, `build`, `bench`, `sdk`, `rt-audit`, `clang-tidy`, `relsan`, `diff-coverage`) to pre-baked `ghcr.io/labestiaroot/livesp16-ci-host:ubuntu-24.04` with `defaults.run.shell: bash` while keeping `tsan` on bare `ubuntu-24.04` for `sysctl vm.mmap_rnd_bits=28`.
-  - Split `armel` into `armel-build` + 2-shard `armel-qemu` (`publish-nightly` preserved on `armel-binary`), sharded `relsan` (`1/2`, `2/2`), removed Docker Buildx from `ci.yml`, and upgraded `scripts/armel-check.sh` with `ccache` support, `--build-only`/`--test-only`/`--shard`, and parallel `xargs -P "$(nproc)"` `qemu-arm` execution with per-binary logs.
-
 - **Wave E — MIDI, PRO DJ LINK, OutScheduler & Sequencer Hardening (`PR-E1`–`PR-E4`):**
   - **`PR-E1` (`#111`):** Unblocked MIDI Realtime (`0xF8`/`0xFA..0xFF`) over stalled SysEx drain and hardened `Parser.h` `kSysexChunk = 256` boundary.
   - **`PR-E2` (`#112`):** Hardened `PdjlPackets` size/offset/BPM bounds (passive IPv4-only, `ERR-05`).
   - **`PR-E3` (`#113`):** Fixed `OutScheduler::removePendingOff()` to clear all overlapping `(port, ch, note)` pending offs, included ownerless (`owner == -1`) rack notes in `rackNotesOff()` while protecting global `rack < 0` notes, and enforced half-open `[blockStart_, blockStart_ + kBlockFrames)` + overdue frame-0 clamping.
   - **`PR-E4` (`#114`):** Hardened `Sequencer` `gateFrames()`/`addSat` against non-finite `ppf_` and int64 overflow, bounded `offs_[1024]` heap eviction & `flushMutedRackOffs()`, and guarded `ScenePatternSwitcher::frameAt()` / `ChainPlayer` PPQ boundaries.
+
 - **XY FX Surface & Monitor/SSOT-3 Closure (`PR-CLOSURE-1`–`PR-CLOSURE-2`):**
   - **`PR-CLOSURE-1` (`#109`):** Implemented the full interactive `XyFxScreen` (`480x272` 2D X/Y pad, 22-effect picker, Hold/Latch/Wet/Output/Strip/Bypass + KnobStrip), separated `XyField::StripTouch` from `XyField::Strip` (fixing `pos = 0` disabling strip mode), and wired `xyfx.latch`/`xyfx.bypass` end-to-end into `Engine::xyFx()` and `EngineSync`.
-  - **`PR-CLOSURE-2`:** Enabled and persisted `browse.previewMonitor` in the Browse settings popup (`makeBrowseSetting`), wired 3-mode `transport.metronomeMonitor` (`0: Master+Headphones`, `1: Master` via `BlockBuffers::masterAux`, `2: Headphones` via `phonesAux`), removed dead `readSocTempC()` from `Telemetry.h`, and closed the remaining `focusedScene`, `ProjectScreen` `dirty`, and `surface::PadLamp::effectiveMuted` SSOT-3 gaps.
+  - **`PR-CLOSURE-2` (`#110`, `9f703290`):** Enabled and persisted `browse.previewMonitor` in the Browse settings popup (`makeBrowseSetting`), wired 3-mode `transport.metronomeMonitor` (`0: Master+Headphones`, `1: Master` via `BlockBuffers::masterAux`, `2: Headphones` via `phonesAux`), removed dead `readSocTempC()` from `Telemetry.h`, and closed the remaining `focusedScene`, `ProjectScreen` `dirty`, and `surface::PadLamp::effectiveMuted` SSOT-3 gaps.
 - **Block 2 Transport Adoption & Strip Lifecycle (`PR-SSOT-1`, `PR-SSOT-3`):**
   - **`PR-SSOT-1` (`#105`):** Eliminated the `kSettleBlocks` blind window via immediate seq-aware `Performer::observe()`/`observeQueued()` adoption.
   - **`PR-SSOT-3` (`#107`):** Reset stale performer strip state on project load via `Performer::resetStripState()` without clobbering PR `#99` `xyFxStripActive_` routing.
 
-
-- **PR coverage index (#105–#162):** #105, #106, #107, #108, #109, #110, #111, #112, #113, #114, #115, #116, #117, #118, #119, #120, #121, #122, #123, #124, #125, #126, #127, #128, #129, #130, #131, #132, #133, #134, #135, #136, #137, #138, #139, #140, #141, #142, #143, #144, #145, #146, #147, #148, #149, #150, #151, #152, #153, #154, #155, #156, #157, #158, #159, #160, #161, #162
-
-- **PR coverage index (#105–#162):** #105, #106, #107, #108, #109, #110, #111, #112, #113, #114, #115, #116, #117, #118, #119, #120, #121, #122, #123, #124, #125, #126, #127, #128, #129, #130, #131, #132, #133, #134, #135, #136, #137, #138, #139, #140, #141, #142, #143, #144, #145, #146, #147, #148, #149, #150, #151, #152, #153, #154, #155, #156, #157, #158, #159, #160, #161, #162
 ## [0.0.1] - 2026-12-02
 
 Consolidation release for **SP16:LIVE (`livesp16`) `v0.0.1`** (`AGPL-3.0-only`, pure C++20, zero JUCE): merges
-upstream `freesp16` (`0.2.1`–`0.2.3`) plug-in and workflow updates while preserving the classic SP-16 channel strip
+upstream v1/v2 open-source baseline (`0.2.1`–`0.2.3`) plug-in and workflow updates while preserving the classic SP-16 channel strip
 mixer layout, combined with bare-metal SP-16 stability, crash-safe USB saves, and safe `bootmenu 1.3.0+` standby
 handoff.
 

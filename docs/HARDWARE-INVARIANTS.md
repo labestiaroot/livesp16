@@ -1,6 +1,6 @@
 # TORAIZ SP-16 Hardware Invariants (`livesp16`)
 
-> **Version / Architecture:** `livesp16` (`AGPL-3.0-only`, pure C++20, **`0% JUCE`**, `19` `src/` modules including `src/presets/`, selective sync of `freesp16 v2 0.2.3 @ 399e516` excluding `ea2a485`, `sp16plugins` SPEC 0.2 CLAP hosting, `Ola 1.5` hardening `H-1..H-10`, `PR-01..PR-09`)  
+> **Version / Architecture:** `livesp16` (`v0.0.1`, `AGPL-3.0-only`, pure C++20, **`0% JUCE`**, `19` `src/` modules + `src/viewmodel/`, selective sync of upstream `v2` `0.2.3 @ 399e516` excluding `ea2a485`, `sp16plugins` SPEC 0.2 CLAP hosting, `Ola 1.5` hardening `H-1..H-10`, `PR-01..PR-09`)  
 > **Hardware Target:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad` `MCIMX6Q5EYM10AD`, `Linux 3.0.101-2790-gc248ed7 #4 SMP PREEMPT`, `VFPv3-D32 + NEON`, `1 GiB DDR3`, `0` swap)  
 > **Reconciled Against:** Service Manual **`QRT1001`** (`72` pages), hardware live telemetry (`D1..D8`), `--dsi-probe v2`, and local project docs ([`FORK-STRATEGY.md`](./FORK-STRATEGY.md) · [`sp16plugins-compliance.md`](./sp16plugins-compliance.md) · [`USB-INSTALL-GUIDE.md`](./USB-INSTALL-GUIDE.md) · [`HARDWARE-BURNIN-CHECKLIST.md`](./HARDWARE-BURNIN-CHECKLIST.md) · [`docs/atlas/INDEX.md`](./atlas/INDEX.md))
 

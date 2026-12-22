@@ -2,10 +2,10 @@
 id: developer-ssot-guide
 title: 'SP16:LIVE Developer SSOT Guide — Maintaining the Engine Without Shadow States or Patches'
 version: '0.0.1'
-git_commit: 'f8eef801'
+git_commit: 'dde77161cf19'
 parent: "./atlas/INDEX.md"
 status: active
-date: '2026-12-18'
+date: '2026-12-22'
 wiring_invariants: 'SSOT-W1..SSOT-W3 (D1..D7 multi-model re-audit) — track.exchange retired (PR-H2)'
 clean_room_policy: 'INV-FW-03'
 ---
@@ -28,10 +28,10 @@ Every piece of mutable runtime state has **exactly one owner**. All other module
 
 | # | Owner | SSOT For | Published Channel (the ONLY cross-owner path) | Canonical Code Anchors |
 | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Model / CommandBus** — `model::Project` via `edit::CommandBus` | Project, `Scene` == Rack, `RackBus`, `Track`, `Pattern`, params (`94` catalogue entries), FX chains, ribbon, motion, pattern version, AFS settings store | `CommandBus` / `edit::ChangeSet` → `domain::EngineSync` → `EngineBridge` (SPSC 4096 / MPSC 256 / RetireQueue 1024) | `src/model/`, `src/edit/CommandBus.h` (`generation()` at `:54`), `src/domain/FrameOps.h:17-23` (`afsOf` single-owner AFS contract), `src/params/catalogue.def` |
+| **1** | **Model / CommandBus** — `model::Project` via `edit::CommandBus` | Project, `Scene` == Rack, `RackBus`, `Track`, `Pattern`, params (`95` catalogue entries), FX chains, ribbon, motion, pattern version, AFS settings store | `CommandBus` / `edit::ChangeSet` → `domain::EngineSync` → `EngineBridge` (SPSC 4096 / MPSC 256 / RetireQueue 1024) | `src/model/`, `src/edit/CommandBus.h` (`generation()` at `:54`), `src/domain/FrameOps.h:17-23` (`afsOf` single-owner AFS contract), `src/params/catalogue.def` |
 | **2** | **Engine RT state & sleep FSMs** — audio thread (`Role::Audio` Core 1, `Role::Dsp` Core 3) | Voices (`GlobalVoicePool(48)`), `Mixer`, `FxSlotBank` (174 logical / 462 physical), `Sequencer`, `ScenePatternSwitcher`, `Transport`, `AnalogFilterSlot`, `XyFx`, **all idle-sleep verdicts (single FSM)** | `SeqLock<UiFeed>` + `SPSC EventQueue<EngineEvent,1024>` (GUI reads); `EngineBridge` (main → RT); retire via `RetireQueue` (grace `>= 2` blocks) | `src/engine/Engine.cpp:1671-1680` (single sleep verdicts), `src/engine/mix/Mixer.cpp:1740`, `src/fx/FxProcessor.cpp:348,457`, `src/engine/voice/GlobalVoicePool.h:126` |
 | **3** | **SystemMonitor / OS-HW + Services** | `/proc/stat` CPU, thermal, RSS, `SamplePool` bytes, `DevicePool` bytes, codec stats, autosave, storage, logging (1 Hz, non-RT) | `SystemSnapshot` + `StatusRow` + `Telemetry.h` JSON (`/tmp/livesp16/telemetry.json`) | `src/app/Bootstrap.cpp:913-958` (1 Hz snapshot), `src/app/Telemetry.h:40-41,108-115`, `src/hal/Audio.h:113-114` |
-| **4** | **UiState / GuiHost / UiSync** — App/Surface/GUI | UI focus (`previewRack`, `globalSceneCursor_`), pad modes, lamp model, shell navigation, screen state, mute/solo **view**, `mixerLayer`, settings **view** (`sequenceFollow`/`developerMode`/`dark` have ONE writer — `GuiHost::frame()`) | `CommandBus` commands (e.g. `mixer.toggleLayer`, `scene.focus`) / `UiSync` / `Engine::setFocusedRack()`; the hardware surface reads `ShellPort::isGlobalRackView(shell_)` for Global-vs-Focused | `src/gui/core/UiState.h:137`, `src/gui/screens/home/HomeScreen.cpp:457-474`, `src/app/UiSync.cpp:298`, `src/app/SurfaceHost.cpp:219-223,318`, `src/surface/ShellPort.h:102` |
+| **4** | **UiState / GuiHost / UiSync** — App/Surface/GUI | UI focus (`previewRack`, `globalSceneCursor_`), pad modes, lamp model, shell navigation, screen state, mute/solo **view**, `mixerLayer`, settings **view** (`sequenceFollow`/`developerMode`/`dark` have ONE writer — `GuiHost::frame()`) | `CommandBus` commands (e.g. `mixer.toggleLayer`, `scene.focus`) / `UiSync` / `Engine::setFocusedRack()`; the hardware surface reads `ShellPort::isGlobalRackView(shell_)` for Global-vs-Focused | `src/gui/core/UiState.h`, `src/gui/screens/home/HomeScreen.cpp`, `src/app/UiSync.cpp`, `src/app/SurfaceHost.cpp:222-224,318`, `src/surface/ShellPort.h:102` |
 
 **Invariant (SOR/COCM, atlas 05 §5):** no module outside an owner may mutate that owner's state by direct field write; every cross-owner change traverses the listed channel. The campaign closures you should imitate are cited per-gap in atlas 05 §4 (SSOT-01..SSOT-10, all `CLOSED` at `ee33cb0a`).
 
@@ -47,13 +47,13 @@ Six recipes cover the vast majority of day-to-day changes. Each cites the campai
 
 **Rule:** exactly **one** owner, mutated through **one** command, mirrored by nobody.
 
-1. **Declare the model field + catalogue entry** (Owner 1): add the field in `src/model/`, register it in `src/params/catalogue.def` (`94` params today — e.g. `project.swing` at `catalogue.def:344`) and `src/model/fields.def` for CBOR persistence.
-2. **Route every mutation through `CommandBus`** (Owner 1): create an `edit::Command` (undoable, revision-bumping). UI code **issues** the command; it never writes the field. `edit/Commands.cpp:161` (`afs.sendMode` clamp) is the exemplar of validation-at-the-command.
-3. **One command name, one writer for UI-side state**: register the command in exactly one place. Exemplar: `src/app/views/FrameArea.cpp:981-983` registers `mixer.toggleLayer` as the single writer of `UiState::mixerLayer`; the surface must **delegate, not duplicate** — `src/app/SurfaceHost.cpp:219-223` issues `shell_.command({"mixer.toggleLayer", next})` and only falls back to a direct write if the command is unknown.
+1. **Declare the model field + catalogue entry** (Owner 1): add the field in `src/model/`, register it in `src/params/catalogue.def` (`95` params today — e.g. `project.swing`) and `src/model/fields.def` for CBOR persistence.
+2. **Route every mutation through `CommandBus`** (Owner 1): create an `edit::Command` (undoable, revision-bumping). UI code **issues** the command; it never writes the field. `src/edit/Commands.cpp` (`afs.sendMode` clamp) is the exemplar of validation-at-the-command.
+3. **One command name, one writer for UI-side state**: register the command in exactly one place. Exemplar: `src/app/views/frame/FrameMixerAndTransport.cpp:71` registers `mixer.toggleLayer` as the single writer of `UiState::mixerLayer`; the surface must **delegate, not duplicate** — `src/app/SurfaceHost.cpp:222-224` issues `shell_.command({"mixer.toggleLayer", next})` and only falls back to a direct write if the command is unknown.
 4. **Project the change to consumers** through the owner's channel: `EngineSync` → `EngineBridge` for the engine; `UiSync` for the GUI (keyed by `CommandBus::dirty()`/`generation()` so idle frames skip work).
 5. **Never dual-write from `SurfaceHost` + `FrameArea`** (or any two views). SSOT-08/P1-12 existed precisely because `sequenceFollow`/`developerMode`/`dark` had two writers; the fix (`SurfaceHost.cpp:318`) made `GuiHost::frame()` the single settings reader.
 
-**Anti-pattern:** a popup that writes `state().mixerLayer` directly "because it's faster". That is how `matrixRack` shadows happened (removed in PR #122 — `src/app/views/track/Effects.cpp:101-106` now reads `UiState::deviceMatrixRack` directly instead of caching a copy).
+**Anti-pattern:** a popup that writes `state().mixerLayer` directly "because it's faster". That is how `matrixRack` shadows happened (removed in PR #122 — `src/app/views/track/EffectsSpectrum.cpp:30-46` now reads `UiState::deviceMatrixRack` directly instead of caching a copy).
 
 ### Recipe 2 — Adding a New RT Telemetry Counter
 
@@ -98,7 +98,7 @@ Six recipes cover the vast majority of day-to-day changes. Each cites the campai
 1. **Gate the action in `PadModes`** (and `InputRouter`): all 8 mutation sites call `isGlobalRackView(shell_)` (`src/surface/PadModes.cpp:273,283,290,317,337,355,365,376`; `src/surface/InputRouter.cpp:298-299`). **Never** write `focusedScene() < 0` inline — a bare sign check is how SSOT-08 split-brained pad semantics across non-Global screens (unified in PR #122).
 2. **Gate the lamp in `LampModel`** with the **same** predicate: `src/surface/LampModel.cpp:158-176` paints the Global Rack `(pad,pad)` diagonal only in actual Global View, and `:180-183` sets `lampScene = edit` so MUTE/SOLO LEDs answer the exact scene the pads act on while playing `P != F` (the SSOT-08 lamp/audio parity fix).
 3. **Route the resulting model changes through Owner 1**: pads issue mute/solo commands via `CommandBus`; they never write `Pattern` or mixer state.
-4. **UI-side cursors belong to Owner 4 and stay UI-only**: `previewRack`/`globalSceneCursor_` carry no audio commands — keep the sync points (`HomeScreen.cpp:457-474` cursor ↔ `previewRack`; `Shell.cpp:274` fallback clears `previewRack = -1`).
+4. **UI-side cursors belong to Owner 4 and stay UI-only**: `previewRack`/`globalSceneCursor_` carry no audio commands — keep the sync points (`HomeScreen.cpp` cursor ↔ `previewRack`; `ShellCore.cpp` fallback clears `previewRack = -1`).
 
 **Anti-pattern:** `toggleRackSolo(0, pad)` hardcoding scene 0 "because Global is scene 0 today". Lamps read the diagonal, audio reads the focused rack — instant split-brain.
 
@@ -125,20 +125,20 @@ Every `hal::ControlId::*`, every `SettingsValues` key (e.g. `live.inputLatency` 
 
 | Surface | Probe (must return ONE productive writer) |
 | :--- | :--- |
-| `hal::ControlId::*` | `rg -n 'ControlId::MasterLimiter' src/` → single publisher in `src/app/views/FrameArea.cpp` (`lastMasterLimiter_` dedup mirror) |
-| `SettingsValues` key | `rg -n 'kLiveInputLatencyKey' src/` → written only by `src/app/views/FrameArea.cpp:357-372` (`ControlId::SamplingLatency`) |
-| `UiRouter::addCommand()` id | `rg -n 'addCommand\("track\.copy"' src/` → single registration `src/app/views/FrameArea.cpp:849` |
+| `hal::ControlId::*` | `rg -n 'ControlId::MasterLimiter' src/` → single publisher in `src/app/views/frame/FrameAfsAndRack.cpp:267-270` (`lastMasterLimiter_` in `FrameAreaInternal.h:66`) |
+| `SettingsValues` key | `rg -n 'kLiveInputLatencyKey' src/` → written only by `src/app/views/frame/FrameAfsAndRack.cpp` (`ControlId::SamplingLatency`) |
+| `UiRouter::addCommand()` id | `rg -n 'addCommand\("track\.copy"' src/` → single registration `src/app/views/frame/FrameSceneManager.cpp:182` |
 | `last*` shadow | `rg -n 'last[A-Z]\w*_' src/` → every hit must live **inside** the one writer that owns the value; a second module caching the same value is a shadow and gets deleted |
 
-A `last*` member is legal only as the **publish-dedup mirror of the single writer** that owns the value (`lastMasterLimiter_`, `lastInputLatency_` in `FrameArea`). Copying that cache into another module is a shadow — the exact defect class of SSOT-08/P1-12 (`src/app/SurfaceHost.cpp:318` made `GuiHost::frame()` the single reader) and of BL-08, closed in PR-BL08 (`#125`) by eliminating the `BrowsePart` split cache for `browse.*` (`src/app/views/track/Browse.cpp`).
+A `last*` member is legal only as the **publish-dedup mirror of the single writer** that owns the value (`lastMasterLimiter_`, `lastInputLatency_` in `FrameAreaInternal.h`). Copying that cache into another module is a shadow — the exact defect class of SSOT-08/P1-12 (`src/app/SurfaceHost.cpp:318` made `GuiHost::frame()` the single reader) and of BL-08, closed in PR-BL08 (`#125`) by eliminating the `BrowsePart` split cache for `browse.*` (`src/app/views/track/Browse.cpp`).
 
 ### 3.2 `SSOT-W2` — Async-Feed Dirty Gate
 
-Every new field in `UiFeed`/`UiState` consumed by the GUI (e.g. `idleSleep`, `midiInAtMs`, `midiOutAtMs`) must have its **explicit comparison** in `Shell::dirty()` or `<Screen>::dirty()`. A field written by another owner with no `dirty()` comparison never requests a frame: the value changes, the screen does not. That is a **silent field** and fails review.
+Every new field in `UiFeed`/`UiState` consumed by the GUI (e.g. `idleSleep`, `midiInAtMs`, `midiOutAtMs`) must have its **explicit comparison** in `ShellRender.cpp` (`Shell::dirty()`) or `<Screen>::dirty()`. A field written by another owner with no `dirty()` comparison never requests a frame: the value changes, the screen does not. That is a **silent field** and fails review.
 
 | Feed field | Writer (owner) | Dirty gate that must compare it |
 | :--- | :--- | :--- |
-| `idleSleep` (derived from `UiState` by `idleSleepActive()`, `src/gui/core/Shell.cpp:49`) | Owner 2 verdict projected to UI | `Shell::dirty()` `src/gui/core/Shell.cpp:836,839` (`idleSleepNow != drawnIdleSleep_`), latch `Shell.h:212` |
+| `idleSleep` (derived from `UiState` by `idleSleepActive()`, `src/gui/core/ShellInternal.h:34`) | Owner 2 verdict projected to UI | `Shell::dirty()` `src/gui/core/ShellRender.cpp:304` (`idleSleepNow != drawnIdleSleep_`), latch `Shell.h:212` |
 | `midiInAtMs` / `midiOutAtMs` (`src/gui/core/UiState.h:126`) | `src/app/SurfaceHost.cpp:360,365` (only writer) | `StatusRow::dirty()` `src/gui/widgets/StatusRow.cpp:172-173` (both folded into the `timing::midiActivityMs` window) → `statusRow_.dirty(nowMs)` at `Shell.cpp:838` |
 
 Add the field, add the comparison, in the **same** PR. The SLP dirty-gate defect fixed in PR-H1 is the cautionary example.
@@ -153,9 +153,9 @@ Three obligations, one rule:
 
 ### 3.4 Closed Decision — `track.exchange` retired (PR-H2)
 
-**Decision: closed, do not reopen.** `track.exchange` was **intentionally disabled** and replaced by the **complete custom edit bar**: the HOME SHIFT overlay **COPY / PASTE / DUP / DEL / UNDO / REDO**, covering **both tracks and racks** (`src/gui/screens/home/HomeScreen.cpp:10,101,548`). Edits flow through the domain commands `track.copy` / `track.copyTo` / `track.copyToScenes` (`src/app/views/FrameArea.cpp:849,856,875`, issued from `HomeScreen.cpp:717,732`), undoable as `edit::Exchange` sub-tree swaps (`src/edit/Commands.h:219,309`).
+**Decision: closed, do not reopen.** `track.exchange` was **intentionally disabled** and replaced by the **complete custom edit bar**: the HOME SHIFT overlay **COPY / PASTE / DUP / DEL / UNDO / REDO**, covering **both tracks and racks** (`src/gui/screens/home/HomeScreen.cpp`, `HomeScreenInput.cpp`). Edits flow through the domain commands `track.copy` / `track.copyTo` / `track.copyToScenes` (`src/app/views/frame/FrameSceneManager.cpp:182,189,208`, issued from `HomeScreenInput.cpp:132,147`), undoable as `edit::Exchange` sub-tree swaps (`src/edit/Commands.h`).
 
-The **residual dead gesture was removed in PR-H2 Pase 1** (`3d4a28cb`): `TrackGrid::swapSelection()` (`HomeScreen.cpp:595-601`) no longer arms a two-tap exchange — `sourceTrack_`/`sourceScene_` are inert, the "Tap the destination track" toast and the `host_->command({"track.exchange", ...})` call are gone, and selecting a TRACK SETTING tile only focuses that track for strip editing. `src/gui/core/ScreenHost.h:59` now documents `track.copy` as the `UiCommand` exemplar. Result: **one edit path, one writer set, zero dead gesture** (`SSOT-W1` + `SSOT-W3` satisfied).
+The **residual dead gesture was removed in PR-H2 Pase 1** (`3d4a28cb`): `TrackGrid::swapSelection()` no longer arms a two-tap exchange — `sourceTrack_`/`sourceScene_` are inert, the "Tap the destination track" toast and the `host_->command({"track.exchange", ...})` call are gone, and selecting a TRACK SETTING tile only focuses that track for strip editing. `src/gui/core/ScreenHost.h:60` now documents `track.copy` as the `UiCommand` exemplar. Result: **one edit path, one writer set, zero dead gesture** (`SSOT-W1` + `SSOT-W3` satisfied).
 
 ---
 
@@ -186,14 +186,14 @@ Include this in every PR description that touches state; all boxes checked befor
 
 The full verification loop for a state-touching PR:
 
-1. **Lint trio (host, seconds):** `tools/lint/check-deps.py` (module DAG), `tools/lint/rt-lint.py` (RT allocations/locks/printf on audio paths), `tools/lint/lint-specifics.py` (magic counts) — all `0` findings.
+1. **Lint suite (host, seconds):** `bash scripts/ci-audit.sh --lint` (`check-deps.py`, `check-include-cycles.py`, `lint-specifics.py`, `rt-lint.py`, `lint-mvvm.py`, `check-docs-sync.py`, `test_release_tools.py`, `shellcheck`) — all `0` findings.
 2. **WSL2 headless unit gate:** `cmake --preset wsl-headless && cmake --build --preset wsl-headless && ctest --preset headless` — Catch2 `unit:<module>` suites under ASan/UBSan + `APP_RT_CHECKS=ON` (zero RT heap allocations asserted). Sanitizer/QEMU binaries run with `ulimit -c 0`.
 3. **ARMv7 cross parity:** `wsl-unit-armel` / `wsl-armel-headless` under `qemu-arm` + `toolchain/check-glibc.sh` (`armel softfp <= GLIBC_2.13`) — scalar vs NEON parity (`<= 1e-5f`) and `FPSCR.FZ | DN` denormal flushing.
-4. **GitHub CI (blocking, 16/16 must be green):** the `ci.yml` suite — `lint`, `clang-compile-gate`, `build`, `bench`, `sdk`, `armel-build`, `armel-qemu` (2 shards), `tsan`, `rt-audit`, `clang-tidy`, `relsan` (2 shards), `diff-coverage`, `publish-nightly` — plus `release.yml` gates on merge. Note: `docs/**`-only PRs are `paths-ignore`d and skip the heavy jobs; a PR touching `src/` gets the full suite.
+4. **GitHub CI (blocking, all jobs must be green):** the `ci.yml` suite — `lint`, `clang-compile-gate`, `build` (`linux-gcc`, `linux-clang`, `headless`), `bench`, `sdk`, `armel-build`, `armel-qemu` (2 shards), `tsan`, `clang-tidy`, `relsan-build`, `relsan` (2 shards), `diff-coverage`, `ci-gate`, `publish-nightly` — plus `release.yml` gates on merge. Note: `docs/**`-only PRs are `paths-ignore`d and skip the heavy jobs; a PR touching `src/` gets the full suite.
 5. **L4 mutation certification for state-machine PRs:** boundary/value killer tests in the WSL2 sandbox (`$HOME/builds/sandboxes/...`, `ulimit -c 0`) with target kill score **`16/16` critical logic mutants** (per `SPEC-TO-TEST-MATRIX-DSP-STABILITY.md`; the SSOT-era waves certified `10/10`–`12/12`+ the standing `16/16` logic-mutant bar). No weakened assertions — a failing test means `src/` gets fixed by its owner, never the test.
-6. **Atlas & corpus gate (ATLAS-SYNC):** after any `src/`/`tests/` change, `python3 tools/atlas/build-livesp16-corpus.py --check` must report `FRESH` (rebuild without `--check` when files changed), then `npm.cmd test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass from the workspace root. Close every PR with an explicit **`ATLAS-SYNC:`** line.
+6. **Atlas & corpus gate (ATLAS-SYNC):** after any `src/`/`tests/` change, `python3 tools/atlas/build-livesp16-corpus.py --check` must report `FRESH` (rebuild without `--check` when files changed), then run `python3 tools/lint/check-docs-sync.py --require-manifest` and `npm.cmd test` (`tests/sp16-atlas-mcp.test.js` + `tests/unified-atlas-and-hal.test.js`) = 100% pass from the workspace root. Close every PR with an explicit **`ATLAS-SYNC:`** line.
 
-**Docs-only PRs (like this campaign's closure revision):** no corpus rebuild needed (`src/`/`tests/` untouched), CI fast-skips via `paths-ignore`, but the atlas docs + machine index must still be updated and the JSON validated (`node --eval "JSON.parse(require('fs').readFileSync('docs/atlas/livesp16-atlas-index.json','utf8'))"`).
+**Docs-only PRs (like this campaign's closure revision):** no corpus rebuild needed (`src/`/`tests/` untouched), CI fast-skips via `paths-ignore`, but the atlas docs + machine index must still be updated and validated (`python3 tools/lint/check-docs-sync.py` + JSON parse).
 
 ---
 
@@ -201,14 +201,14 @@ The full verification loop for a state-touching PR:
 
 | I'm adding… | Owner | Channel | Exemplar to copy |
 | :--- | :--- | :--- | :--- |
-| A parameter / setting | 1 (Model/CommandBus) | `CommandBus` command, one registered writer | `FrameArea.cpp:981` + `SurfaceHost.cpp:219-223` |
-| An RT counter | the counting thread (relaxed atomic) → 3 | 1 Hz `Bootstrap.cpp` snapshot → `Telemetry.h` JSON | `AmpEnvelopeBank.h:177-188` → `Bootstrap.cpp:944-958` → `Telemetry.h:108-115` |
-| A stock FX / pooled DSP object | 2 (Engine RT) | `footprintBytes()` → pool/slot/governor; sleep via single FSM | `EffectBase.h:47` + `FxSlotBank.h:151-153` + `Engine.cpp:887-895` |
+| A parameter / setting | 1 (Model/CommandBus) | `CommandBus` command, one registered writer | `FrameMixerAndTransport.cpp:71` + `SurfaceHost.cpp:222-224` |
+| An RT counter | the counting thread (relaxed atomic) → 3 | 1 Hz `Bootstrap.cpp` snapshot → `Telemetry.h` JSON | `AmpEnvelopeBank.h:177-188` → `Bootstrap.cpp` → `Telemetry.h:108-115` |
+| A stock FX / pooled DSP object | 2 (Engine RT) | `footprintBytes()` → pool/slot/governor; sleep via single FSM | `EffectBase.h:47` + `FxSlotBank.h:151-153` + `Engine.cpp` |
 | An async UI load | 4 (UI) issuing to 1 | `bus.generation()` stamp + discard | `Browse.cpp:434,446` |
 | A pad/LED mode | 4 → 1 commands | `isGlobalRackView(shell_)` in PadModes AND LampModel | `PadModes.cpp:273-376` + `LampModel.cpp:158-183` |
 | A cross-thread table the audio thread reads | builder thread → RT reader | immutable snapshot + atomic publish + quiesced retire under `ScopedAudioCall` | `Instance.h:353-372` + `InstanceProcess.cpp:54-63,160` |
-| A UI control / edit command | 4 → 1 | one `addCommand()` id → `CommandBus` → `EngineSync`/`EngineBridge`; grep proves 1 writer + 1 caller | `track.copy` `FrameArea.cpp:849` → `HomeScreen.cpp:717` |
-| A GUI-visible feed field | 2/3 → 4 | explicit compare in `Shell::dirty()` or `<Screen>::dirty()` | `idleSleep` `Shell.cpp:836,839` · `midiIn/OutAtMs` `StatusRow.cpp:172-173` |
-| A `last*` publish cache | the one writer that owns the value | never re-cached in a second module (that is a shadow) | `lastMasterLimiter_`/`lastInputLatency_` in `FrameArea.cpp` |
+| A UI control / edit command | 4 → 1 | one `addCommand()` id → `CommandBus` → `EngineSync`/`EngineBridge`; grep proves 1 writer + 1 caller | `track.copy` `FrameSceneManager.cpp:182` → `HomeScreenInput.cpp:132` |
+| A GUI-visible feed field | 2/3 → 4 | explicit compare in `ShellRender.cpp` (`Shell::dirty()`) or `<Screen>::dirty()` | `idleSleep` `ShellRender.cpp:304` · `midiIn/OutAtMs` `StatusRow.cpp:172-173` |
+| A `last*` publish cache | the one writer that owns the value | never re-cached in a second module (that is a shadow) | `lastMasterLimiter_`/`lastInputLatency_` in `FrameAreaInternal.h` |
 
 **When in doubt:** re-read atlas 05 §4 (the ten closed gaps are the ten ways state goes wrong), then ask the one question: *who owns this state?* Then run the `SSOT-W1..W3` greps and the `dirty()` read in Section 3 — ownership without wiring is still a broken control.
