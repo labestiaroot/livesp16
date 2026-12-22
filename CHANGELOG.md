@@ -7,6 +7,7 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B2 (`#165`):** Full `800×480` UI screenshot harness (`sp16live-media-capture` verbs `catalog`, `effect`, `expect popup`, `toast`, `presetbrowser`, `dialog`/`message`/`progress` variants), standalone icon/glyph sheet renderer `sp16live-ui-sheet` (`tools/media/ui-sheets.cpp`), pure stdlib Python 3 PNG encoder + `5×7` bitmap font fallback in `tools/media/build-ui-audit-sheets.py`, dynamic `catalog.json` parity gate (`54/54` screens, `45/45` popups, `24/24` FX visuals), and `12` audit contact sheets + `audit-manifest.json` wired via `scripts/capture-docs-media.sh --audit-sheets`.
 - **PR-B1C (`#163`):** Full CHANGELOG Keep a Changelog 1.1.0 sync (`#105`–`#162` + post-`v0.0.1` backfill), Atlas/guides parity, and the blocking `tools/lint/check-docs-sync.py` CI gate with `75` unit tests.
 - **`#164`:** Added the `--pr-number <N>` pre-merge check flag to `tools/lint/check-docs-sync.py` to prevent post-merge PR token drift on `two-layer`, and synced Atlas metrics to `c8ac228ec77b`.
 - **Bloque 1 — Wave F, Coverage & Hardening Tooling (`#146`–`#153`):**

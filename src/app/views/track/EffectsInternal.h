@@ -58,8 +58,8 @@ struct EffectsPart
     gui::screens::DeviceChainView deviceChain;
     gui::screens::DeviceMatrixView deviceMatrix;
     gui::screens::DeviceSlotView deviceSlot;
-    std::array<std::array<gui::FixedText<64>, base::kTrackChainMax>, 5> devicePluginNames {};
-    std::array<std::array<DeviceSlotPageCache, base::kTrackChainMax>, 5> deviceSlotPageCache {};
+    std::array<std::array<gui::FixedText<64>, base::kTrackChainMax>, 5> devicePluginNames{};
+    std::array<std::array<DeviceSlotPageCache, base::kTrackChainMax>, 5> deviceSlotPageCache{};
     // PRESETS of the four slots (FxPresetSource; a PLUGIN slot's through the plug-in's source).
     std::array<std::unique_ptr<FxPresetSource>, kSlots> presetSources;
     gui::screens::FxPresetsView presetsView;
@@ -68,13 +68,13 @@ struct EffectsPart
     gui::screens::DeviceScope activeScope = gui::screens::DeviceScope::Track;
     int activeBus = -1; // -1 = follow sh.track() (Track) / effectiveRack() (Scene)
     int activeUnit = 0;
-    std::string_view deviceCaller {}; // remembers "device.matrix" vs "device.fx" across fx.select
+    std::string_view deviceCaller{}; // remembers "device.matrix" vs "device.fx" across fx.select
 
-    std::array<float, kSpectrumWindow> spectrumRing {};
-    std::array<float, kSpectrumWindow> hannWindow {};
-    std::array<float, kSpectrumBins> goertzelCosW {};
-    std::array<float, kSpectrumBins> goertzelCoeff {};
-    std::array<float, kSpectrumBins> smoothedSpectrum {};
+    std::array<float, kSpectrumWindow> spectrumRing{};
+    std::array<float, kSpectrumWindow> hannWindow{};
+    std::array<float, kSpectrumBins> goertzelCosW{};
+    std::array<float, kSpectrumBins> goertzelCoeff{};
+    std::array<float, kSpectrumBins> smoothedSpectrum{};
     std::size_t spectrumWrite = 0;
     double spectrumSampleRate = 0.0;
     int lastSpectrumSlot = -1;
@@ -110,6 +110,7 @@ struct EffectsPart
     const gui::screens::FxPresetsView* fillPresets();
     const gui::popups::FxSelectView* fillSelect();
     bool choose(const gui::UiCommand& c);
+    bool setType(const gui::UiCommand& c);
     static bool resolveDeviceAddress(int scopeVal, int unitIndex, int scene, int track,
                                      domain::ChainAddress& out) noexcept;
 

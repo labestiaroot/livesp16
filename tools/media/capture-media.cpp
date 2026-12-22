@@ -17,6 +17,10 @@
 //   wait <ms>                    run the engine and the GUI for that long
 //   samples                      run until every track's sample has loaded (real time, at most 30 s)
 //   expect <screen id>           stop with an error unless that screen is current
+//   expect popup <id>            stop with an error unless a popup is open and <id> is registered
+//   catalog                      write <out>/catalog.json (unique screens, popups, effects)
+//   effect <slot> <effect-id>    set FX slot 0..3 effect via fx.type (from EffectRegistry::builtin())
+//   presetbrowser                open PresetBrowser for the active slot
 //   shot <name>                  write <out>/<name>.ppm
 //   burst <name> <count> <ms>    <count> frames <ms> apart: <out>/<name>-000.ppm …
 //   level                        print the master output peak since the last level (evidence: the set plays)
@@ -27,13 +31,13 @@
 //   track <1..16>                select track 1..16
 //   cmd <name> [a] [b] [c]       run a shell UiCommand
 //   param <key> <scope> <value>  set a parameter value
-//   toast <text...>              show a toast notification
+//   toast [kind] <text...>       show a toast (kind: check|info|caution|error|progress, or plain text)
 //   caution <id> <text...>       set a status-row caution chip
 //   clearcaution <id>            clear a caution chip
 //   dspload <load01> <xruns>     install a deterministic DSP load source and sample it
 //   padmute <none|mute|solo>     drive pad MUTE/SOLO hardware state
-//   dialog <title...>            show a representative Dialog + SoftwareKeyboard
-//   message <title...>           show a representative Message caution alert
+//   dialog [error] <title...>    show a representative Dialog + SoftwareKeyboard (optional validation error)
+//   message [info|caution|error] <title...>  show a representative Message alert
 //   progress <title> <fraction>  show a representative Progress popup
 #include "app/Document.h"
 #include "app/EngineHost.h"
@@ -41,7 +45,11 @@
 #include "app/SampleHost.h"
 #include "app/SurfaceHost.h"
 #include "base/threads/ThreadMap.h"
+#include "fx/EffectRegistry.h"
 #include "gui/core/Touch.h"
+#include "gui/screens/effects/FxView.h"
+#include "gui/widgets/EffectIcon.h"
+#include "gui/widgets/PresetBrowser.h"
 #include "gui/widgets/Progress.h"
 #include "hal/Controls.h"
 #include "platform/shared/display/MemorySurface.h"
@@ -102,8 +110,8 @@ class Driver
 public:
     explicit Driver(const Options& o)
         : options_(o), map_(base::threads::desktopThreadMap()),
-          samples_(map_, o.data, [this] { return document_ ? document_->bundle() : fs::path {}; }),
-          engine_(2, 0, kRate), surface_({o.width, o.height})
+          samples_(map_, o.data, [this] { return document_ ? document_->bundle() : fs::path{}; }), engine_(2, 0, kRate),
+          surface_({o.width, o.height})
     {
         samples_.attach(engine_);
         app::Document::Config dc;
@@ -123,7 +131,7 @@ public:
         context.samples = &samples_;
         context.document = document_.get();
         const auto atlas = (o.resources.empty() ? fs::path("resources") : o.resources) / "atlas";
-        gui_ = std::make_unique<app::GuiHost>(document_->bus(), &engine_, atlas.string(), fs::path {}, context);
+        gui_ = std::make_unique<app::GuiHost>(document_->bus(), &engine_, atlas.string(), fs::path{}, context);
         step(); // the first frame
     }
 
@@ -210,13 +218,93 @@ private:
         if (verb == "expect")
         {
             std::string id;
-            words >> id;
+            if (! (words >> id))
+                return false;
+            if (id == "popup")
+            {
+                std::string popupId;
+                if (! (words >> popupId))
+                    return false;
+                if (gui_->popups().find(popupId) == nullptr)
+                {
+                    std::fprintf(stderr, "capture: unknown popup \"%s\"\n", popupId.c_str());
+                    return false;
+                }
+                if (gui_->shell().popupDepth() > 0)
+                    return true;
+                std::fprintf(stderr, "capture: no popup open, expected \"%s\"\n", popupId.c_str());
+                return false;
+            }
             const auto current = gui_->shell().current().id;
             if (current == id)
                 return true;
             std::fprintf(stderr, "capture: screen is \"%.*s\", expected \"%s\"\n", static_cast<int>(current.size()),
                          current.data(), id.c_str());
             return false;
+        }
+        if (verb == "catalog")
+            return writeCatalog();
+        if (verb == "effect")
+        {
+            int slot = 0;
+            std::string id;
+            if (! (words >> slot >> id) || slot < 0 || slot > 3)
+                return false;
+            const auto& all = fx::EffectRegistry::builtin().all();
+            int index = -1;
+            for (std::size_t i = 0; i < all.size(); ++i)
+            {
+                if (all[i].id == id)
+                {
+                    index = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (index < 0)
+            {
+                std::fprintf(stderr, "capture: unknown effect \"%s\"\n", id.c_str());
+                return false;
+            }
+            const auto scope = gui_->shell().state().trackScope();
+            if (! gui_->shell().command({"fx.type", slot, scope, index}))
+            {
+                const auto* cur = gui_->shell().viewAs<gui::screens::FxSlotsView>("fx.slots");
+                const auto curId =
+                    cur != nullptr ? cur->slots[static_cast<std::size_t>(slot)].effect : std::string_view{};
+                const bool isSameOff = (id == "none" || id == "gainTest") && gui::screens::fxIsNone(curId);
+                if (! isSameOff && curId != id)
+                {
+                    std::fprintf(stderr, "capture: effect %d \"%s\" failed\n", slot, id.c_str());
+                    return false;
+                }
+            }
+            advance(120);
+            return true;
+        }
+        if (verb == "presetbrowser")
+        {
+            const auto* pv = gui_->shell().viewAs<gui::screens::FxPresetsView>("fx.presets");
+            gui::PresetSource* src = nullptr;
+            if (pv != nullptr)
+            {
+                const auto cur = gui_->shell().current().id;
+                if (cur == "device.fx")
+                    src = pv->device;
+                else if (cur == "track.fx2")
+                    src = pv->slots[1];
+                else if (cur == "mixer.busFx")
+                    src = pv->slots[2];
+                else
+                    src = pv->slots[0];
+            }
+            if (src == nullptr)
+            {
+                std::fprintf(stderr, "capture: no PresetSource available for presetbrowser\n");
+                return false;
+            }
+            gui::openPresetBrowser(gui_->shell(), src);
+            advance(260);
+            return gui_->shell().popupDepth() > 0;
         }
         if (verb == "shot")
         {
@@ -262,8 +350,8 @@ private:
             const auto current = gui_->shell().current().id;
             if (current != id)
             {
-                std::fprintf(stderr, "capture: screen is \"%.*s\", expected \"%s\"\n",
-                             static_cast<int>(current.size()), current.data(), id.c_str());
+                std::fprintf(stderr, "capture: screen is \"%.*s\", expected \"%s\"\n", static_cast<int>(current.size()),
+                             current.data(), id.c_str());
                 return false;
             }
             return true;
@@ -273,6 +361,8 @@ private:
             std::string id;
             if (! (words >> id))
                 return false;
+            if (id == "scene.bpmPrompt" && ! gui_->shell().state().sceneBpmPrompt.pending)
+                gui_->shell().state().sceneBpmPrompt = {true, 1, 0, 132.0f};
             if (! gui_->shell().open(id))
                 return false;
             advance(260);
@@ -287,6 +377,7 @@ private:
                 control(hal::ControlEvent::Kind::Release, hal::Control::Back, 0);
                 advance(260);
             }
+            gui_->shell().state().sceneBpmPrompt = {};
             advance(260);
             return gui_->shell().popupDepth() == 0;
         }
@@ -347,6 +438,49 @@ private:
             std::getline(words >> std::ws, text);
             if (text.empty())
                 return false;
+            const auto sp = text.find_first_of(" \t");
+            if (sp != std::string::npos)
+            {
+                const auto kind = text.substr(0, sp);
+                auto rest = text.substr(sp + 1);
+                if (const auto nonWs = rest.find_first_not_of(" \t"); nonWs != std::string::npos)
+                    rest = rest.substr(nonWs);
+                else
+                    rest.clear();
+                if (! rest.empty() &&
+                    (kind == "check" || kind == "info" || kind == "caution" || kind == "error" || kind == "progress"))
+                {
+                    gui::ToastRequest r;
+                    r.text = std::move(rest);
+                    if (kind == "check")
+                    {
+                        r.hasGlyph = true;
+                        r.glyph = gui::glyph::Kind::Check;
+                    }
+                    else if (kind == "info")
+                    {
+                        r.hasGlyph = true;
+                        r.glyph = gui::glyph::Kind::Info;
+                    }
+                    else if (kind == "caution")
+                    {
+                        r.hasGlyph = true;
+                        r.glyph = gui::glyph::Kind::Caution;
+                    }
+                    else if (kind == "error")
+                    {
+                        r.hasGlyph = true;
+                        r.glyph = gui::glyph::Kind::Error;
+                    }
+                    else if (kind == "progress")
+                    {
+                        r.progress = 0.65f;
+                    }
+                    gui_->shell().showToast(std::move(r));
+                    advance(80);
+                    return true;
+                }
+            }
             gui_->shell().showToast(text);
             advance(80);
             return true;
@@ -362,7 +496,7 @@ private:
             gui_->shell().clearCaution(id);
             cautions_.erase(id);
             const auto [it, inserted] = cautions_.emplace(std::move(id), std::move(text));
-            (void) inserted;
+            (void)inserted;
             gui_->shell().setCaution(it->first, it->second);
             advance(60);
             return true;
@@ -441,32 +575,84 @@ private:
         }
         if (verb == "dialog")
         {
-            std::string title;
-            std::getline(words >> std::ws, title);
-            if (title.empty())
-                title = "RENAME TRACK";
+            std::string line;
+            std::getline(words >> std::ws, line);
+            bool errorVariant = false;
+            if (line == "error")
+            {
+                errorVariant = true;
+                line.clear();
+            }
+            else if (line.rfind("error ", 0) == 0 || line.rfind("error\t", 0) == 0)
+            {
+                errorVariant = true;
+                line = line.substr(6);
+                if (const auto nonWs = line.find_first_not_of(" \t"); nonWs != std::string::npos)
+                    line = line.substr(nonWs);
+                else
+                    line.clear();
+            }
+            if (line.empty())
+                line = "RENAME TRACK";
             gui::DialogRequest r;
-            r.title = title;
+            r.title = std::move(line);
             r.prompt = "Enter track name";
             r.text = "Acid Lead";
             r.hint = "Max 24 chars";
             r.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"OK", gui::ButtonStyle::Primary}};
+            if (errorVariant)
+                r.validate = [](std::string_view) { return std::string("NAME ALREADY IN USE"); };
             gui_->shell().showDialog(std::move(r));
             advance(260);
             return true;
         }
         if (verb == "message")
         {
-            std::string title;
-            std::getline(words >> std::ws, title);
-            if (title.empty())
-                title = "STANDBY SAVE FAILED";
+            std::string line;
+            std::getline(words >> std::ws, line);
+            auto icon = gui::glyph::Kind::Caution;
+            std::vector<std::string> bodyLines = {"Autosave failed on SD card."};
+            std::vector<gui::MessageButton> buttons = {{"CANCEL", gui::ButtonStyle::Plain},
+                                                       {"SWITCH OFF", gui::ButtonStyle::Destructive}};
+            int defaultButton = 0;
+            const auto sp = line.find_first_of(" \t");
+            const std::string kind = sp == std::string::npos ? line : line.substr(0, sp);
+            std::string rest;
+            if (sp != std::string::npos)
+            {
+                rest = line.substr(sp + 1);
+                if (const auto nonWs = rest.find_first_not_of(" \t"); nonWs != std::string::npos)
+                    rest = rest.substr(nonWs);
+                else
+                    rest.clear();
+            }
+            if (kind == "info")
+            {
+                icon = gui::glyph::Kind::Info;
+                line = rest.empty() ? "PROJECT SAVED" : rest;
+                bodyLines = {"Autosave failed on SD card."};
+                buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"OK", gui::ButtonStyle::Primary}};
+                defaultButton = 1;
+            }
+            else if (kind == "caution")
+            {
+                icon = gui::glyph::Kind::Caution;
+                line = rest.empty() ? "STANDBY SAVE FAILED" : rest;
+            }
+            else if (kind == "error")
+            {
+                icon = gui::glyph::Kind::Error;
+                line = rest.empty() ? "IMPORT FAILED" : rest;
+                buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"RETRY", gui::ButtonStyle::Destructive}};
+            }
+            if (line.empty())
+                line = "STANDBY SAVE FAILED";
             gui::MessageRequest r;
-            r.icon = gui::glyph::Kind::Caution;
-            r.title = title;
-            r.lines = {"Autosave failed on SD card."};
-            r.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"SWITCH OFF", gui::ButtonStyle::Destructive}};
-            r.defaultButton = 0;
+            r.icon = icon;
+            r.title = std::move(line);
+            r.lines = std::move(bodyLines);
+            r.buttons = std::move(buttons);
+            r.defaultButton = defaultButton;
             gui_->shell().showMessage(std::move(r));
             advance(260);
             return true;
@@ -507,7 +693,7 @@ private:
 
     void control(hal::ControlEvent::Kind kind, hal::Control c, std::int16_t value)
     {
-        hal::ControlEvent e {};
+        hal::ControlEvent e{};
         e.kind = kind;
         e.control = c;
         e.value = value;
@@ -520,8 +706,11 @@ private:
     {
         const int x = static_cast<int>(std::lround(canvasX / gui::touch::kToCanvas));
         const int y = static_cast<int>(std::lround(canvasY / gui::touch::kToCanvas));
-        hal::TouchEvent e {.kind = hal::TouchEvent::Kind::Down, .x = x, .y = y, .finger = 0,
-                           .timeNs = static_cast<std::int64_t>(nowMs_ * 1e6)};
+        hal::TouchEvent e{.kind = hal::TouchEvent::Kind::Down,
+                          .x = x,
+                          .y = y,
+                          .finger = 0,
+                          .timeNs = static_cast<std::int64_t>(nowMs_ * 1e6)};
         gui_->touch(e, nowMs_);
         advance(kFrameMs);
         e.kind = hal::TouchEvent::Kind::Up;
@@ -534,8 +723,8 @@ private:
     void step()
     {
         pending_ += kFrameMs * kRate / 1000.0;
-        std::array<float, base::kBlockFrames> left {}, right {};
-        std::array<float*, 2> outs {left.data(), right.data()};
+        std::array<float, base::kBlockFrames> left{}, right{};
+        std::array<float*, 2> outs{left.data(), right.data()};
         hal::AudioIO io;
         io.outputs = outs;
         io.frames = base::kBlockFrames;
@@ -569,7 +758,8 @@ private:
             int wanted = 0, loaded = 0;
             for (int s = 0; s < base::kScenes; ++s)
                 for (int t = 0; t < base::kTracks; ++t)
-                    if (! project.scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)]
+                    if (! project.scenes[static_cast<std::size_t>(s)]
+                              .tracks[static_cast<std::size_t>(t)]
                               .playback.sample.empty())
                     {
                         ++wanted;
@@ -585,6 +775,119 @@ private:
         }
         std::fprintf(stderr, "capture: the samples did not load\n");
         return false;
+    }
+
+    static std::string jsonEscape(std::string_view s)
+    {
+        std::string out;
+        out.reserve(s.size() + 4);
+        for (const unsigned char ch : s)
+        {
+            switch (ch)
+            {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (ch < 0x20)
+                {
+                    char buf[8];
+                    std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(ch));
+                    out += buf;
+                }
+                else
+                {
+                    out.push_back(static_cast<char>(ch));
+                }
+                break;
+            }
+        }
+        return out;
+    }
+
+    bool writeCatalog() const
+    {
+        std::vector<std::string_view> screens;
+        for (const auto& s : gui_->screens().all())
+            if (std::find(screens.begin(), screens.end(), s.id) == screens.end())
+                screens.push_back(s.id);
+
+        std::vector<std::string_view> popups;
+        for (const auto& p : gui_->popups().all())
+            if (std::find(popups.begin(), popups.end(), p.id) == popups.end())
+                popups.push_back(p.id);
+
+        std::vector<const fx::EffectDescriptor*> effects;
+        for (const auto& e : fx::EffectRegistry::builtin().all())
+        {
+            const bool dup = std::any_of(effects.begin(), effects.end(),
+                                         [&](const fx::EffectDescriptor* prev) { return prev->id == e.id; });
+            if (! dup)
+                effects.push_back(&e);
+        }
+
+        const auto path = options_.out / "catalog.json";
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        if (! f)
+            return false;
+
+        f << "{\n";
+        f << "  \"size\": \"" << options_.width << "x" << options_.height << "\",\n";
+        f << "  \"screens\": [";
+        for (std::size_t i = 0; i < screens.size(); ++i)
+        {
+            if (i > 0)
+                f << ", ";
+            f << "\"" << jsonEscape(screens[i]) << "\"";
+        }
+        f << "],\n";
+        f << "  \"popups\": [";
+        for (std::size_t i = 0; i < popups.size(); ++i)
+        {
+            if (i > 0)
+                f << ", ";
+            f << "\"" << jsonEscape(popups[i]) << "\"";
+        }
+        f << "],\n";
+        f << "  \"effects\": [\n";
+        for (std::size_t i = 0; i < effects.size(); ++i)
+        {
+            const auto* e = effects[i];
+            const auto icon = gui::iconIdFor(e->id);
+            f << "    {\"id\": \"" << jsonEscape(e->id) << "\", \"name\": \"" << jsonEscape(e->name)
+              << "\", \"visual\": \"" << jsonEscape(e->visual) << "\", \"icon\": \"" << jsonEscape(icon) << "\"}";
+            if (i + 1 < effects.size())
+                f << ",";
+            f << "\n";
+        }
+        f << "  ],\n";
+        f << "  \"counts\": {\"screens\": " << screens.size() << ", \"popups\": " << popups.size()
+          << ", \"effects\": " << effects.size() << "}\n";
+        f << "}\n";
+        f.flush();
+        if (! f.good())
+            return false;
+        std::printf("catalog: %zu screens, %zu popups, %zu effects -> %s\n", screens.size(), popups.size(),
+                    effects.size(), path.string().c_str());
+        return true;
     }
 
     bool shot(const std::string& name)

@@ -2,9 +2,9 @@
 
 > **Document ID:** `PRD-PR-D2-UI-OVERHAUL` · **Product:** `SP16:LIVE` (`projects/livesp16/`, App ID `org.livesp16.app`, `AGPL-3.0-only`, Pure C++20, **`0% JUCE`**)  
 > **Branch / PR Target:** `feat/d2-ui-overhaul-matrix` (base `two-layer @ ce740378`) → **`PR #49`** · **Wave:** `Wave 0 (Inception & Spec-First)`  
-> **Display Surface & Grid:** Native hardware `800×480 px` LCD mapped `1:1.6` from **`1280×768 lpx`** logical canvas under strict **`4 lpx` grid alignment** (`static_assert(layout::onGrid)` `100%` across all `53` screens)  
+> **Display Surface & Grid:** Native hardware `800×480 px` LCD mapped `1:1.6` from **`1280×768 lpx`** logical canvas under strict **`4 lpx` grid alignment** (`static_assert(layout::onGrid)` `100%` across all `54` screens)  
 > **Hardware Target:** Pioneer DJ TORAIZ SP-16 (`NXP i.MX6Quad`, `4× Cortex-A9 @ 996 MHz`, `Vivante GC2000` OpenGL ES 2.0 `fbdev`, `1 GiB DDR3` / `1,016,612 KiB`, `armel softfp <= GLIBC_2.13`)  
-> **Screen Scope:** `52` existing registered `ScreenSpec` IDs + `1` new screen (`device.matrix` / `BUSES`) = **`53` total screens** (`35+` popups/modals, `5` lazy-instantiated legacy screens)  
+> **Screen Scope:** `52` existing registered `ScreenSpec` IDs + `1` new screen (`device.matrix` / `BUSES`) + `xyfx` (`PR #99`) = **`54` total screens** (`45` registered `PopupSpec` popups, `24` FX descriptors, `5` lazy-instantiated legacy screens, certified dynamically via `catalog.json`)  
 > **Parent Specification:** [`PRD-SP16-LIVE-V5-MULTIRACK.md`](./PRD-SP16-LIVE-V5-MULTIRACK.md) · **Workflow Companion:** [`USER-WORKFLOW-MATRIX-PR-D2.md`](./USER-WORKFLOW-MATRIX-PR-D2.md)  
 > **Clean-Room & Safety Policy:** `INV-FW-03` (zero dm-crypt key names/bytes, zero RFC 1918 LAN IPs, zero absolute host paths — repo-relative or `${WORKSPACE_ROOT}` only) · `sp16_safety_preflight` mandatory gate
 
@@ -22,7 +22,7 @@
 | **Parameterless Body Gain** | `480 lpx` usable even with empty `KnobStrip` | **`624 lpx`** usable (`+144 lpx` total) via automatic `KnobStrip` collapse (`D-02`) | `Shell` collapse unit test + modal snapshot verification |
 | **Logical Grid Discipline** | `52/52` screens on `4 lpx` | **`53/53`** screens + all modals/bars `100%` on `4 lpx` (`onGrid`) | `static_assert(layout::onGrid)` + `test_layout` |
 | **Standard `Left Rail` Width** | `192 lpx` (`144` narrow mixer) | **`160 lpx`** (`+32 lpx` content width; `0` rail on `Mixer`) | `Layout.h` constants + screen geometry tests |
-| **Registered Screen Coverage** | `52` screens (`0` unified FX matrix) | **`53` screens** (`52` + `device.matrix`), `100%` captured at `800×480` | `sp16live-media-capture` manifest (`missing_screens: []`) |
+| **Registered Screen Coverage** | `52` screens (`0` unified FX matrix) | **`54` screens** (`52` + `device.matrix` + `xyfx`), `45/45` popups, `24/24` FX captured at `800×480` | `sp16live-media-capture` `catalog` + `build-ui-audit-sheets.py --catalog` (`missing_screens: []`) |
 | **Unused Legacy Footprint** | `5` screens always pre-registered/eager | **`0%` CPU / `0` Bytes heap RAM** while closed (lazy in `Shell::enterScreen`) | Runtime allocation audit (`APP_RT_CHECKS`) + `Shell` unit test |
 | **Modal `KnobStrip` Ownership** | `Shell.cpp:275` clears owner tab (`{}`) | **1:1 Modal Title** in `20 lpx` owner bar + `SHIFT` Fine Tune + `UID-913` passthrough | `Shell` binding tests + `WF-D2-14` / `WF-D2-15` |
 | **Visual Grammar & Themes** | Soft `6–12 lpx` radii + Dark/Light duality | **Rigid `0–2 lpx` radii**, `1.5–2 lpx` outlines, **`FolderTabs`**, Dark-only **`TORAIZ PRO STUDIO`** + decoupled `ThemeStyle` | `tokens.json` schema check + `Theme.h` compile-time check |
@@ -373,7 +373,7 @@ Replaces soft web-style rounding (`freesp16` heritage) across all widgets and sc
 | **`AC-D2-17`** | **`bpmQuantize` & Rename `8` Quick-Chips** | `bpmQuantize` renders `QUANTIZE` as primary row with `onGrid` hint margin and owner bar `"BPM / QUANTIZE"`; Rename `Dialog` renders `8` 1-tap quick-chips (`KICK`, `SNARE`, `HAT`, `BASS`, `LEAD`, `PAD`, `VOX`, `FX`) above `SoftwareKeyboard`. | `D-17` |
 | **`AC-D2-18`** | **Pioneer Rigid Grammar & `FolderTabs`** | Every widget radius `<= 2 lpx` (`0–2 lpx`), borders `1.5–2 lpx`; `FolderTabs` active tab seamlessly merges into lower frame (`0` bottom divider under active tab) on `Mixer`, `BUSES`, `DeviceView`, `Render Audio`. | `D-18` |
 | **`AC-D2-19`** | **`Light` Theme Removed & `ThemeStyle` Ready** | `0` references to `light` palette in `tokens.json`, `Theme.h`, or `Utility → Display`; `UiContext` exposes POD `ThemeStyle` + `Palette` (`TORAIZ PRO STUDIO`) with `0` hardcoded colors in `src/gui/screens/**` and `0` heap allocs. | `D-19` |
-| **`AC-D2-20`** | **`53/53` Capture, RT/GPU Budget & `armel` ABI** | `sp16live-media-capture` produces `53/53` `800×480` screens (`missing_screens: []`); `0` RT/GUI frame allocs (`APP_RT_CHECKS`); `0` mocks; VBO `<= 768 KiB`; Core 0 `<= 25% @ 60 FPS`; `wsl-unit-armel` + `check-glibc.sh <= 2.13` `PASS`; `sp16_safety_preflight` `0` `BLOCK`. | All |
+| **`AC-D2-20`** | **`54/54` Capture, RT/GPU Budget & `armel` ABI** | `sp16live-media-capture` (`catalog`) + `sp16live-ui-sheet` + `build-ui-audit-sheets.py --catalog` certify `54/54` `800×480` screens (`missing_screens: []`), `45/45` popups, `24/24` FX visuals across `12` PNG sheets; `0` RT/GUI frame allocs (`APP_RT_CHECKS`); `0` mocks; VBO `<= 768 KiB`; Core 0 `<= 25% @ 60 FPS`; `wsl-unit-armel` + `check-glibc.sh <= 2.13` `PASS`; `sp16_safety_preflight` `0` `BLOCK`. | All |
 
 ---
 
@@ -434,5 +434,6 @@ Replaces soft web-style rounding (`freesp16` heritage) across all widgets and sc
 | `51` | `track.fx1` | `FX1` | `8` | Full Screen | Active (`96 lpx`) | Legacy | **Legacy #3 (`D-08`):** Lazy `0%` CPU / `0` RAM |
 | `52` | `track.fx2` | `FX2` | `8` | Full Screen | Active (`96 lpx`) | Legacy | **Legacy #4 (`D-08`):** Lazy `0%` CPU / `0` RAM |
 | `53` | `mixer.busFx` | `MASTER/SEND FX` | `8` | Full Screen | Active (`96 lpx`) | Legacy | **Legacy #5 (`D-08`):** Lazy `0%` CPU / `0` RAM |
+| `54` | `xyfx` | `XY FX` | `PR #99` | Full Screen | Active (`96 lpx`) | `XY` Pad + Adv | Active; `22` XY FX + Touch Strip binding (covered in `catalog.json`) |
 
 > **Popups Covered in `PR-D2` (non-`ScreenSpec` overlays):** `bpmQuantize` (`D-17`), Rename `Dialog` + `8` quick-chips (`D-17`), `fx.select` (`D-06`), `CopyTargetPopup`, `track.type`, `sampling.source`, `confirm.*`, `Message`, `Progress` — all inherit rigid `0–2 lpx` corners, `2 lpx` outlines, `TORAIZ PRO STUDIO` palette, and `D-13` owner bar / `UID-913` rules.
