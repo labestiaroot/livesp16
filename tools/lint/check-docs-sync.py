@@ -454,12 +454,27 @@ def check_pr_base(repo_root: Path, base_sha: str, errors: list[str]) -> None:
         errors.append("--pr-base: src/ changed but CHANGELOG.md not in diff")
 
 
+def check_pr_number(repo_root: Path, pr_number: int, errors: list[str]) -> None:
+    path = repo_root / "CHANGELOG.md"
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    if not re.search(rf"#{pr_number}\b", text):
+        errors.append(f"--pr-number: CHANGELOG.md missing PR token #{pr_number}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check docs sync")
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--require-manifest", action="store_true")
     parser.add_argument("--pr-base", default=None)
+    parser.add_argument(
+        "--pr-number",
+        type=int,
+        default=None,
+        help="verify CHANGELOG.md already contains #<N> before merge",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
@@ -474,6 +489,8 @@ def main() -> int:
     check_naming(repo_root, errors)
     if args.pr_base:
         check_pr_base(repo_root, args.pr_base, errors)
+    if args.pr_number is not None:
+        check_pr_number(repo_root, args.pr_number, errors)
 
     json_result["ok"] = len(errors) == 0
     if args.json:
