@@ -22,9 +22,9 @@
 
 using engine::kBlockFrames;
 using engine::voice::GlobalVoicePool;
-using voicetest::TestBuffer;
 using voicetest::kRate;
 using voicetest::playback;
+using voicetest::TestBuffer;
 
 namespace
 {
@@ -58,8 +58,8 @@ TEST_CASE("global_voice_pool.cap: 48-voice ceiling across 64 simultaneous trigge
     REQUIRE(pool->activeCount() == 0);
     REQUIRE(pool->activeScenesMask() == 0);
 
-    std::array<float, kBlockFrames> dstL {};
-    std::array<float, kBlockFrames> dstR {};
+    std::array<float, kBlockFrames> dstL{};
+    std::array<float, kBlockFrames> dstR{};
 
     {
         base::rt::ScopedRealtimeThread rt;
@@ -111,7 +111,7 @@ TEST_CASE("global_voice_pool.cap: 48-voice ceiling across 64 simultaneous trigge
 
     // Exact consistency between slotMeta and active masks.
     std::uint16_t expectedScenes = 0;
-    std::array<std::uint16_t, base::kScenes> expectedTracks {};
+    std::array<std::uint16_t, base::kScenes> expectedTracks{};
     for (int i = 0; i < base::kGlobalVoices; ++i)
     {
         const auto& m = pool->slotMeta(i);
@@ -221,7 +221,8 @@ TEST_CASE("global_voice_pool.stealing: deterministic 3-tier victim selection and
         CHECK(pool->allocateSlot(2, 5, 0, 0.9f, false) == 3);
         // Matching (scene=4, chokeGroup=3) steals oldest slot 8, not slot 40 (scene 5) or slot 0.
         CHECK(pool->allocateSlot(4, 9, 3, 0.9f, false) == 8);
-        // chokeGroup=0 on different track in scene=2 must NOT match slot 19 (track 5); falls through to global lowest (slot 0).
+        // chokeGroup=0 on different track in scene=2 must NOT match slot 19 (track 5); falls through to global lowest
+        // (slot 0).
         CHECK(pool->allocateSlot(2, 6, 0, 0.9f, false) == 0);
     }
 
@@ -250,8 +251,10 @@ TEST_CASE("global_voice_pool.stealing: deterministic 3-tier victim selection and
         auto pool = std::make_unique<GlobalVoicePool>();
         pool->prepare(kRate, kBlockFrames);
 
-        const int s0 = pool->trigger(0, 0, 2, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
-        const int s1 = pool->trigger(0, 1, 2, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
+        const int s0 =
+            pool->trigger(0, 0, 2, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
+        const int s1 =
+            pool->trigger(0, 1, 2, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
         REQUIRE(s0 >= 0);
         REQUIRE(s1 >= 0);
         REQUIRE(pool->activeCount() == 2);
@@ -263,7 +266,7 @@ TEST_CASE("global_voice_pool.stealing: deterministic 3-tier victim selection and
         std::vector<float> trk0;
         for (int b = 0; b < 4; ++b)
         {
-            std::array<float, kBlockFrames> l {}, r {};
+            std::array<float, kBlockFrames> l{}, r{};
             pool->renderTrack(0, 0, l.data(), r.data());
             trk0.insert(trk0.end(), l.begin(), l.end());
         }
@@ -279,7 +282,7 @@ TEST_CASE("global_voice_pool.stealing: deterministic 3-tier victim selection and
         std::vector<float> trk1;
         for (int b = 0; b < 3; ++b)
         {
-            std::array<float, kBlockFrames> l {}, r {};
+            std::array<float, kBlockFrames> l{}, r{};
             pool->renderTrack(0, 1, l.data(), r.data());
             trk1.insert(trk1.end(), l.begin(), l.end());
         }
@@ -299,16 +302,17 @@ TEST_CASE("global_voice_pool.stealing: deterministic 3-tier victim selection and
         }
         // Render 1 block so slot 0 is actively playing at 1.0f.
         {
-            std::array<float, kBlockFrames> l {}, r {};
+            std::array<float, kBlockFrames> l{}, r{};
             REQUIRE(pool->renderTrack(0, 0, l.data(), r.data()));
             CHECK(l[63] == 1.0f);
         }
-        // Lower slot 0's peak via steal setup: all others have peak ~1.0 after rendering, release slot 5 so slot 5 is tail.
+        // Lower slot 0's peak via steal setup: all others have peak ~1.0 after rendering, release slot 5 so slot 5 is
+        // tail.
         pool->releaseTrack(0, 5, 0);
-        const int stolen = pool->trigger(7, 7, 0, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 16,
-                                         1.0f, 0.9f);
+        const int stolen =
+            pool->trigger(7, 7, 0, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 16, 1.0f, 0.9f);
         REQUIRE(stolen == 5);
-        std::array<float, kBlockFrames> outL {}, outR {};
+        std::array<float, kBlockFrames> outL{}, outR{};
         CHECK(pool->renderTrack(7, 7, outL.data(), outR.data()));
         CHECK(outL[16] >= 0.9f);
     }
@@ -327,8 +331,8 @@ TEST_CASE("global_voice_pool.boundaries: null sample, OOB indices, invalid sampl
     CHECK(pool->trigger(0, 0, 0, validBuf.get(), playback(), 0.0f, 0, 1.0f) == -1);
 
     // setSampleRate rejects 0, negative, NaN, +Inf.
-    for (double badRate : {0.0, -44100.0, std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()})
+    for (double badRate :
+         {0.0, -44100.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
     {
         CHECK_FALSE(pool->setSampleRate(badRate));
         CHECK(pool->allocateSlot(0, 0, 0, 1.0f, false) == -1);
@@ -366,7 +370,7 @@ TEST_CASE("global_voice_pool.boundaries: null sample, OOB indices, invalid sampl
     pool->chokeGroup(0, 0, 0);
     pool->chokeGroup(0, -5, 0);
 
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     CHECK_FALSE(pool->renderTrack(-1, 0, l.data(), r.data()));
     CHECK_FALSE(pool->renderTrack(0, base::kTracks, l.data(), r.data()));
     CHECK_FALSE(pool->renderTrack(0, 0, nullptr, r.data()));
@@ -411,7 +415,7 @@ TEST_CASE("global_voice_pool.engine: Engine::voicePool() renders multi-scene voi
           "[engine][voice][pool]")
 {
     auto engine = std::make_unique<engine::Engine>();
-    engine->prepare(engine::EngineConfig {});
+    engine->prepare(engine::EngineConfig{});
 
     TestBuffer buf(std::vector<float>(8192, 0.25f));
     {
@@ -442,17 +446,17 @@ TEST_CASE("global_voice_pool.engine: Engine::voicePool() renders multi-scene voi
 
     // Start transport so 1st STOP triggers StopAction::Loops (preserves pool) and 2nd STOP / HardStop triggers
     // StopAction::All (clears GlobalVoicePool).
-    engine->transport().command(engine::TransportCmd {engine::TransportCmd::Play, 0.0});
+    engine->transport().command(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
     engine->processBlock();
     CHECK(engine->voicePool().activeCount() == 2);
 
     // 1st STOP (StopAction::Loops) preserves pool voices.
-    engine->transport().command(engine::TransportCmd {engine::TransportCmd::Stop, 1.0});
+    engine->transport().command(engine::TransportCmd{engine::TransportCmd::Stop, 1.0});
     engine->processBlock();
     CHECK(engine->voicePool().activeCount() == 2);
 
     // 2nd STOP (StopAction::All / HardStop) clears all voices in GlobalVoicePool.
-    engine->transport().command(engine::TransportCmd {engine::TransportCmd::HardStop, 0.0});
+    engine->transport().command(engine::TransportCmd{engine::TransportCmd::HardStop, 0.0});
     engine->processBlock();
     CHECK(engine->voicePool().activeCount() == 0);
     CHECK(engine->voicePool().activeScenesMask() == 0);
@@ -467,7 +471,8 @@ TEST_CASE("global_voice_pool.stealing_4tier: deterministic 4-tier O(48) stealing
     // Populate 48 voices across Racks 0..2:
     // - slot 5: Rack 1, Track 5, inReleaseTail=true, peak=0.80f (Tier 1 winner!)
     // - slot 10: Rack 3, Track 0, gatedRacksMask bit 3 set, peak=0.40f (Tier 2 winner once slot 5 is gone)
-    // - slot 18: Rack 3, Track 1, gatedRacksMask bit 3 set, peak=0.40f (Tier 2 tie-breaker: newer triggerSeq than slot 10)
+    // - slot 18: Rack 3, Track 1, gatedRacksMask bit 3 set, peak=0.40f (Tier 2 tie-breaker: newer triggerSeq than slot
+    // 10)
     // - slot 25: Rack 2, Track 4, cg=2, active, peak=0.95f (Tier 3 winner for Rack 2 cg=2)
     // - slot 30: Rack 4, Track 4, cg=2, active, peak=0.02f (different Rack: NOT Tier 3 for Rack 2, Tier 4 lowest peak!)
     for (int i = 0; i < base::kGlobalVoices; ++i)
@@ -515,14 +520,16 @@ TEST_CASE("global_voice_pool.stealing_4tier: deterministic 4-tier O(48) stealing
     // Tier 2 beats Tier 3 (slot 25 same Rack/cg) and Tier 4 (slot 30 peak 0.02f): steals older gated slot 10, then 18.
     CHECK(pool->allocateSlot(2, 4, 2, 0.9f, false) == 10);
     CHECK(pool->allocateSlot(2, 4, 2, 0.9f, false) == 18);
-    // Now no Tier 1 or Tier 2 victims remain; Tier 3 steals same (Rack 2, cg=2) slot 25 instead of lower-peak Rack 4 slot 30!
+    // Now no Tier 1 or Tier 2 victims remain; Tier 3 steals same (Rack 2, cg=2) slot 25 instead of lower-peak Rack 4
+    // slot 30!
     CHECK(pool->allocateSlot(2, 9, 2, 0.9f, false) == 25);
     // Different Rack (Rack 5, cg=2) cannot steal Rack 4's cg=2 via Tier 3, falls to Tier 4 lowest peakEnv = slot 30!
     CHECK(pool->allocateSlot(5, 9, 2, 0.9f, false) == 30);
 }
 
-TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, track) and StretcherBank(24) zero-leak leases",
-          "[engine][voice][pool][MR-02.4]")
+TEST_CASE(
+    "global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, track) and StretcherBank(24) zero-leak leases",
+    "[engine][voice][pool][MR-02.4]")
 {
     TestBuffer buf(voicetest::sine(8192, 220.0, kRate, 0.5f), voicetest::sine(8192, 330.0, kRate, 0.5f));
     auto pool = std::make_unique<GlobalVoicePool>();
@@ -531,12 +538,12 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     stretch->prepare(kRate, kBlockFrames);
     pool->attachStretchBank(stretch.get());
 
-    engine::mod::AmpEnvParams fastEnv {};
+    engine::mod::AmpEnvParams fastEnv{};
     fastEnv.attack = 0;
     fastEnv.hold = 0;
     fastEnv.release = 0; // 32-frame minimum release floor
 
-    engine::mod::AmpEnvParams slowEnv {};
+    engine::mod::AmpEnvParams slowEnv{};
     slowEnv.attack = 80;
     slowEnv.hold = 128; // INF while held
     slowEnv.release = 64;
@@ -547,7 +554,7 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     auto stretchParams = playback(0, engine::voice::kWholeSample, true);
     stretchParams.stretch = engine::voice::StretchMode::MasterTempo;
 
-    engine::notes::NoteEvent evFast {};
+    engine::notes::NoteEvent evFast{};
     evFast.rack = 0;
     evFast.track = 1;
     evFast.velocity = 127;
@@ -555,7 +562,7 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     evFast.noteId = 101;
     evFast.gate = false;
 
-    engine::notes::NoteEvent evSlow {};
+    engine::notes::NoteEvent evSlow{};
     evSlow.rack = 2;
     evSlow.track = 3;
     evSlow.velocity = 127;
@@ -563,7 +570,7 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     evSlow.noteId = 202;
     evSlow.gate = true;
 
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     int slotFast = -1;
     int slotSlow = -1;
     {
@@ -613,7 +620,8 @@ TEST_CASE("global_voice_pool.env_and_stretch: AmpEnvelopeLanes<48> per-(rack, tr
     CHECK(stretch->leasedLanesMask() == 0u);
 }
 
-TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks + releaseRack + hardStop leaves 0 leaked slots or stretch lanes",
+TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks + releaseRack + hardStop leaves 0 "
+          "leaked slots or stretch lanes",
           "[engine][voice][pool][M-MR-06]")
 {
     TestBuffer shortBuf(voicetest::sine(128, 330.0, kRate, 0.4f));
@@ -623,7 +631,7 @@ TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks
     stretch->prepare(kRate, kBlockFrames);
     pool->attachStretchBank(stretch.get());
 
-    engine::mod::AmpEnvParams oneShotEnv {};
+    engine::mod::AmpEnvParams oneShotEnv{};
     oneShotEnv.attack = 0;
     oneShotEnv.hold = 0;
     oneShotEnv.release = 0;
@@ -635,7 +643,7 @@ TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks
         base::rt::ScopedRealtimeThread rt;
         for (int i = 0; i < 64; ++i)
         {
-            engine::notes::NoteEvent ev {};
+            engine::notes::NoteEvent ev{};
             ev.rack = static_cast<std::uint8_t>(i % 8);
             ev.track = static_cast<std::uint8_t>((i / 8) % base::kTracks);
             ev.velocity = 110;
@@ -664,7 +672,7 @@ TEST_CASE("global_voice_pool.m_mr_06_zero_leak: 64+ trigger burst across 8 Racks
     }
 
     // Drain the 2 ms (88-frame) release fade on Racks 0..3 across 4 blocks, then they must be clean.
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     for (int b = 0; b < 4; ++b)
     {
         stretch->beginBlock({});
@@ -728,7 +736,7 @@ TEST_CASE("global_voice_pool.bug02: same-track retrigger reuses slot & stretch l
     pool->attachStretchBank(stretch.get());
     stretch->setSampleTempo(1, 2, 120.0f);
 
-    engine::mod::AmpEnvParams sustainEnv {};
+    engine::mod::AmpEnvParams sustainEnv{};
     sustainEnv.attack = 0;
     sustainEnv.hold = 128; // INF
     sustainEnv.release = 64;
@@ -738,13 +746,13 @@ TEST_CASE("global_voice_pool.bug02: same-track retrigger reuses slot & stretch l
 
     std::vector<float> rendered;
     rendered.reserve(100 * kBlockFrames);
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
 
     {
         base::rt::ScopedRealtimeThread rt;
         for (int i = 0; i < 100; ++i)
         {
-            engine::notes::NoteEvent ev {};
+            engine::notes::NoteEvent ev{};
             ev.rack = 1;
             ev.track = 2;
             ev.velocity = 127;
@@ -789,7 +797,7 @@ TEST_CASE("global_voice_pool.bug02: cross-track steal leaks zero tail audio onto
         REQUIRE(pool->trigger(r, t, 0, fullDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f,
                               0.9f) == i);
     }
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     for (int rack = 0; rack < 3; ++rack)
         for (int t = 0; t < base::kTracks; ++t)
             REQUIRE(pool->renderTrack(rack, t, l.data(), r.data()));
@@ -811,8 +819,9 @@ TEST_CASE("global_voice_pool.bug02: cross-track steal leaks zero tail audio onto
     }
 }
 
-TEST_CASE("global_voice_pool.bug02: quiet-valley peakEnv is preserved across silent blocks and beats low-peak / tail slots",
-          "[engine][voice][pool][bug-02]")
+TEST_CASE(
+    "global_voice_pool.bug02: quiet-valley peakEnv is preserved across silent blocks and beats low-peak / tail slots",
+    "[engine][voice][pool][bug-02]")
 {
     std::vector<float> valleySamples(4096, 0.0f);
     std::fill_n(valleySamples.begin(), kBlockFrames, 0.8f); // loud transient, then silent quiet valley
@@ -824,21 +833,22 @@ TEST_CASE("global_voice_pool.bug02: quiet-valley peakEnv is preserved across sil
     pool->prepare(kRate, kBlockFrames);
 
     REQUIRE(pool->trigger(0, 0, 0, valleyBuf.get(), playback(), 0.0f, 0, 0.0f, 0.8f) == 0);
-    REQUIRE(pool->trigger(0, 1, 0, lowDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f, 0.05f) == 1);
+    REQUIRE(pool->trigger(0, 1, 0, lowDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f, 0.05f) ==
+            1);
     for (int i = 2; i < base::kGlobalVoices; ++i)
     {
-        const int r = (i / base::kTracks) % 3;
+        const int r = (i / base::kTracks) % 4;
         const int t = i % base::kTracks;
         REQUIRE(pool->trigger(r, t, 0, highDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f,
                               0.70f) == i);
     }
 
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     for (int b = 0; b < 8; ++b)
     {
         for (int i = 0; i < base::kGlobalVoices; ++i)
         {
-            const int rack = (i / base::kTracks) % 3;
+            const int rack = (i / base::kTracks) % 4;
             const int t = i % base::kTracks;
             l.fill(0.0f);
             r.fill(0.0f);
@@ -846,7 +856,7 @@ TEST_CASE("global_voice_pool.bug02: quiet-valley peakEnv is preserved across sil
         }
     }
 
-    // Slot 0 rendered 1 loud block (0.8f) + 7 silent quiet-valley blocks while pool was at full 48 voices:
+    // Slot 0 rendered 1 loud block (0.8f) + 7 silent quiet-valley blocks while pool was at full 64 voices:
     // peakEnv must NOT collapse to 0.0f in one block.
     REQUIRE(pool->slotMeta(0).occupied);
     CHECK(pool->slotMeta(0).peakEnv > 0.5f);
@@ -857,11 +867,11 @@ TEST_CASE("global_voice_pool.bug02: quiet-valley peakEnv is preserved across sil
     REQUIRE(pool->slotMeta(2).inReleaseTail);
     REQUIRE(pool->slotMeta(2).peakEnv > 0.0f);
 
-    const int stealTail = pool->trigger(7, 0, 0, highDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0,
-                                        0.0f, 0.9f);
+    const int stealTail =
+        pool->trigger(7, 0, 0, highDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f, 0.9f);
     CHECK(stealTail == 2);
-    const int stealLow = pool->trigger(7, 1, 0, highDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0,
-                                       0.0f, 0.9f);
+    const int stealLow =
+        pool->trigger(7, 1, 0, highDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f, 0.9f);
     CHECK(stealLow == 1);
     CHECK(pool->slotMeta(0).occupied);
     CHECK(pool->slotMeta(0).scene == 0);
@@ -880,8 +890,9 @@ TEST_CASE("global_voice_pool.bug04a: fadeOutRack renders click-free 2 ms fadeout
     REQUIRE(pool->activeCount() == 2);
 
     std::vector<float> trk0, trk3;
-    auto renderBoth = [&] {
-        std::array<float, kBlockFrames> l {}, r {};
+    auto renderBoth = [&]
+    {
+        std::array<float, kBlockFrames> l{}, r{};
         pool->renderTrack(1, 0, l.data(), r.data());
         trk0.insert(trk0.end(), l.begin(), l.end());
         l.fill(0.0f);
@@ -907,7 +918,7 @@ TEST_CASE("global_voice_pool.bug04a: fadeOutRack renders click-free 2 ms fadeout
 
     // Engine integration: muting Rack 1 triggers fadeOutRack() during processBlock() and frees its voices cleanly.
     auto engine = std::make_unique<engine::Engine>();
-    engine->prepare(engine::EngineConfig {});
+    engine->prepare(engine::EngineConfig{});
     engine::bridge::EngineBridge bridge(*engine);
     REQUIRE(bridge.installSample(1, 0, dc.get()));
     engine->processBlock();
@@ -923,7 +934,7 @@ TEST_CASE("global_voice_pool.bug04a: fadeOutRack renders click-free 2 ms fadeout
     const float steady = std::fabs(mainOut[2 * kBlockFrames - 1]);
     REQUIRE(steady > 0.5f);
 
-    engine::mix::RackBusParams muteRack1 {};
+    engine::mix::RackBusParams muteRack1{};
     muteRack1.mute = true;
     REQUIRE(bridge.setRackBus(0, 1, muteRack1));
     for (int b = 0; b < 8; ++b)
@@ -950,7 +961,7 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
     for (int r = 0; r < 3; ++r)
         stretch->setSampleTempo(r, 0, 120.0f);
 
-    engine::mod::AmpEnvParams fastEnv {};
+    engine::mod::AmpEnvParams fastEnv{};
     fastEnv.attack = 0;
     fastEnv.hold = 0;
     fastEnv.release = 0; // 32-frame minimum release floor: would completely vanish in 1 block if ticked while deferred
@@ -958,10 +969,10 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
     auto params = playback(0, engine::voice::kWholeSample, true);
     params.stretch = engine::voice::StretchMode::MasterTempo;
 
-    std::array<int, 3> slots {};
+    std::array<int, 3> slots{};
     for (int r = 0; r < 3; ++r)
     {
-        engine::notes::NoteEvent ev {};
+        engine::notes::NoteEvent ev{};
         ev.rack = static_cast<std::uint8_t>(r);
         ev.track = 0;
         ev.velocity = 127;
@@ -971,7 +982,8 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
         REQUIRE(slots[static_cast<std::size_t>(r)] >= 0);
     }
 
-    auto peakOf = [](const std::array<float, kBlockFrames>& x) {
+    auto peakOf = [](const std::array<float, kBlockFrames>& x)
+    {
         float p = 0.0f;
         for (float v : x)
             p = std::max(p, std::fabs(v));
@@ -981,7 +993,7 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
     // Block 0: kMaxPrimesPerBlock=2 primes Racks 0 & 1; Rack 2 is deferred by 1 block.
     stretch->beginBlock({});
     pool->prepareBlock(120.0, *stretch, 0, false, 0.0f, false, false, false, 0);
-    std::array<float, kBlockFrames> l0 {}, r0 {}, l1 {}, r1 {}, l2 {}, r2 {};
+    std::array<float, kBlockFrames> l0{}, r0{}, l1{}, r1{}, l2{}, r2{};
     CHECK(pool->renderTrack(0, 0, l0.data(), r0.data()));
     CHECK(pool->renderTrack(1, 0, l1.data(), r1.data()));
     static_cast<void>(pool->renderTrack(2, 0, l2.data(), r2.data()));
@@ -1017,7 +1029,8 @@ TEST_CASE("global_voice_pool.bug04b: MasterTempo Start::Deferred preserves AmpEn
     CHECK(stretch->leasedLanesMask() == 0u);
 }
 
-TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap drop fades victim over 2 ms with strict rack isolation",
+TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap drop fades victim over 2 ms with strict "
+          "rack isolation",
           "[engine][voice][pool][steal-tail]")
 {
     TestBuffer fullDc(std::vector<float>(8192, 1.0f));
@@ -1030,7 +1043,8 @@ TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap dr
     {
         const int r = i / base::kTracks;
         const int t = i % base::kTracks;
-        const float envPeak = (r == 0 && t == 0) ? 0.05f : 0.90f; // lowest peak on (0, 0) for deterministic Tier-4 victim
+        const float envPeak =
+            (r == 0 && t == 0) ? 0.05f : 0.90f; // lowest peak on (0, 0) for deterministic Tier-4 victim
         REQUIRE(pool->trigger(r, t, 0, fullDc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 0.0f,
                               envPeak) == i);
     }
@@ -1038,7 +1052,7 @@ TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap dr
     // Render steady state across all 32 voices; record Rack 0 Track 0 steady 1.0f block.
     std::vector<float> victimL;
     victimL.reserve(4 * kBlockFrames);
-    std::array<float, kBlockFrames> l {}, r {};
+    std::array<float, kBlockFrames> l{}, r{};
     for (int rack = 0; rack < 2; ++rack)
     {
         for (int t = 0; t < base::kTracks; ++t)
@@ -1052,18 +1066,19 @@ TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap dr
     }
     REQUIRE(victimL.back() == 1.0f);
 
-    // Drop softVoiceCap 48 -> 32 (simulating DspBudgetGovernor dspHigh) and trigger a cross-rack steal on Rack 5 Track 7.
+    // Drop softVoiceCap 48 -> 32 (simulating DspBudgetGovernor dspHigh) and trigger a cross-rack steal on Rack 5
+    // Track 7.
     pool->setSoftVoiceCap(base::kSoftVoiceCap);
     // Gate Rack 0 so (0, 0) (oldest in Rack 0) is deterministically stolen while still playing full-scale 1.0f DC.
     pool->setGatedRacksMask(static_cast<std::uint16_t>(1u << 0));
 
     int stolenSlot = -1;
-    std::array<bool, 3> victimRendered {};
-    std::array<bool, 3> thiefRendered {};
-    std::array<bool, 3> otherRendered {};
-    std::array<std::array<float, kBlockFrames>, 3> victimBlocksL {};
-    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksL {};
-    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksR {};
+    std::array<bool, 3> victimRendered{};
+    std::array<bool, 3> thiefRendered{};
+    std::array<bool, 3> otherRendered{};
+    std::array<std::array<float, kBlockFrames>, 3> victimBlocksL{};
+    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksL{};
+    std::array<std::array<float, kBlockFrames>, 3> thiefBlocksR{};
     {
         base::rt::ScopedRealtimeThread rt;
         stolenSlot = pool->trigger(5, 7, 0, zeroBuf.get(), playback(0, engine::voice::kWholeSample, true), 0.0f,
@@ -1082,7 +1097,7 @@ TEST_CASE("global_voice_pool.steal_tail: cross-track steal under softVoiceCap dr
             thiefBlocksR[bi].fill(0.0f);
             thiefRendered[bi] = pool->renderTrack(5, 7, thiefBlocksL[bi].data(), thiefBlocksR[bi].data());
 
-            std::array<float, kBlockFrames> otherL {}, otherR {};
+            std::array<float, kBlockFrames> otherL{}, otherR{};
             otherRendered[bi] = pool->renderTrack(6, 0, otherL.data(), otherR.data());
         }
     }

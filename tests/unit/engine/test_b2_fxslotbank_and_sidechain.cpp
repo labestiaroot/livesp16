@@ -23,12 +23,12 @@
 #include <vector>
 
 using engine::fxbank::FxSlotBank;
-using engine::fxbank::SidechainGraph;
 using engine::fxbank::insertSlot;
 using engine::fxbank::kFxSlots;
 using engine::fxbank::kInsertUnits;
 using engine::fxbank::kMaxTrackChains;
 using engine::fxbank::kSparseFxSlots;
+using engine::fxbank::SidechainGraph;
 using engine::fxbank::sparseInsertSlot;
 using engine::fxbank::sparseRackSlot;
 
@@ -57,10 +57,16 @@ struct TestPlugin final : fx::HostedEffect
 };
 
 int gBridgeFreed = 0;
-void countBridgeFree(const void*) noexcept { ++gBridgeFreed; }
+void countBridgeFree(const void*) noexcept
+{
+    ++gBridgeFreed;
+}
 
 int gRetireFreed = 0;
-void countRetireFree(const void*) noexcept { ++gRetireFreed; }
+void countRetireFree(const void*) noexcept
+{
+    ++gRetireFreed;
+}
 
 std::unique_ptr<engine::Engine> makeEngine()
 {
@@ -74,7 +80,7 @@ void pump(engine::Engine& e, int n)
 {
     std::vector<std::vector<float>> bufs(static_cast<std::size_t>(engine::Engine::kOutputs),
                                          std::vector<float>(static_cast<std::size_t>(kN), 0.0f));
-    std::array<float*, engine::Engine::kOutputs> out {};
+    std::array<float*, engine::Engine::kOutputs> out{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
     for (int k = 0; k < n; ++k)
@@ -106,8 +112,7 @@ int gainInsertType(FxSlotBank& bank)
 }
 } // namespace
 
-TEST_CASE("b2.fxslotbank: bypass/knob/option on chain-less tracks consume no sparse chains",
-          "[b2][fxslotbank]")
+TEST_CASE("b2.fxslotbank: bypass/knob/option on chain-less tracks consume no sparse chains", "[b2][fxslotbank]")
 {
     FxSlotBank bank;
     banktest::build(bank);
@@ -174,11 +179,11 @@ TEST_CASE("b2.fxslotbank: allocated chain applies bypass/knob/option; exhaustion
     CHECK(bank.physicalSlot(phys).bypassed());
     CHECK(bank.storedTrack(0, 7, 0, gainIdx, 0) == 0.5f);
 
-    // Fill the remaining 63 chains: racks 0..3 x tracks 0..15 = 64 total.
+    // Fill the remaining chains up to kMaxActiveTrackChains (128): racks 0..7 x tracks 0..15.
     bool allOk = true;
     {
         base::rt::ScopedRealtimeThread rt;
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < 8; ++r)
         {
             for (int t = 0; t < base::kTracks; ++t)
             {
@@ -190,20 +195,20 @@ TEST_CASE("b2.fxslotbank: allocated chain applies bypass/knob/option; exhaustion
         }
     }
     CHECK(allOk);
-    CHECK(bank.allocatedChainCount() == 64);
+    CHECK(bank.allocatedChainCount() == base::kMaxActiveTrackChains);
     CHECK(bank.chainPoolExhausted());
     CHECK(bank.chainAllocFailed() == 0u);
 
-    // 65th request is rejected cleanly.
+    // 129th request is rejected cleanly.
     const std::uint64_t failedBefore = bank.chainAllocFailed();
     bool okExtra = true;
     {
         base::rt::ScopedRealtimeThread rt;
-        okExtra = bank.setTrackType(4, 0, 0, gainIdx);
+        okExtra = bank.setTrackType(8, 0, 0, gainIdx);
     }
     CHECK_FALSE(okExtra);
-    CHECK(bank.trackChainFor(4, 0) == -1);
-    CHECK(bank.allocatedChainCount() == 64);
+    CHECK(bank.trackChainFor(8, 0) == -1);
+    CHECK(bank.allocatedChainCount() == base::kMaxActiveTrackChains);
     CHECK(bank.chainPoolExhausted());
     CHECK(bank.chainAllocFailed() == failedBefore + 1u);
 
@@ -213,14 +218,14 @@ TEST_CASE("b2.fxslotbank: allocated chain applies bypass/knob/option; exhaustion
     bool extraOption = true;
     {
         base::rt::ScopedRealtimeThread rt;
-        extraBypass = bank.setTrackBypass(4, 0, 0, true);
-        extraKnob = bank.setTrackKnob(4, 0, 0, gainIdx, 0, 0.5f);
-        extraOption = bank.setTrackOption(4, 0, 0, gainIdx, 0, 1);
+        extraBypass = bank.setTrackBypass(8, 0, 0, true);
+        extraKnob = bank.setTrackKnob(8, 0, 0, gainIdx, 0, 0.5f);
+        extraOption = bank.setTrackOption(8, 0, 0, gainIdx, 0, 1);
     }
     CHECK_FALSE(extraBypass);
     CHECK_FALSE(extraKnob);
     CHECK_FALSE(extraOption);
-    CHECK(bank.allocatedChainCount() == 64);
+    CHECK(bank.allocatedChainCount() == base::kMaxActiveTrackChains);
     CHECK(bank.chainAllocFailed() == failedBefore + 1u);
     CHECK(bank.chainPoolExhausted());
 #if APP_RT_CHECKS
@@ -233,11 +238,11 @@ TEST_CASE("b2.engine: setFxPlugin validates the physical slot first; bridge reti
 {
     auto e = makeEngine();
 
-    // Exhaust the 64-chain sparse pool directly: racks 0..3 x tracks 0..15.
-    for (int r = 0; r < 4; ++r)
+    // Exhaust the 128-chain sparse pool directly: racks 0..7 x tracks 0..15.
+    for (int r = 0; r < 8; ++r)
         for (int t = 0; t < base::kTracks; ++t)
             REQUIRE(e->fx().allocateTrackChain(r, t) >= 0);
-    REQUIRE(e->fx().allocatedChainCount() == 64);
+    REQUIRE(e->fx().allocatedChainCount() == base::kMaxActiveTrackChains);
     REQUIRE(e->fx().chainPoolExhausted());
 
     TestPlugin okPlugin;
@@ -256,16 +261,16 @@ TEST_CASE("b2.engine: setFxPlugin validates the physical slot first; bridge reti
     REQUIRE(phys00 >= 0);
     CHECK(e->fx().plugin(phys00) == &okPlugin);
 
-    // Unallocated (scene 7, track 0) is exhausted: rejected without touching the mirror.
+    // Unallocated (scene 8, track 0) is exhausted: rejected without touching the mirror.
     bool okExhausted = true;
     {
         base::rt::ScopedRealtimeThread rt;
-        okExhausted = e->setFxPlugin(7, slot00, &rejectedPlugin);
+        okExhausted = e->setFxPlugin(8, slot00, &rejectedPlugin);
     }
     CHECK_FALSE(okExhausted);
-    CHECK(e->fxPlugin(7, slot00) == nullptr);
+    CHECK(e->fxPlugin(8, slot00) == nullptr);
     CHECK(e->fxPlugin(0, slot00) == &okPlugin);
-    CHECK(e->fx().trackChainFor(7, 0) == -1);
+    CHECK(e->fx().trackChainFor(8, 0) == -1);
 
     // Out-of-range slots are rejected without touching valid mirrors.
     bool okOob1 = true;
@@ -284,12 +289,12 @@ TEST_CASE("b2.engine: setFxPlugin validates the physical slot first; bridge reti
     auto bridge = std::make_unique<engine::bridge::EngineBridge>(*e);
     TestPlugin bridgeRejected;
     [[maybe_unused]] const bool installed =
-        bridge->installRaw(engine::bridge::InstallKind::FxPlugin, 7, 0,
+        bridge->installRaw(engine::bridge::InstallKind::FxPlugin, 8, 0,
                            static_cast<const engine::fxbank::FxPlugin*>(&bridgeRejected), &countBridgeFree);
     REQUIRE(installed);
     pump(*e, 1);
-    CHECK(e->fxPlugin(7, slot00) == nullptr);
-    CHECK(e->fx().trackChainFor(7, 0) == -1);
+    CHECK(e->fxPlugin(8, slot00) == nullptr);
+    CHECK(e->fx().trackChainFor(8, 0) == -1);
     pump(*e, 3);
     [[maybe_unused]] const std::size_t freed = bridge->collect();
     CHECK(gBridgeFreed == 1);
@@ -306,9 +311,9 @@ TEST_CASE("b2.sidechain: self/2-hop/3-hop cycles and OOB routes rejected without
     SidechainGraph graph;
     graph.clear();
 
-    const SidechainGraph::RouteEndpoint r2t1 {model::BusKind::Track, 2, 1, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint r7t4 {model::BusKind::Track, 7, 4, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint r11 {model::BusKind::Rack, 11, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r2t1{model::BusKind::Track, 2, 1, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r7t4{model::BusKind::Track, 7, 4, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r11{model::BusKind::Rack, 11, 0, model::SidechainTap::PostFader};
     const int slotA = sparseInsertSlot(10, 0);
     const int slotB = sparseInsertSlot(11, 0);
 
@@ -326,7 +331,7 @@ TEST_CASE("b2.sidechain: self/2-hop/3-hop cycles and OOB routes rejected without
     const std::uint64_t compileBefore = graph.compileCount();
 
     // Self-loop is a cycle.
-    const SidechainGraph::RouteEndpoint self {model::BusKind::Track, 5, 5, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint self{model::BusKind::Track, 5, 5, model::SidechainTap::PostFader};
     bool selfCycle = false;
     bool selfValid = true;
     bool selfSet = true;
@@ -369,11 +374,9 @@ TEST_CASE("b2.sidechain: self/2-hop/3-hop cycles and OOB routes rejected without
     CHECK_FALSE(threeHopSet);
 
     // Out-of-range consumer / source / physical slot are rejected.
-    const SidechainGraph::RouteEndpoint badConsumer {model::BusKind::Track, 16, 0,
-                                                     model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint badSource {model::BusKind::Track, 16, 0,
-                                                   model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint inactive {model::BusKind::None, 0, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint badConsumer{model::BusKind::Track, 16, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint badSource{model::BusKind::Track, 16, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint inactive{model::BusKind::None, 0, 0, model::SidechainTap::PostFader};
     bool oobConsumerValid = true;
     bool oobSourceValid = true;
     bool oobSlotLo = true;
@@ -395,7 +398,7 @@ TEST_CASE("b2.sidechain: self/2-hop/3-hop cycles and OOB routes rejected without
     CHECK_FALSE(oobSourceSet);
     CHECK_FALSE(oobSlotLo);
     CHECK_FALSE(oobSlotHi);
-    const model::SidechainSource logicalSrc {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource logicalSrc{model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
     CHECK_FALSE(graph.validateRoute(-1, logicalSrc));
     CHECK_FALSE(graph.validateRoute(kFxSlots, logicalSrc));
 
@@ -416,16 +419,16 @@ TEST_CASE("b2.sidechain: compileSparse produces a deterministic topological orde
     SidechainGraph graph;
     graph.clear();
 
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap{};
     for (auto& row : fxMap)
         row.fill(-1);
     fxMap[0][0] = 0;
     fxMap[0][1] = 1;
     fxMap[0][2] = 2;
 
-    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes {};
-    const SidechainGraph::RouteEndpoint src0 {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint src1 {model::BusKind::Track, 0, 1, model::SidechainTap::PostFader};
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes{};
+    const SidechainGraph::RouteEndpoint src0{model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint src1{model::BusKind::Track, 0, 1, model::SidechainTap::PostFader};
     routes[static_cast<std::size_t>(sparseInsertSlot(1, 0))] = src0;
     routes[static_cast<std::size_t>(sparseInsertSlot(2, 0))] = src1;
 
@@ -498,8 +501,7 @@ TEST_CASE("b2.retirequeue: grace period is at least two blocks", "[b2][retireque
 #endif
 }
 
-TEST_CASE("b2.retirequeue: uint64 wrap-around never frees early and frees exactly after grace",
-          "[b2][retirequeue]")
+TEST_CASE("b2.retirequeue: uint64 wrap-around never frees early and frees exactly after grace", "[b2][retirequeue]")
 {
     constexpr std::uint64_t kMax = std::numeric_limits<std::uint64_t>::max();
     gRetireFreed = 0;

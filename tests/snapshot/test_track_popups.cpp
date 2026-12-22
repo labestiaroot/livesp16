@@ -41,12 +41,14 @@ struct PopupFixture
         cfg.popups = &popups;
         cfg.values = &values;
         cfg.measure = &snapshot::measure;
-        cfg.commands = [this](const gui::UiCommand& c) {
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
             sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                            std::to_string(c.c));
             return true;
         };
-        cfg.views = [this](std::string_view n) -> const void* {
+        cfg.views = [this](std::string_view n) -> const void*
+        {
             const auto it = views.find(n);
             return it == views.end() ? nullptr : it->second;
         };
@@ -56,7 +58,7 @@ struct PopupFixture
     }
     ~PopupFixture() { shell.reset(); }
     PopupFixture(const PopupFixture&) = delete;
-    PopupFixture& operator= (const PopupFixture&) = delete;
+    PopupFixture& operator=(const PopupFixture&) = delete;
 
     void settle()
     {
@@ -83,10 +85,10 @@ struct PopupFixture
 TEST_CASE("track popups: every id the Track screens open is registered and opens", "[popups]")
 {
     PopupFixture fx;
-    for (const std::string_view id : {"scale.type", "midi.scale.type", "lfo.shape", "env.setting", "lfo.setting",
-                                      "slice.grid", "lfo.destination", "motion.addParameter", "browse.filterType",
-                                      "browse.setting", "sampling.discard", "sampling.editList",
-                                      "sampling.saveSelection"})
+    for (const std::string_view id :
+         {"scale.type", "midi.scale.type", "lfo.shape", "env.setting", "lfo.setting", "slice.grid", "lfo.destination",
+          "motion.addParameter", "browse.filterType", "browse.setting", "sampling.discard", "sampling.editList",
+          "sampling.saveSelection"})
     {
         INFO(id);
         REQUIRE(fx.shell->open(id));
@@ -119,7 +121,7 @@ TEST_CASE("track popups: GRID SLICE asks before discarding edited points, then s
     fx.selector(hal::ControlEvent::Kind::Turn, -1);
     fx.selector(hal::ControlEvent::Kind::Press);
     CHECK(fx.sent.size() == 1);
-    REQUIRE(fx.shell->popupDepth() == 1); // "Reset 2 moved slice points?"
+    REQUIRE(fx.shell->popupDepth() == 1);          // "Reset 2 moved slice points?"
     fx.selector(hal::ControlEvent::Kind::Turn, 1); // CANCEL → RESET
     fx.selector(hal::ControlEvent::Kind::Press);
     REQUIRE(fx.sent.size() == 2);
@@ -129,7 +131,7 @@ TEST_CASE("track popups: GRID SLICE asks before discarding edited points, then s
 TEST_CASE("track popups: DESTINATION and ADD PARAMETER choose through the app's commands", "[popups]")
 {
     PopupFixture fx;
-    const std::vector<gui::screens::LfoTarget> targets {{"NONE", -1}, {"PITCH", 7}, {"VOLUME", 3}};
+    const std::vector<gui::screens::LfoTarget> targets{{"NONE", -1}, {"PITCH", 7}, {"VOLUME", 3}};
     gui::screens::LfoTargetsView lfo;
     lfo.targets = targets;
     lfo.current = 1;
@@ -144,7 +146,7 @@ TEST_CASE("track popups: DESTINATION and ADD PARAMETER choose through the app's 
     REQUIRE(fx.sent.size() == 1);
     CHECK(fx.sent[0] == "lfo.setDestination 0 3 0");
 
-    const std::vector<gui::screens::MotionSlot> slots {{0, "track.volume", "MIXER"}, {4, "playback.pitch", "PLAYBACK"}};
+    const std::vector<gui::screens::MotionSlot> slots{{0, "track.volume", "MIXER"}, {4, "playback.pitch", "PLAYBACK"}};
     gui::screens::MotionView motion;
     motion.slots = slots;
     motion.lanes = 1; // VOLUME has a lane: only PITCH is offered
@@ -187,7 +189,7 @@ TEST_CASE("track popups: SAVE SELECTION proposes a name and sends it on the comm
 TEST_CASE("track popups: SELECT PLUGIN lists NONE and the scanned instruments, then sends plugin.select", "[popups]")
 {
     PopupFixture fx;
-    const std::vector<gui::popups::PluginChoice> plugins {{"org.a.bass", "Bass", "A"}, {"org.b.pad", "Pad", ""}};
+    const std::vector<gui::popups::PluginChoice> plugins{{"org.a.bass", "Bass", "A"}, {"org.b.pad", "Pad", ""}};
     gui::popups::PluginSelectView view;
     view.plugins = plugins;
     view.current = 1;
@@ -226,7 +228,7 @@ TEST_CASE("track popups: SELECT PLUGIN lists NONE and the scanned instruments, t
 TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "[popups][trackmenu]")
 {
     PopupFixture fx;
-    const std::vector<gui::popups::PluginChoice> plugins {{"org.b.pad", "Pad", ""}};
+    const std::vector<gui::popups::PluginChoice> plugins{{"org.b.pad", "Pad", ""}};
     gui::popups::PluginSelectView view;
     view.plugins = plugins;
     view.current = 0;
@@ -243,7 +245,7 @@ TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "
     CHECK(has("PLUGIN INSTRUMENT"));
     CHECK(has("Pad"));
     CHECK(has("SELECT PLUGIN"));
-    CHECK(has("DEVICE CHAIN  (0/6)"));
+    CHECK(has("DEVICE CHAIN  (0/3)"));
     CHECK(has("+ ADD FX"));
     CHECK(has("PLUG"));
     // Opened with the focus on SELECT PLUGIN: a push opens the list.

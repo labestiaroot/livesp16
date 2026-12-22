@@ -31,12 +31,12 @@
 #include <string>
 #include <vector>
 
+using engine::voice::GlobalVoicePool;
+using engine::voice::TrackVoice;
 using plugin::adapters::PluginInstrument;
 using plugin::clap::DsoRegistry;
 using plugin::clap::Instance;
 using plugin::clap::Role;
-using engine::voice::GlobalVoicePool;
-using engine::voice::TrackVoice;
 using NK = engine::notes::NoteKind;
 
 namespace
@@ -52,7 +52,7 @@ struct ChaosRig
 
     ChaosRig()
     {
-        e->prepare(engine::EngineConfig {});
+        e->prepare(engine::EngineConfig{});
         bridge = std::make_unique<engine::bridge::EngineBridge>(*e);
         for (int s = 0; s < base::kScenes; ++s)
             e->router().setTrackParam(s, kChaosTrack, engine::notes::TrackField::Type,
@@ -60,7 +60,7 @@ struct ChaosRig
     }
     void block()
     {
-        std::array<float*, engine::Engine::kOutputs> outs {};
+        std::array<float*, engine::Engine::kOutputs> outs{};
         std::vector<float> l(static_cast<std::size_t>(engine::kBlockFrames));
         std::vector<float> r(static_cast<std::size_t>(engine::kBlockFrames));
         outs[0] = l.data();
@@ -89,7 +89,8 @@ public:
         buf_.ch[1] = nullptr;
         storage_.assign(left.size() + static_cast<std::size_t>(2 * kPad) + 3u, 0.0f);
         std::size_t offset = 0;
-        while ((reinterpret_cast<std::uintptr_t>(storage_.data() + offset + static_cast<std::size_t>(kPad)) & 15u) != 0u)
+        while ((reinterpret_cast<std::uintptr_t>(storage_.data() + offset + static_cast<std::size_t>(kPad)) & 15u) !=
+               0u)
             ++offset;
         float* base = storage_.data() + offset + static_cast<std::size_t>(kPad);
         for (std::size_t i = 0; i < left.size(); ++i)
@@ -103,7 +104,7 @@ public:
 
 private:
     std::vector<float> storage_;
-    dsp::SampleBuffer buf_ {};
+    dsp::SampleBuffer buf_{};
 };
 
 engine::voice::PlaybackParams chaosPlayback(bool masterTempo)
@@ -119,8 +120,7 @@ engine::voice::PlaybackParams chaosPlayback(bool masterTempo)
     return p;
 }
 
-float chaosPeak(const std::array<float, engine::kBlockFrames>& l,
-                const std::array<float, engine::kBlockFrames>& r)
+float chaosPeak(const std::array<float, engine::kBlockFrames>& l, const std::array<float, engine::kBlockFrames>& r)
 {
     float peak = 0.0f;
     for (int i = 0; i < engine::kBlockFrames; ++i)
@@ -134,8 +134,7 @@ float chaosPeak(const std::array<float, engine::kBlockFrames>& l,
     return peak;
 }
 
-bool chaosFinite(const std::array<float, engine::kBlockFrames>& l,
-                 const std::array<float, engine::kBlockFrames>& r)
+bool chaosFinite(const std::array<float, engine::kBlockFrames>& l, const std::array<float, engine::kBlockFrames>& r)
 {
     for (int i = 0; i < engine::kBlockFrames; ++i)
     {
@@ -203,17 +202,19 @@ TEST_CASE("c-chaos: Wave C storm1 busy-backoff plus bypass AllOff fade parity", 
     fx.reset();
     fx.releaseFrames = 128;
 
-    engine::BlockContext ctx {};
+    engine::BlockContext ctx{};
     ctx.sampleRate = kChaosRate;
     ctx.frames = engine::kBlockFrames;
     for (int cycle = 0; cycle < 4; ++cycle)
     {
         const auto on = plugintest::note(NK::On, 0, 60 + cycle, 127, 100 + cycle);
         plugintest::Block sounding;
-        rig.audio.run([&] {
-            node->push(on);
-            sounding.wrote = node->render(ctx, sounding.l.data(), sounding.r.data());
-        });
+        rig.audio.run(
+            [&]
+            {
+                node->push(on);
+                sounding.wrote = node->render(ctx, sounding.l.data(), sounding.r.data());
+            });
         CHECK(sounding.wrote);
         CHECK(chaosFinite(sounding.l, sounding.r));
         CHECK(chaosPeak(sounding.l, sounding.r) > 0.1f);
@@ -234,10 +235,12 @@ TEST_CASE("c-chaos: Wave C storm1 busy-backoff plus bypass AllOff fade parity", 
         node->setBypass(false);
         const auto back = plugintest::note(NK::On, 0, 62, 100, 200 + cycle);
         plugintest::Block backBlock;
-        rig.audio.run([&] {
-            node->push(back);
-            backBlock.wrote = node->render(ctx, backBlock.l.data(), backBlock.r.data());
-        });
+        rig.audio.run(
+            [&]
+            {
+                node->push(back);
+                backBlock.wrote = node->render(ctx, backBlock.l.data(), backBlock.r.data());
+            });
         CHECK(backBlock.wrote);
         CHECK(chaosFinite(backBlock.l, backBlock.r));
         CHECK(fx.chokes.load() == 0);
@@ -271,8 +274,7 @@ TEST_CASE("c-chaos: Wave C storm1 busy-backoff plus bypass AllOff fade parity", 
 #endif
 }
 
-TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and trackvoice stop",
-          "[plugin][c-chaos]")
+TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and trackvoice stop", "[plugin][c-chaos]")
 {
     [[maybe_unused]] const std::size_t rtBefore = base::rt::violationCount();
 
@@ -285,14 +287,16 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
 
     const auto masterParams = chaosPlayback(true);
 
-    std::array<int, 32> burstSlots {};
+    constexpr int kLanes = engine::voice::stretch::StretcherBank::kLanes;
+    constexpr int kBurst = kLanes + 8;
+    std::array<int, kBurst> burstSlots{};
     burstSlots.fill(-1);
     std::uint64_t maskAfter = 0;
     std::uint32_t leasedAfter = 0;
     std::uint64_t fallbacksAfter = 0;
     {
         base::rt::ScopedRealtimeThread rt;
-        for (int i = 0; i < 32; ++i)
+        for (int i = 0; i < kBurst; ++i)
         {
             const int rack = i / base::kTracks;
             const int track = i % base::kTracks;
@@ -303,17 +307,17 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
         leasedAfter = stretch->leasedLanesMask();
         fallbacksAfter = pool->stretchLaneFallbacks();
     }
-    for (int i = 0; i < 32; ++i)
+    for (int i = 0; i < kBurst; ++i)
     {
         INFO("burst voice " << i);
         CHECK(burstSlots[static_cast<std::size_t>(i)] >= 0);
         CHECK(burstSlots[static_cast<std::size_t>(i)] < base::kGlobalVoices);
     }
-    CHECK(std::popcount(leasedAfter) == 24u);
-    CHECK(std::popcount(maskAfter) == 24u);
+    CHECK(std::popcount(leasedAfter) == static_cast<unsigned>(kLanes));
+    CHECK(std::popcount(maskAfter) == static_cast<unsigned>(kLanes));
     CHECK(fallbacksAfter == 8u);
     {
-        const int lastSlot = burstSlots[31];
+        const int lastSlot = burstSlots[kBurst - 1];
         REQUIRE(lastSlot >= 0);
         const unsigned bit = static_cast<unsigned>(lastSlot);
         if (bit < 64u)
@@ -334,8 +338,8 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
         {
             for (int t = 0; t < base::kTracks; ++t)
             {
-                std::array<float, engine::kBlockFrames> tmpL {};
-                std::array<float, engine::kBlockFrames> tmpR {};
+                std::array<float, engine::kBlockFrames> tmpL{};
+                std::array<float, engine::kBlockFrames> tmpR{};
                 tmpL.fill(0.0f);
                 tmpR.fill(0.0f);
                 static_cast<void>(pool->renderTrack(0, t, tmpL.data(), tmpR.data()));
@@ -350,9 +354,9 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
         }
         countAfterFade = pool->activeCount();
     }
-    CHECK(countAfterRelease == 32);
+    CHECK(countAfterRelease == kBurst);
     CHECK(tailHeld);
-    CHECK(countAfterFade == 16);
+    CHECK(countAfterFade == kBurst - base::kTracks);
     CHECK(burstFinite);
 
     // Click-free 2 ms fade on a deterministic OFF voice (88-frame linear ramp to silence).
@@ -364,10 +368,10 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
     bool clickTail = false;
     bool clickOccupied = false;
     int clickCountRelease = -1;
-    std::array<float, engine::kBlockFrames> clickSteadyL {};
-    std::array<float, engine::kBlockFrames> clickSteadyR {};
-    std::array<std::array<float, engine::kBlockFrames>, 3> fadeL {};
-    std::array<std::array<float, engine::kBlockFrames>, 3> fadeR {};
+    std::array<float, engine::kBlockFrames> clickSteadyL{};
+    std::array<float, engine::kBlockFrames> clickSteadyR{};
+    std::array<std::array<float, engine::kBlockFrames>, 3> fadeL{};
+    std::array<std::array<float, engine::kBlockFrames>, 3> fadeR{};
     int clickCountFade = -1;
     {
         base::rt::ScopedRealtimeThread rt;
@@ -383,8 +387,8 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
         {
             fadeL[static_cast<std::size_t>(b)].fill(0.0f);
             fadeR[static_cast<std::size_t>(b)].fill(0.0f);
-            static_cast<void>(clickPool->renderTrack(
-                1, 0, fadeL[static_cast<std::size_t>(b)].data(), fadeR[static_cast<std::size_t>(b)].data()));
+            static_cast<void>(clickPool->renderTrack(1, 0, fadeL[static_cast<std::size_t>(b)].data(),
+                                                     fadeR[static_cast<std::size_t>(b)].data()));
         }
         clickCountFade = clickPool->activeCount();
     }
@@ -435,10 +439,10 @@ TEST_CASE("c-chaos: Wave C storm2 voicepool stretch burst plus release and track
         dropped = v.droppedEvents();
         for (int b = 0; b < 4; ++b)
         {
-            std::array<float, engine::kBlockFrames> mL {};
-            std::array<float, engine::kBlockFrames> mR {};
-            std::array<float, engine::kBlockFrames> tL {};
-            std::array<float, engine::kBlockFrames> tR {};
+            std::array<float, engine::kBlockFrames> mL{};
+            std::array<float, engine::kBlockFrames> mR{};
+            std::array<float, engine::kBlockFrames> tL{};
+            std::array<float, engine::kBlockFrames> tR{};
             mL.fill(0.0f);
             mR.fill(0.0f);
             tL.fill(0.0f);

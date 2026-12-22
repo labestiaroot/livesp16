@@ -33,7 +33,7 @@ std::unique_ptr<model::Project> sample()
     pat.length = 16;
     for (int st = 0; st < 16; st += 4)
         pat.cells[2][static_cast<std::size_t>(st)].trig = model::Trig::Full;
-    pat.setLock(model::StepLock {4, 2, model::LockSlot::Volume, 30.0, model::LockChange::Revert});
+    pat.setLock(model::StepLock{4, 2, model::LockSlot::Volume, 30.0, model::LockChange::Revert});
     pat.trackMutes[2] = true;
     return p;
 }
@@ -83,7 +83,7 @@ TEST_CASE("scenes: pattern copy / paste / swap / delete")
     CHECK(pattern(bus, 2, 7) == original->scenes[0].patterns[0]);
     REQUIRE(run(bus, swapPatterns(bus.project(), 0, 0, 0, 1)));
     CHECK(pattern(bus, 0, 1) == original->scenes[0].patterns[0]);
-    CHECK(pattern(bus, 0, 0) == model::Pattern {});
+    CHECK(pattern(bus, 0, 0) == model::Pattern{});
     CHECK_FALSE(resetPattern(bus.project(), 0, 0)); // already the default
     REQUIRE(run(bus, resetPattern(bus.project(), 0, 1)));
     CHECK_FALSE(hasContent(pattern(bus, 0, 1)));
@@ -103,16 +103,14 @@ TEST_CASE("scenes: a pattern's motion lanes move with it")
 {
     auto proj = sample();
     auto& t3 = proj->scenes[0].tracks[2];
-    t3.motion.push_back(model::MotionLane {"filter.cutoff", 0, {{0.0, 0.25}, {8.0, 0.75}}, {}});
-    t3.motion.push_back(model::MotionLane {"pan", 3, {{2.0, -10.0}}, {}});
+    t3.motion.push_back(model::MotionLane{"filter.cutoff", 0, {{0.0, 0.25}, {8.0, 0.75}}, {}});
+    t3.motion.push_back(model::MotionLane{"pan", 3, {{2.0, -10.0}}, {}});
     edit::CommandBus bus(std::move(proj));
     const auto original = std::make_unique<model::Project>(bus.project());
-    const auto lanes = [&](int s, int t) -> const std::vector<model::MotionLane>& {
-        return bus.project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].motion;
-    };
-    const auto count = [&](int s, int t, int pat) {
-        return std::count_if(lanes(s, t).begin(), lanes(s, t).end(), [&](const auto& l) { return l.pattern == pat; });
-    };
+    const auto lanes = [&](int s, int t) -> const std::vector<model::MotionLane>&
+    { return bus.project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)].motion; };
+    const auto count = [&](int s, int t, int pat)
+    { return std::count_if(lanes(s, t).begin(), lanes(s, t).end(), [&](const auto& l) { return l.pattern == pat; }); };
 
     // Swap in one scene: pattern 1's lane goes to 2, pattern 4's lane stays.
     REQUIRE(run(bus, swapPatterns(bus.project(), 0, 0, 0, 1)));
@@ -156,7 +154,7 @@ TEST_CASE("scenes: step ranges wrap at the pattern length (EDT-005)")
     const auto original = std::make_unique<model::Project>(bus.project());
     Clipboard clip;
     REQUIRE(clip.copySteps(bus.project(), 0, 0, 2, 4, 4)); // steps 5–8 of track 3: a trigger and a lock on step 5
-    CHECK_FALSE(clip.copySteps(bus.project(), 0, 0, 2, 62, 4)); // past the matrix
+    CHECK_FALSE(clip.copySteps(bus.project(), 0, 0, 2, 62, 4));     // past the matrix
     REQUIRE(run(bus, clip.pasteSteps(bus.project(), 0, 0, 5, 14))); // onto track 6 from step 15: wraps to 15, 16, 1, 2
     const auto& p = pattern(bus, 0, 0);
     CHECK(p.cells[5][14].trig == model::Trig::Full);
@@ -346,8 +344,8 @@ std::unique_ptr<model::Project> richProjectForCopyTests()
     src.midi.program = 42;
 
     src.motion = {
-        model::MotionLane {"track.volume", 0, {{0.0, 40.0}, {12.0, 100.0}}, {}},
-        model::MotionLane {"playback.pitch", 15, {{4.0, -200.0}}, {}},
+        model::MotionLane{"track.volume", 0, {{0.0, 40.0}, {12.0, 100.0}}, {}},
+        model::MotionLane{"playback.pitch", 15, {{4.0, -200.0}}, {}},
     };
 
     for (int pat = 0; pat < base::kPatterns; ++pat)
@@ -357,22 +355,22 @@ std::unique_ptr<model::Project> richProjectForCopyTests()
         pt.cells[2][static_cast<std::size_t>(pat)].velocity = static_cast<std::uint8_t>(60 + pat);
         pt.trackMutes[2] = (pat % 2) == 0;
         pt.trackSolos[2] = (pat % 3) == 0;
-        pt.setLock(model::StepLock {static_cast<std::uint8_t>(pat), 2, model::LockSlot::Volume, 10.0 + pat,
-                                    model::LockChange::Hold});
+        pt.setLock(model::StepLock{static_cast<std::uint8_t>(pat), 2, model::LockSlot::Volume, 10.0 + pat,
+                                   model::LockChange::Hold});
     }
 
     // Distinct destination content on (S5, T11) and (S2, T2) to verify overwrite vs preservation.
     auto& s5 = p->scenes[5];
     s5.trackPatterns[11] = 3;
     s5.tracks[11].volume = 33;
-    s5.tracks[11].motion = {model::MotionLane {"track.pan", 2, {{1.0, 12.0}}, {}}};
+    s5.tracks[11].motion = {model::MotionLane{"track.pan", 2, {{1.0, 12.0}}, {}}};
     s5.patterns[0].cells[11][1].trig = model::Trig::Half;
-    s5.patterns[0].setLock(model::StepLock {1, 11, model::LockSlot::Pan, -15.0, model::LockChange::Revert});
+    s5.patterns[0].setLock(model::StepLock{1, 11, model::LockSlot::Pan, -15.0, model::LockChange::Revert});
 
     auto& s2 = p->scenes[2];
     s2.trackPatterns[2] = 5;
     s2.tracks[2].volume = 44;
-    s2.tracks[2].motion = {model::MotionLane {"track.pan", 1, {{3.0, -8.0}}, {}}};
+    s2.tracks[2].motion = {model::MotionLane{"track.pan", 1, {{3.0, -8.0}}, {}}};
     s2.patterns[4].cells[2][7].trig = model::Trig::Half;
 
     return p;
@@ -417,8 +415,8 @@ TEST_CASE("scenes: copyTrackTo across scenes clones all track fields, 16 pattern
             CHECK(lock->value == 10.0 + pat);
             CHECK(dstPat.lock(1, 11, model::LockSlot::Pan) == nullptr);
             // Source lock remains targeted to track 2.
-            REQUIRE(afterCopy->scenes[0].patterns[static_cast<std::size_t>(pat)].lock(pat, 2, model::LockSlot::Volume) !=
-                    nullptr);
+            REQUIRE(afterCopy->scenes[0].patterns[static_cast<std::size_t>(pat)].lock(
+                        pat, 2, model::LockSlot::Volume) != nullptr);
         }
 
         REQUIRE(bus.undo());
@@ -469,12 +467,13 @@ TEST_CASE("scenes: copyTrackTo across scenes clones all track fields, 16 pattern
     }
 }
 
-TEST_CASE("scenes: copyTrackToScenes clones into mask, skips srcScene, syncs trackPatterns, and reverts all in 1 undo/redo")
+TEST_CASE(
+    "scenes: copyTrackToScenes clones into mask, skips srcScene, syncs trackPatterns, and reverts all in 1 undo/redo")
 {
     edit::CommandBus bus(richProjectForCopyTests());
     const auto original = std::make_unique<model::Project>(bus.project());
-    const std::uint16_t mask = (std::uint16_t {1} << 0) | (std::uint16_t {1} << 2) | (std::uint16_t {1} << 7) |
-                               (std::uint16_t {1} << 15);
+    const std::uint16_t mask =
+        (std::uint16_t{1} << 0) | (std::uint16_t{1} << 2) | (std::uint16_t{1} << 7) | (std::uint16_t{1} << 15);
 
     REQUIRE(run(bus, copyTrackToScenes(bus.project(), 0, 2, mask, true)));
     const auto afterCopy = std::make_unique<model::Project>(bus.project());
@@ -508,7 +507,7 @@ TEST_CASE("scenes: copyTrackToScenes clones into mask, skips srcScene, syncs tra
     CHECK(bus.project().scenes[2].patterns[4].cells[2][7].trig == model::Trig::Half);
 
     CHECK_FALSE(copyTrackToScenes(bus.project(), 0, 2, 0, true));
-    CHECK_FALSE(copyTrackToScenes(bus.project(), 0, 2, std::uint16_t {1} << 0, true));
+    CHECK_FALSE(copyTrackToScenes(bus.project(), 0, 2, std::uint16_t{1} << 0, true));
     CHECK_FALSE(copyTrackToScenes(bus.project(), -1, 2, mask, true));
     CHECK_FALSE(copyTrackToScenes(bus.project(), 0, base::kTracks, mask, true));
 }
@@ -531,7 +530,7 @@ TEST_CASE("scenes: resetTrack resets trackPatterns withSequence=true and copySce
     CHECK(afterReset->scenes[0].trackPatterns[2] == 0);
     for (int pat = 0; pat < base::kPatterns; ++pat)
     {
-        CHECK(afterReset->scenes[0].patterns[static_cast<std::size_t>(pat)].cells[2] == model::TrackSteps {});
+        CHECK(afterReset->scenes[0].patterns[static_cast<std::size_t>(pat)].cells[2] == model::TrackSteps{});
         CHECK(afterReset->scenes[0].patterns[static_cast<std::size_t>(pat)].lock(pat, 2, model::LockSlot::Volume) ==
               nullptr);
     }
@@ -559,8 +558,7 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
 {
     auto p = richProjectForCopyTests();
     // S0 T2 owns project-global AFS; S5 T11 does not.
-    p->settings.afs =
-        model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
+    p->settings.afs = model::AfsSettings{true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
     edit::CommandBus bus(std::move(p));
     const auto original = std::make_unique<model::Project>(bus.project());
 
@@ -581,8 +579,7 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
 
     // Copying a non-AFS source onto an AFS-owning destination disables destination track-owned AFS route.
     auto p2 = std::make_unique<model::Project>(*original);
-    p2->settings.afs =
-        model::AfsSettings {true, model::AfsRouteMode::Post, 1, 11, model::AfsTargetKind::Track, 5, {}};
+    p2->settings.afs = model::AfsSettings{true, model::AfsRouteMode::Post, 1, 11, model::AfsTargetKind::Track, 5, {}};
     bus.replaceProject(std::move(p2));
     CHECK(trackOwnsAfs(bus.project(), 5, 11));
     CHECK_FALSE(trackOwnsAfs(bus.project(), 0, 3));
@@ -604,8 +601,7 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
 
     // Master-routed AFS is not track-owned even if sendTrack matches.
     auto p3 = std::make_unique<model::Project>(*original);
-    p3->settings.afs =
-        model::AfsSettings {true, model::AfsRouteMode::Master, 0, 2, model::AfsTargetKind::Master, 0, {}};
+    p3->settings.afs = model::AfsSettings{true, model::AfsRouteMode::Master, 0, 2, model::AfsTargetKind::Master, 0, {}};
     CHECK_FALSE(trackOwnsAfs(*p3, 0, 2));
 
     // Sample-pool readiness checks.
@@ -619,7 +615,7 @@ TEST_CASE("scenes: AnalogFilterSlot exclusivity (RED-01/ERR-11) and sample-pool 
     CHECK_FALSE(trackSamplesKnown(*pMissing, -1, 0));
     CHECK_FALSE(sceneSamplesKnown(*pMissing, base::kScenes));
     CHECK_FALSE(copyTrackTo(*pMissing, 0, 2, 5, 11, true));
-    CHECK_FALSE(copyTrackToScenes(*pMissing, 0, 2, std::uint16_t {1} << 5, true));
+    CHECK_FALSE(copyTrackToScenes(*pMissing, 0, 2, std::uint16_t{1} << 5, true));
     CHECK_FALSE(copySceneTo(*pMissing, 0, 5));
 }
 
@@ -634,18 +630,20 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
     sc.tracks[7].chainSlot(0).sidechain = {model::BusKind::Track, 9, model::SidechainTap::PreFader};
     sc.tracks[1].chainSlot(0).sidechain = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
 
-    // Source track in scene 1 (T2) has:
+    // Source track in scene 1 (T2) has 3 slots (kTrackChainMax == 3):
     //  slot 0: Track 5 (will become self-ref if copied onto S0 T5)
     //  slot 1: Track 1 (creates cycle T0 -> T1 -> T0 if copied onto S0 T0)
     //  slot 2: Track 4 (acyclic on S0 T0: T0 -> T4 -> T7 -> T9)
-    //  slot 3: Rack 3 (cross-tier, always valid)
+    // Cross-tier Rack 3 / Send 0 edges are verified on scene 1 T3 (within the 3-slot Track chain).
     auto& src = proj->scenes[1].tracks[2];
     src.volume = 66;
     src.chainSlot(0).sidechain = {model::BusKind::Track, 5, model::SidechainTap::PostFader};
     src.chainSlot(1).sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostInsert};
     src.chainSlot(2).sidechain = {model::BusKind::Track, 4, model::SidechainTap::PreFader};
-    src.chainSlot(3).sidechain = {model::BusKind::Rack, 3, model::SidechainTap::PostFader};
-    src.chainSlot(4).sidechain = {model::BusKind::Send, 0, model::SidechainTap::PostFader};
+
+    auto& crossSrc = proj->scenes[1].tracks[3];
+    crossSrc.chainSlot(0).sidechain = {model::BusKind::Rack, 3, model::SidechainTap::PostFader};
+    crossSrc.chainSlot(1).sidechain = {model::BusKind::Send, 0, model::SidechainTap::PostFader};
 
     edit::CommandBus bus(std::move(proj));
     const auto baseline = std::make_unique<model::Project>(bus.project());
@@ -655,12 +653,20 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
         REQUIRE(run(bus, copyTrackTo(bus.project(), 1, 2, 0, 5, false)));
         const auto& dst = bus.project().scenes[0].tracks[5];
         CHECK(dst.volume == 66);
-        CHECK(dst.chainSlot(0).sidechain == model::SidechainSource {}); // self-reference T5->T5 cleared
-        CHECK(dst.chainSlot(1).sidechain == model::SidechainSource {model::BusKind::Track, 1, model::SidechainTap::PostInsert});
-        CHECK(dst.chainSlot(2).sidechain == model::SidechainSource {model::BusKind::Track, 4, model::SidechainTap::PreFader});
-        CHECK(dst.chainSlot(3).sidechain == model::SidechainSource {model::BusKind::Rack, 3, model::SidechainTap::PostFader});
-        CHECK(dst.chainSlot(4).sidechain == model::SidechainSource {model::BusKind::Send, 0, model::SidechainTap::PostFader});
+        CHECK(dst.chainSlot(0).sidechain == model::SidechainSource{}); // self-reference T5->T5 cleared
+        CHECK(dst.chainSlot(1).sidechain ==
+              model::SidechainSource{model::BusKind::Track, 1, model::SidechainTap::PostInsert});
+        CHECK(dst.chainSlot(2).sidechain ==
+              model::SidechainSource{model::BusKind::Track, 4, model::SidechainTap::PreFader});
 
+        REQUIRE(run(bus, copyTrackTo(bus.project(), 1, 3, 0, 6, false)));
+        const auto& crossDst = bus.project().scenes[0].tracks[6];
+        CHECK(crossDst.chainSlot(0).sidechain ==
+              model::SidechainSource{model::BusKind::Rack, 3, model::SidechainTap::PostFader});
+        CHECK(crossDst.chainSlot(1).sidechain ==
+              model::SidechainSource{model::BusKind::Send, 0, model::SidechainTap::PostFader});
+
+        REQUIRE(bus.undo());
         REQUIRE(bus.undo());
         CHECK(bus.project() == *baseline);
     }
@@ -671,10 +677,11 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
         REQUIRE(clip.copyTrack(bus.project(), 1, 2, false));
         REQUIRE(run(bus, clip.pasteTrack(bus.project(), 0, 0, false)));
         const auto& dst = bus.project().scenes[0].tracks[0];
-        CHECK(dst.chainSlot(0).sidechain == model::SidechainSource {model::BusKind::Track, 5, model::SidechainTap::PostFader});
-        CHECK(dst.chainSlot(1).sidechain == model::SidechainSource {}); // cycle T0->T1->T0 broken
-        CHECK(dst.chainSlot(2).sidechain == model::SidechainSource {model::BusKind::Track, 4, model::SidechainTap::PreFader});
-        CHECK(dst.chainSlot(3).sidechain == model::SidechainSource {model::BusKind::Rack, 3, model::SidechainTap::PostFader});
+        CHECK(dst.chainSlot(0).sidechain ==
+              model::SidechainSource{model::BusKind::Track, 5, model::SidechainTap::PostFader});
+        CHECK(dst.chainSlot(1).sidechain == model::SidechainSource{}); // cycle T0->T1->T0 broken
+        CHECK(dst.chainSlot(2).sidechain ==
+              model::SidechainSource{model::BusKind::Track, 4, model::SidechainTap::PreFader});
 
         REQUIRE(bus.undo());
         CHECK(bus.project() == *baseline);
@@ -688,15 +695,17 @@ TEST_CASE("scenes: sanitizeTrackSidechains via copyTrackTo / pasteTrack clears s
         directScene.tracks[2].chainSlot(0).sidechain = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
         directScene.tracks[2].chainSlot(1).sidechain = {model::BusKind::Track, 2, model::SidechainTap::PostFader};
         directScene.tracks[2].chainSlot(2).sidechain = {model::BusKind::Rack, 99, model::SidechainTap::PostFader};
-        directScene.tracks[2].chainSlot(3).sidechain = {model::BusKind::Track, 6, model::SidechainTap::PostFader};
 
         CHECK(sanitizeTrackSidechains(directScene, 2));
-        CHECK(directScene.tracks[2].chainSlot(0).sidechain == model::SidechainSource {}); // cycle 2->0->1->2
-        CHECK(directScene.tracks[2].chainSlot(1).sidechain == model::SidechainSource {}); // self 2->2
-        CHECK(directScene.tracks[2].chainSlot(2).sidechain == model::SidechainSource {}); // out-of-range Rack
-        CHECK(directScene.tracks[2].chainSlot(3).sidechain ==
-              model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
-        CHECK_FALSE(sanitizeTrackSidechains(directScene, 2)); // idempotent once clean
+        CHECK(directScene.tracks[2].chainSlot(0).sidechain == model::SidechainSource{}); // cycle 2->0->1->2
+        CHECK(directScene.tracks[2].chainSlot(1).sidechain == model::SidechainSource{}); // self 2->2
+        CHECK(directScene.tracks[2].chainSlot(2).sidechain == model::SidechainSource{}); // out-of-range Rack
+        CHECK_FALSE(sanitizeTrackSidechains(directScene, 2));                            // idempotent once clean
+
+        directScene.tracks[3].chainSlot(0).sidechain = {model::BusKind::Track, 6, model::SidechainTap::PostFader};
+        CHECK_FALSE(sanitizeTrackSidechains(directScene, 3));
+        CHECK(directScene.tracks[3].chainSlot(0).sidechain ==
+              model::SidechainSource{model::BusKind::Track, 6, model::SidechainTap::PostFader});
     }
 }
 
@@ -707,8 +716,8 @@ TEST_CASE("MR-01: Unified 16-Rack Scene::bus copy, paste, swap, and reset with b
     for (int s = 0; s < base::kScenes; ++s)
     {
         const auto ds = defaultScene(s);
-        CHECK(p->scenes[static_cast<std::size_t>(s)].bus == model::RackBus {});
-        CHECK(ds.bus == model::RackBus {});
+        CHECK(p->scenes[static_cast<std::size_t>(s)].bus == model::RackBus{});
+        CHECK(ds.bus == model::RackBus{});
     }
 
     p->scenes[2].tracks[0].volume = 81;
@@ -755,17 +764,18 @@ TEST_CASE("MR-01: Unified 16-Rack Scene::bus copy, paste, swap, and reset with b
 
     // 4. resetScene restores default Scene::bus.
     REQUIRE(run(bus, resetScene(bus.project(), 2)));
-    CHECK(bus.project().scenes[2].bus == model::RackBus {});
+    CHECK(bus.project().scenes[2].bus == model::RackBus{});
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 }
 
-TEST_CASE("P1-1 (SceneOps): 64-track FX chain limit strips Track FX cleanly and populates warningOut on pasteTrack / copyTrackTo",
+TEST_CASE("P1-1 (SceneOps): 64-track FX chain limit strips Track FX cleanly and populates warningOut on pasteTrack / "
+          "copyTrackTo",
           "[domain][scenes][multirack][p1-1]")
 {
     auto p = model::newProject();
-    // Fill 64 active Track FX chains (Racks 0..3 x Tracks 0..15).
-    for (int r = 0; r < 4; ++r)
+    // Fill 128 active Track FX chains (Racks 0..7 x Tracks 0..15).
+    for (int r = 0; r < 8; ++r)
         for (int t = 0; t < base::kTracks; ++t)
             p->scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)].insertFx[0].type =
                 model::EffectType::Chorus;
@@ -776,31 +786,32 @@ TEST_CASE("P1-1 (SceneOps): 64-track FX chain limit strips Track FX cleanly and 
     REQUIRE(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     const auto baseline = std::make_unique<model::Project>(bus.project());
 
-    // 1. Clipboard::pasteTrack onto an inactive track (Rack 4, Track 0) strips Track FX and populates warningOut.
+    // 1. Clipboard::pasteTrack onto an inactive track (Rack 8, Track 0) strips Track FX and populates warningOut.
     Clipboard clip;
     REQUIRE(clip.copyTrack(bus.project(), 0, 0, false));
     std::string warning;
-    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 4, 0, false, &warning)));
+    REQUIRE(run(bus, clip.pasteTrack(bus.project(), 8, 0, false, &warning)));
     CHECK_FALSE(warning.empty());
-    CHECK(bus.project().scenes[4].tracks[0].volume == 61);
+    CHECK(bus.project().scenes[8].tracks[0].volume == 61);
     for (int u = 0; u < base::kTrackChainMax; ++u)
-        CHECK(bus.project().scenes[4].tracks[0].chainSlot(u).type == model::EffectType::Off);
+        CHECK(bus.project().scenes[8].tracks[0].chainSlot(u).type == model::EffectType::Off);
     CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 2. copyTrackTo onto an inactive track (Rack 5, Track 2) strips Track FX and populates warningOut.
+    // 2. copyTrackTo onto an inactive track (Rack 9, Track 2) strips Track FX and populates warningOut.
     warning.clear();
-    REQUIRE(run(bus, copyTrackTo(bus.project(), 0, 0, 5, 2, false, &warning)));
+    REQUIRE(run(bus, copyTrackTo(bus.project(), 0, 0, 9, 2, false, &warning)));
     CHECK_FALSE(warning.empty());
-    CHECK(bus.project().scenes[5].tracks[2].volume == 61);
+    CHECK(bus.project().scenes[9].tracks[2].volume == 61);
     for (int u = 0; u < base::kTrackChainMax; ++u)
-        CHECK(bus.project().scenes[5].tracks[2].chainSlot(u).type == model::EffectType::Off);
+        CHECK(bus.project().scenes[9].tracks[2].chainSlot(u).type == model::EffectType::Off);
     CHECK(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
     REQUIRE(bus.undo());
     CHECK(bus.project() == *baseline);
 
-    // 3. Pasting onto an already-active Track FX slot (Rack 0, Track 1) consumes zero new budget -> preserves FX & empty warning.
+    // 3. Pasting onto an already-active Track FX slot (Rack 0, Track 1) consumes zero new budget -> preserves FX &
+    // empty warning.
     warning = "sentinel";
     REQUIRE(run(bus, clip.pasteTrack(bus.project(), 0, 1, false, &warning)));
     CHECK(warning.empty());
@@ -837,7 +848,7 @@ TEST_CASE("scenes: Layered focus keeps tempo, Exclusive applies scene BPM", "[do
 }
 
 TEST_CASE("scenes: pasteScene and copySceneTo sanitize cyclic and dangling track sidechains",
-    "[domain][scenes][sidechain]")
+          "[domain][scenes][sidechain]")
 {
     auto p = model::newProject();
     auto& src = p->scenes[1];
@@ -857,18 +868,18 @@ TEST_CASE("scenes: pasteScene and copySceneTo sanitize cyclic and dangling track
         REQUIRE(run(bus, clip.pasteScene(bus.project(), 5)));
         const auto& dst = bus.project().scenes[5];
         CHECK(dst.tracks[4].volume == 77);
-        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource{});
         CHECK(dst.tracks[1].chainSlot(0).sidechain ==
-            model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader});
-        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
-        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource {});
+              model::SidechainSource{model::BusKind::Track, 0, model::SidechainTap::PostFader});
+        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource{});
+        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource{});
         CHECK(dst.tracks[4].chainSlot(0).sidechain ==
-            model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
+              model::SidechainSource{model::BusKind::Track, 6, model::SidechainTap::PostFader});
         REQUIRE(bus.undo());
         CHECK(bus.project() == *original);
         REQUIRE(bus.redo());
-        CHECK(bus.project().scenes[5].tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
-        CHECK(bus.project().scenes[5].tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(bus.project().scenes[5].tracks[2].chainSlot(0).sidechain == model::SidechainSource{});
+        CHECK(bus.project().scenes[5].tracks[0].chainSlot(0).sidechain == model::SidechainSource{});
     }
 
     SECTION("copySceneTo sanitizes the same keys in one undo step")
@@ -876,13 +887,13 @@ TEST_CASE("scenes: pasteScene and copySceneTo sanitize cyclic and dangling track
         REQUIRE(run(bus, copySceneTo(bus.project(), 1, 6)));
         const auto& dst = bus.project().scenes[6];
         CHECK(dst.tracks[4].volume == 77);
-        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource {});
+        CHECK(dst.tracks[0].chainSlot(0).sidechain == model::SidechainSource{});
         CHECK(dst.tracks[1].chainSlot(0).sidechain ==
-            model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader});
-        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource {});
-        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource {});
+              model::SidechainSource{model::BusKind::Track, 0, model::SidechainTap::PostFader});
+        CHECK(dst.tracks[2].chainSlot(0).sidechain == model::SidechainSource{});
+        CHECK(dst.tracks[3].chainSlot(0).sidechain == model::SidechainSource{});
         CHECK(dst.tracks[4].chainSlot(0).sidechain ==
-            model::SidechainSource {model::BusKind::Track, 6, model::SidechainTap::PostFader});
+              model::SidechainSource{model::BusKind::Track, 6, model::SidechainTap::PostFader});
         REQUIRE(bus.undo());
         CHECK(bus.project() == *original);
         REQUIRE(bus.redo());
@@ -890,14 +901,12 @@ TEST_CASE("scenes: pasteScene and copySceneTo sanitize cyclic and dangling track
     }
 }
 
-TEST_CASE("scenes: pasteScene and copySceneTo clear rack-owned AFS with clean undo",
-    "[domain][scenes][afs]")
+TEST_CASE("scenes: pasteScene and copySceneTo clear rack-owned AFS with clean undo", "[domain][scenes][afs]")
 {
     auto p = model::newProject();
     p->scenes[0].tracks[0].volume = 61;
     p->scenes[0].name = "SRC";
-    p->settings.afs =
-        model::AfsSettings {true, model::AfsRouteMode::Pre, 0, -1, model::AfsTargetKind::Rack, 5, {}};
+    p->settings.afs = model::AfsSettings{true, model::AfsRouteMode::Pre, 0, -1, model::AfsTargetKind::Rack, 5, {}};
     edit::CommandBus bus(std::move(p));
     const auto original = std::make_unique<model::Project>(bus.project());
     {
@@ -927,7 +936,7 @@ TEST_CASE("scenes: pasteScene and copySceneTo clear rack-owned AFS with clean un
     {
         auto withTrackAfs = std::make_unique<model::Project>(*original);
         withTrackAfs->settings.afs =
-            model::AfsSettings {true, model::AfsRouteMode::Post, 1, 3, model::AfsTargetKind::Track, 5, {}};
+            model::AfsSettings{true, model::AfsRouteMode::Post, 1, 3, model::AfsTargetKind::Track, 5, {}};
         bus.replaceProject(std::move(withTrackAfs));
         const auto trackOwned = std::make_unique<model::Project>(bus.project());
         {

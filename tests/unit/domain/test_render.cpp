@@ -79,10 +79,10 @@ TEST_CASE("render: a pattern for its length × repeats, deterministic")
     CHECK(r.left.size() == static_cast<std::size_t>(r.nominalFrames));
     CHECK(r.sixteenths == 32);
     CHECK(r.bpm == Catch::Approx(120.0));
-    CHECK(peak(r.left, 0, 3000) > 0.05f);       // step 1
-    CHECK(peak(r.left, 6000, 21000) < 1e-4f);    // between the hits
-    CHECK(peak(r.left, 22050, 25000) > 0.05f);  // step 5
-    CHECK(peak(r.left, 88200, 91000) > 0.05f);  // the second pass
+    CHECK(peak(r.left, 0, 3000) > 0.05f);      // step 1
+    CHECK(peak(r.left, 6000, 21000) < 1e-4f);  // between the hits
+    CHECK(peak(r.left, 22050, 25000) > 0.05f); // step 5
+    CHECK(peak(r.left, 88200, 91000) > 0.05f); // the second pass
     const auto again = run(*p, job, b);
     CHECK(again.left == r.left);
 
@@ -149,12 +149,11 @@ TEST_CASE("render: WAV encoding and file names")
     REQUIRE(wav.size() == 44 + 2 * 2 * 2);
     CHECK(std::memcmp(wav.data(), "RIFF", 4) == 0);
     CHECK(std::memcmp(wav.data() + 8, "WAVE", 4) == 0);
-    const auto s16 = [&](std::size_t at) {
-        return static_cast<std::int16_t>(static_cast<unsigned>(wav[at]) | static_cast<unsigned>(wav[at + 1]) << 8);
-    };
-    CHECK(s16(44) == 16384);  // 0.5
+    const auto s16 = [&](std::size_t at)
+    { return static_cast<std::int16_t>(static_cast<unsigned>(wav[at]) | static_cast<unsigned>(wav[at + 1]) << 8); };
+    CHECK(s16(44) == 16384); // 0.5
     CHECK(s16(46) == 0);
-    CHECK(s16(50) == 32767);  // 1.0
+    CHECK(s16(50) == 32767); // 1.0
     CHECK(peakDb == Catch::Approx(0.0).margin(1e-6));
     CHECK(encodeWav(r, 24, false, peakDb).size() == 44 + 2 * 2 * 3);
     CHECK(encodeWav(r, 32, false, peakDb).size() == 44 + 2 * 2 * 4);
@@ -181,7 +180,7 @@ TEST_CASE("render: WAV encoding and file names")
 TEST_CASE("render: TO TRACK puts the files on the free SAMPLE tracks, one undo step")
 {
     auto p = model::newProject();
-    p->samples.push_back(model::SampleRef {"sha256:kick", "$Lib/Samples/kick.wav", "kick", {}});
+    p->samples.push_back(model::SampleRef{"sha256:kick", "$Lib/Samples/kick.wav", "kick", {}});
     p->scenes[1].tracks[0].playback.sample = "sha256:kick";
     p->scenes[1].tracks[1].type = model::TrackType::Midi;
     edit::CommandBus bus(std::move(p));
@@ -192,7 +191,7 @@ TEST_CASE("render: TO TRACK puts the files on the free SAMPLE tracks, one undo s
     CHECK(free.front() == 2);
     CHECK(freeTracks(bus.project(), -1).empty());
 
-    const std::vector<model::SampleRef> refs {
+    const std::vector<model::SampleRef> refs{
         {"sha256:mix", "$Lib/RenderedAudio/a_1.wav", "a_1", {}},
         {"sha256:kick", "$Lib/RenderedAudio/a_T01_1.wav", "a_T01_1", {}}, // the same bytes as a pool sample
     };
@@ -214,7 +213,8 @@ TEST_CASE("render: TO TRACK puts the files on the free SAMPLE tracks, one undo s
     CHECK_FALSE(placeOnTracks(bus.project(), 1, many));
 }
 
-TEST_CASE("render: BUG-03 Track stem is bit-isolated from Send B and RackBus FX across scenes", "[domain][render][bug-03]")
+TEST_CASE("render: BUG-03 Track stem is bit-isolated from Send B and RackBus FX across scenes",
+          "[domain][render][bug-03]")
 {
     Burst b(2000);
     auto pFx = project();
@@ -307,9 +307,8 @@ TEST_CASE("render: BUG-04 OfflineRender clears unused scenes so 64-chain pool do
     sc15.tracks[0].insertFx[0].type = model::EffectType::Distortion;
     sc15.tracks[0].insertFx[0].params = {0.95, 0.2, 0.8, 0.5, 0.5, 1.0};
 
-    const auto lookup15 = [&](int s, int t) -> const dsp::SampleBuffer* {
-        return (s == 15 && t == 0) ? b.buffer : nullptr;
-    };
+    const auto lookup15 = [&](int s, int t) -> const dsp::SampleBuffer*
+    { return (s == 15 && t == 0) ? b.buffer : nullptr; };
     Job job;
     job.source = Source::Pattern;
     job.scene = 15;
@@ -365,11 +364,15 @@ TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge increme
             auto& tr = scene.tracks[static_cast<std::size_t>(t)];
             for (int u = 0; u < model::Track::chainSlotCount(); ++u)
                 tr.chainSlot(u).type = model::EffectType::Chorus;
-            tr.motion.push_back(model::MotionLane {"track.volume", 0, {{0.0, 100.0}, {8.0, 95.0}}, {}});
+            tr.motion.push_back(model::MotionLane{"track.volume", 0, {{0.0, 100.0}, {8.0, 95.0}}, {}});
         }
         for (int u = 0; u < model::RackBus::chainSlotCount(); ++u)
             scene.bus.chainSlot(u).type = model::EffectType::Chorus;
-        p->arrangement.sections.push_back({static_cast<std::uint8_t>(sc), static_cast<std::uint8_t>(sc), 1, {}, static_cast<std::uint16_t>(1u << sc)});
+        p->arrangement.sections.push_back({static_cast<std::uint8_t>(sc),
+                                           static_cast<std::uint8_t>(sc),
+                                           1,
+                                           {},
+                                           static_cast<std::uint16_t>(1u << sc)});
     }
     for (int u = 0; u < p->sendChainCount(); ++u)
         p->sendChainSlot(u).type = model::EffectType::Chorus;
@@ -386,21 +389,22 @@ TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge increme
         eng.prepare(cfg);
         engine::bridge::EngineBridge bridge(eng);
         domain::EngineSync sync(bridge, eng.fx());
-        // Pre-seed 2000 param messages (simulating concurrent setup / hostPlugins traffic) so total setup > 4096.
-        for (int i = 0; i < 2000; ++i)
+        // Pre-seed 2600 param messages (simulating concurrent setup / hostPlugins traffic) so total setup > 4096.
+        for (int i = 0; i < 2600; ++i)
             REQUIRE(bridge.setParam(params::ParamId::ProjectTempo, base::Scope::project(), 120.0f));
-        sync.setSampleHook([&](const model::Project&, int s, int t) {
-            bridge.installSample(s, t, (s == 15 && t == 0) ? b.buffer : nullptr);
-        });
+        sync.setSampleHook([&](const model::Project&, int s, int t)
+                           { bridge.installSample(s, t, (s == 15 && t == 0) ? b.buffer : nullptr); });
         int batches = 0;
-        sync.installProject(*p, [&]() {
-            ++batches;
-            while (bridge.queuedApprox() > 0)
-            {
-                bridge.drain(eng);
-                bridge.collect();
-            }
-        });
+        sync.installProject(*p,
+                            [&]()
+                            {
+                                ++batches;
+                                while (bridge.queuedApprox() > 0)
+                                {
+                                    bridge.drain(eng);
+                                    bridge.collect();
+                                }
+                            });
         while (bridge.queuedApprox() > 0)
         {
             bridge.drain(eng);
@@ -412,9 +416,8 @@ TEST_CASE("render: BUG-04 dense 16-scene Arrangement drains EngineBridge increme
     }
 
     // Now execute full OfflineRender Arrangement and verify late scene 15 pattern 15 plays cleanly.
-    const auto lookupLate = [&](int s, int t) -> const dsp::SampleBuffer* {
-        return (s == 15 && t == 0) ? b.buffer : nullptr;
-    };
+    const auto lookupLate = [&](int s, int t) -> const dsp::SampleBuffer*
+    { return (s == 15 && t == 0) ? b.buffer : nullptr; };
     Job job;
     job.source = Source::Arrangement;
     OfflineRender arrRender(*p, job, lookupLate);

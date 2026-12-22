@@ -68,12 +68,12 @@ DirSnapshot captureDirSnapshot(const fs::path& dir)
     std::error_code ec;
     for (const auto& entry : fs::recursive_directory_iterator(dir, ec))
     {
-        if (!entry.is_regular_file(ec))
+        if (! entry.is_regular_file(ec))
             continue;
         auto data = base::os::readFile(entry.path().string(), 64u << 20);
         REQUIRE(data.ok());
         const auto rel = fs::relative(entry.path(), dir, ec).generic_string();
-        snap.emplace(rel, SnapshotEntry {data.value(), crc32c(data.value())});
+        snap.emplace(rel, SnapshotEntry{data.value(), crc32c(data.value())});
     }
     return snap;
 }
@@ -96,7 +96,7 @@ int countTempResiduals(const fs::path& dir)
 
 cbor::Value* findMut(cbor::Value& v, std::int64_t key) noexcept
 {
-    if (!v.isMap())
+    if (! v.isMap())
         return nullptr;
     for (auto& [k, val] : v.map())
         if (k.isInt() && k.asInt() == key)
@@ -159,7 +159,7 @@ void injectHostilePrjValues(Node& n)
         {
             val = Var::ofDouble(std::numeric_limits<double>::quiet_NaN());
         }
-        else if (propName == "params" && val.t == Var::T::Array && !val.a.empty() && val.a[0].t == Var::T::Array &&
+        else if (propName == "params" && val.t == Var::T::Array && ! val.a.empty() && val.a[0].t == Var::T::Array &&
                  val.a[0].a.size() == 2)
         {
             val.a[0].a[1] = Var::ofDouble(std::numeric_limits<double>::quiet_NaN());
@@ -331,17 +331,17 @@ TEST_CASE("multirack-persistence: synthetic CBOR v4->v5 migration collapses diag
             cbor::Map extraSendMap;
             model::EffectSlot exS;
             exS.type = model::EffectType::Phaser;
-            setMapInt(extraSendMap, 1, toCbor(exS));
+            setMapInt(extraSendMap, 0, toCbor(exS));
             sceneVal.set(13, cbor::Value(std::move(extraSendMap)));
 
             cbor::Map extraMasterMap;
             model::EffectSlot exM;
             exM.type = model::EffectType::Chorus;
-            setMapInt(extraMasterMap, 2, toCbor(exM));
+            setMapInt(extraMasterMap, 1, toCbor(exM));
             sceneVal.set(14, cbor::Value(std::move(extraMasterMap)));
 
             // Track tag 28 legacy rackBus field inside tracks map (tag 4).
-            cbor::Value tracksVal = cbor::Value(cbor::Map {});
+            cbor::Value tracksVal = cbor::Value(cbor::Map{});
             cbor::Value t0;
             t0.set(28, 3);
             tracksVal.set(0, std::move(t0));
@@ -383,11 +383,11 @@ TEST_CASE("multirack-persistence: synthetic CBOR v4->v5 migration collapses diag
     CHECK(p.routing.headphoneSource == 6);
     CHECK(p.settings.afs.enabled);
     CHECK(p.settings.afs.targetKind == model::AfsTargetKind::Master);
-    CHECK(p.extraSendFx[1].type == model::EffectType::Phaser);
-    CHECK(p.extraMasterFx[2].type == model::EffectType::Chorus);
+    CHECK(p.extraSendFx[0].type == model::EffectType::Phaser);
+    CHECK(p.extraMasterFx[1].type == model::EffectType::Chorus);
 
     // Warnings emitted for non-diagonal rackBuses and non-current scene global overrides:
-    CHECK(!opened.value().report.warnings.empty());
+    CHECK(! opened.value().report.warnings.empty());
 
     // Re-save upgrades schemas and scrubs legacy tags from unknown.fields:
     REQUIRE(saveBundle(p, bundle).ok());
@@ -418,7 +418,7 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         badSettings.set(14, -1);                                      // currentScene = -1 (OOB)
 
         cbor::Value badBus;
-        badBus.set(1, cbor::Value(cbor::Array {cbor::Value(1), cbor::Value(2)})); // type juggling: text expected
+        badBus.set(1, cbor::Value(cbor::Array{cbor::Value(1), cbor::Value(2)})); // type juggling: text expected
         badBus.set(3, 9999);                                                     // OOB volume
         badBus.set(4, -9999);                                                    // OOB pan
         badBus.set(12, true);                                                    // type juggling: launchMode bool
@@ -430,15 +430,15 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
             scene0.set(tag, tag);
 
         cbor::Value scenesMap;
-        scenesMap.set(-1, cbor::Value(cbor::Map {}));
-        scenesMap.set(base::kRacks, cbor::Value(cbor::Map {}));
-        scenesMap.set(256, cbor::Value(cbor::Map {}));
-        scenesMap.set(std::numeric_limits<std::int64_t>::max(), cbor::Value(cbor::Map {}));
+        scenesMap.set(-1, cbor::Value(cbor::Map{}));
+        scenesMap.set(base::kRacks, cbor::Value(cbor::Map{}));
+        scenesMap.set(256, cbor::Value(cbor::Map{}));
+        scenesMap.set(std::numeric_limits<std::int64_t>::max(), cbor::Value(cbor::Map{}));
         scenesMap.set(0, std::move(scene0));
 
         cbor::Value badSlot;
         badSlot.set(1, static_cast<int>(model::EffectType::SendDelay));
-        badSlot.set(4, cbor::Value(cbor::Array {
+        badSlot.set(4, cbor::Value(cbor::Array{
                            cbor::Value(std::numeric_limits<double>::quiet_NaN()),
                            cbor::Value(std::numeric_limits<double>::infinity()),
                            cbor::Value(-std::numeric_limits<double>::infinity()),
@@ -454,7 +454,7 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         auto proj = std::make_unique<model::Project>();
         fromCbor(projVal, *proj, report, "hostile");
 
-        CHECK(!report.warnings.empty());
+        CHECK(! report.warnings.empty());
         CHECK(proj->scenes[0].unknown.fields.size() <= 256u);
 
         // Also feed via openBundle path to exercise sanitizeProject() end-to-end on NaN tempo & OOB rack indices:
@@ -504,11 +504,11 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
 
         const auto dt5k = measureDecodeMs(5000);
         const auto dt50k = measureDecodeMs(50000);
-        // Reject any O(n^2) regression deterministically (10x entries must stay well under 20x time, vs ~100x for O(n^2)).
-        // 10 ms denominator floor: stabilizes the QEMU ARMv7 / TSan wall-clock flake (4 ms -> 80 ms vs 109 ms
+        // Reject any O(n^2) regression deterministically (10x entries must stay well under 20x time, vs ~100x for
+        // O(n^2)). 10 ms denominator floor: stabilizes the QEMU ARMv7 / TSan wall-clock flake (4 ms -> 80 ms vs 109 ms
         // TSan jitter) while preserving strict O(n) DoS-cap detection.
         CHECK(dt50k < std::max<std::int64_t>(dt5k, 10) * 20);
-#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(__arm__)
+#if defined(__OPTIMIZE__) && ! defined(__SANITIZE_ADDRESS__) && ! defined(__SANITIZE_THREAD__) && ! defined(__arm__)
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer)
         CHECK(dt50k < 1000);
@@ -525,7 +525,7 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         // Duplicate-key craft at 50,000 entries: must reject fast without O(n^2) scan.
         std::vector<std::byte> dupCbor;
         dupCbor.reserve(5 + 50000 * 2);
-        dupCbor.push_back(std::byte {0xBA}); // major 5 (map), uint32 length
+        dupCbor.push_back(std::byte{0xBA}); // major 5 (map), uint32 length
         const std::uint32_t count = 50000u;
         dupCbor.push_back(static_cast<std::byte>((count >> 24) & 0xFFu));
         dupCbor.push_back(static_cast<std::byte>((count >> 16) & 0xFFu));
@@ -533,8 +533,8 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         dupCbor.push_back(static_cast<std::byte>(count & 0xFFu));
         for (std::uint32_t i = 0; i < count; ++i)
         {
-            dupCbor.push_back(std::byte {0x01});
-            dupCbor.push_back(std::byte {0x00});
+            dupCbor.push_back(std::byte{0x01});
+            dupCbor.push_back(std::byte{0x00});
         }
         const auto td0 = std::chrono::steady_clock::now();
         const auto dupRes = cbor::decode(dupCbor);
@@ -544,14 +544,14 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         CHECK(dupMs < 100);
     }
 
-    SECTION("validateFxMap accepts 64 unique cells 0..63 and rejects >= 64 or duplicates")
+    SECTION("validateFxMap accepts 128 unique cells 0..127 and rejects negative or duplicates across both words")
     {
-        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> grid {};
+        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> grid{};
         for (auto& row : grid)
             row.fill(-1);
 
-        // Assign 64 unique chains across first 4 racks x 16 tracks.
-        for (int r = 0; r < 4; ++r)
+        // Assign 128 unique chains across first 8 racks x 16 tracks (word 0: 0..63, word 1: 64..127).
+        for (int r = 0; r < 8; ++r)
             for (int t = 0; t < base::kTracks; ++t)
                 grid[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] =
                     static_cast<std::int8_t>(r * base::kTracks + t);
@@ -560,19 +560,25 @@ TEST_CASE("multirack-persistence: boundary fuzzing, CBOR 50k O(n) DoS cap, and v
         CHECK(validateFxMap(grid, okReport));
         CHECK(okReport.warnings.empty());
 
-        // Reject index >= 64
+        // Reject invalid negative index < -1 (int8_t max is 127, so >= 128 is unrepresentable).
         auto oobGrid = grid;
-        oobGrid[5][0] = 64;
+        oobGrid[8][0] = static_cast<std::int8_t>(-2);
         DecodeReport oobReport;
         CHECK_FALSE(validateFxMap(oobGrid, oobReport));
-        CHECK(!oobReport.warnings.empty());
+        CHECK(! oobReport.warnings.empty());
 
-        // Reject duplicate slot between distinct cells (r1, t1) != (r2, t2)
+        // Reject duplicate slot in word 0 and word 1 between distinct cells.
         auto dupGrid = grid;
-        dupGrid[6][7] = 15;
+        dupGrid[8][7] = 15;
         DecodeReport dupReport;
         CHECK_FALSE(validateFxMap(dupGrid, dupReport));
-        CHECK(!dupReport.warnings.empty());
+        CHECK(! dupReport.warnings.empty());
+
+        auto dupGridW1 = grid;
+        dupGridW1[9][0] = 127;
+        DecodeReport dupReportW1;
+        CHECK_FALSE(validateFxMap(dupGridW1, dupReportW1));
+        CHECK(! dupReportW1.warnings.empty());
     }
 }
 
@@ -592,7 +598,7 @@ TEST_CASE("multirack-persistence: AtomicWriter H-1 disk immutability under Fail/
     REQUIRE(baseline.count("project.cbor") == 1);
 
     // Pre-seal rollback matrix (Posix & Fat): baseline stays 100% bit-for-byte identical on disk.
-    const std::array<std::tuple<AtomicWriter::Mode, AtomicWriter::Step, AtomicWriter::Fault>, 6> rollbackMatrix {{
+    const std::array<std::tuple<AtomicWriter::Mode, AtomicWriter::Step, AtomicWriter::Fault>, 6> rollbackMatrix{{
         {AtomicWriter::Mode::Posix, AtomicWriter::Step::Seal, AtomicWriter::Fault::Fail},
         {AtomicWriter::Mode::Posix, AtomicWriter::Step::Seal, AtomicWriter::Fault::Crash},
         {AtomicWriter::Mode::Posix, AtomicWriter::Step::MoveOld, AtomicWriter::Fault::Fail},
@@ -628,7 +634,7 @@ TEST_CASE("multirack-persistence: AtomicWriter H-1 disk immutability under Fail/
     REQUIRE(saveBundle(*projV2, nextRef).ok());
     const DirSnapshot nextSnap = captureDirSnapshot(nextRef);
 
-    const std::array<std::tuple<AtomicWriter::Mode, AtomicWriter::Step, AtomicWriter::Fault>, 3> forwardMatrix {{
+    const std::array<std::tuple<AtomicWriter::Mode, AtomicWriter::Step, AtomicWriter::Fault>, 3> forwardMatrix{{
         {AtomicWriter::Mode::Posix, AtomicWriter::Step::MoveOld, AtomicWriter::Fault::Crash},
         {AtomicWriter::Mode::Fat, AtomicWriter::Step::MoveOld, AtomicWriter::Fault::Crash},
         {AtomicWriter::Mode::Fat, AtomicWriter::Step::Install, AtomicWriter::Fault::Torn},
@@ -719,7 +725,7 @@ TEST_CASE("multirack-persistence: .prj Importer clamps NaN & sets Exclusive; Exp
         MigrationReport report;
         const auto exported = exportPrj(*p, {}, {}, &report);
         REQUIRE(exported.ok());
-        CHECK(!report.items().empty());
+        CHECK(! report.items().empty());
         bool hasLostOrApprox = false;
         for (const auto& item : report.items())
         {
@@ -745,11 +751,10 @@ TEST_CASE("PR-MR-05 CBOR append-only round-trip, legacy backward compatibility &
     orig->sendBFx.type = model::EffectType::Reverb;
     orig->sendBFx.params[0] = 0.42;
     orig->extraSendBFx[0].type = model::EffectType::Chorus;
-    orig->extraSendBFx[2].type = model::EffectType::ParametricEq2;
+    orig->extraSendBFx[base::kExtraSendSlots - 1].type = model::EffectType::Chorus;
     orig->scenes[0].tracks[1].send.amountB = 88;
     orig->scenes[0].tracks[0].insertFx[0].type = model::EffectType::StudioComp;
-    orig->scenes[0].tracks[0].insertFx[0].sidechain = {
-        model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7};
+    orig->scenes[0].tracks[0].insertFx[0].sidechain = {model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7};
 
     REQUIRE(saveBundle(*orig, bundle).ok());
     const auto reopened = openBundle(bundle);
@@ -760,10 +765,10 @@ TEST_CASE("PR-MR-05 CBOR append-only round-trip, legacy backward compatibility &
     CHECK(got.sendBFx.type == model::EffectType::Reverb);
     CHECK(got.sendBFx.params[0] == Catch::Approx(0.42));
     CHECK(got.extraSendBFx[0].type == model::EffectType::Chorus);
-    CHECK(got.extraSendBFx[2].type == model::EffectType::ParametricEq2);
+    CHECK(got.extraSendBFx[base::kExtraSendSlots - 1].type == model::EffectType::Chorus);
     CHECK(got.scenes[0].tracks[1].send.amountB == 88);
     CHECK(got.scenes[0].tracks[0].insertFx[0].sidechain ==
-          model::SidechainSource {model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7});
+          model::SidechainSource{model::BusKind::Track, 2, model::SidechainTap::PostInsert, 7});
 
     // 2. Backward compatibility: decode CBOR omitting tags 3 (Send::amountB), 4 (SidechainSource::rack),
     //    14/15 (Project::sendBFx/extraSendBFx), 17 (ProjectSettings::sendBReturnVolume) -> clean defaults!
@@ -792,17 +797,16 @@ TEST_CASE("PR-MR-05 CBOR append-only round-trip, legacy backward compatibility &
             for (auto& [tk, tv] : tracks->map())
             {
                 if (auto* send = findMut(tv, 23); send != nullptr && send->isMap())
-                    send->map().erase(std::remove_if(send->map().begin(), send->map().end(),
-                                                     [](const auto& kv) { return kv.first.isInt() && kv.first.asInt() == 3; }),
+                    send->map().erase(std::remove_if(send->map().begin(), send->map().end(), [](const auto& kv)
+                                                     { return kv.first.isInt() && kv.first.asInt() == 3; }),
                                       send->map().end());
                 if (auto* ins = findMut(tv, 22); ins != nullptr && ins->isMap())
                 {
                     for (auto& [ik, iv] : ins->map())
                         if (auto* sc = findMut(iv, 11); sc != nullptr && sc->isMap())
-                            sc->map().erase(
-                                std::remove_if(sc->map().begin(), sc->map().end(),
-                                               [](const auto& kv) { return kv.first.isInt() && kv.first.asInt() == 4; }),
-                                sc->map().end());
+                            sc->map().erase(std::remove_if(sc->map().begin(), sc->map().end(), [](const auto& kv)
+                                                           { return kv.first.isInt() && kv.first.asInt() == 4; }),
+                                            sc->map().end());
                 }
             }
         }
@@ -847,8 +851,10 @@ TEST_CASE("PR-MR-05 CBOR append-only round-trip, legacy backward compatibility &
         codec::decodeStruct(fuzzScene, fuzzed.scenes[0], p2, report);
 
         // Model clamped() + Sanitise bounds produce valid clamped values with zero UB!
-        const auto scHi = model::SidechainSource {model::BusKind::Track, 200, model::SidechainTap::PostFader, 99}.clamped();
-        const auto scLo = model::SidechainSource {model::BusKind::Track, 0, model::SidechainTap::PostFader, -5}.clamped();
+        const auto scHi =
+            model::SidechainSource{model::BusKind::Track, 200, model::SidechainTap::PostFader, 99}.clamped();
+        const auto scLo =
+            model::SidechainSource{model::BusKind::Track, 0, model::SidechainTap::PostFader, -5}.clamped();
         CHECK(scHi.rack == base::kRacks - 1);
         CHECK(scHi.index == base::kTracks - 1);
         CHECK(scLo.rack == -1);

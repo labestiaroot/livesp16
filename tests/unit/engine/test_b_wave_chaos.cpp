@@ -41,7 +41,7 @@ bool allFinitePair(const float* l, const float* r, int n) noexcept
 {
     for (int i = 0; i < n; ++i)
     {
-        if (!std::isfinite(l[i]) || !std::isfinite(r[i]))
+        if (! std::isfinite(l[i]) || ! std::isfinite(r[i]))
             return false;
     }
     return true;
@@ -273,7 +273,7 @@ TEST_CASE("b-chaos.devicepool.64chain.hotswap.saturation", "[b-chaos][engine][po
     }
     CHECK(ChaosCountingEffect::s_live == 0);
 
-    // Phase B: 64-chain saturation storm on a fresh bank (AllTypes, test flags).
+    // Phase B: 128-chain saturation storm on a fresh bank (AllTypes, test flags).
     {
         engine::fxbank::FxSlotBank bank;
         banktest::build(bank);
@@ -291,49 +291,49 @@ TEST_CASE("b-chaos.devicepool.64chain.hotswap.saturation", "[b-chaos][engine][po
         bool allOk = true;
         {
             base::rt::ScopedRealtimeThread rt;
-            for (int r = 0; r < 4; ++r)
+            for (int r = 0; r < 8; ++r)
             {
                 for (int t = 0; t < base::kTracks; ++t)
                 {
                     if (r == 0 && t == 7)
                         continue;
-                    if (!bank.setTrackType(r, t, 0, gainIdx))
+                    if (! bank.setTrackType(r, t, 0, gainIdx))
                         allOk = false;
                 }
             }
         }
         CHECK(allOk);
-        CHECK(bank.allocatedChainCount() == 64);
+        CHECK(bank.allocatedChainCount() == base::kMaxActiveTrackChains);
         CHECK(bank.chainPoolExhausted());
         const std::uint64_t failedBefore = bank.chainAllocFailed();
         bool extraOk = true;
         {
             base::rt::ScopedRealtimeThread rt;
-            extraOk = bank.setTrackType(4, 0, 0, gainIdx);
+            extraOk = bank.setTrackType(8, 0, 0, gainIdx);
         }
         CHECK_FALSE(extraOk);
-        CHECK(bank.trackChainFor(4, 0) == -1);
+        CHECK(bank.trackChainFor(8, 0) == -1);
         CHECK(bank.chainAllocFailed() == failedBefore + 1u);
         CHECK(bank.chainAllocFailed() > 0u);
         bool extraBypass = true;
         bool extraKnob = true;
         {
             base::rt::ScopedRealtimeThread rt;
-            extraBypass = bank.setTrackBypass(4, 0, 0, true);
-            extraKnob = bank.setTrackKnob(4, 0, 0, gainIdx, 0, 0.5f);
+            extraBypass = bank.setTrackBypass(8, 0, 0, true);
+            extraKnob = bank.setTrackKnob(8, 0, 0, gainIdx, 0, 0.5f);
         }
         CHECK_FALSE(extraBypass);
         CHECK_FALSE(extraKnob);
         CHECK(bank.chainAllocFailed() == failedBefore + 1u);
     }
 
-    // Phase C: Engine 64-chain exhaustion leaves no stale fxPlugins_ mirrors.
+    // Phase C: Engine 128-chain exhaustion leaves no stale fxPlugins_ mirrors.
     {
         auto e = std::make_unique<engine::Engine>();
         engine::EngineConfig cfg;
         cfg.sampleRate = 44100.0;
         e->prepare(cfg);
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < 8; ++r)
         {
             for (int t = 0; t < base::kTracks; ++t)
             {
@@ -341,7 +341,7 @@ TEST_CASE("b-chaos.devicepool.64chain.hotswap.saturation", "[b-chaos][engine][po
                 REQUIRE(chain >= 0);
             }
         }
-        REQUIRE(e->fx().allocatedChainCount() == 64);
+        REQUIRE(e->fx().allocatedChainCount() == base::kMaxActiveTrackChains);
         REQUIRE(e->fx().chainPoolExhausted());
         ChaosPlugin okPlugin;
         ChaosPlugin rejectedPlugin;
@@ -356,10 +356,10 @@ TEST_CASE("b-chaos.devicepool.64chain.hotswap.saturation", "[b-chaos][engine][po
         bool okExhausted = true;
         {
             base::rt::ScopedRealtimeThread rt;
-            okExhausted = e->setFxPlugin(7, slot00, &rejectedPlugin);
+            okExhausted = e->setFxPlugin(8, slot00, &rejectedPlugin);
         }
         CHECK_FALSE(okExhausted);
-        CHECK(e->fxPlugin(7, slot00) == nullptr);
+        CHECK(e->fxPlugin(8, slot00) == nullptr);
         CHECK(e->fxPlugin(0, slot00) == &okPlugin);
         const int phys00 = e->fx().insertSlotForRack(0, 0, 0);
         REQUIRE(phys00 >= 0);
@@ -398,9 +398,9 @@ TEST_CASE("b-chaos.noterouter.256burst.sourcebank.6way.fade", "[b-chaos][engine]
             base::rt::ScopedRealtimeThread rt;
             for (int i = 0; i < engine::notes::NoteRouter::kMaxEvents; ++i)
             {
-                const auto ev = makeChaosEvent(i & 15, engine::notes::NoteKind::On, i & 63,
-                                              static_cast<std::int32_t>(i + 1));
-                if (!router.push(ev))
+                const auto ev =
+                    makeChaosEvent(i & 15, engine::notes::NoteKind::On, i & 63, static_cast<std::int32_t>(i + 1));
+                if (! router.push(ev))
                     allPushed = false;
             }
         }
@@ -412,10 +412,8 @@ TEST_CASE("b-chaos.noterouter.256burst.sourcebank.6way.fade", "[b-chaos][engine]
         {
             base::rt::ScopedRealtimeThread rt;
             offOk = router.push(makeChaosEvent(0, engine::notes::NoteKind::Off, 10, 1));
-            chokeOk = router.push(
-                makeChaosEvent(1, engine::notes::NoteKind::Choke, 11, engine::notes::kNoNote));
-            allOffOk = router.push(
-                makeChaosEvent(2, engine::notes::NoteKind::AllOff, 12, engine::notes::kNoNote));
+            chokeOk = router.push(makeChaosEvent(1, engine::notes::NoteKind::Choke, 11, engine::notes::kNoNote));
+            allOffOk = router.push(makeChaosEvent(2, engine::notes::NoteKind::AllOff, 12, engine::notes::kNoNote));
         }
         CHECK(offOk);
         CHECK(chokeOk);
@@ -432,9 +430,9 @@ TEST_CASE("b-chaos.noterouter.256burst.sourcebank.6way.fade", "[b-chaos][engine]
             base::rt::ScopedRealtimeThread rt;
             for (int i = 0; i < engine::notes::NoteRouter::kMaxEvents; ++i)
             {
-                const auto ev = makeChaosEvent(i & 15, engine::notes::NoteKind::Off, i & 63,
-                                              static_cast<std::int32_t>(i + 1));
-                if (!fullOff.push(ev))
+                const auto ev =
+                    makeChaosEvent(i & 15, engine::notes::NoteKind::Off, i & 63, static_cast<std::int32_t>(i + 1));
+                if (! fullOff.push(ev))
                     fullPushed = false;
             }
         }
@@ -531,9 +529,8 @@ TEST_CASE("b-chaos.noterouter.256burst.sourcebank.6way.fade", "[b-chaos][engine]
             bank.forget(chain[5]);
             bank.forget(&base);
             bank.stopPlayback(true);
-            const bool rendered =
-                bank.render(0, 0, in.data(), 2, outL.data(), outR.data());
-            silentAfterStop = !rendered;
+            const bool rendered = bank.render(0, 0, in.data(), 2, outL.data(), outR.data());
+            silentAfterStop = ! rendered;
             finiteAfterStop = allFinitePair(outL.data(), outR.data(), engine::kBlockFrames);
         }
         CHECK(silentAfterStop);
@@ -585,7 +582,7 @@ TEST_CASE("b-chaos.noterouter.256burst.sourcebank.6way.fade", "[b-chaos][engine]
             for (int t = 0; t < base::kTracks; ++t)
             {
                 bank.render(0, t, in.data(), 2, rl.data(), rr.data());
-                if (!allFinitePair(rl.data(), rr.data(), engine::kBlockFrames))
+                if (! allFinitePair(rl.data(), rr.data(), engine::kBlockFrames))
                     burstFinite = false;
             }
         }
@@ -735,7 +732,7 @@ TEST_CASE("b-chaos.afs.owner.switch.ping.defer", "[b-chaos][engine][afs]")
         pushSendToRing(ringL, writePos, slot.loop().sendL());
         pushSendToRing(ringR, writePos, slot.loop().sendR());
         totalSent += engine::kBlockFrames;
-        if (!pending && pinging)
+        if (! pending && pinging)
         {
             sawAutoFire = true;
             break;
@@ -747,7 +744,7 @@ TEST_CASE("b-chaos.afs.owner.switch.ping.defer", "[b-chaos][engine][afs]")
     bool completed = false;
     int finalLatency = -99;
     bool sawSpuriousMinusOneWhileLooping = false;
-    for (int b = 0; b < 200 && !completed; ++b)
+    for (int b = 0; b < 200 && ! completed; ++b)
     {
         fillRetFromRing(ringL, totalSent, retL.data());
         fillRetFromRing(ringR, totalSent, retR.data());
@@ -770,7 +767,7 @@ TEST_CASE("b-chaos.afs.owner.switch.ping.defer", "[b-chaos][engine][afs]")
         totalSent += engine::kBlockFrames;
         if (loopingNow && latency == -1)
             sawSpuriousMinusOneWhileLooping = true;
-        if (!pinging && pings == 1u)
+        if (! pinging && pings == 1u)
         {
             completed = true;
             finalLatency = latency;

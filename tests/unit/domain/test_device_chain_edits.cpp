@@ -11,8 +11,9 @@
 using domain::ChainAddress;
 using domain::ChainTarget;
 
-TEST_CASE("domain FxEdits: insertDevice, removeDevice, moveDevice across Track(6)/Rack(4)/Send(4)/Master(6) with undo/redo",
-          "[domain][fx][device-chain]")
+TEST_CASE(
+    "domain FxEdits: insertDevice, removeDevice, moveDevice across Track(6)/Rack(4)/Send(4)/Master(6) with undo/redo",
+    "[domain][fx][device-chain]")
 {
     edit::CommandBus bus;
     const auto initial = std::make_unique<model::Project>(bus.project());
@@ -60,9 +61,17 @@ TEST_CASE("domain FxEdits: insertDevice, removeDevice, moveDevice across Track(6
 
         // Move tail (cap-1) to front (0) and verify bit-exact undo/redo.
         REQUIRE(domain::moveDevice(bus, 1, sp.target, sp.busIdx, cap - 1, 0));
-        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.c);
-        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 1}).type == sp.b);
-        CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 2}).type == sp.a);
+        if (cap >= 3)
+        {
+            CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.c);
+            CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 1}).type == sp.b);
+            CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 2}).type == sp.a);
+        }
+        else
+        {
+            CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 0}).type == sp.a);
+            CHECK(domain::chainSlotOf(bus.project(), 1, {sp.target, sp.busIdx, 1}).type == sp.b);
+        }
 
         // Move back from 0 to cap-1.
         REQUIRE(domain::moveDevice(bus, 1, sp.target, sp.busIdx, 0, cap - 1));
@@ -90,14 +99,15 @@ TEST_CASE("domain FxEdits: insertDevice, removeDevice, moveDevice across Track(6
 
     // Boundary & invalid refusals.
     CHECK_FALSE(domain::insertDevice(bus, -1, {ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
-    CHECK_FALSE(domain::insertDevice(bus, base::kScenes, {ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
     CHECK_FALSE(
-        domain::insertDevice(bus, 0, {ChainTarget::Track, 0, base::kTrackChainMax}, model::EffectType::MultiModeFilter));
+        domain::insertDevice(bus, base::kScenes, {ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
+    CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, base::kTrackChainMax},
+                                     model::EffectType::MultiModeFilter));
     CHECK_FALSE(
         domain::insertDevice(bus, 0, {ChainTarget::Rack, 0, base::kRackChainMax}, model::EffectType::ParametricEq2));
     CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Send, 0, base::kSendChainMax}, model::EffectType::Reverb));
-    CHECK_FALSE(
-        domain::insertDevice(bus, 0, {ChainTarget::Master, 0, base::kMasterChainMax}, model::EffectType::ParametricEq2));
+    CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Master, 0, base::kMasterChainMax},
+                                     model::EffectType::ParametricEq2));
     CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, 0}, model::EffectType::Off));
     CHECK_FALSE(domain::insertDevice(bus, 0, {ChainTarget::Track, 0, 0}, model::EffectType::SendDelay));
     CHECK_FALSE(domain::moveDevice(bus, 0, ChainTarget::Track, 0, 1, 1));
@@ -111,23 +121,24 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     edit::CommandBus bus;
     const auto initial = std::make_unique<model::Project>(bus.project());
 
-    const ChainAddress t2 {ChainTarget::Track, 2, 1};
-    const model::SidechainSource validKey {model::BusKind::Track, 5, model::SidechainTap::PostFader};
+    const ChainAddress t2{ChainTarget::Track, 2, 1};
+    const model::SidechainSource validKey{model::BusKind::Track, 5, model::SidechainTap::PostFader};
     REQUIRE(domain::setDeviceSidechain(bus, 0, t2, validKey));
     CHECK(domain::chainSlotOf(bus.project(), 0, t2).sidechain == validKey);
     CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, validKey)); // unchanged
 
     // Self-sidechain and out-of-range keys are refused.
-    CHECK_FALSE(
-        domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, 2, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, 2, model::SidechainTap::PostFader}));
     CHECK_FALSE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Rack, 4, 0},
                                            {model::BusKind::Rack, 4, model::SidechainTap::PreFader}));
-    CHECK_FALSE(
-        domain::setDeviceSidechain(bus, 0, {ChainTarget::Send, 0, 0}, {model::BusKind::Send, 0, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Send, 0, 0},
+                                           {model::BusKind::Send, 0, model::SidechainTap::PostFader}));
     CHECK_FALSE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Master, 0, 0},
                                            {model::BusKind::Master, 0, model::SidechainTap::PostFader}));
-    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, base::kTracks, model::SidechainTap::PostFader}));
-    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Rack, base::kRackBuses, model::SidechainTap::PostFader}));
+    CHECK_FALSE(
+        domain::setDeviceSidechain(bus, 0, t2, {model::BusKind::Track, base::kTracks, model::SidechainTap::PostFader}));
+    CHECK_FALSE(domain::setDeviceSidechain(bus, 0, t2,
+                                           {model::BusKind::Rack, base::kRackBuses, model::SidechainTap::PostFader}));
 
     REQUIRE(bus.undo());
     CHECK(bus.project() == *initial);
@@ -140,7 +151,7 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     CHECK_FALSE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Send, 0, 0})); // Send cannot own AFS
 
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Rack, 5, 0}, model::AfsRouteMode::Pre));
-    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Rack, 5, 0});
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Rack, 5, 0});
     CHECK(bus.project().settings.afs.enabled);
     CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Rack);
     CHECK(bus.project().settings.afs.targetRack == 5);
@@ -148,7 +159,7 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     CHECK(bus.project().settings.afs.sendTrack == -1);
 
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 3, 2}, model::AfsRouteMode::Pre));
-    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Track, 3, 0});
     CHECK(bus.project().settings.afs.enabled);
     CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Track);
     CHECK(bus.project().settings.afs.targetRack == 0);
@@ -158,13 +169,13 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
 
     // Re-assigning to Track 9 detaches Track 3 atomically.
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Track, 9, 0}, model::AfsRouteMode::Post));
-    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Track, 9, 0});
     CHECK(bus.project().settings.afs.sendTrack == 9);
     CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Post);
 
     // Assigning to Master detaches Track 9 atomically.
     REQUIRE(domain::assignProphet6Exclusive(bus, 0, {ChainTarget::Master, 0, 0}));
-    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Master, 0, 0});
+    REQUIRE(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Master, 0, 0});
     CHECK(bus.project().settings.afs.targetKind == model::AfsTargetKind::Master);
     CHECK(bus.project().settings.afs.routeMode == model::AfsRouteMode::Master);
     CHECK(bus.project().settings.afs.sendTrack == -1);
@@ -175,13 +186,13 @@ TEST_CASE("domain FxEdits: setDeviceSidechain boundaries and Prophet-6 single-ow
     CHECK_FALSE(domain::clearProphet6(bus, 0));
 
     REQUIRE(bus.undo());
-    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Master, 0, 0});
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Master, 0, 0});
     REQUIRE(bus.undo());
-    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 9, 0});
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Track, 9, 0});
     REQUIRE(bus.undo());
-    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Track, 3, 0});
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Track, 3, 0});
     REQUIRE(bus.undo());
-    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress {ChainTarget::Rack, 5, 0});
+    CHECK(domain::prophet6Owner(bus.project(), 0) == ChainAddress{ChainTarget::Rack, 5, 0});
     REQUIRE(bus.undo());
     CHECK(bus.project() == *initial);
 }
@@ -190,8 +201,8 @@ TEST_CASE("P1-1 (WF-MR-11): 64-Track-FX chain cap allows 64 active chains and cl
           "[domain][fx][multirack][p1-1][wf-mr-11]")
 {
     edit::CommandBus bus;
-    // Activate 64 (scene, track) chains across Racks 0..3 (16 tracks each).
-    for (int r = 0; r < 4; ++r)
+    // Activate 128 (scene, track) chains across Racks 0..7 (16 tracks each).
+    for (int r = 0; r < 8; ++r)
     {
         for (int t = 0; t < base::kTracks; ++t)
         {
@@ -202,7 +213,7 @@ TEST_CASE("P1-1 (WF-MR-11): 64-Track-FX chain cap allows 64 active chains and cl
         }
     }
     REQUIRE(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
-    REQUIRE_FALSE(domain::canActivateTrackFxChain(bus.project(), 4, 0));
+    REQUIRE_FALSE(domain::canActivateTrackFxChain(bus.project(), 8, 0));
     REQUIRE(domain::canActivateTrackFxChain(bus.project(), 0, 0));
 
     // Adding a second device on an already-active chain (0, 0) succeeds.
@@ -212,31 +223,31 @@ TEST_CASE("P1-1 (WF-MR-11): 64-Track-FX chain cap allows 64 active chains and cl
         CHECK(err.empty());
     }
 
-    // Attempting a 65th Track FX chain via all 4 entrypoints fails cleanly with errorOut and zero model mutation.
-    const auto snap64 = std::make_unique<model::Project>(bus.project());
+    // Attempting a 129th Track FX chain via all 4 entrypoints fails cleanly with errorOut and zero model mutation.
+    const auto snapFull = std::make_unique<model::Project>(bus.project());
     {
         std::string err;
-        CHECK_FALSE(domain::insertDevice(bus, 4, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
+        CHECK_FALSE(domain::insertDevice(bus, 8, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
         CHECK_FALSE(err.empty());
-        CHECK(bus.project() == *snap64);
+        CHECK(bus.project() == *snapFull);
     }
     {
         std::string err;
-        CHECK_FALSE(domain::selectChainFxType(bus, 4, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
+        CHECK_FALSE(domain::selectChainFxType(bus, 8, {ChainTarget::Track, 0, 0}, model::EffectType::Chorus, &err));
         CHECK_FALSE(err.empty());
-        CHECK(bus.project() == *snap64);
+        CHECK(bus.project() == *snapFull);
     }
     {
         std::string err;
-        CHECK_FALSE(domain::selectFxType(bus, 0, 4, 0, model::EffectType::Chorus, &err));
+        CHECK_FALSE(domain::selectFxType(bus, 0, 8, 0, model::EffectType::Chorus, &err));
         CHECK_FALSE(err.empty());
-        CHECK(bus.project() == *snap64);
+        CHECK(bus.project() == *snapFull);
     }
     {
         std::string err;
-        CHECK_FALSE(domain::selectFxPlugin(bus, 0, 4, 0, "test.stereo", "Stereo", "/tmp/fx.clap", &err));
+        CHECK_FALSE(domain::selectFxPlugin(bus, 0, 8, 0, "test.stereo", "Stereo", "/tmp/fx.clap", &err));
         CHECK_FALSE(err.empty());
-        CHECK(bus.project() == *snap64);
+        CHECK(bus.project() == *snapFull);
     }
 }
 
@@ -246,19 +257,19 @@ TEST_CASE("P1-2 (WF-MR-12): Cross-rack transitive Sidechain cycle rejection & Se
     edit::CommandBus bus;
 
     // 1. Cross-rack Track <-> Track cycle: Rack 0 Track 0 <- Rack 1 Track 0, then Rack 1 Track 0 <- Rack 0 Track 0.
-    const ChainAddress r0t0 {ChainTarget::Track, 0, 0};
-    const ChainAddress r1t0 {ChainTarget::Track, 0, 0};
+    const ChainAddress r0t0{ChainTarget::Track, 0, 0};
+    const ChainAddress r1t0{ChainTarget::Track, 0, 0};
     {
         std::string err;
-        REQUIRE(domain::setDeviceSidechain(
-            bus, 0, r0t0, {model::BusKind::Track, 0, model::SidechainTap::PostFader, 1}, &err));
+        REQUIRE(domain::setDeviceSidechain(bus, 0, r0t0, {model::BusKind::Track, 0, model::SidechainTap::PostFader, 1},
+                                           &err));
         CHECK(err.empty());
     }
     const auto snap1 = std::make_unique<model::Project>(bus.project());
     {
         std::string err;
-        CHECK_FALSE(domain::setDeviceSidechain(
-            bus, 1, r1t0, {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0}, &err));
+        CHECK_FALSE(domain::setDeviceSidechain(bus, 1, r1t0,
+                                               {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0}, &err));
         CHECK_FALSE(err.empty());
         CHECK(bus.project() == *snap1);
     }
@@ -267,19 +278,19 @@ TEST_CASE("P1-2 (WF-MR-12): Cross-rack transitive Sidechain cycle rejection & Se
     //    Send B <- Rack 2 Track 3 (Send B keyed by (2, 3));
     //    Master <- Send B (already implicit when fxMode != Master, also test explicit);
     //    Rack 2 Track 3 <- Master -> must be rejected with errorOut!
-    const ChainAddress sendB {ChainTarget::Send, 1, 0};
-    const ChainAddress master {ChainTarget::Master, 0, 0};
-    const ChainAddress r2t3 {ChainTarget::Track, 3, 0};
+    const ChainAddress sendB{ChainTarget::Send, 1, 0};
+    const ChainAddress master{ChainTarget::Master, 0, 0};
+    const ChainAddress r2t3{ChainTarget::Track, 3, 0};
     REQUIRE(domain::setDeviceSidechain(bus, 0, sendB, {model::BusKind::Track, 3, model::SidechainTap::PostFader, 2}));
     REQUIRE(domain::setDeviceSidechain(bus, 0, master, {model::BusKind::Send, 1, model::SidechainTap::PostFader, -1}));
 
     const auto snap2 = std::make_unique<model::Project>(bus.project());
     {
         std::string err;
-        CHECK(domain::wouldCreateSidechainCycle(
-            bus.project(), 2, r2t3, {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}));
-        CHECK_FALSE(domain::setDeviceSidechain(
-            bus, 2, r2t3, {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}, &err));
+        CHECK(domain::wouldCreateSidechainCycle(bus.project(), 2, r2t3,
+                                                {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}));
+        CHECK_FALSE(domain::setDeviceSidechain(bus, 2, r2t3,
+                                               {model::BusKind::Master, 0, model::SidechainTap::PostFader, -1}, &err));
         CHECK_FALSE(err.empty());
         CHECK(bus.project() == *snap2);
     }
@@ -287,8 +298,8 @@ TEST_CASE("P1-2 (WF-MR-12): Cross-rack transitive Sidechain cycle rejection & Se
     // Valid acyclic cross-rack tap (Rack 1 Track 2 -> Rack 0 Track 1) is accepted cleanly.
     {
         std::string err;
-        REQUIRE(domain::setDeviceSidechain(
-            bus, 0, {ChainTarget::Track, 1, 0}, {model::BusKind::Track, 2, model::SidechainTap::PostFader, 1}, &err));
+        REQUIRE(domain::setDeviceSidechain(bus, 0, {ChainTarget::Track, 1, 0},
+                                           {model::BusKind::Track, 2, model::SidechainTap::PostFader, 1}, &err));
         CHECK(err.empty());
     }
 }
@@ -331,19 +342,20 @@ TEST_CASE("domain FxEdits: selectChainFxPlugin across Track/Rack/Send/Master, 64
     // Invalid scene or chain address is rejected cleanly without mutating the project.
     const auto snap = std::make_unique<model::Project>(bus.project());
     CHECK_FALSE(domain::selectChainFxPlugin(bus, -1, {ChainTarget::Track, 0, 0}, "test.mono", "Mono", "/tmp/m.clap"));
-    CHECK_FALSE(domain::selectChainFxPlugin(bus, base::kScenes, {ChainTarget::Track, 0, 0}, "test.mono", "Mono", "/tmp/m.clap"));
+    CHECK_FALSE(domain::selectChainFxPlugin(bus, base::kScenes, {ChainTarget::Track, 0, 0}, "test.mono", "Mono",
+                                            "/tmp/m.clap"));
     CHECK_FALSE(domain::selectChainFxPlugin(bus, 0, {ChainTarget::Track, 0, base::kTrackChainMax}, "test.mono", "Mono",
                                             "/tmp/m.clap"));
     CHECK(bus.project() == *snap);
 
-    // 64-track FX chain cap enforcement on selectChainFxPlugin.
+    // 128-track FX chain cap enforcement on selectChainFxPlugin.
     edit::CommandBus capBus;
-    for (int r = 0; r < 4; ++r)
+    for (int r = 0; r < 8; ++r)
         for (int t = 0; t < base::kTracks; ++t)
             REQUIRE(domain::selectChainFxPlugin(capBus, r, {ChainTarget::Track, static_cast<std::uint8_t>(t), 0},
                                                 "test.stereo", "Stereo", "/tmp/fx.clap"));
     std::string capErr;
-    CHECK_FALSE(domain::selectChainFxPlugin(capBus, 4, {ChainTarget::Track, 0, 0}, "test.stereo", "Stereo",
+    CHECK_FALSE(domain::selectChainFxPlugin(capBus, 8, {ChainTarget::Track, 0, 0}, "test.stereo", "Stereo",
                                             "/tmp/fx.clap", &capErr));
     CHECK_FALSE(capErr.empty());
 }
