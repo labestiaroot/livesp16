@@ -16,7 +16,7 @@ clean_room_policy: "INV-FW-03"
 
 ## 1. Bare-Metal Hardware HAL Survival Invariants (`src/platform/imx6/` & `ADR-026`)
 
-Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/engine/` is reconciled against Layer 1 SSOT ([`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md)), `EP085_Main_R`, `QRT1001`, and Megasonda `v4.0.0`. *(Note: `src/platform/imx6/` currently invokes Linux syscalls directly; migrating those calls onto the universal C11/C++20 [`sp16-hal`](../../../sp16-hal/README.md) library is tracked as an optional follow-up under [`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md).)*
+Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/engine/` is reconciled against Layer 1 SSOT ([`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md)), `EP085_Main_R`, `QRT1001`, and Megasonda `v4.0.0`. *(Note: `src/platform/imx6/` currently invokes Linux syscalls directly; migrating those calls onto the universal C11/C++20 `projects/sp16-hal/README.md` library is tracked as an optional follow-up under `docs/00-inception/ADR-026-universal-sp16-hal-architecture.md`.)*
 
 | Invariant ID | Target Device / Bus | Physical Hazard | Enforced Implementation & Reconciled Status |
 | :--- | :--- | :--- | :--- |
@@ -88,7 +88,7 @@ SP16:LIVE provides an always-on, dual-sink diagnostic logging and crash reportin
 
 - **Passive-Only UDP Listener (`ProDjLink.h:11-13`):** Listens on UDP **`50000`** (`kPortAnnounce`), **`50001`** (`kPortBeat`), and **`50002`** (`kPortStatus`); sends zero packets.
 - **`ProDjLinkFollower` State Machine:** Bounded peer table (`kMaxDevices = 8`), supports `MasterChoice::Auto` (when all seen players match `defaultCompatible()`) or `Player1..4`, master loss timeout `kLossNs = 2 s` (invalidates grid while preserving engine tempo), device forget timeout `kForgetNs = 10 s`, and `MidiHub::publishGrid()` integration into `MidiStage` step 4.
-- **Ableton Link Status:** **Not implemented (`future_roadmap`)** — documented explicitly in [`MidiHost.h:21`](../../src/app/MidiHost.h) (`"LINK SETTING (Ableton Link) does not exist"`) and [`hal-contract.json`](../../../sp16-hal/hal-contract.json) (`SP16_HAL_ERR_UNSUPPORTED`).
+- **Ableton Link Status:** **Not implemented (`future_roadmap`)** — documented explicitly in [`MidiHost.h:21`](../../src/app/MidiHost.h) (`"LINK SETTING (Ableton Link) does not exist"`) and `projects/sp16-hal/hal-contract.json` (`SP16_HAL_ERR_UNSUPPORTED`).
 
 ---
 
