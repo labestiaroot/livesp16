@@ -113,7 +113,7 @@ void Shell::contextAction(ContextBar::Item item)
         open(kBpmQuantize);
         break;
     case ContextBar::PatternScope:
-        if (! command({"pattern.cycleScope", 0}))
+        if (! command({cmd::kPatternCycleScope, 0}))
         {
             state_.patternScope = (state_.patternScope + 1) % 3;
             changedSinceFrame_ = true;
@@ -129,7 +129,7 @@ void Shell::contextAction(ContextBar::Item item)
             if (current != kDeviceMatrix)
                 open(kDeviceMatrix);
         }
-        else if (! command({"devices.open", 0}))
+        else if (! command({cmd::kDevicesOpen, 0}))
             open(kDeviceFx);
         break;
     case ContextBar::Song:
@@ -171,7 +171,7 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
 {
     float x = touch::x(e), y = touch::y(e);
     if (! std::isfinite(x) || ! std::isfinite(y))
-        return; // NaN/Inf touch coordinates are rejected (no layout or strip arithmetic on them)
+        return;                       // NaN/Inf touch coordinates are rejected (no layout or strip arithmetic on them)
     x = std::clamp(x, 0.0f, 1280.0f); // lint-ok: the canvas size
     y = std::clamp(y, 0.0f, 768.0f);  // lint-ok: the canvas size
     if (e.value == touch::kDrag)
@@ -320,7 +320,7 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
     if (hal::isStep(e.control) && (e.kind == Kind::Press || e.kind == Kind::Release))
     {
         const int n = hal::indexOf(e.control);
-        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (n - 1));
         if (e.kind == Kind::Press)
         {
             state_.stepHeldMask = static_cast<std::uint16_t>(state_.stepHeldMask | bit);

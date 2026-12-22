@@ -27,10 +27,11 @@ MAX_LOC = 800
 
 # Pre-existing screen files > 800 LOC at PR-F5 baseline, capped at current LOC
 # so they cannot grow and no new god-file can be introduced.
+# PR-B1B: HomeScreen, MotionScreen and ProjectScreen are split into <= 500 LOC
+# modules. HomeScreen's historical cap stays: tests/ci/test_lint_mvvm.py pins the
+# 839-line baseline (SoD: tests/ are not edited here). The other two are gone.
 GOD_FILE_ALLOWLIST: dict[str, int] = {
     "src/gui/screens/home/HomeScreen.cpp": 839,
-    "src/gui/screens/motion/MotionScreen.cpp": 843,
-    "src/gui/screens/project/ProjectScreen.cpp": 814,
 }
 
 # Pre-existing stateless null-object singleton in ProjectSource.cpp

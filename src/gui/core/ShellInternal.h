@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
 #include "params/Ids.h"
@@ -19,7 +20,7 @@ inline const std::string_view kUtility = params::routeName(params::RouteId::Util
 inline const std::string_view kMixer = params::routeName(params::RouteId::Mixer);
 inline constexpr std::string_view kTrackSetting = "trackSetting";
 
-inline constexpr int kMaxPopupDepth = 2;     // UID-914 (a Message may stack above, errors only)
+inline constexpr int kMaxPopupDepth = 2;       // UID-914 (a Message may stack above, errors only)
 inline constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
 
 inline bool stripHasColumns(const StripSpec& strip) noexcept

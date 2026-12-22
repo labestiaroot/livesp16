@@ -18,8 +18,14 @@ constexpr std::string_view destinationName(Destination d) noexcept
     return names[static_cast<int>(d)];
 }
 
-bool isBar(Control c) noexcept { return c >= Control::Bar1 && c <= Control::Bar4; }
-int barOf(Control c) noexcept { return static_cast<int>(c) - static_cast<int>(Control::Bar1) + 1; }
+bool isBar(Control c) noexcept
+{
+    return c >= Control::Bar1 && c <= Control::Bar4;
+}
+int barOf(Control c) noexcept
+{
+    return static_cast<int>(c) - static_cast<int>(Control::Bar1) + 1;
+}
 
 void scaleTurn(EncoderAccel& accel, int index, const hal::ControlEvent& e, double nowMs, int maxMultiplier,
                hal::ControlEvent& out) noexcept
@@ -87,7 +93,8 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     const auto name = hal::nameOf(e.control);
     const bool padsCaptured = (shell_.captures() & kCapturePads) != 0;
     const int pad = hal::isPad(e.control) ? hal::indexOf(e.control) - 1 : -1;
-    const auto open = [&](Destination d, bool toggle) {
+    const auto open = [&](Destination d, bool toggle)
+    {
         if (shell_.showing(d))
         {
             if (toggle)
@@ -96,15 +103,23 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
         else
             shell_.open(d);
         trace("SURFACE chord shift+%.*s -> %.*s (%.*s)", static_cast<int>(name.size()), name.data(),
-              static_cast<int>(destinationName(d).size()), destinationName(d).data(), static_cast<int>(ch.source.size()),
-              ch.source.data());
+              static_cast<int>(destinationName(d).size()), destinationName(d).data(),
+              static_cast<int>(ch.source.size()), ch.source.data());
     };
     switch (ch.action)
     {
-    case ChordAction::SceneManager: open(Destination::SceneManager, true); return true;
-    case ChordAction::SetScale: open(Destination::SetScale, false); return true;
-    case ChordAction::SetSlice: open(Destination::SetSlice, false); return true;
-    case ChordAction::LiveSampling: open(Destination::LiveSampling, false); return true;
+    case ChordAction::SceneManager:
+        open(Destination::SceneManager, true);
+        return true;
+    case ChordAction::SetScale:
+        open(Destination::SetScale, false);
+        return true;
+    case ChordAction::SetSlice:
+        open(Destination::SetSlice, false);
+        return true;
+    case ChordAction::LiveSampling:
+        open(Destination::LiveSampling, false);
+        return true;
     case ChordAction::UndoRecordingPass:
     {
         const bool ok = perf_.undoRecordingPass();
@@ -158,7 +173,9 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
         usbStopDownMs_ = nowMs;
         ejected_ = false;
         return true;
-    case ChordAction::Shell: shell_.forward(e, nowMs); return true;
+    case ChordAction::Shell:
+        shell_.forward(e, nowMs);
+        return true;
     }
     return false;
 }
@@ -179,9 +196,9 @@ void InputRouter::updateSilence()
     const bool captured = direct_ && (shell_.captures() & kCapturePads) != 0;
     perf_.setPadsSilent(modifierSilent || sceneViewSilent || captured);
     perf_.setShift(shift_ && ! shell_.inSceneView());
-    const bool wantPlayOverride =
-        (isGlobalRackView(shell_) || (shell_.inSceneView() && shift_)) && ! pads_.muteHeld() &&
-        (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
+    const bool wantPlayOverride = (isGlobalRackView(shell_) || (shell_.inSceneView() && shift_)) &&
+                                  ! pads_.muteHeld() &&
+                                  (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
     if (wantPlayOverride != sceneViewPlayOverride_)
     {
         sceneViewPlayOverride_ = wantPlayOverride;
@@ -279,8 +296,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
                 else if (patternCascadeStage_ == 2)
                 {
                     patternCascadeStage_ = 3;
-                    perf_.requestScopedPattern(model::PatternScope::Track, patternCascadeScene_,
-                                               patternCascadeTrack_, pad);
+                    perf_.requestScopedPattern(model::PatternScope::Track, patternCascadeScene_, patternCascadeTrack_,
+                                               pad);
                     shell_.openTrackPattern(patternCascadeScene_, patternCascadeTrack_, pad);
                 }
             }
@@ -360,7 +377,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             return;
         }
         if (((cap & kCaptureSteps) != 0 && ! keyMode) ||
-            ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice(), nowMs))
+            ! steps_.stepKey(hal::indexOf(c), press, pads_.mode() == domain::PadMode::Slice, pads_.activeSlice(),
+                             nowMs))
             shell_.forward(e, nowMs);
         return;
     }
@@ -557,7 +575,8 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
             bootmenuExited_ = false;
         }
         return;
-    default: break;
+    default:
+        break;
     }
     shell_.forward(e, nowMs);
 }
@@ -579,6 +598,7 @@ void InputRouter::frame(double nowMs)
         patternHeld_ = false;
         patternHeldSinceMs_ = -1.0;
         patternUsed_ = false;
+        patternExitLength_ = false;
         patternCascadeStage_ = 0;
         patternCascadeScene_ = -1;
         patternCascadeTrack_ = -1;

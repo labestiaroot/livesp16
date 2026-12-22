@@ -5,6 +5,7 @@
 //   "confirm.deleteTrack" destructive confirmation -> track.delete (a = scene, b = track, c = 1)
 //   "confirm.deleteScene" destructive confirmation -> scene.delete (a = scene)
 #include "base/Limits.h"
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
@@ -35,12 +36,12 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr RectF kCloseHit {L::modalPanel.x + L::modalPanel.w - 48.0f, L::modalPanel.y + 4.0f, 44.0f, 48.0f};
-constexpr RectF kBtnAllScenes {112.0f, 616.0f, 200.0f, 56.0f};
-constexpr RectF kBtnIncludeSeqDual {112.0f, 616.0f, 260.0f, 56.0f};
-constexpr RectF kBtnIncludeSeqMulti {332.0f, 616.0f, 260.0f, 56.0f};
-constexpr RectF kBtnCancel {804.0f, 616.0f, 172.0f, 56.0f};
-constexpr RectF kBtnCommit {996.0f, 616.0f, 172.0f, 56.0f};
+constexpr RectF kCloseHit{L::modalPanel.x + L::modalPanel.w - 48.0f, L::modalPanel.y + 4.0f, 44.0f, 48.0f};
+constexpr RectF kBtnAllScenes{112.0f, 616.0f, 200.0f, 56.0f};
+constexpr RectF kBtnIncludeSeqDual{112.0f, 616.0f, 260.0f, 56.0f};
+constexpr RectF kBtnIncludeSeqMulti{332.0f, 616.0f, 260.0f, 56.0f};
+constexpr RectF kBtnCancel{804.0f, 616.0f, 172.0f, 56.0f};
+constexpr RectF kBtnCommit{996.0f, 616.0f, 172.0f, 56.0f};
 
 static_assert(L::onGrid(L::modalPanel));
 static_assert(L::onGrid(kCloseHit));
@@ -182,11 +183,8 @@ class CopyToTrackPopup final : public PopupWidget
 {
 public:
     explicit CopyToTrackPopup(const UiState& st) noexcept
-        : PopupWidget(PopupSpec::Kind::Modal),
-          srcScene_(activeSceneIndex(st)),
-          srcTrack_(activeTrackIndex(st)),
-          dstScene_(srcScene_),
-          dstTrack_((srcTrack_ + 1) % base::kTracks)
+        : PopupWidget(PopupSpec::Kind::Modal), srcScene_(activeSceneIndex(st)), srcTrack_(activeTrackIndex(st)),
+          dstScene_(srcScene_), dstTrack_((srcTrack_ + 1) % base::kTracks)
     {
     }
 
@@ -223,17 +221,16 @@ public:
         }
         for (int i = 0; i < base::kTracks; ++i)
         {
-            const TrackSummary* sum =
-                dstScene_ == activeScene ? &st.tracks[static_cast<std::size_t>(i)] : nullptr;
+            const TrackSummary* sum = dstScene_ == activeScene ? &st.tracks[static_cast<std::size_t>(i)] : nullptr;
             const bool isSrc = (dstScene_ == srcScene_ && i == srcTrack_);
             drawTrackCell(dl, ctx, place(dualTrackCellRect(i)), i, sum, i == dstTrack_, isSrc,
                           focus_ == base::kScenes + i);
         }
 
         draw::hline(dl, panel.x + 24.0f, panel.right() - 24.0f, panel.y + 532.0f, p.border);
-        Toggle::draw(dl, ctx, place(kBtnIncludeSeqDual),
-                     {withSeq_ ? "INCLUDE SEQ: ON" : "INCLUDE SEQ: OFF", withSeq_, false, false,
-                      focus_ == kFocusIncludeSeq});
+        Toggle::draw(
+            dl, ctx, place(kBtnIncludeSeqDual),
+            {withSeq_ ? "INCLUDE SEQ: ON" : "INCLUDE SEQ: OFF", withSeq_, false, false, focus_ == kFocusIncludeSeq});
         Button::draw(dl, ctx, place(kBtnCancel), {"CANCEL", ButtonStyle::Plain, false, false, focus_ == kFocusCancel});
         Button::draw(dl, ctx, place(kBtnCommit), {"COPY", ButtonStyle::Primary, false, false, focus_ == kFocusCopy});
     }
@@ -318,7 +315,7 @@ private:
         if (closed)
             return;
         if (host != nullptr)
-            host->command({"track.copyTo", srcScene_ * base::kTracks + srcTrack_,
+            host->command({cmd::kTrackCopyTo, srcScene_ * base::kTracks + srcTrack_,
                            dstScene_ * base::kTracks + dstTrack_, withSeq_ ? 1 : 0});
         closed = true;
     }
@@ -334,9 +331,7 @@ class CopyToScenePopup final : public PopupWidget
 {
 public:
     explicit CopyToScenePopup(const UiState& st) noexcept
-        : PopupWidget(PopupSpec::Kind::Modal),
-          srcScene_(activeSceneIndex(st)),
-          srcTrack_(activeTrackIndex(st))
+        : PopupWidget(PopupSpec::Kind::Modal), srcScene_(activeSceneIndex(st)), srcTrack_(activeTrackIndex(st))
     {
     }
 
@@ -373,12 +368,12 @@ public:
 
         draw::hline(dl, panel.x + 24.0f, panel.right() - 24.0f, panel.y + 532.0f, p.border);
         const bool allSelected = (sceneMask_ == allNonSourceMask());
-        Button::draw(dl, ctx, place(kBtnAllScenes),
-                     {"ALL SCENES", allSelected ? ButtonStyle::Primary : ButtonStyle::Plain, false, false,
-                      focus_ == kFocusAll});
-        Toggle::draw(dl, ctx, place(kBtnIncludeSeqMulti),
-                     {withSeq_ ? "INCLUDE SEQ: ON" : "INCLUDE SEQ: OFF", withSeq_, false, false,
-                      focus_ == kFocusIncludeSeq});
+        Button::draw(
+            dl, ctx, place(kBtnAllScenes),
+            {"ALL SCENES", allSelected ? ButtonStyle::Primary : ButtonStyle::Plain, false, false, focus_ == kFocusAll});
+        Toggle::draw(
+            dl, ctx, place(kBtnIncludeSeqMulti),
+            {withSeq_ ? "INCLUDE SEQ: ON" : "INCLUDE SEQ: OFF", withSeq_, false, false, focus_ == kFocusIncludeSeq});
         Button::draw(dl, ctx, place(kBtnCancel), {"CANCEL", ButtonStyle::Plain, false, false, focus_ == kFocusCancel});
         Button::draw(dl, ctx, place(kBtnCommit),
                      {"APPLY", ButtonStyle::Primary, sceneMask_ == 0, false, focus_ == kFocusApply});
@@ -484,8 +479,8 @@ private:
         if (closed || sceneMask_ == 0)
             return;
         if (host != nullptr)
-            host->command({"track.copyToScenes", srcScene_ * base::kTracks + srcTrack_,
-                           static_cast<int>(sceneMask_), withSeq_ ? 1 : 0});
+            host->command({cmd::kTrackCopyToScenes, srcScene_ * base::kTracks + srcTrack_, static_cast<int>(sceneMask_),
+                           withSeq_ ? 1 : 0});
         closed = true;
     }
 
@@ -500,8 +495,7 @@ class CopySceneToScenePopup final : public PopupWidget
 {
 public:
     explicit CopySceneToScenePopup(const UiState& st) noexcept
-        : PopupWidget(PopupSpec::Kind::Modal),
-          srcScene_(activeSceneIndex(st)),
+        : PopupWidget(PopupSpec::Kind::Modal), srcScene_(activeSceneIndex(st)),
           dstScene_((srcScene_ + 1) % base::kScenes)
     {
     }
@@ -608,7 +602,7 @@ private:
         if (closed || dstScene_ == srcScene_)
             return;
         if (host != nullptr)
-            host->command({"scene.copyTo", srcScene_, dstScene_, 0});
+            host->command({cmd::kSceneCopyTo, srcScene_, dstScene_, 0});
         closed = true;
     }
 
@@ -649,7 +643,7 @@ std::unique_ptr<PopupWidget> makeConfirmDeleteTrack(const PopupSpec&, ScreenHost
     r.onResult = [&h, sceneIdx, trackIdx](int button)
     {
         if (button == 1)
-            h.command({"track.delete", sceneIdx, trackIdx, 1});
+            h.command({cmd::kTrackDelete, sceneIdx, trackIdx, 1});
     };
     return std::make_unique<Message>(std::move(r));
 }
@@ -669,7 +663,7 @@ std::unique_ptr<PopupWidget> makeConfirmDeleteScene(const PopupSpec&, ScreenHost
     r.onResult = [&h, sceneIdx](int button)
     {
         if (button == 1)
-            h.command({"scene.delete", sceneIdx, 0, 0});
+            h.command({cmd::kSceneDelete, sceneIdx, 0, 0});
     };
     return std::make_unique<Message>(std::move(r));
 }

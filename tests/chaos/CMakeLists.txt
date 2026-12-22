@@ -6,7 +6,8 @@ add_executable(tests_chaos
     test_chaos_forkjoin_voices.cpp
     test_chaos_uifeed_seqlock.cpp
     test_chaos_plugin_rescan.cpp
-    test_chaos_arm_memory_order.cpp)
+    test_chaos_arm_memory_order.cpp
+    test_chaos_spi_held_watchdog.cpp)
 target_link_libraries(tests_chaos PRIVATE app::app Catch2::Catch2WithMain)
 target_include_directories(tests_chaos PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(tests_chaos PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"

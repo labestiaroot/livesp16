@@ -152,14 +152,12 @@ void Shell::enterScreen(double nowMs)
     selectionKeeper_ = nullptr;
     body_.reset(); // lazy destroy on exit: 0 bytes body RAM when closed (PR-D2 D-08)
     const auto make = s.bodyComponent.empty() ? nullptr : bodies_.find(s.bodyComponent);
-    const RectF modalRect = initialCollapsed
-                                ? L::modalPanel
-                                : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
-                                        L::stripY - (L::bodyY + L::gap) - L::gap};
-    const RectF bodyContentRect =
-        s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad, modalRect.w - 2 * L::pad,
-                        modalRect.h - L::modalTitleH - 2 * L::pad}
-                : rects.content;
+    const RectF modalRect = initialCollapsed ? L::modalPanel
+                                             : RectF{L::modalPanel.x, L::bodyY + L::gap, L::modalPanel.w,
+                                                     L::stripY - (L::bodyY + L::gap) - L::gap};
+    const RectF bodyContentRect = s.modal ? RectF{modalRect.x + L::pad, modalRect.y + L::modalTitleH + L::pad,
+                                                  modalRect.w - 2 * L::pad, modalRect.h - L::modalTitleH - 2 * L::pad}
+                                          : rects.content;
     body_ = make != nullptr ? make(s, BodyArgs{bodyContentRect, {}, this}) : nullptr;
     railOwner_ = dynamic_cast<RailOwner*>(body_.get());
     stripOwner_ = dynamic_cast<StripOwner*>(body_.get());
@@ -220,7 +218,7 @@ void Shell::back()
         // cleared with it — previewRack never stays stale after exiting focus (PR-SSOT-RACK W8).
         const int last = std::clamp(state_.focusedScene, 0, base::kScenes - 1);
         state_.previewRack = last;
-        if (! command({"scene.focus", -1, last}))
+        if (! command({cmd::kSceneFocus, -1, last}))
         {
             state_.focusedScene = -1;
             state_.previewRack = -1;
@@ -231,7 +229,7 @@ void Shell::back()
     if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == kMixer && state_.mixerLayer != 0)
     {
         state_.mixerLayer = 0;
-        command({"mixer.toggleLayer", 0});
+        command({cmd::kMixerToggleLayer, 0});
         changedSinceFrame_ = true;
         return;
     }
@@ -256,7 +254,7 @@ void Shell::selectTrack(int t)
     if (t < 1 || t > base::kTracks || t == state_.selectedTrack)
         return;
     if (selectionKeeper_ != nullptr && selectionKeeper_->keepsSelection(t))
-        return; // the pad still plays; the screen keeps its track (the PLUGIN page keeps its instrument)
+        return;               // the pad still plays; the screen keeps its track (the PLUGIN page keeps its instrument)
     state_.selectedTrack = t; // screens follow the selection (UI-205, UI-405)
     changedSinceFrame_ = true;
 }
