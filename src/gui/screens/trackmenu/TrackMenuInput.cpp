@@ -96,16 +96,10 @@ bool TrackPanel::handle(const hal::ControlEvent& e, UiContext&)
         }
     }
 
-    // Band 2: DEVICE CHAIN (2x3)
+    // Band 2: DEVICE CHAIN (3 large FX cards)
     if (lay.hasDeviceChain && contains(kDeviceChainBox, x, y))
     {
         focus_ = kFocusChain;
-        if (contains(hitArea(kMatrixLinkBtn), x, y))
-        {
-            if (host_->open("device.matrix"))
-                rememberReturnFocus(kFocusChain);
-            return true;
-        }
         const int track0 = (state().selectedTrack - 1) & (base::kTracks - 1);
         for (int u = 0; u < kMaxSlots; ++u)
         {
@@ -247,8 +241,7 @@ void TrackPanel::activateAction(int idx)
     if (act.opens == popups::kSourcePopup)
     {
         const int cur = static_cast<int>(std::lround(trackParam(*host_, "track.input", t)));
-        popups::openSourcePicker(*host_, {popups::SourceUse::Thru, cur, "THRU SOURCE",
-                                          [h = host_, t](int code)
+        popups::openSourcePicker(*host_, {popups::SourceUse::Thru, cur, "THRU SOURCE", [h = host_, t](int code)
                                           { setTrackParam(*h, "track.input", t, static_cast<float>(code)); }});
         return;
     }
@@ -278,8 +271,7 @@ void TrackPanel::activateCard(int idx)
     {
         const int t = state().selectedTrack;
         const int cur = static_cast<int>(std::lround(trackParam(*host_, "track.input", t)));
-        popups::openSourcePicker(*host_, {popups::SourceUse::Thru, cur, "THRU SOURCE",
-                                          [h = host_, t](int code)
+        popups::openSourcePicker(*host_, {popups::SourceUse::Thru, cur, "THRU SOURCE", [h = host_, t](int code)
                                           { setTrackParam(*h, "track.input", t, static_cast<float>(code)); }});
         return;
     }

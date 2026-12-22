@@ -29,8 +29,8 @@
 #pragma once
 
 #include "base/Limits.h"
-#include "fx/EffectBase.h"
 #include "dsp/Numerics.h"
+#include "fx/EffectBase.h"
 
 #include <cstdint>
 #include <string_view>
@@ -57,6 +57,8 @@ public:
     static constexpr std::uint32_t kQuirkEdgeTrigger = 1u << 0; // FX-1280
     static constexpr std::uint32_t kQuirkNoClamp = 1u << 1;     // FX-1225
     static constexpr int kStep = 11;                            // control-point spacing (samples)
+    static constexpr float kScTriggerOn = 0.063f;               // ≈ -24 dBFS external sidechain rising-edge threshold
+    static constexpr float kScTriggerOff = 0.0316f;             // ≈ -30 dBFS hysteresis re-arm threshold
 
     void prepare(double sampleRate, int maxBlock) override;
     void reset() noexcept override; // FX-1261: re-applies the parameters only; a duck in progress continues
@@ -73,7 +75,8 @@ public:
     // The block with an explicit trigger (the model's set_param(7, bpm), (8, flag), (9, offset), then process):
     // the golden subject and the tests drive it directly. Neon selects the vectorised multiply.
     void processScalar(float* left, float* right, float bpm, bool trigger, int offset) noexcept;
-    void processVector(float* left, float* right, float bpm, bool trigger, int offset) noexcept; // what process() runs (base::simd)
+    void processVector(float* left, float* right, float bpm, bool trigger,
+                       int offset) noexcept; // what process() runs (base::simd)
 
     // Test access.
     int state() const noexcept { return state_; } // 0 idle, 1 attack, 2 release
@@ -91,7 +94,7 @@ private:
 
     template <bool Vec> void run(float* left, float* right, float bpm, bool trigger, int offset) noexcept;
     void update() noexcept;
-    int attackSeg(int pos, int n) noexcept;  // returns the new pos (n consumed through n_)
+    int attackSeg(int pos, int n) noexcept; // returns the new pos (n consumed through n_)
     int releaseSeg(int pos, int n) noexcept;
     void retriggerPhase() noexcept;
     void clear() noexcept;
@@ -104,6 +107,7 @@ private:
     int offsetCur_ = 0;
     int source_ = 0;
     bool followMidi_ = false, edgeTrigger_ = false, clampGain_ = true;
+    bool scArmed_ = true;
 
     // ducker.py fields (+0x544 … +0x594)
     float attack_ = 0.5f, release_ = 0.5f, ca_ = 1.0f, cr_ = 1.0f, depth_ = 0.0f, bpm_ = 120.0f;

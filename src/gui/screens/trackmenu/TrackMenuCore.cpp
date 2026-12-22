@@ -1,16 +1,17 @@
 #include "gui/core/Feeds.h"
+#include "gui/popups/PluginSelectView.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/plugin/PluginView.h"
 #include "gui/screens/sequence/SequenceView.h"
 #include "gui/screens/trackmenu/TrackMenuInternal.h"
-#include "gui/popups/PluginSelectView.h"
 #include "gui/theme/Draw.h"
 #include "gui/theme/Theme.h"
 #include "gui/widgets/Button.h"
 #include "params/Display.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 
@@ -86,6 +87,13 @@ bool TrackPanel::dirty(double) const
         return false;
     const auto& st = host_->state();
     if (host_->feeds().position(st.selectedTrack) >= 0 || st.selected().loading >= 0 || st.stepHeld > 0 || st.playing)
+        return true;
+    const auto& lvl = host_->feeds().track(st.selectedTrack);
+    const float peakDb = std::max(lvl.db[0], lvl.db[1]);
+    if (std::fabs(peakDb - paintedMeterDb_) > 0.25f)
+        return true;
+    if (const auto* dc = host_->viewAs<DeviceChainView>("device.chain");
+        dc != nullptr && dc->changes != paintedChainChanges_)
         return true;
     const auto* v = mode_ == kPluginMode ? host_->viewAs<PluginPageView>("plugin.page") : nullptr;
     return v != nullptr && v->changes != pluginChanges_;
@@ -251,7 +259,10 @@ TrackPanel::SlotInfo TrackPanel::readDeviceSlotFrom(int u, const DeviceChainView
             const auto& sl = sc.slots[static_cast<std::size_t>(u)];
             out.available = sl.available;
             out.bypass = sl.bypass;
+            out.sidechain = sl.sidechain;
             out.occupied = ! sl.effect.empty() && ! fxIsNone(sl.effect);
+            out.effect = sl.effect;
+            out.icon = sl.icon;
             out.name = sl.name.empty() ? sl.effect : sl.name;
             return out;
         }
@@ -268,7 +279,9 @@ TrackPanel::SlotInfo TrackPanel::readDeviceSlotFrom(int u, const DeviceChainView
             const auto& sl = mv->tracks[static_cast<std::size_t>(track0)][static_cast<std::size_t>(u)];
             out.available = sl.available;
             out.bypass = sl.bypass;
+            out.sidechain = sl.sidechain;
             out.occupied = sl.occupied;
+            out.effect = sl.effect.view();
             out.name = sl.name.view().empty() ? sl.effect.view() : sl.name.view();
             return out;
         }
@@ -283,6 +296,8 @@ TrackPanel::SlotInfo TrackPanel::readDeviceSlotFrom(int u, const DeviceChainView
         const auto& fv = fxSlotOf(fxs, u == 0 ? FxSlot::Fx1 : FxSlot::Fx2);
         out.occupied = ! fxIsNone(fv.effect);
         out.bypass = fv.bypass;
+        out.effect = fv.effect;
+        out.icon = fv.icon;
         out.name = fv.name.empty() ? fv.effect : fv.name;
     }
     return out;

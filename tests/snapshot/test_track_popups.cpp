@@ -246,7 +246,7 @@ TEST_CASE("track menu: a PLUGIN track shows its instrument and SELECT PLUGIN", "
     CHECK(has("Pad"));
     CHECK(has("SELECT PLUGIN"));
     CHECK(has("DEVICE CHAIN  (0/3)"));
-    CHECK(has("+ ADD FX"));
+    CHECK(has("EMPTY"));
     CHECK(has("PLUG"));
     // Opened with the focus on SELECT PLUGIN: a push opens the list.
     fx.selector(hal::ControlEvent::Kind::Press);

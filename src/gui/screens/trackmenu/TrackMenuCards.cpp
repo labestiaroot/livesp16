@@ -1,11 +1,13 @@
 #include "gui/screens/trackmenu/TrackMenuInternal.h"
 
+#include "gui/core/Feeds.h"
 #include "gui/popups/PluginSelectView.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/playback/SampleView.h"
 #include "gui/theme/Draw.h"
 #include "gui/theme/Glyphs.h"
 #include "gui/theme/Theme.h"
+#include "gui/widgets/EffectIcon.h"
 #include "gui/widgets/ModuleCard.h"
 #include "gui/widgets/TrackTile.h"
 #include "gui/widgets/WaveformEditor.h"
@@ -182,8 +184,9 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
     dl.fill({kDeviceChainBox.x, kDeviceChainBox.y, kDeviceChainBox.w, 40.0f}, p.surface3, rad);
     draw::hline(dl, kDeviceChainBox.x, kDeviceChainBox.right(), kDeviceChainBox.y + 40.0f, p.border);
 
-    // Resolve device.chain once per frame instead of 12 times across count + draw loops.
+    // Resolve device.chain once per frame instead of repeated lookups across count + draw loops.
     const auto* dc = host_->viewAs<DeviceChainView>("device.chain");
+    paintedChainChanges_ = dc != nullptr ? dc->changes : 0;
     const DeviceMatrixView* mv = nullptr;
     const FxSlotsView* fxs = nullptr;
     bool mvResolved = false;
@@ -200,10 +203,8 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
     dl.text(kDeviceChainBox.x + 12.0f, kDeviceChainBox.y + 20.0f, Align::Left, TextStyleId::Label, p.text1,
             chainHeader_.view());
 
-    dl.fill(kMatrixLinkBtn, p.surface2, rad);
-    dl.stroke(kMatrixLinkBtn, p.borderStrong, 1.0f, rad);
-    dl.text(kMatrixLinkBtn.x + kMatrixLinkBtn.w * 0.5f, kMatrixLinkBtn.y + kMatrixLinkBtn.h * 0.5f + 1.0f,
-            Align::Centre, TextStyleId::Caption, p.accent, "BUSES MATRIX \xE2\x80\xBA");
+    const auto& trackLvl = host_->feeds().track(state().selectedTrack);
+    paintedMeterDb_ = std::max(trackLvl.db[0], trackLvl.db[1]);
 
     for (int u = 0; u < kMaxSlots; ++u)
     {
@@ -213,28 +214,71 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
         dl.stroke(sr, sl.occupied ? (sl.bypass ? p.warn : p.borderStrong) : p.border, 1.0f, rad);
 
         char idxBuf[8];
-        std::snprintf(idxBuf, sizeof idxBuf, "FX %d", u + 1);
-        dl.text(sr.x + 12.0f, sr.y + 20.0f, Align::Left, TextStyleId::Caption, p.text3, idxBuf);
+        std::snprintf(idxBuf, sizeof idxBuf, "FX%d", u + 1);
+        dl.text(sr.x + 12.0f, sr.y + 22.0f, Align::Left, TextStyleId::Label, sl.occupied ? p.text2 : p.text3, idxBuf);
+        draw::hline(dl, sr.x + 8.0f, sr.right() - 8.0f, sr.y + 44.0f, p.border);
 
+        const float cx = sr.x + sr.w * 0.5f;
         if (sl.occupied)
         {
+            if (sl.sidechain)
+            {
+                const RectF scBadge{sr.x + 84.0f, sr.y + 10.0f, 36.0f, 24.0f};
+                dl.fill(scBadge, p.surface3, rad);
+                dl.stroke(scBadge, sl.bypass ? p.text3 : p.accent, 1.0f, rad);
+                dl.text(scBadge.x + scBadge.w * 0.5f, scBadge.y + scBadge.h * 0.5f + 1.0f, Align::Centre,
+                        TextStyleId::Caption, sl.bypass ? p.text3 : p.accent, "SC");
+            }
+
             const RectF byp = fxBypassRect(u);
             dl.fill(byp, sl.bypass ? p.surface2 : p.surface3, rad);
             dl.stroke(byp, sl.bypass ? p.warn : p.accent, 1.0f, rad);
             dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                     sl.bypass ? p.warn : p.accent, sl.bypass ? "BYP" : "ON");
 
-            char nBuf[28];
-            const auto shown = TrackTile::middleTruncate(sl.name, sr.w - 24.0f, TextStyleId::BodyStrong, ctx.measure,
+            const RectF iconFrame{cx - 38.0f, sr.y + 60.0f, 76.0f, 76.0f};
+            dl.fill(iconFrame, p.surface2, rad);
+            dl.stroke(iconFrame, sl.bypass ? p.border : p.borderStrong, 1.0f, rad);
+            const auto iconId = gui::iconIdFor(sl.icon.empty() ? sl.effect : sl.icon);
+            EffectIcon::draw(dl, iconId, cx - 24.0f, sr.y + 74.0f, 48.0f, sl.bypass ? p.text3 : p.accent);
+
+            const std::string_view rawName = sl.name.empty() ? sl.effect : sl.name;
+            char nBuf[32];
+            const auto shown = TrackTile::middleTruncate(rawName, sr.w - 20.0f, TextStyleId::BodyStrong, ctx.measure,
                                                          nBuf, sizeof nBuf);
-            dl.text(sr.x + 12.0f, sr.y + 68.0f, Align::Left, TextStyleId::BodyStrong, sl.bypass ? p.text3 : p.text1,
-                    shown);
-            dl.text(sr.x + 12.0f, sr.bottom() - 16.0f, Align::Left, TextStyleId::Caption, p.text3, "TAP TO EDIT");
+            dl.text(cx, sr.y + 164.0f, Align::Centre, TextStyleId::BodyStrong, sl.bypass ? p.text3 : p.text1, shown);
+            dl.text(cx, sr.y + 190.0f, Align::Centre, TextStyleId::Caption, sl.bypass ? p.warn : p.text3,
+                    sl.bypass ? "BYPASSED" : "ACTIVE");
         }
         else
         {
-            dl.text(sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f + 6.0f, Align::Centre, TextStyleId::Label, p.text3,
-                    "+ ADD FX");
+            const float cy = sr.y + 108.0f;
+            glyph::line(dl, cx - 16.0f, cy, cx + 16.0f, cy, 3.0f, p.text3);
+            glyph::line(dl, cx, cy - 16.0f, cx, cy + 16.0f, 3.0f, p.text3);
+            dl.text(cx, sr.y + 164.0f, Align::Centre, TextStyleId::Caption, p.text3, "EMPTY");
+        }
+
+        // Live activity mini-meter at card footer (real EngineFeeds track peak; dimmed when empty or bypassed).
+        const bool meterActive = sl.occupied && ! sl.bypass;
+        const RectF meterBox{sr.x + 12.0f, sr.bottom() - 26.0f, sr.w - 24.0f, 14.0f};
+        dl.fill(meterBox, meterActive ? p.surface2 : p.surface1, tk::radiusXs);
+        dl.stroke(meterBox, p.border, 1.0f, tk::radiusXs);
+        const float barX = meterBox.x + 4.0f;
+        const float barW = meterBox.w - 8.0f;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float by = meterBox.y + 3.0f + static_cast<float>(ch) * 5.0f;
+            dl.fill({barX, by, barW, 3.0f}, meterActive ? p.surface3 : p.surface2);
+            if (meterActive)
+            {
+                const float norm = std::clamp((trackLvl.db[ch] + 50.0f) / 56.0f, 0.0f, 1.0f);
+                if (norm > 0.01f)
+                {
+                    const std::uint32_t col =
+                        trackLvl.db[ch] >= -1.0f ? p.meterHigh : (trackLvl.db[ch] >= -9.0f ? p.meterMid : p.meterLow);
+                    dl.fill({barX, by, barW * norm, 3.0f}, col);
+                }
+            }
         }
     }
 

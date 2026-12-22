@@ -105,7 +105,7 @@ Pattern switching supports three scopes (**`GLB`**, **`SCN`**, **`TRK`**):
   <img src="media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="800">
 </p>
 
-Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), and tap any slot to jump directly into **DeviceView** (or open FX chains from `TrackMenu`). The `[OUTPUTS]` tab uses a 4-col analog layout (`RACKS | TRACKS | BUSES`) for `MST` / `OUT 3-4/5-6/7-8` / Send A/B output assignment (`project.sendAOutput` / `project.sendBOutput`), hiding dead USB columns on Linux 3.0.101 (USB UAC2 6.12 remains DEV STAGE). Track Direct Out (`OUT 3/4`, `5/6`, `7/8`) is exclusive vs the parent rack bus (no double-output to `MAIN + OUT 3/4`) and applies across all 16 active racks independent of UI focus (see [`ADR-TWL-09`](00-inception/ADR-TWL-09-authority-organigram.md)).
+Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), and tap any slot to jump directly into **DeviceView** (or open FX chains from `TrackMenu`). `BUSES` shows per-slot `SC` active badges and a `CHAINS X/128` budget readout; `TrackMenu` exposes 3 large vertical Pro Groovebox FX cards (`EffectIcon`, `ON/BYP` toggle, `SC` badge, live activity mini-meter) with no redundant `BUSES MATRIX >` link. The `[OUTPUTS]` tab uses a 4-col analog layout (`RACKS | TRACKS | BUSES`) for `MST` / `OUT 3-4/5-6/7-8` / Send A/B output assignment (`project.sendAOutput` / `project.sendBOutput`), hiding dead USB columns on Linux 3.0.101 (USB UAC2 6.12 remains DEV STAGE). Track Direct Out (`OUT 3/4`, `5/6`, `7/8`) is exclusive vs the parent rack bus (no double-output to `MAIN + OUT 3/4`) and applies across all 16 active racks independent of UI focus (see [`ADR-TWL-09`](00-inception/ADR-TWL-09-authority-organigram.md)).
 
 ### Chain Slot Limits (5 Scopes)
 
@@ -121,7 +121,7 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 
 - **`<` / `>`:** Reorder the selected device earlier or later in the serial chain.
 - **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
-- **`SC` (Sidechain):** Pick an external sidechain key (`TRACK 1–16`, `RACK 1–16`, `SEND A`, `SEND B`, `MASTER`) for `Studio Comp` or `Auto Filter`. Cyclic routings (`A → B → A`) are automatically rejected to protect audio stability.
+- **SC (Sidechain):** Two-Layer Source picker (OFF, current-rack tracks, 2-step OTHER RACK TRACK R01..R16 -> T01..T16, RACK 01..16, SEND A/B, MASTER) plus an interactive SC TAP pill (POST / PRE / POST-FX) with an enriched SC badge. Cyclic routings are automatically rejected with a cycle-rejection toast to protect audio stability.
 - **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope (strict single-owner: `MASTER`, `RACK 01..16`, or `RACK XX -> TRACK 01..16`; direct two-layer selector in `AfsProcessorScreen`).
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
 - **DSP Budget Governor:** Monitors engine load on a real wall-time budget; engages at **85%** DSP and releases at **75%**, guarding heavy additions above the engage threshold to prevent audio dropouts (`0 XRUNs`).
@@ -132,7 +132,8 @@ Alongside classic SP-16 insert/bus effects (`Chorus`, `Flanger`, `Phaser`, `Lo-F
 
 - **`UTILITY`:** Gain (`-inf..+36 dB`), stereo Width (`0..200%`), channel mode (`Stereo/Mono/L/R/Swap`), L/R phase invert, DC filter, Balance.
 - **`STUDIO EQ` / `2 BAND EQ`:** Multi-band TPT/SVF equalizer with live spectrum (`FFT`) visualization.
-- **`STUDIO COMP`:** Feed-forward stereo compressor with RMS/Peak detection, soft knee, optional `2 ms` look-ahead, sidechain HPF, external sidechain key, and live Gain Reduction metering.
+- **`STUDIO COMP`:** Feed-forward stereo compressor with RMS/Peak detection, soft knee, optional `2 ms` look-ahead, sidechain HPF, external stereo sidechain key (Peak/RMS detection with self-fallback when unassigned, main-input metering preserved), and live Gain Reduction metering.
+- **`DUCKER`:** External-sidechain rising-edge audio trigger at `-24 dBFS` with `-30 dBFS` hysteresis re-arm, while preserving legacy `triggerMask` behavior when unassigned.
 - **`AUTO FILTER`:** Zero-Delay Feedback (ZDF) SVF / 4-pole ladder filter (`LP`, `BP`, `HP`, `Notch`) with LFO, envelope follower, and external sidechain modulation.
 - **`SATURATOR`:** 2× oversampled waveshaper with symmetric/asymmetric `tanh`, soft-clip, and wavefold curves, drive, tone, and DC blocker.
 - **`MULTI DELAY`:** 6 stereo algorithms (**`DigitalStereo`**, **`PingPong`**, **`TapeWarm`**, **`BbdAnalog`**, **`DualTap`**, **`Diffused`**) with click-free `~10 ms` (`448`-frame) crossfades when switching algorithms live.

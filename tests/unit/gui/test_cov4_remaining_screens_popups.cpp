@@ -1061,21 +1061,42 @@ TEST_CASE("COV4: EffectPanel device mode paint & input (chain, plugin, editor, b
     live.spectrum[0] = 0.9f;
     CHECK(rig.shell->body()->dirty(rig.now));
 
-    // Scope tab tap, move left/right, del, afs, add grid, sidechain list.
+    // Scope tab tap, move left/right, del, sidechain list, SC tap pill, add grid.
+    CHECK(hasText(rig.dl, "SC R01>T03 [POST]"));
+    CHECK(hasText(rig.dl, "POST"));
     rig.tap(16.0f + 112.0f * 2.0f + 54.0f, 148.0f); // SND A tab
     CHECK(hasCmdArgs(rig.cmds, "device.setScope", static_cast<int>(gui::screens::DeviceScope::SendA), 0, 0));
-    rig.tap(712.0f, 146.0f); // <
+    rig.tap(606.0f, 146.0f); // < (kDevMoveLeft: {584, 128, 44, 36})
     CHECK(hasCmdArgs(rig.cmds, "device.move", dv.scope, 1, 0));
-    rig.tap(764.0f, 146.0f); // >
+    rig.tap(654.0f, 146.0f); // > (kDevMoveRight: {632, 128, 44, 36})
     CHECK(hasCmdArgs(rig.cmds, "device.move", dv.scope, 1, 2));
-    rig.tap(940.0f, 146.0f); // DEL
+    rig.tap(812.0f, 146.0f); // DEL (kDevDel: {780, 128, 64, 36})
     CHECK(hasCmdArgs(rig.cmds, "device.remove", dv.scope, 1, 0));
-    rig.tap(1066.0f, 146.0f); // SC picker
+    rig.tap(958.0f, 146.0f); // SC picker (kDevSc: {852, 128, 212, 36})
     rig.frame(1);
-    rig.chooseList(1); // TRACK 1
+    rig.chooseList(1); // TRACK T01
     CHECK(hasCmd(rig.cmds, "device.setSidechain"));
 
-    rig.tap(846.0f, 146.0f); // + ADD opens grid
+    // SC TAP pill cycles POST (0) -> PRE (1) preserving (kind=1, index=2, rackPlusOne=1).
+    rig.cmds.clear();
+    rig.tap(1110.0f, 146.0f);
+    CHECK(hasCmdArgs(rig.cmds, "device.setSidechain", dv.scope, 1, 1 + (2 * 16) + (1 * 256) + (1 * 4096)));
+
+    // SC TAP pill is disabled / no-op while sidechainKind == 0.
+    dv.sidechainKind = 0;
+    dv.changes++;
+    rig.frame(1);
+    rig.cmds.clear();
+    rig.tap(1110.0f, 146.0f);
+    CHECK_FALSE(hasCmd(rig.cmds, "device.setSidechain"));
+    dv.sidechainKind = 1;
+    dv.sidechainIndex = 2;
+    dv.sidechainRack = 0;
+    dv.sidechainTap = 0;
+    dv.changes++;
+    rig.frame(1);
+
+    rig.tap(728.0f, 146.0f); // + ADD opens grid (kDevAdd: {684, 128, 88, 36})
     rig.frame(1);
     auto* grid = dynamic_cast<gui::GridPopup*>(rig.shell->topPopup());
     REQUIRE(grid != nullptr);

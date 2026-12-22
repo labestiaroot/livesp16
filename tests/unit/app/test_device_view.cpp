@@ -48,12 +48,13 @@ constexpr gui::RectF kD2DevScopeTab(int i) noexcept
 {
     return {16.0f + 112.0f * static_cast<float>(i), 128.0f, 108.0f, 40.0f};
 }
-constexpr gui::RectF kD2DevMoveLeft{688.0f, 128.0f, 48.0f, 36.0f};
-constexpr gui::RectF kD2DevMoveRight{740.0f, 128.0f, 48.0f, 36.0f};
-constexpr gui::RectF kD2DevAdd{796.0f, 128.0f, 100.0f, 36.0f};
-constexpr gui::RectF kD2DevDel{904.0f, 128.0f, 72.0f, 36.0f};
-constexpr gui::RectF kD2DevSc{984.0f, 128.0f, 164.0f, 36.0f};
-constexpr gui::RectF kD2DevAfs{1156.0f, 128.0f, 108.0f, 36.0f};
+constexpr gui::RectF kD2DevMoveLeft{584.0f, 128.0f, 44.0f, 36.0f};
+constexpr gui::RectF kD2DevMoveRight{632.0f, 128.0f, 44.0f, 36.0f};
+constexpr gui::RectF kD2DevAdd{684.0f, 128.0f, 88.0f, 36.0f};
+constexpr gui::RectF kD2DevDel{780.0f, 128.0f, 64.0f, 36.0f};
+constexpr gui::RectF kD2DevSc{852.0f, 128.0f, 212.0f, 36.0f};
+constexpr gui::RectF kD2DevScTap{1068.0f, 128.0f, 84.0f, 36.0f};
+constexpr gui::RectF kD2DevAfs{1160.0f, 128.0f, 104.0f, 36.0f};
 constexpr gui::RectF kD2DevCard(int capacity, int slot) noexcept
 {
     if (capacity <= 4)
@@ -408,13 +409,14 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     CHECK(bus.project().scenes[0].tracks[0].insertFx[0].type == model::EffectType::StudioEq);
     CHECK(bus.project().scenes[0].tracks[0].insertFx[1].type == model::EffectType::AutoFilter);
 
-    // 6. Sidechain picker button -> opens SIDECHAIN SOURCE list popup; self-sidechain (TRACK 1) is cleanly refused,
-    // then selecting TRACK 2 sets dv->sidechainKind == 1 && dv->sidechainIndex == 1.
+    // 6. Sidechain picker button -> opens SIDECHAIN SOURCE list popup; self-sidechain (TRACK T01) is cleanly refused,
+    // then selecting TRACK T02 sets dv->sidechainKind == 1 && dv->sidechainIndex == 1, and SC TAP cycles
+    // POST (0) -> PRE (1) -> POST-FX (2) -> POST (0) preserving kind/index/rack.
     tapRect(gui, kD2DevSc, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(gui.shell().popupDepth() == 1);
-    turnSelector(gui, 1, nowMs); // move from NONE (0) to TRACK 1 (1, self-sidechain)
+    turnSelector(gui, 1, nowMs); // move from OFF (0) to TRACK T01 (1, self-sidechain)
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
@@ -425,14 +427,35 @@ TEST_CASE("deviceView: wire-to-glass E2E flow across scopes, card select, bypass
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     REQUIRE(gui.shell().popupDepth() == 1);
-    turnSelector(gui, 1, nowMs); // NONE (0) -> TRACK 1 (1)
-    turnSelector(gui, 1, nowMs); // TRACK 1 (1) -> TRACK 2 (2)
+    turnSelector(gui, 1, nowMs); // OFF (0) -> TRACK T01 (1)
+    turnSelector(gui, 1, nowMs); // TRACK T01 (1) -> TRACK T02 (2)
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     gui.frame(surface, nowMs);
     nowMs += 20.0;
     CHECK(gui.shell().popupDepth() == 0);
     CHECK(readDv()->sidechainKind == 1);
     CHECK(readDv()->sidechainIndex == 1);
+    CHECK(readDv()->sidechainTap == 0);
+
+    tapRect(gui, kD2DevScTap, nowMs);
+    gui.frame(surface, nowMs);
+    nowMs += 20.0;
+    CHECK(readDv()->sidechainKind == 1);
+    CHECK(readDv()->sidechainIndex == 1);
+    CHECK(readDv()->sidechainRack == -1);
+    CHECK(readDv()->sidechainTap == 1);
+
+    tapRect(gui, kD2DevScTap, nowMs);
+    gui.frame(surface, nowMs);
+    nowMs += 20.0;
+    CHECK(readDv()->sidechainTap == 2);
+
+    tapRect(gui, kD2DevScTap, nowMs);
+    gui.frame(surface, nowMs);
+    nowMs += 20.0;
+    CHECK(readDv()->sidechainKind == 1);
+    CHECK(readDv()->sidechainIndex == 1);
+    CHECK(readDv()->sidechainTap == 0);
 
     // 7. Tap DEL -> removes AutoFilter at unit 1.
     tapRect(gui, kD2DevDel, nowMs);
@@ -892,9 +915,9 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     CHECK(hasFocusRingOn(kD2DevScopeTab(1))); // RCK
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(readDv()->scope == 1);
-    // On RCK (cap = 3, Distortion has 1 option cell OVERSAMPLE 1X/2X -> 5 + 6 + 3 + 1 = 15 focus stops): card 2 is
-    // index 13, option chip is index 14; +12 from RCK tab (index 1) lands exactly on card 2.
-    turnSelector(gui, 12, nowMs);
+    // On RCK (cap = 3, Distortion has 1 option cell OVERSAMPLE 1X/2X -> 5 + 7 + 3 + 1 = 16 focus stops): card 2 is
+    // index 14, option chip is index 15; +13 from RCK tab (index 1) lands exactly on card 2.
+    turnSelector(gui, 13, nowMs);
     CHECK(hasFocusRingOn(kD2DevCard(base::kRackChainMax, base::kRackChainMax - 1)));
     turnSelector(gui, -30, nowMs); // clamps cleanly back to 0 (TRK tab)
     CHECK(hasFocusRingOn(kD2DevScopeTab(0)));
@@ -913,7 +936,7 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(readDv()->scope == 2);
 
-    // Focus 5..10: Action buttons (<, >, + FX, DEL, SC, AFS).
+    // Focus 5..11: Action buttons (<, >, + FX, DEL, SC, SC TAP, AFS).
     turnSelector(gui, 5, nowMs);
     CHECK(hasFocusRingOn(kD2DevMoveLeft));
     turnSelector(gui, 1, nowMs);
@@ -935,9 +958,11 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     CHECK(gui.shell().popupDepth() == 0);
 
     turnSelector(gui, 1, nowMs);
+    CHECK(hasFocusRingOn(kD2DevScTap));
+    turnSelector(gui, 1, nowMs);
     CHECK(hasFocusRingOn(kD2DevAfs));
 
-    // Focus 11..13: Chain cards 0..2, then StudioEq option cells 14..15 (clamped at 15).
+    // Focus 12..14: Chain cards 0..2, then StudioEq option cells 15..16 (clamped at 16).
     for (int card = 0; card < base::kTrackChainMax; ++card)
     {
         turnSelector(gui, 1, nowMs);
@@ -949,10 +974,10 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     CHECK(hasFocusRingOn({opt0Rect.x, opt0Rect.y + 20.0f, opt0Rect.w, opt0Rect.h - 20.0f}));
     turnSelector(gui, 1, nowMs);
     CHECK(hasFocusRingOn({opt1Rect.x, opt1Rect.y + 20.0f, opt1Rect.w, opt1Rect.h - 20.0f}));
-    turnSelector(gui, 5, nowMs); // clamps cleanly at last option cell (focusCount() == 16)
+    turnSelector(gui, 5, nowMs); // clamps cleanly at last option cell (focusCount() == 17)
     CHECK(hasFocusRingOn({opt1Rect.x, opt1Rect.y + 20.0f, opt1Rect.w, opt1Rect.h - 20.0f}));
 
-    // Step back to card 1 (index 12 from index 15 -> -3), SelectorPush selects unit 1, second SelectorPush toggles
+    // Step back to card 1 (index 13 from index 16 -> -3), SelectorPush selects unit 1, second SelectorPush toggles
     // bypass.
     turnSelector(gui, -3, nowMs);
     CHECK(hasFocusRingOn(kD2DevCard(base::kTrackChainMax, 1)));
@@ -962,8 +987,8 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(readDv()->slot.bypass);
 
-    // Move unit 1 -> 0 via rotary on "<" (index 5), then back 0 -> 1 via ">" (index 6), then DEL (index 8).
-    turnSelector(gui, -7, nowMs);
+    // Move unit 1 -> 0 via rotary on "<" (index 5 from 13 -> -8), then back 0 -> 1 via ">" (index 6), then DEL (8).
+    turnSelector(gui, -8, nowMs);
     CHECK(hasFocusRingOn(kD2DevMoveLeft));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(readDv()->unit == 0);
@@ -980,8 +1005,8 @@ TEST_CASE("deviceView: BUG-16 hardware rotary Selector focus traversal and Selec
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(bus.project().scenes[0].tracks[0].chainSlot(1).type == model::EffectType::Off);
 
-    // Activate AFS button (index 10) via rotary SelectorPush -> opens mixer.afs.
-    turnSelector(gui, 2, nowMs);
+    // Activate AFS button (index 11) via rotary SelectorPush -> opens mixer.afs.
+    turnSelector(gui, 3, nowMs);
     CHECK(hasFocusRingOn(kD2DevAfs));
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     CHECK(gui.shell().current().id == "mixer.afs");
@@ -1112,18 +1137,20 @@ TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetim
                 return true;
         return false;
     };
-    CHECK(hasLabel(popupDl, "NONE"));
-    CHECK(hasLabel(popupDl, "TRACK 1"));
-    CHECK(hasLabel(popupDl, "TRACK 2"));
+    CHECK(hasLabel(popupDl, "OFF"));
+    CHECK(hasLabel(popupDl, "TRACK T01"));
+    CHECK(hasLabel(popupDl, "TRACK T02"));
 
-    // Scroll down to RACK 1 (index 17) and confirm RACK labels remain valid under ASan after EffectsPart mutations.
-    turnSelector(gui, 17, nowMs);
+    // Scroll down to RACK 01 (index 18, after OTHER RACK TRACK... at index 17) and confirm RACK labels remain valid
+    // under ASan after EffectsPart mutations.
+    turnSelector(gui, 18, nowMs);
     gui::DrawList rackDl;
     gui.shell().frame(rackDl, nowMs += 20.0);
-    CHECK(hasLabel(rackDl, "RACK 1"));
+    CHECK(hasLabel(rackDl, "OTHER RACK TRACK..."));
+    CHECK(hasLabel(rackDl, "RACK 01"));
 
-    // Scroll back up to TRACK 2 (index 2) and choose it.
-    turnSelector(gui, -15, nowMs);
+    // Scroll back up to TRACK T02 (index 2) and choose it.
+    turnSelector(gui, -16, nowMs);
     tapControl(gui, hal::Control::SelectorPush, nowMs);
     REQUIRE(gui.frame(surface, nowMs += 20.0));
     CHECK(gui.shell().popupDepth() == 0);
@@ -1155,4 +1182,102 @@ TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetim
     REQUIRE(dvMixAfter != nullptr);
     CHECK(dvMixAfter->changes != dvChangesBefore);
     CHECK_FALSE(dvMixAfter->slot.mixHint);
+}
+
+TEST_CASE("deviceView: PR-B3C EffectsDevice sidechainTap hash, EffectsMatrix SC/icon propagation and cycle toast",
+          "[app][gui][deviceView][b3c]")
+{
+    app::EngineHost engine(2, 2, 44100.0);
+    edit::CommandBus bus;
+    bus.setApplyHook([&](const edit::ChangeSet& c, const model::Project& p) { engine.sync().apply(c, p); });
+
+    {
+        auto p = model::newProject();
+        p->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::Compressor;
+        p->scenes[0].tracks[1].chainSlot(0).type = model::EffectType::Ducker;
+        p->scenes[1].tracks[2].chainSlot(0).type = model::EffectType::StudioEq;
+        p->scenes[0].bus.chainSlot(0).type = model::EffectType::Compressor;
+        p->sendChainSlot(0).type = model::EffectType::Compressor;
+        p->masterChainSlot(0).type = model::EffectType::Compressor;
+        bus.replaceProject(std::move(p));
+    }
+    engine.sync().installProject(bus.project());
+
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    platform::shared::MemorySurface surface({800, 480});
+    double nowMs = 1000.0;
+    REQUIRE(gui.frame(surface, nowMs));
+
+    auto packPayload = [](int kind, int index, int tap, int rackPlusOne) noexcept {
+        return (kind & 0x7) + ((index & (base::kTracks - 1)) * 16) + ((tap & 0x3) * 256) +
+               ((rackPlusOne & 0x1F) * 4096);
+    };
+    auto readDv = [&] { return static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot")); };
+    auto readChain = [&]
+    { return static_cast<const gui::screens::DeviceChainView*>(gui.router().view("device.chain")); };
+    auto readMatrix = [&]
+    { return static_cast<const gui::screens::DeviceMatrixView*>(gui.router().view("device.matrix")); };
+    auto hasLabel = [](const gui::DrawList& dl, std::string_view text)
+    {
+        for (const auto& c : dl.commands())
+            if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == text)
+                return true;
+        return false;
+    };
+
+    REQUIRE(gui.router().command({"device.setScope", 2, 0, 0})); // Track 0 unit 0
+    const auto* chain0 = readChain();
+    const auto* matrix0 = readMatrix();
+    const auto* dv0 = readDv();
+    REQUIRE(chain0 != nullptr);
+    REQUIRE(matrix0 != nullptr);
+    REQUIRE(dv0 != nullptr);
+    const std::uint32_t chainHash0 = chain0->changes;
+    const std::uint32_t matrixHash0 = matrix0->changes;
+    const std::uint32_t dvHash0 = dv0->changes;
+    CHECK_FALSE(chain0->scopes[2].slots[0].sidechain);
+    CHECK_FALSE(chain0->scopes[2].slots[0].icon.empty());
+    CHECK_FALSE(matrix0->tracks[0][0].sidechain);
+
+    // 1. Cross-rack Two-Layer payload decodes kind=1, index=2 (T03), tap=1 (PRE), rack=1 (R02 -> rackPlusOne=2).
+    REQUIRE(gui.router().command({"device.setSidechain", 2, 0, packPayload(1, 2, 1, 2)}));
+    const auto* dv1 = readDv();
+    const auto* chain1 = readChain();
+    const auto* matrix1 = readMatrix();
+    CHECK(dv1->sidechainKind == 1);
+    CHECK(dv1->sidechainIndex == 2);
+    CHECK(dv1->sidechainRack == 1);
+    CHECK(dv1->sidechainTap == 1);
+    CHECK(dv1->changes != dvHash0);
+    CHECK(chain1->scopes[2].slots[0].sidechain);
+    CHECK(chain1->changes != chainHash0);
+    CHECK(matrix1->tracks[0][0].sidechain);
+    CHECK(matrix1->changes != matrixHash0);
+
+    // 2. Identical source is a no-op returning false.
+    CHECK_FALSE(gui.router().command({"device.setSidechain", 2, 0, packPayload(1, 2, 1, 2)}));
+
+    // 3. Changing tap (PRE -> POST-FX) updates dv->changes without changing kind/index/rack.
+    const std::uint32_t dvHash1 = dv1->changes;
+    REQUIRE(gui.router().command({"device.setSidechain", 2, 0, packPayload(1, 2, 2, 2)}));
+    const auto* dv2 = readDv();
+    CHECK(dv2->sidechainTap == 2);
+    CHECK(dv2->sidechainRack == 1);
+    CHECK(dv2->changes != dvHash1);
+
+    // 4. Transitive cycle (T01 -> T02, then T02 -> T01) is rejected and emits "Sidechain cycle detected" toast.
+    REQUIRE(gui.router().command({"device.setSidechain", 2, 0, packPayload(1, 1, 0, 0)})); // T01 <- T02 (host rack)
+    gui.shell().selectTrack(2);                                                            // T02 (1-based 2)
+    REQUIRE(gui.router().command({"device.selectUnit", 2, 0, 0}));
+    CHECK_FALSE(gui.router().command({"device.setSidechain", 2, 0, packPayload(1, 0, 0, 0)})); // T02 <- T01 cycle
+    gui::DrawList toastDl;
+    gui.shell().frame(toastDl, nowMs += 20.0);
+    CHECK(hasLabel(toastDl, "Sidechain cycle detected"));
+    CHECK(bus.project().scenes[0].tracks[1].chainSlot(0).sidechain.kind == model::BusKind::None);
+
+    // 5. Removing an FX slot resets DeviceChainScopeView slot.sidechain to false.
+    gui.shell().selectTrack(1); // back to T01
+    REQUIRE(gui.router().command({"device.remove", 2, 0, 0}));
+    const auto* chainAfterRemove = readChain();
+    CHECK_FALSE(chainAfterRemove->scopes[2].slots[0].sidechain);
 }

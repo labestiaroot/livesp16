@@ -103,7 +103,7 @@ struct FxSlotView
 struct FxSlotsView
 {
     std::array<FxSlotView, 4> slots{}; // by FxSlot (Fx1, Fx2, SendA, Master)
-    FxSlotView sendB {};               // Send B unit 0 (global slot 164)
+    FxSlotView sendB{};                // Send B unit 0 (global slot 164)
     int busPage = 0;                   // 0 = Send A, 1 = Master, 2 = Send B
     FxMode mode = FxMode::Both;        // the current scene's FX mode (the bus page)
     std::uint32_t changes = 0;         // bumps on every change (strips rebind)
@@ -121,11 +121,12 @@ struct DeviceSlotView
     int globalSlot = 0; // 0..173
     FxMode mode = FxMode::Both;
     bool activeInMode = true;
-    int sidechainKind = 0;  // model::BusKind (0=None, 1=Track, 2=Rack, 3=Send, 4=Master)
-    int sidechainIndex = 0; // 0..15
-    int sidechainRack = -1; // -1=host rack, 0..15=cross-rack
+    int sidechainKind = 0;         // model::BusKind (0=None, 1=Track, 2=Rack, 3=Send, 4=Master)
+    int sidechainIndex = 0;        // 0..15
+    int sidechainRack = -1;        // -1=host rack, 0..15=cross-rack
+    std::uint8_t sidechainTap = 0; // model::SidechainTap (0=PostFader, 1=PreFader, 2=PostInsert)
     bool afsActive = false;
-    FxSlotView slot {};
+    FxSlotView slot{};
     std::uint32_t changes = 0;
 };
 

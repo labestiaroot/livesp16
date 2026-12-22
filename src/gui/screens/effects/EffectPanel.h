@@ -29,16 +29,17 @@ public:
         BusPage,
         OptionCell,
         Banner,
-        Presets,    // PLUGIN: PRESETS
-        Editor,     // PLUGIN: EDITOR | SLOT MIX
-        PluginPage, // PLUGIN: the encoders' page
-        ScopeTab,   // DeviceView: TRK / RCK / SND A / SND B / MST
-        MoveLeft,   // DeviceView: <
-        MoveRight,  // DeviceView: >
-        DeleteFx,   // DeviceView: DEL
-        Sidechain,  // DeviceView: SC
-        Afs,        // DeviceView: AFS
-        ChainCard   // DeviceView: chain cards 0..cap-1
+        Presets,      // PLUGIN: PRESETS
+        Editor,       // PLUGIN: EDITOR | SLOT MIX
+        PluginPage,   // PLUGIN: the encoders' page
+        ScopeTab,     // DeviceView: TRK / RCK / SND A / SND B / MST
+        MoveLeft,     // DeviceView: <
+        MoveRight,    // DeviceView: >
+        DeleteFx,     // DeviceView: DEL
+        Sidechain,    // DeviceView: SC
+        SidechainTap, // DeviceView: SC TAP (POST | PRE | POST-FX)
+        Afs,          // DeviceView: AFS
+        ChainCard     // DeviceView: chain cards 0..cap-1
     };
 
     EffectPanel(const BodyArgs& a, FxSlot slot, bool sendB = false, bool deviceMode = false);
@@ -186,6 +187,7 @@ private:
                              std::string_view curEffect);
     void openDeviceSelectFx();
     void openDeviceSidechainPicker();
+    void cycleDeviceSidechainTap();
     void activateOption(int oi, float x);
     void activateTarget(Target t);
     bool editorInput(const hal::ControlEvent& e);

@@ -80,7 +80,7 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     CHECK(hasEmpty("AMP ENV"));
     CHECK(hasEmpty("LFO"));
     CHECK(hasEmpty("DEVICE CHAIN  (0/3)"));
-    CHECK(hasEmpty("+ ADD FX"));
+    CHECK(hasEmpty("EMPTY"));
     CHECK(hasEmpty("SEQUENCE \xC2\xB7 P01"));
     CHECK(hasEmpty("MOTION"));
     const auto imgEmpty1280 = snapshot::render(dl, 1280, 768);
@@ -107,8 +107,8 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     const auto imgPopulated1280 = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(imgEmpty1280, imgPopulated1280, "track-menu-diff").differing > 0);
 
-    // PR-D2 TrackMenu 2x3 Device Chain:
-    // fxSlotRect(0) = {652, 268, 192, 120}, fxBypassRect(0) = {796, 276, 40, 28} -> center (816, 290).
+    // PR-B3C TrackMenu 3 large vertical cards:
+    // fxSlotRect(0) = {656, 264, 184, 252}, fxBypassRect(0) = {784, 272, 48, 28} -> center (808, 286).
     const auto tap = [&](float cx, float cy)
     {
         hal::ControlEvent e;
@@ -122,14 +122,14 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
         shell.dispatch(e, now);
         settle();
     };
-    tap(816.0f, 290.0f);
+    tap(808.0f, 286.0f);
     CHECK(shell.current().id == "track.menu");
     REQUIRE(sent.size() == 1);
     CHECK(sent[0] == "device.matrix.toggleBypass 2 0 0");
 
-    // Tap on slot 1 body (fxSlotRect(1) = {848, 268, 192, 120} -> center 910, 340) dispatches device.matrix.open for
+    // Tap on slot 1 body (fxSlotRect(1) = {852, 264, 184, 252} -> center 944, 390) dispatches device.matrix.open for
     // slot 1.
-    tap(910.0f, 340.0f);
+    tap(944.0f, 390.0f);
     REQUIRE(sent.size() == 2);
     CHECK(sent[1] == "device.matrix.open 2 0 1");
 }
