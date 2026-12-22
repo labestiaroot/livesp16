@@ -6,7 +6,7 @@
 
 ## 1. Automated `nightly` Channels (`main` = BASE & `two-layer` = Two-Layer)
 
-Whenever a Pull Request is merged into `main` or `two-layer` and all CI gates (`lint`, desktop `build`, `bench`, `sdk`, `armel`) pass:
+Whenever a Pull Request is merged into `main` or `two-layer` and all blocking CI gates (`lint`, `clang-compile-gate`, desktop `build`, `bench`, `sdk`, `armel-build`, `armel-qemu`, `tsan`, `clang-tidy`, `relsan-build`, `relsan`, `diff-coverage`, `ci-gate`) pass:
 
 1. The `publish-nightly` job packages the verified SP-16 `armel` binary (`livesp16`), archive tar/zip, `build-info.json` (with `"track": "base" | "twl"`), and `SHA256SUMS`.
 2. It updates the corresponding rolling GitHub Pre-Release automatically:

@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-04-hal-storage-network-formats
-title: "LiveSP16 Atlas 04 — Hardware HAL Invariants, Storage Formats, Network Sync & Bootmenu Handoff"
+title: "SP16:LIVE Atlas 04 — Hardware HAL Invariants, Storage Formats, Network Sync & Bootmenu Handoff"
 version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-02"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -16,7 +16,7 @@ clean_room_policy: "INV-FW-03"
 
 ## 1. Bare-Metal Hardware HAL Survival Invariants (`src/platform/imx6/` & `ADR-026`)
 
-Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/engine/` is reconciled against Layer 1 SSOT ([`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md)), `EP085_Main_R`, `QRT1001`, and Megasonda `v4.0.0`. *(Note: `src/platform/imx6/` currently invokes Linux syscalls directly; migrating those calls onto the universal C11/C++20 [`sp16-hal`](../../../sp16-hal/README.md) library is tracked as an optional follow-up under [`ADR-026`](../../../../docs/00-inception/ADR-026-universal-sp16-hal-architecture.md).)*
+Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/engine/` is reconciled against Layer 1 SSOT ([`HARDWARE-INVARIANTS.md`](../HARDWARE-INVARIANTS.md)), `EP085_Main_R`, `QRT1001`, and Megasonda `v4.0.0`. *(Note: `src/platform/imx6/` currently invokes Linux syscalls directly; migrating those calls onto the universal C11/C++20 `projects/sp16-hal/README.md` library is tracked as an optional follow-up under `docs/00-inception/ADR-026-universal-sp16-hal-architecture.md`.)*
 
 | Invariant ID | Target Device / Bus | Physical Hazard | Enforced Implementation & Reconciled Status |
 | :--- | :--- | :--- | :--- |
@@ -24,7 +24,7 @@ Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/en
 | **`ERR-11`** | `/dev/gpiodrv` `GPIO5_IO05` (`pin 133`, `SEL_xDSF/THRU`) | `pin 133 = 1` engages **Factory Audio Test Mode** (hard-wiring `AK4458 MAIN` directly through the analog filter). | `CodecMap::filterSelectLevel()` returns `0` unconditionally and `Imx6AnalogLoop::setRouting()` locks pin `133 = 0`; active/bypass toggles digitally in `AnalogFilterSlot`. |
 | **`ERR-12`** | `mlockall(MCL_FUTURE)` + Vivante `galcore` | Calling `mlockall(MCL_FUTURE)` before `libEGL-fb.so` / `galcore` pre-faults zero pages into GPU DMA VMAs before `remap_pfn_range()`, causing kernel `BUG_ON` and `mmap_sem` `D`-state deadlock on `Linux 3.0.101`. | `Imx6Tuning::apply()` (`src/platform/imx6/system/Imx6Tuning.cpp:81-85`) and `CodecGroup::start()` call `base::os::lockCurrentMemory()` (**`mlockall(MCL_CURRENT)`** / surgical `mlock` excluding `8 MiB` thread stacks; unit has `0` swap). |
 | **`INV-MS-BL`** | `/dev/backlight` (`156:0`) vs `/sys/class/backlight/*` | Writing `/sys/class/backlight/backlight*` triggers immediate **Kernel Oops (`do_DataAbort`)**. `0x40047000` (`_IOW('p', 0, int)`) collides with `/dev/din_midi` (`155:0`). | Canonical interface is **`/dev/backlight` (`156:0`) `ioctl(0x40047000)` `{0x13, 0x2c, 0x5b, 0x9e, 0xf8}`** (`fstat()` `major:minor` disambiguated from `/dev/din_midi` `155:0`); `Imx6Display::isUnsafeBacklightPath()` hard-blocks `*/backlight` (`pwm-backlight.1` guarded fallback only on `ENOENT`). |
-| **`INV-MS-WDG`** | `/dev/watchdog` | Kernel builds `CONFIG_WATCHDOG_NOWAYOUT=y` (`60 s` irrevocable reset timer). | **Zero** `open()` or `write()` references to `/dev/watchdog` in `projects/livesp16/src/`. |
+| **`INV-MS-WDG`** | `/dev/watchdog` | Kernel builds `CONFIG_WATCHDOG_NOWAYOUT=y` (`60 s` irrevocable reset timer). | **Zero** `open()` or `write()` references to `/dev/watchdog` in `src/`. |
 | **`RED-01`** | Prophet-6 DSF Loop (`hw:ak4452audio,1` -> `AnalogFilterSlot`) | Hardware return is `180°` phase-inverted (`-0.978`), `-0.697 dB` loss at `DAC=4`, `804`-frame (`18.23 ms`) round-trip lag. | `EngineHost` sets `invertAnalogReturn = true`, `analogLoopLatencyFrames = 804`; `CodecOptions` sets `sendGain = 0.5f`, **`returnGain = 2.1672f`** (superseding upstream `399e516`'s `2.0f`). Minimal-indispensable-delay exposes lag without forcing Mixer PDC rings; `DAC7811` `[4..3276]` uses LUT `0x0085d450` + **`50 ms` IIR slew**. |
 | **`RED-02`** | `/dev/fb0` (`800×480 RGB565`) & Vivante `GC2000` | Residual framebuffer offsets break `bootmenu`/stock handoff; `SZ_16M` (`16 MiB`) VRAM overflows on large RGBA allocations. | `Bootstrap.cpp` defaults `imx6` to `RenderBackend::Gles2` (`3`-slot VBO ring `<= 768 KiB` in `GlesRenderer`); Under **`D1.9`**, `Imx6Display::negotiateFbPages()` and `restore()` enforce zero `FBIOPUT_VSCREENINFO` virtual-height resizing, preserving boot-time `Xfbdev :0` DMA `smem_start` for clean `SHIFT+STOP → bootmenu → EP085_Main_R` display handoff (`FB_MULTI_BUFFER="1"` fallback); `Imx6Display::restore()` clears `/dev/fb0`, runs `FBIOPAN_DISPLAY(0, 0)`, and `FBIO_WAITFORVSYNC`. |
 | **`RED-08`** | VFPv3-D32 (`FPSCR`) | Subnormal floats stall DSP (`>120` cycles) and propagate NaNs across plugins. | RT/DSP worker threads and CLAP plugin boundaries enforce **`FPSCR.FZ \| FPSCR.DN`** (`(1u << 24) \| (1u << 25)` = `0x63000010`). |
@@ -42,14 +42,14 @@ Every hardware-facing code path in `src/platform/imx6/`, `src/app/`, and `src/en
 
 | Format / Extension | Subsystem & Source Files | Direction & Schema | Format Contract & Safety Hardening |
 | :--- | :--- | :--- | :--- |
-| **`.sixteen/`** (Native Bundle) | `services::store` (`src/services/store/{Bundle,ModelCodec,AtomicWriter,Cbor,Autosave,Resume}.h/.cpp`, `src/model/fields.def`) | Read / Write (**`kBundleFormat = "freesp16-bundle"`**, `kBundleSchema = 1`, `kProjectSchema = 1`, `kSceneSchema = 1`) | Directory bundle: `manifest.cbor` (with per-chunk `CRC-32C`), `project.cbor`, `scene-01.cbor .. scene-16.cbor`, plus `plugins/`, `samples/`, `source/` carried over untouched. Dirty chunks only are rewritten on autosave (unchanged chunks hard-linked). `ModelCodec` serializes `SliceSettings::colours` (`fields.def` tag `4`). Under **`D1.2`**, `Document::saveInBackground` orchestrates non-blocking background saves off-thread; **`D1.3`** `Autosave::onSaved(since)` preserves EROFS backoff; **`D1.1`** manages bundle `plugins/` companions and session state; **`D1.5`** adds `AtomicWriter::Fault::SyncFail` simulation and `FileOps::copyTo` `syncDirectory` verification; **`D1.6`** leverages `base::os::volumeId` for drive matching, optimizes `base::os::InputFile` with `O_NOATIME`/`POSIX_FADV_DONTNEED`, and hardens `hal::Volume::system` protecting `BOOTMENU_STICK`. `AtomicWriter` (`Mode::Fat`, `.tmp -> fsync -> rename -> fsync(dir)` + `B.commit` journal) handles `EROFS`/`EIO` safely (`H-1`) and preserves torn-rename `B.orphan-<n>` without cluster deletion; internal eMMC `< 256 MB` free space enforces RO (`H-9`). |
+| **`.sixteen/`** (Native Bundle) | `services::store` (`src/services/store/{Bundle,ModelCodec,AtomicWriter,Cbor,Autosave,Resume}.h/.cpp`, `src/model/fields.def`) | Read / Write (**`kBundleFormat` CBOR v1 bundle**, `kBundleSchema = 1`, `kProjectSchema = 1`, `kSceneSchema = 1`) | Directory bundle: `manifest.cbor` (with per-chunk `CRC-32C`), `project.cbor`, `scene-01.cbor .. scene-16.cbor`, plus `plugins/`, `samples/`, `source/` carried over untouched. Dirty chunks only are rewritten on autosave (unchanged chunks hard-linked). `ModelCodec` serializes `SliceSettings::colours` (`fields.def` tag `4`). Under **`D1.2`**, `Document::saveInBackground` orchestrates non-blocking background saves off-thread; **`D1.3`** `Autosave::onSaved(since)` preserves EROFS backoff; **`D1.1`** manages bundle `plugins/` companions and session state; **`D1.5`** adds `AtomicWriter::Fault::SyncFail` simulation and `FileOps::copyTo` `syncDirectory` verification; **`D1.6`** leverages `base::os::volumeId` for drive matching, optimizes `base::os::InputFile` with `O_NOATIME`/`POSIX_FADV_DONTNEED`, and hardens `hal::Volume::system` protecting `BOOTMENU_STICK`. `AtomicWriter` (`Mode::Fat`, `.tmp -> fsync -> rename -> fsync(dir)` + `B.commit` journal) handles `EROFS`/`EIO` safely (`H-1`) and preserves torn-rename `B.orphan-<n>` without cluster deletion; internal eMMC `< 256 MB` free space enforces RO (`H-9`). |
 | **`p-<name>.preset`** (Unified Presets) | `presets::PresetFiles` (`src/presets/PresetFiles.h/.cpp`, `app/PluginPresets`, `domain/FxPresets`) | Read / Write (**`version: 1`**, `sp16plugins` SPEC 8.3 JSON + CR/LF) | Unified atomic preset store (`FolderLock` + `writeAtomically`) shared under `<shared>/Presets/Plugins/<sha256>/` (`pluginId`) and `<shared>/Presets/FX/<effect>/` (`effect`). Supports raw base64 `clap.state`, `params-v1:` text, factory FX presets, and `INIT`. |
 | **`.prj` + `.wav.dat`** (Official SP-16) | `services::interop::sp16` (`Importer.h`, `Exporter.h`, `ValueTreeCodec`, `StockIR`, `StepMatrix`, `StockDisk`, `MigrationReport`) | Read / Write (**`kImporterVersion = 3`**) | 3-pass lossless/audited importer (`vltrgzip` ValueTree -> `StockIR` -> `model::Project` + `MigrationReport`, never clamping or dropping unknown slots silently) and reverse exporter preserving unedited properties/steps from `source/original.prj`. |
 | **`.wav` / `.aif` / `.aiff` / `.aifc`** | `services::library` (`AudioFile.h/.cpp`, `Decoder.h/.cpp`, `Resampler.h/.cpp`) | Read-Only (Decode on `Role::Worker`; `WavWriter` for recording/render) | Bounds-checked RIFF WAVE (`U8`, `S8`, `S16`, `S24`, `S32`, `F32`, `F64`, `WAVE_FORMAT_EXTENSIBLE`) and AIFF/AIFC (`NONE`/`twos`/`sowt`/`fl32`/`fl64`/`in24`/`in32`/`raw`) decoder with chunk limits (`kMaxChunks`), `600 s` long-sample warning, `XXH64` content IDs, and fuzz coverage in `tests/unit/services/`. |
 
 ### 2.1 Always-On Diagnostic Logging & Crash Artifact Layout
 
-LiveSP16 provides an always-on, dual-sink diagnostic logging and crash reporting subsystem designed to survive sudden power cuts and hard faults without risking FAT32/EROFS corruption:
+SP16:LIVE provides an always-on, dual-sink diagnostic logging and crash reporting subsystem designed to survive sudden power cuts and hard faults without risking FAT32/EROFS corruption:
 
 | File Path / Artifact | Sink Ownership | Lifecycle & Rotation Policy | Purpose & Diagnostic Content |
 | :--- | :--- | :--- | :--- |
@@ -88,7 +88,7 @@ LiveSP16 provides an always-on, dual-sink diagnostic logging and crash reporting
 
 - **Passive-Only UDP Listener (`ProDjLink.h:11-13`):** Listens on UDP **`50000`** (`kPortAnnounce`), **`50001`** (`kPortBeat`), and **`50002`** (`kPortStatus`); sends zero packets.
 - **`ProDjLinkFollower` State Machine:** Bounded peer table (`kMaxDevices = 8`), supports `MasterChoice::Auto` (when all seen players match `defaultCompatible()`) or `Player1..4`, master loss timeout `kLossNs = 2 s` (invalidates grid while preserving engine tempo), device forget timeout `kForgetNs = 10 s`, and `MidiHub::publishGrid()` integration into `MidiStage` step 4.
-- **Ableton Link Status:** **Not implemented (`future_roadmap`)** — documented explicitly in [`MidiHost.h:21`](../../src/app/MidiHost.h) (`"LINK SETTING (Ableton Link) does not exist"`) and [`hal-contract.json`](../../../sp16-hal/hal-contract.json) (`SP16_HAL_ERR_UNSUPPORTED`).
+- **Ableton Link Status:** **Not implemented (`future_roadmap`)** — documented explicitly in [`MidiHost.h:21`](../../src/app/MidiHost.h) (`"LINK SETTING (Ableton Link) does not exist"`) and `projects/sp16-hal/hal-contract.json` (`SP16_HAL_ERR_UNSUPPORTED`).
 
 ---
 
@@ -113,6 +113,9 @@ sequenceDiagram
 - **Eligibility & `.note.appinfo`:** `armel softfp <= GLIBC_2.13` ELF at `<stick>/livesp16` or `<stick>/apps/livesp16/`, carrying embedded ELF note `"APPINFO"` / `"AINF"` generated by `tools/gen/gen_app_info.py` (`--check` verified in CI).
 - **Environment Exported by `launcher.sh`:** `BOOTMENU_STICK`, `BOOTMENU_APP_DIR`, `BOOTMENU_APP_ID`, `BOOTMENU_UNIT` (`"sp16"` / `"djs1000"`), `BOOTMENU_STANDBY_READY` (receipt path for `StandbyHandoff` `rc = 76` standby handoff in `bootmenu 1.3.0`), and `<stick>/livesp16.conf` keys as `LIVESP16_<KEY>`. `LIVESP16_DEV_MODE=0` strictly overrides stick JSON `devMode` flags (`H-3`).
 - **Return to Menu & `BOOTMENU_STICK` Protection:** `UTILITY > SYSTEM -> "EXIT TO BOOTMENU"` (`SettingsList.cpp`) or `SHIFT + USB STOP` (`1500 ms`, `InputRouter.cpp`) sets `powerOff = false`, executes clean log sink flush/closure via `log.closeFiles()`, and exits cleanly back to `bootmenu`. `Imx6Storage::eject()` (`Imx6Storage.cpp:95-100`) refuses unmounting `BOOTMENU_STICK`.
+- **StorageOps/TuningOps seams (`#159`):** `StorageOps` and `TuningOps` seams added for platform-neutral storage/tuning access.
+- **StockIR heap allocation (`#160`):** StockIR now uses heap allocation for IR storage.
+- **BL-06 afs.sendMode normalization (`#162`):** `afs.sendMode` normalized across storage/export paths.
 
 ---
 

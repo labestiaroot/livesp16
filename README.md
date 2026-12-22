@@ -148,10 +148,10 @@ flowchart TB
 **Zero-Flash Guarantee:** `livesp16` boots from a **FAT32** USB stick into RAM via `bootmenu` and never writes to the SP-16's internal firmware or eMMC drive.
 
 1. Format a USB stick as **FAT32 (MBR)**.
-2. Download `autoexec.bin` from [`freesp16/bootmenu` (`v1.3.0+`)](https://github.com/freesp16/bootmenu/releases/latest) and the **SP16:LIVE** hardware binary from the [`v0.0.1` release](https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
+2. Download `autoexec.bin` from `bootmenu` (`v1.3.0+`) and the **SP16:LIVE** hardware binary from the [`v0.0.1` release](https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
 3. Copy `autoexec.bin` and the binary (recommended filename **`livesp16-twl`** for SP16:LIVE, or `livesp16` for Classic Base) to the **root** of the USB stick.
 4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top-panel **USB-A** port.
-5. When `bootmenu` appears, turn **Selector** to highlight **Live Sixteen** (`livesp16-twl`) and push **Selector** to boot.
+5. When `bootmenu` appears, turn **Selector** to highlight **SP16:LIVE** (`livesp16-twl`) and push **Selector** to boot.
 
 ```text
 USB stick (FAT32)
@@ -261,8 +261,8 @@ On desktop, **Ctrl + mouse wheel** controls the touch strip, **F11** toggles str
 
 **SP16:LIVE** (`livesp16`) is built atop a clean-room, open-source community ecosystem for Pioneer DJ hardware:
 
-- **[`freesp16/freesp16`](https://github.com/freesp16/freesp16)** — Upstream pure C++20 (`0% JUCE`) groovebox OS (`v2`), from which `livesp16` maintains its hardware-hardened Classic Base (`main`) and Multi-Rack SP16:LIVE (`two-layer`) tracks.
-- **[`freesp16/bootmenu`](https://github.com/freesp16/bootmenu)** — Community zero-flash USB boot menu (`autoexec.bin`, `v1.3.0+`) enabling side-by-side app booting and safe FAT32 standby handoff without modifying internal firmware.
+- **Upstream v2 open-source baseline (`0.2.3`)** — Pure C++20 (`0% JUCE`) groovebox architecture from which `livesp16` maintains its hardware-hardened Classic Base (`main`) and Multi-Rack SP16:LIVE (`two-layer`) tracks.
+- **`bootmenu` (`v1.3.0+`)** — Community zero-flash USB boot menu (`autoexec.bin`) enabling side-by-side app booting and safe FAT32 standby handoff without modifying internal firmware.
 - **[`hdslave/sp16plugins`](https://github.com/hdslave/sp16plugins)** — The **SPEC 0.2** CLAP plug-in ABI and shared USB `Plugins/` / `Presets/` standard followed by `livesp16`.
 
 ---
@@ -273,6 +273,6 @@ Bug reports, ideas, and pull requests are welcome: read [CONTRIBUTING.md](CONTRI
 
 ## License
 
-`livesp16` (**SP16:LIVE**, downstream fork of `freesp16 v2`) is dual-licensed: **AGPL-3.0-only** ([LICENSE](LICENSE)), free of charge, or a paid commercial licence ([LICENSING.md](LICENSING.md)) for products that cannot follow the AGPL. Making and selling music with it needs no commercial licence. The plug-in SDK (`sdk/sp16-clap`) is **MIT**. Fonts and other components are listed with their licences in [THIRD_PARTY.md](THIRD_PARTY.md).
+`livesp16` (**SP16:LIVE**) is dual-licensed: **AGPL-3.0-only** ([LICENSE](LICENSE)), free of charge, or a paid commercial licence ([LICENSING.md](LICENSING.md)) for products that cannot follow the AGPL. Making and selling music with it needs no commercial licence. The plug-in SDK (`sdk/sp16-clap`) is **MIT**. Fonts and other components are listed with their licences in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 This is an independent community project. It is not affiliated with or endorsed by Pioneer DJ or AlphaTheta. TORAIZ and SP-16 are their trademarks, used here only to say which hardware this runs on. No firmware, firmware data, or factory content is included, and nothing is written to the instrument's firmware.

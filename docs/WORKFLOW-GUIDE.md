@@ -24,26 +24,29 @@ Project (Global Master Clock BPM, Swing, Send A, Send B, Master Chain, Prophet-6
 
 ## 2. Screen Layout & Navigation (`Global` ↔ `Rack Focused` ↔ `TrackView`)
 
-### Top ContextBar (6 Fixed Slots)
+### Top ContextBar
 
 Across all main views, the top ContextBar gives direct touch access to:
 1. **`PROJECT` / `BACK (↩)`** — Open Project browser on top-level screens, or step back one level.
-2. **`BPM · QUANTIZE`** — Current tempo and quantize grid; tap to open the BPM & Quantize popup (or press **`SHIFT + STRIP MODE`** on the panel).
-3. **`BAR:BEAT:STEP · SCN · PAT · SCOPE`** — Live playhead position, focused Rack/Pattern readout, and the clickable **`SCOPE`** pill (**`GLB`** / **`SCN`** / **`TRK`**).
-4. **`DEVICES (N)`** — Shows active devices on the current scope and opens **DeviceView** (`800×480` horizontal chain editor).
-5. **`SONG`** — Opens the **Arranger**.
-6. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**).
+2. **`BPM`** — Current project tempo; tap to open the **`BPM/QUANTIZE`** modal popup (or press **`SHIFT + STRIP MODE`** on the panel).
+3. **`BAR:BEAT:STEP`** — Live transport playhead position readout.
+4. **`MIXER`** — Opens the 2-level **Mixer** (`RACKS` / `TRACKS`).
+5. **`BUSES (N)`** — Shows active non-bypassed devices on the project and opens the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), jumping directly into **`DeviceView`** FX chains.
+6. **`XY FX`** — Interactive touch pad and FX controller screen (highlighted when active).
+7. **`SONG`** — Opens the **Arranger**.
+8. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**).
 
-### SceneView v2 (`SCENE`)
+*(On Track sub-screens, the right ContextBar slot shows Track Context or the unified **`PRESET`** card with `‹`/`›` steppers and unsaved `*` indicator.)*
+
+### SceneView (`SCENE` / `HOME`)
 
 <p align="center">
   <img src="media/sceneview.png" alt="SceneView v2 layout" width="800">
 </p>
 
-- **Top-Left `4×4` Grid:** Tracks `T01..T16` of the currently cursor-highlighted or focused Rack (`SMPL`, `THRU`, `MIDI`, `AS-1`, `PLUG`, pattern `P01..P16`, mute/solo badges, device count, and live mini meter).
-- **Center `EDIT` Rail:** Contextual **`COPY` · `PAST` · `DUP` · `DEL` · `UNDO` · `REDO`** actions targeting the selected Track (`T01..T16`), focused Rack (`S01..S16`), or Global (`GLB`)—backed by single-step Undo/Redo and unsaved-take protection.
-- **Top-Right Device Inspector:** Quick `[MST]` / `[SCN]` / `[TRK]` chain viewer with `[P1/P2]` parameter page toggle and 1-tap `ON`/`BYP` bypass buttons.
-- **Bottom `1×16` Strip:** Racks `R01..R16` with `M`/`S`/`PLAY` badges, `FX` count, live peak bar, and a single accent cursor.
+- **Left `4×4` Grid (`RACKS`, `~44%`):** All `16` Racks (`R01..R16`) with `M`/`S`/`PLAY` badges, `FX` count, live mini-VU, and active accent outline when in Global view.
+- **Right `4×4` Grid (`TRACKS`, `~56%`):** Tracks `T01..T16` of the currently previewed or focused Rack (`SMPL`, `THRU`, `MIDI`, `AS-1`, `PLUG`, pattern `P01..P16`, mute/solo badges, device count, mini-VU, and passive `BAR x/y` header readout).
+- **Transient `SHIFT` Edit Overlay:** Holding **`SHIFT`** reveals contextual **`COPY` · `PASTE` · `DUP` · `DEL` · `UNDO` · `REDO`** actions targeting the selected Track (`T01..T16`) or Rack (`R01..R16`), backed by single-step Undo/Redo and unsaved-take protection.
 
 ### The Three Navigation States
 
@@ -78,7 +81,7 @@ Across all main views, the top ContextBar gives direct touch access to:
 
 ## 4. 3-Scope Pattern Launch & `PATTERN` Cascade
 
-Tap the **`SCOPE`** pill in the top ContextBar to cycle between three pattern-switching scopes:
+Pattern switching supports three scopes (**`GLB`**, **`SCN`**, **`TRK`**):
 - **`GLB` (Global):** Switching to Pattern `k` switches **all 16 Racks × 16 Tracks** together on the quantize boundary.
 - **`SCN` (Rack / Scene):** Switching to Pattern `k` switches **all 16 Tracks of the focused Rack** only, leaving other Racks undisturbed.
 - **`TRK` (Track):** Switching to Pattern `k` switches **only the selected Track** `(R_r, T_t)`.
@@ -96,13 +99,13 @@ Tap the **`SCOPE`** pill in the top ContextBar to cycle between three pattern-sw
 
 ---
 
-## 5. DeviceView, Device Chains & Studio DSP
+## 5. `BUSES` Matrix, `DeviceView` & Studio DSP
 
 <p align="center">
   <img src="media/deviceview.png" alt="DeviceView 5-scope FX chain strip" width="800">
 </p>
 
-Tap **`DEVICES (N)`** in the ContextBar (or double-tap any slot in `SceneView` / `TrackView`) to open **DeviceView**.
+Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), and tap any slot to jump directly into **DeviceView** (or open FX chains from `TrackMenu`).
 
 ### Chain Slot Limits (5 Scopes)
 
@@ -140,7 +143,7 @@ Alongside classic SP-16 insert/bus effects (`Chorus`, `Flanger`, `Phaser`, `Lo-F
 
 ## 6. 2-Level Mixer (`HOME`)
 
-Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), and press **`HOME`** again (or tap **`LAYER`** on the left rail) to toggle between its two layers:
+Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), and press **`HOME`** again (or tap the **`RACKS`** / **`TRACKS`** `FolderTabs` at the top of the mixer) to toggle between its two layers:
 
 <table>
   <tr>
@@ -156,8 +159,8 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 </table>
 
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
-- **Touch Faders & Encoders:** Drag directly on any strip meter to move its fader. Knobs `1–3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4–6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
-- **Left Rail Shortcuts:** `ANALOG FILTER SETTING`, `FX MODE` (`BOTH` / `SEND` / `MASTER`), `FX TYPE` (tap `SEND A` / `SEND B` / `MASTER` chips on the right to jump straight to their chains), `OUTPUT SETTING`, and `LAYER` (`RACKS` / `TRACKS`).
+- **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader. Knobs `1–3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4–6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
+- **Top-Right Header Controls:** `FX MODE` (`BOTH` / `SEND` / `MASTER`), `AFS` (Prophet-6 analog filter owner), `BUS FX` (jump straight to `SEND A` / `SEND B` / `MASTER` chains), and `OUTPUTS` (`OUTPUT SETTING`).
 
 ---
 

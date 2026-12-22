@@ -1,17 +1,15 @@
 # Fork Strategy & Upstream Sync Governance (`livesp16`)
 
-`livesp16` (**Live Sixteen**) is an active downstream fork of [`freesp16/freesp16`](https://github.com/freesp16/freesp16), hosted at [`labestiaroot/livesp16`](https://github.com/labestiaroot/livesp16).
-
-Since **v2 (`0.2.0`)**, `livesp16` is based on the clean **0% JUCE** `freesp16 v2` architecture (`upstream/main` @ `af37701`, C++20 + CMake/Ninja + modular `src/` layers + direct ALSA/EGL/GLES2/Wayland/X11/CLAP backends).
+`livesp16` (**SP16:LIVE**) is hosted at [`labestiaroot/livesp16`](https://github.com/labestiaroot/livesp16), built atop the clean **0% JUCE** upstream `v2` (`0.2.3`) open-source baseline (C++20 + CMake/Ninja + modular `src/` layers + direct ALSA/EGL/GLES2/Wayland/X11/CLAP backends).
 
 ## 1. Remote Topology & Safety Guardrails
 
 | Remote | URL | Purpose | Push Policy |
 | --- | --- | --- | --- |
-| `origin` | `https://github.com/labestiaroot/livesp16.git` | Primary fork development (`main` and `v2/**` branches) | Allowed |
-| `upstream` | `https://github.com/freesp16/freesp16.git` | Read-only reference to upstream `freesp16/freesp16` | **DISABLED** (`pushurl = DISABLED`) |
+| `origin` | `https://github.com/labestiaroot/livesp16.git` | Primary fork development (`main` and `two-layer` branches) | Allowed |
+| `upstream` | *(read-only reference remote)* | Optional read-only upstream baseline tracking | **DISABLED** (`pushurl = DISABLED`) |
 
-Keeping `upstream` push disabled prevents accidental pushes to the upstream community repository.
+Keeping `upstream` push disabled prevents accidental pushes outside `origin`.
 
 ## 2. Upstream Sync Cadence
 
@@ -22,7 +20,7 @@ Keeping `upstream` push disabled prevents accidental pushes to the upstream comm
 
 ## 3. Identity & Line-Ending Parity
 
-- **Identity:** `CMakeLists.txt` (`project(livesp16 VERSION 0.2.0 ...)`), `src/app/CMakeLists.txt` (target `livesp16`, ELF `.note.appinfo` `"Live Sixteen"` / `org.livesp16.app`), `LIVESP16_` environment prefix, `livesp16.conf`, `livesp16-data/`, and `packaging/linux/livesp16.desktop`.
+- **Identity:** `CMakeLists.txt` (`project(livesp16 VERSION 0.0.1 ...)`), `src/app/CMakeLists.txt` (target `livesp16`, ELF `.note.appinfo` `"SP16:LIVE"` / `org.livesp16.app`), `LIVESP16_` environment prefix, `livesp16.conf`, `livesp16-data/`, and `packaging/linux/livesp16.desktop`.
 - **LF line endings:** Repository git config enforces `core.autocrlf = false` so shell scripts (`scripts/*.sh`, `toolchain/*.sh`, `packaging/linux/*.sh`) execute identically on Linux CI, WSL2, and target toolchains.
 
 ## 4. Licensing & Clean-Room Compliance (`AGPL-3.0-only` + `LICENSING.md`)
@@ -45,4 +43,4 @@ Keeping `upstream` push disabled prevents accidental pushes to the upstream comm
 2. **Isolate hardware/HAL/OS/GPU/toolchain commits:** Fixes or optimizations touching `src/base/os/**`, `src/platform/imx6/**`, `src/gui/render/GlesRenderer.cpp`, `src/services/store/AtomicWriter.*`, `toolchain/**`, or `cmake/**` must land in dedicated atomic commits/PRs (`fix(imx6):`, `perf(imx6):`, `hal:`, `hw:`) separate from feature commits.
 3. **Propagate via `git cherry-pick -x`:** Tag PRs targeting `main` with `sync:twl` (or PRs targeting `two-layer` with `sync:base`) so [`.github/workflows/sync-cherry-pick.yml`](../.github/workflows/sync-cherry-pick.yml) automatically opens a clean `cherry-pick -x` mirror PR on the sibling track.
 4. **Parallel local checkouts via `git worktree`:** Keep `projects/livesp16/` on `two-layer` / `feat/twl-*` and `projects/livesp16-base/` on `main` so both tracks can be built, tested, and synced concurrently without branch-switch collisions.
-5. **Long-term convergence:** Shared SP-16 hardware primitives converge toward `projects/sp16-hal/` (and portable upstream fixes toward `freesp16/deck`) so hardware fixes are authored once.
+5. **Long-term convergence:** Shared SP-16 hardware primitives converge toward `projects/sp16-hal/` (and portable HAL layers for **SP16:LIVE**, **DriftOS**, and **Ember16**) so hardware fixes are authored once.

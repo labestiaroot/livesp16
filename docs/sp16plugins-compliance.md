@@ -1,4 +1,4 @@
-# freesp16 against the sp16plugins standard, SPEC 0.2
+# `livesp16` against the `sp16plugins` standard, SPEC 0.2
 
 How the CLAP host in `src/plugin` (with the engine and app code that drives it) measures up to
 [SPEC 0.2](https://github.com/hdslave/sp16plugins/blob/main/SPEC.md), section by section, checked against the kit at
@@ -21,7 +21,7 @@ cmake -S sp16plugins -B sp16plugins-build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDeb
 cmake --build sp16plugins-build -j16
 ```
 
-Then point freesp16 at the plug-in. Use either the CMake cache variable or the environment variable at run time:
+Then point `livesp16` at the plug-in. Use either the CMake cache variable or the environment variable at run time:
 
 ```sh
 cmake --preset linux-clang -DSP16PLUGINS_CONFORMANCE_CLAP=$PWD/sp16plugins-build/conformance/sp16plugins-conformance.clap
@@ -53,7 +53,7 @@ Without either, the test skips. The `[sp16plugins]` tag also selects the rule te
 | 2.2 | partly | `<shared>/Plugins/` comes first, then `$CLAP_PATH`, `~/.clap`, `/usr/lib/clap` and `/usr/local/lib/clap`, scanned five levels deep. The scanner also enters `.clap` folders, to find the binaries a bundle such as Cardinal keeps inside; 2.2 says a host SHOULD NOT. | `plugin/test_clap_scanner.cpp` |
 | 2.3 | yes | Folders are searched in that fixed order, and the paths within each folder in byte order. A file reached twice keeps its first place. The first file that offers an id is used; each ignored duplicate is logged with the file used instead. The order holds when the scan comes from the cache. | `plugin/test_clap_scanner.cpp` "search order, byte order ..." |
 | 2.4 | yes | The path hint is used when that file still offers the id; otherwise the id decides. | `plugin/test_plugin_tracks.cpp`, conformance test (mount from refs) |
-| 2.5 | n/a | Release ZIP layout. freesp16 does not install ZIPs. | — |
+| 2.5 | n/a | Release ZIP layout. `livesp16` does not install ZIPs. | — |
 | 2.6 | yes | User presets are in `<shared>/Presets/Plugins/` (8.3). | `plugin/test_presets.cpp` |
 | 2.7 | yes | `PluginDocs/` is not a search folder. | — |
 

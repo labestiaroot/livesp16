@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-02-audio-dsp-plugins
-title: "LiveSP16 Atlas 02 — Audio Path, DSP, Built-In FX & External CLAP Plugin Hosting"
-version: "0.2.0"
+title: "SP16:LIVE Atlas 02 — Audio Path, DSP, Built-In FX & External CLAP Plugin Hosting"
+version: "0.0.1"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-08"
+date: "2026-12-22"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -32,7 +32,7 @@ All three i.MX6Q SSI buses lock to the shared `IC3502 CY2302SXI-1` master clock 
 - **ARM NEON `CodecMap` (`src/platform/imx6/io/CodecMap.h/.cpp`):** Under `CODECMAP_NEON`, `packTdm()`, `packS24()`, and fused-gain `unpackS24()` process 4 frames per NEON iteration with scalar tails (`shared::toS16`/`toS24`/`fromS24`).
 - **ALSA `MMAP_INTERLEAVED` & `audio.bufferSize` (`CodecGroup.cpp:152-216`, `Bootstrap.cpp`, `H-2`):**
   - `openPcm(..., bool tryMmap)` (`CodecGroup.cpp:152-216`) negotiates `SND_PCM_ACCESS_MMAP_INTERLEAVED` (`audio_mmap=1` default) and falls back cleanly via `snd_pcm_hw_params_any()` to `SND_PCM_ACCESS_RW_INTERLEAVED` (`[mmap]` vs `[rw]` in `CodecGroup::describe()`).
-  - Without `audio_period` override, `Bootstrap.cpp` maps `audio.bufferSize` across `kBufferFrames[] = {64, 128, 256, 512}`, with `H-2` setting the `imx6` factory default to **`128x3`** (hardware-validated floor in `ADR-026` / [`sp16-hal`](../../../sp16-hal/README.md) extends down to `32` frames).
+  - Without `audio_period` override, `Bootstrap.cpp` maps `audio.bufferSize` across `kBufferFrames[] = {64, 128, 256, 512}`, with `H-2` setting the `imx6` factory default to **`128x3`** (hardware-validated floor in `ADR-026` / `projects/sp16-hal/README.md` extends down to `32` frames).
 - **Silent `FILTER SEND` Gate, Prefill & De-Click (`CodecGroup.cpp:452-821`):**
   - Inside `CodecGroup::run()` (`CodecGroup.cpp:750-821`), `isPairSilent` + `sendWasSilent_` skip `packS24()` when `FilterSend` is identically zero while continuing `writeAux()` (`CodecGroup.cpp:582-657`) so `SSI3` clocks never stall; `writeMain()` (`CodecGroup.cpp:476-580`) handles direct-DMA TDM chunks and `-EPIPE` recovery. Aux PCM writes (`CodecGroup::writeAux()`, `:614-674`) handle `-EPIPE` underruns by preparing the device and prefilling `std::max(1, format_.periods - 2)` periods via `prefillStream(p, ...)` to prevent back-to-back aux underflows.
   - Playback `sw_params` (`CodecGroup.cpp:201-212`) configure `prefillPeriods = std::max(1u, periods - 1u)` (`start_threshold`), `silence_threshold = 0`, and `silence_size = boundary` (matching `EP085_Main_R` `0x0058eea0`); `prefill()` (`CodecGroup.cpp:452-474`) primes `periods - 1` silent periods ahead of playback, and `readCapture()` (`CodecGroup.cpp:659-748`) caches `lastCap_[4]` and applies a `32`-sample linear de-click fade on capture gaps (`captureGaps_`).
@@ -147,10 +147,11 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 
 ### 3.8 Block 1 Hotfix SSOT & XY FX End-to-End (`PR #96`–`#99`)
 
-- **3-Owner SSOT (`PR #96`, `src/engine/fx/FxProcessor.cpp`, `src/engine/fx/FxSlotBank.cpp`, `src/engine/voice/stretch/StretchGovernor.cpp`, `src/engine/DspBudgetGovernor.cpp`, `src/app/UiSync.cpp`):** `FxProcessor::refreshIdle()` unifies idle-sleep ownership across `FxSlotBank` and `StretchGovernor`; `DspBudgetGovernor` reports finite measured cycles only; a single `UiSync` 80% badge owner publishes DSP load; `ControlId::ResetDspGovernor` fires on `installProject()`; Wave B2 drop counters (`amp_envelope_dropped`, `cmd_dropped`, `install_dropped`, `note_dropped`) are exported in Telemetry JSON and the shutdown log.
+- **3-Owner SSOT (`PR #96`, `src/fx/FxProcessor.cpp`, `src/engine/fx/FxSlotBank.cpp`, `src/engine/voice/stretch/StretchGovernor.cpp`, `src/engine/DspBudgetGovernor.cpp`, `src/app/UiSync.cpp`):** `FxProcessor::refreshIdle()` unifies idle-sleep ownership across `FxSlotBank` and `StretchGovernor`; `DspBudgetGovernor` reports finite measured cycles only; a single `UiSync` 80% badge owner publishes DSP load; `ControlId::ResetDspGovernor` fires on `installProject()`; Wave B2 drop counters (`amp_envelope_dropped`, `cmd_dropped`, `install_dropped`, `note_dropped`) are exported in Telemetry JSON and the shutdown log.
 - **Preview/Metronome Monitor SSOT (`PR #97`, `src/app/UtilitySync.cpp`, `src/gui/screens/browse/BrowseScreen.cpp`):** Stock SP-16 parity routing (Master + Headphones vs Headphones only) via `transport.metronomeMonitor` and `browse.previewMonitor`.
 - **SystemMonitor SSOT (`PR #98`, `src/app/SystemMonitor.cpp`):** Unified `app::SystemMonitor -> SystemSnapshot` consolidating `/proc/stat` CPU, `SysfsSensors` thermal, RSS, `sample_pool_bytes`, and `on_demand_fx_bytes` for `Bootstrap`, `PowerHost`, and `Telemetry`.
 - **XY FX end-to-end (`PR #99`, `src/gui/widgets/ContextBar.cpp`, `src/gui/screens/xyfx/XyFxScreen.cpp`, `src/model/Project.h`):** Interactive `ContextBar::Item::XyFx`, pure GUI 2D `XyFxScreen` with 22 effects (Hold/Latch/Mix/Output/Strip/Bypass), Touch Strip binding, and `model::Project` tag 16 persistence with silent-restore.
+- **XyFx off-RT supervisor (`#128`):** XyFx ring install/reclaim runs on an off-RT supervisor thread; 8 advanced XyFx fields (`#146`) exposed in the advanced strip (`xyfx.advanced`).
 
 ---
 

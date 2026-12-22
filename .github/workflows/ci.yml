@@ -63,6 +63,13 @@ jobs:
           ./scripts/ci-audit.sh --lint
           python3 tools/release/test_release_tools.py
           if [ -d tests/ci ]; then python3 -m unittest discover -s tests/ci -p 'test_*.py' -v; fi
+      - name: Docs sync PR-base check
+        if: github.event_name == 'pull_request'
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          if [ -n "$BASE_SHA" ]; then
+            python3 tools/lint/check-docs-sync.py --pr-base "$BASE_SHA"
+          fi
       - name: Python lint (ruff)
         run: |
           python3 -m pip install --user --break-system-packages --quiet ruff
