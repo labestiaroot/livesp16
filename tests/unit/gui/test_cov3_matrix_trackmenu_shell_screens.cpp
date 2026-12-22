@@ -363,7 +363,6 @@ constexpr gui::RectF kMidiCards[4] = {
     {752.0f, 224.0f, 240.0f, 304.0f},
     {1016.0f, 224.0f, 232.0f, 304.0f},
 };
-constexpr gui::RectF kDeviceChainBox{640.0f, 224.0f, 608.0f, 304.0f};
 constexpr gui::RectF kSeqBlock{32.0f, 552.0f, 864.0f, 96.0f};
 constexpr gui::RectF kMotionBlock{908.0f, 552.0f, 340.0f, 96.0f};
 constexpr gui::RectF kMotionRecBtn{920.0f, 596.0f, 152.0f, 40.0f};
