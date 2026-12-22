@@ -1,9 +1,9 @@
 // Ducker — see Ducker.h. Line for line the MIT model tools/fx/ducker.py (research pinned commit 8901c97); F(x) there =
 // a float32 rounding here (float + − × ÷ of two floats equal the model's double operation rounded once; its double
 // steps — the curve pow and the target sum — are written out in double).
+#include "fx/effects/Ducker.h"
 #include "base/Limits.h"
 #include "fx/effects/Effects.h"
-#include "fx/effects/Ducker.h"
 
 #include "dsp/Vec.h"
 #include "dsp/kernels/ducker_tables.h"
@@ -17,7 +17,7 @@ namespace
 {
 const dsp::ducker::SyncTables kTables{}; // FX-1210, built before main()
 
-constexpr float kEpsF = 1.1920929e-07f;          // 2^-23 (float literal: curve |c - 1| & retrigger DEPTH test)
+constexpr float kEpsF = 1.1920929e-07f; // 2^-23 (float literal: curve |c - 1| & retrigger DEPTH test)
 constexpr float kQuarter = 0.25f, k60 = 60.0f, k127 = 127.0f, kMilli = 0.001f, k8 = 8.0f;
 constexpr float kStepF = static_cast<float>(Ducker::kStep);
 
@@ -64,6 +64,7 @@ bool Ducker::Lin::changed() noexcept
 void Ducker::prepare(double sampleRate, int)
 {
     fs_ = sampleRate;
+    scArmed_ = true;
     clear();
 }
 
@@ -90,10 +91,12 @@ void Ducker::clear() noexcept // ducker.py constructor state (+ Sixteen's dirty 
     na_ = 44;
     i_ = 0;
     state_ = 0;
+    scArmed_ = true;
 }
 
 void Ducker::reset() noexcept // slot 27: run the parameter update only (FX-1261)
 {
+    scArmed_ = true;
     update();
 }
 
@@ -478,9 +481,9 @@ bool Ducker::computeTrace() noexcept // slot 25 0xf6ef4 after the update
 
 template <bool Vec> void Ducker::run(float* left, float* right, float bpm, bool trigger, int offset) noexcept
 {
-    bpmP_.cur = bpm;           // set_param(7, bpm)
+    bpmP_.cur = bpm;            // set_param(7, bpm)
     trigCur_ = trigger ? 1 : 0; // set_param(8, flag)
-    offsetCur_ = offset;       // set_param(9, offset)
+    offsetCur_ = offset;        // set_param(9, offset)
     update();
     if (state_ == 0 && trig_ == 0)
         return; // FX-1260: an idle Ducker passes its input unchanged
@@ -500,7 +503,6 @@ void Ducker::processVector(float* left, float* right, float bpm, bool trigger, i
     run<true>(left, right, bpm, trigger, offset);
 }
 
-
 void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
     // The host rule (F201): this block's trigger slot of the Source track (FX-1242/1243); MIDI sources never duck
@@ -511,19 +513,50 @@ void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexc
         trigger = false;
     int offset = trigger ? ctx.triggerOffset[static_cast<std::size_t>(s)] : 0;
     offset = offset < 0 ? 0 : (offset > base::kBlockFrames - 1 ? base::kBlockFrames - 1 : offset);
+    if (ctx.sidechainL == nullptr && ctx.sidechainR == nullptr)
+    {
+        scArmed_ = true;
+    }
+    else
+    {
+        float scPeak = 0.0f;
+        if (ctx.sidechainL != nullptr)
+        {
+            const float peakL = dsp::vec::peakAbs(ctx.sidechainL, base::kBlockFrames);
+            if (peakL > scPeak)
+                scPeak = peakL;
+        }
+        if (ctx.sidechainR != nullptr)
+        {
+            const float peakR = dsp::vec::peakAbs(ctx.sidechainR, base::kBlockFrames);
+            if (peakR > scPeak)
+                scPeak = peakR;
+        }
+        bool audioTrigger = false;
+        if (scArmed_ && scPeak >= kScTriggerOn)
+        {
+            audioTrigger = true;
+            scArmed_ = false;
+        }
+        else if (! scArmed_ && scPeak < kScTriggerOff)
+        {
+            scArmed_ = true;
+        }
+        trigger = trigger || audioTrigger;
+    }
     const float bpm = static_cast<float>(ctx.bpm);
     run<true>(left, right, bpm, trigger, offset);
 }
 } // namespace fx::effects
 
 // Registration: Insert only (FX-1244), shell gate 0, no wet high-pass, dry 0 / wet 1 (FX-1260).
-const fx::EffectDescriptor fx::effects::kDuckerEffect{
-    .id = "ducker",
-    .name = "DUCKER",
-    .slots = static_cast<std::uint8_t>(fx::SlotKind::Insert),
-    .params = {"fx.ducker.attack", "fx.ducker.attackCurve", "fx.ducker.release", "fx.ducker.releaseCurve", "",
-               "fx.ducker.depth"},
-    .options = fx::effects::kDuckerOptions,
-    .visual = "duckEnvelope",
-    .shell = {},
-    .create = &fx::make<fx::effects::Ducker>};
+const fx::EffectDescriptor fx::effects::kDuckerEffect{.id = "ducker",
+                                                      .name = "DUCKER",
+                                                      .slots = static_cast<std::uint8_t>(fx::SlotKind::Insert),
+                                                      .params = {"fx.ducker.attack", "fx.ducker.attackCurve",
+                                                                 "fx.ducker.release", "fx.ducker.releaseCurve", "",
+                                                                 "fx.ducker.depth"},
+                                                      .options = fx::effects::kDuckerOptions,
+                                                      .visual = "duckEnvelope",
+                                                      .shell = {},
+                                                      .create = &fx::make<fx::effects::Ducker>};

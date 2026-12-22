@@ -1,14 +1,14 @@
 // Compressor — see Compressor.h. Line for line the MIT model tools/fx/compressor.py (research pinned commit 8901c97);
 // F(x) there = a float32 rounding here. Float + − × ÷ of two floats are computed in float (equal to the model's double
 // operation rounded once); the model's mixed double steps are written out as double.
-#include "base/Limits.h"
 #include "fx/effects/Compressor.h"
+#include "base/Limits.h"
 
-#include "fx/EffectRegistryOrder.h"
-#include "fx/effects/Effects.h"
-#include "fx/FxShell.h"
 #include "dsp/Vec.h"
 #include "dsp/kernels/compressor_kernels.h"
+#include "fx/EffectRegistryOrder.h"
+#include "fx/FxShell.h"
+#include "fx/effects/Effects.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,8 +24,8 @@ constexpr float kMilli = 0.001f;
 constexpr float kTenth = 0.1f;
 constexpr float k005 = 0.05f;
 constexpr float kM005 = -0.05f;
-constexpr float kHyst = 1.4125376f; // 0x3fb4ce08, +3 dB
-constexpr float kMeterDecay = 0.89125091f; // 0x3f642905, −1 dB per block
+constexpr float kHyst = 1.4125376f;                        // 0x3fb4ce08, +3 dB
+constexpr float kMeterDecay = 0.89125091f;                 // 0x3f642905, −1 dB per block
 constexpr double kSqrt2 = static_cast<double>(1.4142135f); // the double of the float literal (0x3ff6a09e60000000)
 
 int rintEven(float x) noexcept
@@ -120,10 +120,10 @@ void Compressor::prepare(double sampleRate, int)
     const float fsf = static_cast<float>(sampleRate);
     win_ = std::max(1, truncS32((fsf * 3.0f) / 1000.0f)); // 132 / 144 / 288
     invWin_ = static_cast<float>(1.0 / static_cast<double>(win_));
-    ring_.assign(static_cast<std::size_t>(win_), 0.0f);           // rt-ok: prepare, message thread
-    laLen_ = truncS32((fsf + fsf) / 1000.0f) + 1;                  // 89 / 97 / 193
-    laL_.assign(static_cast<std::size_t>(laLen_), 0.0f);           // rt-ok: prepare, message thread
-    laR_.assign(static_cast<std::size_t>(laLen_), 0.0f);           // rt-ok: prepare, message thread
+    ring_.assign(static_cast<std::size_t>(win_), 0.0f);                           // rt-ok: prepare, message thread
+    laLen_ = truncS32((fsf + fsf) / 1000.0f) + 1;                                 // 89 / 97 / 193
+    laL_.assign(static_cast<std::size_t>(laLen_), 0.0f);                          // rt-ok: prepare, message thread
+    laR_.assign(static_cast<std::size_t>(laLen_), 0.0f);                          // rt-ok: prepare, message thread
     laStep_ = static_cast<float>(1000.0 / static_cast<double>(fsf * 3.3333333f)); // 1/147
     e_ = expF(1.0f);
     einv_ = expF(-1.0f);
@@ -277,9 +277,9 @@ void Compressor::updateConstants() noexcept // the parameter reads of gain_stage
     a_ = A == 0.0f ? einv_ : expF(-(1.0f / ((A * fsf) * kMilli)));
     const float Rl = releaseMs(p_[3]);
     r_ = Rl == 0.0f ? e_ : expF(1.0f / ((Rl * fsf) * kMilli));
-    r1_ = truncS32((fsf * kMilli) * 10.0f);              // 441 (10 ms)
-    r2_ = truncS32(((fsf * Rl) * kMilli) * 0.25f);       // release / 4 in samples
-    const int m = truncS32(fsf * kMilli);                 // 44
+    r1_ = truncS32((fsf * kMilli) * 10.0f);        // 441 (10 ms)
+    r2_ = truncS32(((fsf * Rl) * kMilli) * 0.25f); // release / 4 in samples
+    const int m = truncS32(fsf * kMilli);          // 44
     ms44_ = base::kBlockFrames >= m ? base::kBlockFrames : m;
     dirty_ = false;
 }
@@ -561,7 +561,7 @@ template <bool Vec> bool Compressor::lookAhead(const float* l, const float* r) n
     return true;
 }
 
-template <bool Vec> void Compressor::run(float* left, float* right) noexcept
+template <bool Vec> void Compressor::run(float* left, float* right, const float* keyL, const float* keyR) noexcept
 {
     if (dirty_)
         updateConstants();
@@ -575,7 +575,7 @@ template <bool Vec> void Compressor::run(float* left, float* right) noexcept
     mtr_[0].update(inL);
     mtr_[1].update(inR);
     if (detect_ == 1)
-        detectRms(left, right);
+        detectRms(keyL, keyR);
     else
     {
         // detect_peak: also clears the RMS sum and fill count (the reference shares the fields)
@@ -583,9 +583,9 @@ template <bool Vec> void Compressor::run(float* left, float* right) noexcept
         cnt_ = 0;
         int pos = 1;
         if constexpr (Vec)
-            peak_ = ck::vec::peakDetect(left, right, base::kBlockFrames, pos);
+            peak_ = ck::vec::peakDetect(keyL, keyR, base::kBlockFrames, pos);
         else
-            peak_ = ck::scalar::peakDetect(left, right, base::kBlockFrames, pos);
+            peak_ = ck::scalar::peakDetect(keyL, keyR, base::kBlockFrames, pos);
         ramp_ = pos;
     }
     gainComputer();
@@ -605,17 +605,19 @@ template <bool Vec> void Compressor::run(float* left, float* right) noexcept
 
 void Compressor::processScalar(float* left, float* right) noexcept
 {
-    run<false>(left, right);
+    run<false>(left, right, left, right);
 }
 
 void Compressor::processVector(float* left, float* right) noexcept
 {
-    run<true>(left, right);
+    run<true>(left, right, left, right);
 }
 
-void Compressor::process(float* left, float* right, const ProcessContext&) noexcept
+void Compressor::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
-    run<true>(left, right);
+    const float* keyL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
+    const float* keyR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
+    run<true>(left, right, keyL, keyR);
 }
 } // namespace fx::effects
 

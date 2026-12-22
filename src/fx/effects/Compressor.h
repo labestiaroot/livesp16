@@ -30,8 +30,8 @@
 #pragma once
 
 #include "base/Limits.h"
-#include "fx/EffectBase.h"
 #include "dsp/Numerics.h"
+#include "fx/EffectBase.h"
 
 #include <cstdint>
 #include <string_view>
@@ -98,7 +98,7 @@ private:
         void reset() noexcept;
     };
 
-    template <bool Vec> void run(float* left, float* right) noexcept;
+    template <bool Vec> void run(float* left, float* right, const float* keyL, const float* keyR) noexcept;
     template <bool Vec> bool lookAhead(const float* l, const float* r) noexcept; // true: the path is aL_/aR_
     void detectRms(const float* l, const float* r) noexcept;
     void updateConstants() noexcept;
