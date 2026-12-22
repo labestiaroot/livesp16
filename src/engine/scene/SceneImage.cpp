@@ -73,6 +73,8 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     s.sendB = clampTo<std::uint8_t>(t.send.amountB, 0, kKnobMax);
     s.sendChannel = clampTo<std::uint8_t>(t.send.channel, 0, 1);
     s.stopSteps = t.muteMode == model::MuteMode::Steps;
+    s.preFader = t.send.preFader;
+    s.preFaderB = t.send.preFaderB;
 
     const params::ParamSpec* dest = t.lfo.destination.empty() ? nullptr : params::find(t.lfo.destination);
     im.lfo = mod::LfoParams::fromModel(t.lfo, dest != nullptr ? dest->id : mod::kNoDest);
@@ -111,6 +113,8 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
     im->assignMode = project.routing.assignMode;
     im->headphoneCue = clampTo<std::uint8_t>(project.routing.headphoneSource, 0, UINT8_MAX);
     im->sendBReturnVolume = clampTo<std::uint8_t>(project.settings.sendBReturnVolume, 0, kKnobMax);
+    im->sendAOutput = static_cast<std::uint8_t>(project.settings.sendAOutput);
+    im->sendBOutput = static_cast<std::uint8_t>(project.settings.sendBOutput);
     im->afs = afsConfigOf(project.settings.afs);
     im->fx = fxbank::sceneState(project, s, fx, quirkMask);
     for (int r = 0; r < base::kRacks; ++r)
@@ -124,6 +128,8 @@ std::unique_ptr<SceneImage> buildSceneImage(const model::Project& project, int s
         dst.mute = src.mute;
         dst.solo = src.solo;
         dst.outAssign = static_cast<std::uint8_t>(src.output);
+        dst.sendAPreFader = src.sendAPreFader;
+        dst.sendBPreFader = src.sendBPreFader;
     }
     im->scenePattern = clampTo<std::uint8_t>(sc.scenePattern, 0, base::kPatterns - 1);
     for (int t = 0; t < base::kTracks; ++t)
@@ -135,10 +141,9 @@ afs::AfsConfig afsConfigOf(const model::AfsSettings& a) noexcept
 {
     afs::AfsConfig c;
     c.active = a.enabled;
-    const bool master = a.targetKind == model::AfsTargetKind::Master ||
-                        a.routeMode == model::AfsRouteMode::Master ||
-                        (a.targetKind == model::AfsTargetKind::Track &&
-                         (a.sendTrack < 0 || a.sendTrack >= base::kTracks));
+    const bool master =
+        a.targetKind == model::AfsTargetKind::Master || a.routeMode == model::AfsRouteMode::Master ||
+        (a.targetKind == model::AfsTargetKind::Track && (a.sendTrack < 0 || a.sendTrack >= base::kTracks));
     c.targetKind = master ? model::AfsTargetKind::Master : a.targetKind;
     c.targetRack = static_cast<std::int8_t>(master ? 0 : std::clamp(a.targetRack, 0, base::kRacks - 1));
     c.track = static_cast<std::int8_t>(master || a.targetKind == model::AfsTargetKind::Rack ? -1 : a.sendTrack);

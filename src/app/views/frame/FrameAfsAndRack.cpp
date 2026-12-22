@@ -70,6 +70,22 @@ RackValues::RackValues(AppContext& c) noexcept : c_(c)
         .fineStep = 1.0f,
         .format = &formatRackInt,
     };
+    sendAPreSpec_ = {
+        .label = "SEND A PRE",
+        .kind = gui::ColumnSpec::Kind::Bool,
+        .minValue = 0.0f,
+        .maxValue = 1.0f,
+        .coarseStep = 1.0f,
+        .fineStep = 1.0f,
+    };
+    sendBPreSpec_ = {
+        .label = "SEND B PRE",
+        .kind = gui::ColumnSpec::Kind::Bool,
+        .minValue = 0.0f,
+        .maxValue = 1.0f,
+        .coarseStep = 1.0f,
+        .fineStep = 1.0f,
+    };
 }
 
 const gui::ColumnSpec* RackValues::spec(std::string_view key) const
@@ -82,6 +98,10 @@ const gui::ColumnSpec* RackValues::spec(std::string_view key) const
         return &sendASpec_;
     if (key == "rack.sendB")
         return &sendBSpec_;
+    if (key == "rack.sendAPreFader")
+        return &sendAPreSpec_;
+    if (key == "rack.sendBPreFader")
+        return &sendBPreSpec_;
     return nullptr;
 }
 
@@ -97,6 +117,10 @@ float RackValues::get(std::string_view key, std::uint16_t scope) const
         return static_cast<float>(std::clamp(rb.sendA, 0, 127));
     if (key == "rack.sendB")
         return static_cast<float>(std::clamp(rb.sendB, 0, 127));
+    if (key == "rack.sendAPreFader")
+        return rb.sendAPreFader ? 1.0f : 0.0f;
+    if (key == "rack.sendBPreFader")
+        return rb.sendBPreFader ? 1.0f : 0.0f;
     return 0.0f;
 }
 
@@ -112,6 +136,10 @@ void RackValues::set(std::string_view key, std::uint16_t scope, float value)
         next.sendA = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
     else if (key == "rack.sendB")
         next.sendB = std::clamp(static_cast<int>(std::lround(value)), 0, 127);
+    else if (key == "rack.sendAPreFader")
+        next.sendAPreFader = value >= 0.5f;
+    else if (key == "rack.sendBPreFader")
+        next.sendBPreFader = value >= 0.5f;
     else
         return;
     c_.bus->execute(std::make_unique<edit::SetRackBus>(rack, next, edit::Coalesce::Yes));
@@ -173,7 +201,8 @@ void AfsValues::set(std::string_view key, std::uint16_t, float value)
     }
     auto a = domain::frame::afsOf(c_.bus->project(), scene());
     const auto cfg = engine::scene::afsConfigOf(a);
-    const auto order = [&a](bool post) {
+    const auto order = [&a](bool post)
+    {
         a.routeMode = post ? model::AfsRouteMode::Post : model::AfsRouteMode::Pre;
         a.sendMode = post ? 1 : 0; // the stock send mode (PreFx / PostFx) says the same
     };
@@ -261,9 +290,8 @@ void AfsValues::frame()
     else if (c_.settings != nullptr)
         c_.engine->setLoopPairs(static_cast<int>(std::lround(c_.settings->get("audio.out.afsSend", 0))),
                                 static_cast<int>(std::lround(c_.settings->get("audio.in.afsReturn", 0))));
-    const bool masterLimiter = c_.settings != nullptr
-                                   ? (c_.settings->get(domain::system::kMasterLimiterKey, 0) >= 0.5f)
-                                   : domain::system::kMasterLimiterDefault;
+    const bool masterLimiter = c_.settings != nullptr ? (c_.settings->get(domain::system::kMasterLimiterKey, 0) >= 0.5f)
+                                                      : domain::system::kMasterLimiterDefault;
     if (! lastMasterLimiter_ || *lastMasterLimiter_ != masterLimiter)
     {
         if (c_.engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, masterLimiter))
@@ -271,10 +299,9 @@ void AfsValues::frame()
     }
     const float rawLatency = c_.settings != nullptr ? c_.settings->get(domain::system::kLiveInputLatencyKey, 0)
                                                     : static_cast<float>(domain::system::kLiveInputLatencyDefault);
-    const int inputLatency = std::isfinite(rawLatency)
-                                 ? std::clamp(static_cast<int>(std::lround(rawLatency)), 0,
-                                              domain::system::kLiveInputLatencyMax)
-                                 : domain::system::kLiveInputLatencyDefault;
+    const int inputLatency = std::isfinite(rawLatency) ? std::clamp(static_cast<int>(std::lround(rawLatency)), 0,
+                                                                    domain::system::kLiveInputLatencyMax)
+                                                       : domain::system::kLiveInputLatencyDefault;
     if (! lastInputLatency_ || *lastInputLatency_ != inputLatency)
     {
         if (c_.engine->bridge().control(engine::bridge::ControlId::SamplingLatency, static_cast<float>(inputLatency)))

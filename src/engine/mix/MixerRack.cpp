@@ -46,6 +46,7 @@ void Mixer::endTracksSingleRack(int rack, BlockBuffers& b) noexcept
 {
     const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
     const bool isFocused = static_cast<int>(ri) == scene_;
+    const bool rackAudible = ((audibleRacks_ >> ri) & 1u) != 0u;
     bool rackWritten = false;
     for (int t = 0; t < kTracks; ++t)
     {
@@ -68,17 +69,27 @@ void Mixer::endTracksSingleRack(int rack, BlockBuffers& b) noexcept
                                   (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
         if (needSanitize)
             sanitizeBlock(blk.l, blk.r, kN);
-        if (! rackWritten)
+        // BOMB #2 exclusivity: direct-out tracks bypass parent rackBus (no double-output to MAIN + OUT 3/4..7/8).
+        if (! isTrackDirectOut(static_cast<int>(ri), t))
         {
-            std::memcpy(&b.rackBus[ri], &blk, sizeof(StereoBlock));
-            rackWritten = true;
+            if (! rackWritten)
+            {
+                std::memcpy(&b.rackBus[ri], &blk, sizeof(StereoBlock));
+                rackWritten = true;
+            }
+            else
+            {
+                dsp::add(b.rackBus[ri].l, blk.l, kN);
+                dsp::add(b.rackBus[ri].r, blk.r, kN);
+            }
+            b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | (1u << ri));
         }
-        else
+        // BOMB #1 + #2: populate all-16-rack direct-out storage for every audible rack with an assigned track output.
+        if (rackAudible && trackOutput(static_cast<int>(ri), t) != 0u)
         {
-            dsp::add(b.rackBus[ri].l, blk.l, kN);
-            dsp::add(b.rackBus[ri].r, blk.r, kN);
+            std::memcpy(&b.rackTrack[ri][ti], &blk, sizeof(StereoBlock));
+            b.rackStripOut[ri] = static_cast<std::uint16_t>(b.rackStripOut[ri] | (1u << t));
         }
-        b.activeRacksMask = static_cast<std::uint16_t>(b.activeRacksMask | (1u << ri));
         if (res.send)
         {
             if (needSanitize)
@@ -104,7 +115,8 @@ void Mixer::endTracksSingleRack(int rack, BlockBuffers& b) noexcept
         {
             storeMeter(meters_, t, res.meter);
             metersDirty_ = true;
-            stripOut_ = static_cast<std::uint16_t>(stripOut_ | (1u << t));
+            if (rackAudible)
+                stripOut_ = static_cast<std::uint16_t>(stripOut_ | (1u << t));
         }
     }
     for (std::uint32_t cut = hardCut_[ri], t = 0; cut != 0; ++t, cut >>= 1)
@@ -255,6 +267,9 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
     a.l = blk.l;
     a.r = blk.r;
     a.mute = mk == MuteRamp::Kind::Buffer ? muteGain : nullptr;
+    const auto& rp = rackParams_[ri];
+    a.sendPostFader = ! rp.sendAPreFader;
+    const bool sendBPostFader = ! rp.sendBPreFader;
     alignas(16) float constant[kernels::kLanes];
     const auto& sendLane = ramps[kernels::Send];
     const bool sendOn = sendLane.current() != 0.0f || sendLane.target() != 0.0f;
@@ -275,7 +290,8 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
         if (sendBOn)
         {
             computeSendBTap(blk, rackSendBTap_[ri], a.mute, true, gains + kernels::PanL * kN,
-                            gains + kernels::PanR * kN, 1.0f, 1.0f, sendBRamp);
+                            gains + kernels::PanR * kN, 1.0f, 1.0f, sendBRamp, sendBPostFader,
+                            gains + kernels::Fader * kN, 1.0f);
             res.sendB = true;
             res.sendBRampIdle = sendBRamp.idle();
         }
@@ -295,7 +311,7 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
         if (sendBOn)
         {
             computeSendBTap(blk, rackSendBTap_[ri], a.mute, false, nullptr, nullptr, constant[kernels::PanL],
-                            constant[kernels::PanR], sendBRamp);
+                            constant[kernels::PanR], sendBRamp, sendBPostFader, nullptr, constant[kernels::Fader]);
             res.sendB = true;
             res.sendBRampIdle = sendBRamp.idle();
         }

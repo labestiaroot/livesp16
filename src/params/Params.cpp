@@ -23,6 +23,7 @@ constexpr std::string_view kTriggerModeLabels[] = {"ONE SHOT", "GATE", "TOGGLE"}
 constexpr std::string_view kMuteModeLabels[] = {"SOUND", "STEPS"};
 constexpr std::string_view kOutputLabels[] = {"--", "OUT1-2", "OUT3-4", "OUT5-6", "OUT7-8", "1", "2",
                                               "3",  "4",      "5",      "6",      "7",      "8"};
+constexpr std::string_view kSendOutputLabels[] = {"MASTER", "OUT1-2", "OUT3-4", "OUT5-6", "OUT7-8"};
 constexpr std::string_view kHeadphoneLabels[] = {"MASTER", "OUT1-2", "OUT3-4", "OUT5-6", "OUT7-8", "1", "2",
                                                  "3",      "4",      "5",      "6",      "7",      "8"};
 constexpr std::string_view kStretchLabels[] = {"OFF", "RESAMPLE", "MASTER TEMPO"};
@@ -30,9 +31,9 @@ constexpr std::string_view kCurveLabels[] = {"LINEAR", "CURVE"};
 constexpr std::string_view kRetrigSpeedLabels[] = {"1/128", "1/96", "1/64", "1/48", "1/32", "1/16"};
 constexpr std::string_view kShiftAreaLabels[] = {"BAR", "ALL"};
 constexpr std::string_view kScaleLabels[] = {
-    "CHROMATIC",  "IONIAN",    "DORIAN",      "PHRYGIAN",   "LYDIAN",    "MIXOLYDIAN",  "AEOLIAN",  "LOCRIAN",
-    "MAJ PENTA",  "MIN PENTA", "WHOLE TONE",  "DIMINISH",   "COMB DIM",  "ALTERED",     "MAJ BLUES", "MIN BLUES",
-    "BHAIRAV",    "GAMANASRAMA", "TODI",      "HAWAIIAN",   "RYUKYU",    "MIYAKOBUSHI"};
+    "CHROMATIC", "IONIAN",      "DORIAN",     "PHRYGIAN", "LYDIAN",   "MIXOLYDIAN", "AEOLIAN",   "LOCRIAN",
+    "MAJ PENTA", "MIN PENTA",   "WHOLE TONE", "DIMINISH", "COMB DIM", "ALTERED",    "MAJ BLUES", "MIN BLUES",
+    "BHAIRAV",   "GAMANASRAMA", "TODI",       "HAWAIIAN", "RYUKYU",   "MIYAKOBUSHI"};
 constexpr std::string_view kLfoShapeLabels[] = {"SINE",   "TRIANGLE", "SAW UP",  "SAW",
                                                 "SQUARE", "RANDOM",   "PULSE25", "PULSE12"};
 constexpr std::string_view kLfoModeLabels[] = {"FREE", "TRIGGER", "ONE SHOT"};
@@ -43,17 +44,14 @@ constexpr std::string_view kFxModeLabels[] = {"BOTH", "SEND", "MASTER"};
 constexpr std::string_view kQuantizeLabels[] = {"OFF", "STEP", "BEAT", "BAR", "PATTERN"};
 
 // ---- Model value ↔ double
-template <typename T>
-struct IsOptional : std::false_type
+template <typename T> struct IsOptional : std::false_type
 {
 };
-template <typename T>
-struct IsOptional<std::optional<T>> : std::true_type
+template <typename T> struct IsOptional<std::optional<T>> : std::true_type
 {
 };
 
-template <typename T>
-double toParam(const T& v) noexcept
+template <typename T> double toParam(const T& v) noexcept
 {
     if constexpr (IsOptional<T>::value)
         return v ? toParam(*v) : 0.0;
@@ -65,8 +63,7 @@ double toParam(const T& v) noexcept
         return static_cast<double>(v);
 }
 
-template <typename T>
-void fromParam(T& out, double v) noexcept
+template <typename T> void fromParam(T& out, double v) noexcept
 {
     if constexpr (IsOptional<T>::value)
     {
@@ -74,7 +71,7 @@ void fromParam(T& out, double v) noexcept
             out.reset();
         else
         {
-            typename T::value_type x {};
+            typename T::value_type x{};
             fromParam(x, v);
             out = x;
         }
@@ -133,10 +130,9 @@ void fromParam(T& out, double v) noexcept
 }
 
 // The param key fields.def gives a member.
-template <typename Owner, typename T>
-constexpr std::string_view keyOf(T Owner::* member)
+template <typename Owner, typename T> constexpr std::string_view keyOf(T Owner::*member)
 {
-    std::string_view key {};
+    std::string_view key{};
     model::forEachField<Owner>(
         [&](const auto& field)
         {
@@ -159,7 +155,7 @@ constexpr std::string_view keyOf(T Owner::* member)
     .setTrack = [](model::Track& r, double v) noexcept { fromParam(r.path, v); }
 #define APP_ON(Root, Owner, member, path) .bind = {APP_ROOT_##Root(path), .fieldKey = keyOf(&model::Owner::member)}
 #define APP_LOCK_ONLY .bind = {}
-#define APP_PARAM(Name, binding, ...) ParamSpec {.id = ParamId::Name, __VA_ARGS__, binding},
+#define APP_PARAM(Name, binding, ...) ParamSpec{.id = ParamId::Name, __VA_ARGS__, binding},
 
 constexpr ParamSpec kSpecs[] = {
 #include "params/catalogue.def"
@@ -177,7 +173,7 @@ static_assert(std::size(kSpecs) == static_cast<std::size_t>(kParamCount));
 // Every param key of fields.def, "" included.
 constexpr std::string_view kFieldKeys[] = {
 #define APP_MODEL_STRUCT(S)
-#define APP_FIELD(S, m, tag, param) std::string_view {param},
+#define APP_FIELD(S, m, tag, param) std::string_view{param},
 #define APP_MODEL_END(S)
 #include "model/fields.def"
 #undef APP_MODEL_STRUCT
@@ -204,9 +200,12 @@ constexpr bool rootMatches(const ParamSpec& s)
         return false;
     switch (s.scope)
     {
-    case ParamScope::Project: return b.getProject != nullptr && b.setProject != nullptr;
-    case ParamScope::Scene: return b.getScene != nullptr && b.setScene != nullptr;
-    case ParamScope::Track: return b.getTrack != nullptr && b.setTrack != nullptr;
+    case ParamScope::Project:
+        return b.getProject != nullptr && b.setProject != nullptr;
+    case ParamScope::Scene:
+        return b.getScene != nullptr && b.setScene != nullptr;
+    case ParamScope::Track:
+        return b.getTrack != nullptr && b.setTrack != nullptr;
     }
     return false;
 }
@@ -261,16 +260,19 @@ constexpr int badLockSlot()
     return -1;
 }
 
-constexpr bool whole(double v) { return static_cast<double>(static_cast<long long>(v)) == v; }
+constexpr bool whole(double v)
+{
+    return static_cast<double>(static_cast<long long>(v)) == v;
+}
 
 constexpr int badRange()
 {
     for (std::size_t i = 0; i < std::size(kSpecs); ++i)
     {
         const auto& s = kSpecs[i];
-        bool ok = s.minValue < s.maxValue && s.defaultValue >= s.minValue && s.defaultValue <= s.maxValue
-                  && s.coarseStep > 0 && s.fineStep > 0 && s.modelScale > 0 && ! s.label.empty()
-                  && ! s.shortLabel.empty() && s.shortLabel.size() <= 8 && s.midiCc < 128;
+        bool ok = s.minValue < s.maxValue && s.defaultValue >= s.minValue && s.defaultValue <= s.maxValue &&
+                  s.coarseStep > 0 && s.fineStep > 0 && s.modelScale > 0 && ! s.label.empty() &&
+                  ! s.shortLabel.empty() && s.shortLabel.size() <= 8 && s.midiCc < 128;
         if (s.integral())
             ok = ok && whole(s.minValue) && whole(s.maxValue) && whole(s.defaultValue);
         if (s.type == ParamType::Enum || s.type == ParamType::Bool)
@@ -308,10 +310,11 @@ static_assert(duplicateCc() == -1, "catalogue.def: two parameters share a MIDI C
 // ---- Lookup tables
 constexpr auto kByKey = []
 {
-    std::array<std::uint16_t, std::size(kSpecs)> order {};
+    std::array<std::uint16_t, std::size(kSpecs)> order{};
     for (std::size_t i = 0; i < order.size(); ++i)
         order[i] = static_cast<std::uint16_t>(i);
-    std::sort(order.begin(), order.end(), [](std::uint16_t a, std::uint16_t b) { return kSpecs[a].key < kSpecs[b].key; });
+    std::sort(order.begin(), order.end(),
+              [](std::uint16_t a, std::uint16_t b) { return kSpecs[a].key < kSpecs[b].key; });
     return order;
 }();
 
@@ -319,7 +322,7 @@ constexpr std::uint16_t kNone = 0xFFFF;
 
 constexpr auto kByLock = []
 {
-    std::array<std::uint16_t, model::kLockSlotCount> table {};
+    std::array<std::uint16_t, model::kLockSlotCount> table{};
     table.fill(kNone);
     for (std::size_t i = 0; i < std::size(kSpecs); ++i)
         if (kSpecs[i].lockSlot)
@@ -329,7 +332,7 @@ constexpr auto kByLock = []
 
 constexpr auto kByCc = []
 {
-    std::array<std::uint16_t, 128> table {};
+    std::array<std::uint16_t, 128> table{};
     table.fill(kNone);
     for (std::size_t i = 0; i < std::size(kSpecs); ++i)
         if (kSpecs[i].midiCc >= 0)
@@ -398,7 +401,10 @@ double ParamSpec::step(double v, int detents, bool fine) const noexcept
     return clamp(clamp(v) + static_cast<double>(detents) * (fine ? fineStep : coarseStep));
 }
 
-double ParamSpec::normalised(double v) const noexcept { return (clamp(v) - minValue) / (maxValue - minValue); }
+double ParamSpec::normalised(double v) const noexcept
+{
+    return (clamp(v) - minValue) / (maxValue - minValue);
+}
 
 double ParamSpec::fromNormalised(double n) const noexcept
 {
@@ -486,7 +492,10 @@ const ParamSpec& spec(ParamId id) noexcept
     return idx < std::size(kSpecs) ? kSpecs[idx] : kSpecs[0];
 }
 
-std::span<const ParamSpec> catalogue() noexcept { return kSpecs; }
+std::span<const ParamSpec> catalogue() noexcept
+{
+    return kSpecs;
+}
 
 const ParamSpec* find(std::string_view key) noexcept
 {
@@ -564,8 +573,8 @@ std::optional<double> get(const model::Project& project, ParamId id, base::Scope
 
 std::optional<double> getRaw(const model::Project& project, ParamId id, base::Scope scope) noexcept
 {
-    return withRoot(project, spec(id), scope, std::optional<double> {},
-                    [](auto get, auto, const auto& root) { return std::optional<double> {get(root)}; });
+    return withRoot(project, spec(id), scope, std::optional<double>{},
+                    [](auto get, auto, const auto& root) { return std::optional<double>{get(root)}; });
 }
 
 bool setRaw(model::Project& project, ParamId id, base::Scope scope, double modelValue) noexcept
@@ -589,10 +598,10 @@ bool set(model::Project& project, ParamId id, base::Scope scope, double value) n
     case ParamScope::Scene:
         return scope.scene.valid() && set(project.scenes[static_cast<std::size_t>(scope.scene.value())], id, value);
     case ParamScope::Track:
-        return scope.scene.valid() && scope.track.valid()
-               && set(project.scenes[static_cast<std::size_t>(scope.scene.value())]
-                          .tracks[static_cast<std::size_t>(scope.track.value())],
-                      id, value);
+        return scope.scene.valid() && scope.track.valid() &&
+               set(project.scenes[static_cast<std::size_t>(scope.scene.value())]
+                       .tracks[static_cast<std::size_t>(scope.track.value())],
+                   id, value);
     }
     return false;
 }

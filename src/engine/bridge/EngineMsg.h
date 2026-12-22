@@ -27,20 +27,20 @@ namespace engine::bridge
 {
 struct ParamMsg
 {
-    params::ParamId id {};
-    base::Scope scope {};
+    params::ParamId id{};
+    base::Scope scope{};
     float value = 0.0f;
 };
 
 struct LfoDestMsg
 {
-    base::Scope scope {};
+    base::Scope scope{};
     std::int32_t dest = -1; // a params::ParamId, −1 = none
 };
 
 enum class SwitchOp : std::uint8_t
 {
-    Request,         // scene, pattern; flag = apply the scene BPM (SCN-004 ASK answered "yes")
+    Request, // scene, pattern; flag = apply the scene BPM (SCN-004 ASK answered "yes")
     RequestAtPassEnd,
     RequestForScope, // scope, scene, track, pattern (3-scope quantized switch)
     CancelScope,     // scope, scene, track
@@ -57,7 +57,7 @@ enum class SwitchOp : std::uint8_t
 
 struct SwitchMsg
 {
-    SwitchOp op {};
+    SwitchOp op{};
     std::uint8_t scene = 0, pattern = 0;
     bool flag = false;
     float value = 0.0f;
@@ -65,23 +65,35 @@ struct SwitchMsg
     model::PatternScope scope = model::PatternScope::Global;
 };
 
-enum class RackOp : std::uint8_t { Params, TrackAssign };
+enum class RackOp : std::uint8_t
+{
+    Params,
+    TrackAssign
+};
 
 struct RackMsg
 {
-    RackOp op {};
+    RackOp op{};
     std::uint8_t scene = 0, rack = 0; // rack = track index when op == TrackAssign
     std::int8_t rackBus = -1;         // -1 = direct mainBus, 0..kRackBuses-1
     std::uint8_t volume = 100, send = 0, sendB = 0, outAssign = 0;
     std::int8_t pan = 0;
     bool mute = false, solo = false;
+    bool sendAPreFader = false, sendBPreFader = false;
 };
 
-enum class FxOp : std::uint8_t { Type, Bypass, Knob, Option, Sidechain };
+enum class FxOp : std::uint8_t
+{
+    Type,
+    Bypass,
+    Knob,
+    Option,
+    Sidechain
+};
 
 struct FxMsg
 {
-    FxOp op {};
+    FxOp op{};
     std::uint8_t scene = 0, slot = 0;
     std::int8_t type = -1;
     std::uint8_t index = 0;                          // knob k / option index
@@ -92,81 +104,87 @@ struct FxMsg
 
 enum class ControlId : std::uint8_t
 {
-    PadMode,          // value = notes::PadMode
-    SelectedTrack,    // a = track
-    Shift,            // flag
-    Erase,            // a = track, flag = held (SEQ-046)
-    RecordArm,        // flag
-    Metronome,        // flag
-    MetronomeVolume,  // value
-    MetronomeMonitor, // value = transport.metronomeMonitor (0 Master+Headphones, 1 Master, 2 Headphones)
-    Nudge,            // value = −1 / 0 / +1
-    NudgeAmount,      // value = percent
-    LfoSyncTable,     // value = model::lfo::SyncTable
-    OutputTrim,       // value 0–1023 (MIX-060)
-    MasterLimiter,    // flag
-    Monitor,          // flag
-    MainKnob,         // value 0–1023
-    AfsDrive,         // value 0–1023 (the analog filter's DRIVE pot)
-    AfsPing,          // measure the analog filter loop's latency
-    FxQuirkProfile,   // value = mask
-    FxMeteredSlot,    // value = slot (−1 none)
-    FxRestartLfos,    // flag
-    RibbonMode,       // value = mod::RibbonMode
-    RibbonHold,       // flag
+    PadMode,              // value = notes::PadMode
+    SelectedTrack,        // a = track
+    Shift,                // flag
+    Erase,                // a = track, flag = held (SEQ-046)
+    RecordArm,            // flag
+    Metronome,            // flag
+    MetronomeVolume,      // value
+    MetronomeMonitor,     // value = transport.metronomeMonitor (0 Master+Headphones, 1 Master, 2 Headphones)
+    Nudge,                // value = −1 / 0 / +1
+    NudgeAmount,          // value = percent
+    LfoSyncTable,         // value = model::lfo::SyncTable
+    OutputTrim,           // value 0–1023 (MIX-060)
+    MasterLimiter,        // flag
+    Monitor,              // flag
+    MainKnob,             // value 0–1023
+    AfsDrive,             // value 0–1023 (the analog filter's DRIVE pot)
+    AfsPing,              // measure the analog filter loop's latency
+    FxQuirkProfile,       // value = mask
+    FxMeteredSlot,        // value = slot (−1 none)
+    FxRestartLfos,        // flag
+    RibbonMode,           // value = mod::RibbonMode
+    RibbonHold,           // flag
     RibbonApplyTo,        // value = mod::RibbonApplyTo
     RibbonRepeatZones,    // value = model::ribbon::RepeatZones
     RibbonRepeatPriority, // value = model::ribbon::RepeatPriority
     RibbonStrip,          // value = position, flag = contact
-    RibbonItemTarget, // a = USER set, b = place, value = the target's ParamId (−1 = none)
-    RibbonItemRange,  // a = USER set, b = place, flag = TOP (else BOTTOM), value 0–1
-    RibbonScratchLaw, // flag = Direct (else Velocity)
-    SamplingSource,   // value = input code
+    RibbonItemTarget,     // a = USER set, b = place, value = the target's ParamId (−1 = none)
+    RibbonItemRange,      // a = USER set, b = place, flag = TOP (else BOTTOM), value 0–1
+    RibbonScratchLaw,     // flag = Direct (else Velocity)
+    SamplingSource,       // value = input code
     SamplingThreshold,
-    SamplingLength,   // bars
-    SamplingPreRoll,  // ms
+    SamplingLength,  // bars
+    SamplingPreRoll, // ms
     SamplingQuantize,
-    SamplingLatency,  // frames
-    SamplingScreen,   // flag
-    SamplingRec,      // flag = on, a = scene, b = track
-    SamplingDrop,     // a = scene, b = track
+    SamplingLatency, // frames
+    SamplingScreen,  // flag
+    SamplingRec,     // flag = on, a = scene, b = track
+    SamplingDrop,    // a = scene, b = track
     // MIDI (engine/midi_rt/MidiStage, plan §9; the project's MidiSettingData and the machine settings, A.1)
-    MidiInEnable,         // a = midi_rt::Enable (CLOCK, START/STOP/CONTINUE, NOTE/CC, SONG POSITION), flag
-    MidiOutEnable,        // a = midi_rt::Enable, flag
-    MidiInChannel,        // a = track, value = 0 OFF / 1–16
-    MidiOutChannel,       // a = track, value = 1–16
-    MidiSyncSource,       // value = midi_rt::SyncSource (INTERNAL, PRO DJ LINK, DIN MIDI, USB MIDI, AUDIO IN)
-    MidiSyncPorts,        // a = the hub slot of "DIN", b = of "USB" (the desktop's port assignment)
-    MidiUnitOutPorts,     // value = mask of the ports whose OUT MODE carries the unit's output (A.2)
-    MidiClockLoss,        // value = midi_rt::ClockLoss
-    MidiClockWhileStopped, // flag
-    MidiCcResend,         // value = midi_rt::CcResend
-    MidiOutLatency,       // value = ms (output MIDI latency compensation)
-    MidiNudgeReset,       // RESET of the sync nudge offset (A p.72)
-    MidiBankProgram,      // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
-    PreviewGain,          // value = the BROWSE preview's linear gain (PREVIEW VOLUME)
-    PreviewPhonesOnly,    // flag = isolate BROWSE preview to BlockBuffers::phonesAux (ADR-DSP-LIFECYCLE §5.1)
-    MetronomePhonesOnly,  // flag = isolate metronome click to BlockBuffers::phonesAux (HF2)
-    Xy,                   // a = fxbank::XyField, b = option index, value = field value (ADR-DSP-LIFECYCLE §6)
+    MidiInEnable,            // a = midi_rt::Enable (CLOCK, START/STOP/CONTINUE, NOTE/CC, SONG POSITION), flag
+    MidiOutEnable,           // a = midi_rt::Enable, flag
+    MidiInChannel,           // a = track, value = 0 OFF / 1–16 (Rack 0 legacy mirror)
+    MidiOutChannel,          // a = track, value = 1–16 (Rack 0 legacy mirror)
+    MidiInMapMode,           // value = 0 ByTrack, 1 ByRack
+    MidiOutMapMode,          // value = 0 ByTrack, 1 ByRack
+    MidiInRackChannel,       // a = rack (0..15), value = 0 OFF / 1–16
+    MidiOutRackChannel,      // a = rack (0..15), value = 0 OFF / 1–16
+    MidiInRackTrackChannel,  // a = rack (0..15), b = track (0..15), value = 0 OFF / 1–16
+    MidiOutRackTrackChannel, // a = rack (0..15), b = track (0..15), value = 0 OFF / 1–16
+    MidiSyncSource,          // value = midi_rt::SyncSource (INTERNAL, PRO DJ LINK, DIN MIDI, USB MIDI, AUDIO IN)
+    MidiSyncPorts,           // a = the hub slot of "DIN", b = of "USB" (the desktop's port assignment)
+    MidiUnitOutPorts,        // value = mask of the ports whose OUT MODE carries the unit's output (A.2)
+    MidiClockLoss,           // value = midi_rt::ClockLoss
+    MidiClockWhileStopped,   // flag
+    MidiCcResend,            // value = midi_rt::CcResend
+    MidiOutLatency,          // value = ms (output MIDI latency compensation)
+    MidiNudgeReset,          // RESET of the sync nudge offset (A p.72)
+    MidiBankProgram,         // send BANK / PROGRAM of the current scene's MIDI tracks now (popup confirm, type change)
+    PreviewGain,             // value = the BROWSE preview's linear gain (PREVIEW VOLUME)
+    PreviewPhonesOnly,       // flag = isolate BROWSE preview to BlockBuffers::phonesAux (ADR-DSP-LIFECYCLE §5.1)
+    MetronomePhonesOnly,     // flag = isolate metronome click to BlockBuffers::phonesAux (HF2)
+    Xy,                      // a = fxbank::XyField, b = option index, value = field value (ADR-DSP-LIFECYCLE §6)
     // Live sampling (engine/taps/LiveSampler, SMP-020…027)
-    LiveMode,             // flag = LIVE SAMPLING open (off disarms an armed track)
-    LiveArm,              // a = scene, b = track
-    LiveDisarm,           // Armed → Idle, Recording → stops now
-    LiveLength,           // value = LiveSampler length index (kLiveBeats, kLiveManual)
-    LiveLoopAfterRec,     // flag
-    LiveRetro,            // flag = RETRO ring-capture mode on/off
-    LiveOverdub,          // flag = on/off, a = scene, b = track
-    LiveNudge,            // value = frames
-    LiveTakeReady,        // a = track, value = the take's liveSeq: its buffer is installed in the track's slot
-    LiveUnload,           // a = track: the take left the track (no more loop triggers)
-    FocusedRack,          // a = rack index 0..kRacks-1 (focuses UI/pads/MIDI without cutting other racks)
-    ResetDspGovernor,     // reset DSP budget governor state (project load)
+    LiveMode,         // flag = LIVE SAMPLING open (off disarms an armed track)
+    LiveArm,          // a = scene, b = track
+    LiveDisarm,       // Armed → Idle, Recording → stops now
+    LiveLength,       // value = LiveSampler length index (kLiveBeats, kLiveManual)
+    LiveLoopAfterRec, // flag
+    LiveRetro,        // flag = RETRO ring-capture mode on/off
+    LiveOverdub,      // flag = on/off, a = scene, b = track
+    LiveNudge,        // value = frames
+    LiveTakeReady,    // a = track, value = the take's liveSeq: its buffer is installed in the track's slot
+    LiveUnload,       // a = track: the take left the track (no more loop triggers)
+    FocusedRack,      // a = rack index 0..kRacks-1 (focuses UI/pads/MIDI without cutting other racks)
+    ResetDspGovernor, // reset DSP budget governor state (project load)
     Count
 };
 
 struct ControlMsg
 {
-    ControlId id {};
+    ControlId id{};
     std::uint8_t a = 0, b = 0;
     bool flag = false;
     float value = 0.0f;
@@ -190,7 +208,7 @@ enum class InstallKind : std::uint8_t
 
 struct InstallMsg
 {
-    InstallKind kind {};
+    InstallKind kind{};
     std::uint8_t scene = 0, index = 0;
     std::uint16_t physSlot = 0xFFFFu;
     const void* object = nullptr;
@@ -212,8 +230,8 @@ struct RibbonTargetMsg
 static_assert(sizeof(RibbonTargetMsg) == 16); // lint-ok: struct ABI size (16 bytes)
 static_assert(std::is_trivially_copyable_v<RibbonTargetMsg>);
 
-using EngineMsg =
-    std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg, RibbonTargetMsg>;
+using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg,
+                               RibbonTargetMsg>;
 static_assert(std::is_trivially_copyable_v<EngineMsg>);
 static_assert(sizeof(EngineMsg) <= 32);
 } // namespace engine::bridge

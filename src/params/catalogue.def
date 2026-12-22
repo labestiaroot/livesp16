@@ -377,5 +377,24 @@ APP_PARAM(PluginBypass, APP_ON(Track, PluginInstrument, bypass, plugin.bypass),
 APP_PARAM(LfoSyncTable, APP_ON(Track, Lfo, syncTable, lfo.syncTable),
     .key = "lfo.syncTable", .label = "SYNC TABLE", .shortLabel = "SYNCTBL", .group = "LFO", .type = ParamType::Enum,
     .minValue = 0, .maxValue = 1, .enumLabels = kSyncTableLabels, .scope = ParamScope::Track)
+// ---- SENDS PRE/POST-FADER & SEND BUS OUTPUT ROUTING (PR-B3B)
+APP_PARAM(TrackSendAPreFader, APP_ON(Track, Send, preFader, send.preFader),
+    .key = "send.preFader", .label = "SEND A PRE", .shortLabel = "SNDAPRE", .group = "MIXER",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(TrackSendBPreFader, APP_ON(Track, Send, preFaderB, send.preFaderB),
+    .key = "send.preFaderB", .label = "SEND B PRE", .shortLabel = "SNDBPRE", .group = "MIXER",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(RackSendAPreFader, APP_ON(Scene, RackBus, sendAPreFader, bus.sendAPreFader),
+    .key = "rack.sendAPreFader", .label = "RACK SEND A PRE", .shortLabel = "RSNDAPRE", .group = "MIXER",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Scene)
+APP_PARAM(RackSendBPreFader, APP_ON(Scene, RackBus, sendBPreFader, bus.sendBPreFader),
+    .key = "rack.sendBPreFader", .label = "RACK SEND B PRE", .shortLabel = "RSNDBPRE", .group = "MIXER",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Scene)
+APP_PARAM(ProjectSendAOutput, APP_ON(Project, ProjectSettings, sendAOutput, settings.sendAOutput),
+    .key = "project.sendAOutput", .label = "SEND A OUT", .shortLabel = "SNDAOUT", .group = "ROUTING",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .enumLabels = kSendOutputLabels, .scope = ParamScope::Project)
+APP_PARAM(ProjectSendBOutput, APP_ON(Project, ProjectSettings, sendBOutput, settings.sendBOutput),
+    .key = "project.sendBOutput", .label = "SEND B OUT", .shortLabel = "SNDBOUT", .group = "ROUTING",
+    .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .enumLabels = kSendOutputLabels, .scope = ParamScope::Project)
 
 // clang-format on

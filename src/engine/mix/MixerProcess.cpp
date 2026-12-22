@@ -104,9 +104,12 @@ void Mixer::endRacks(BlockBuffers& b, std::uint32_t workMask) noexcept
                                   (res.meter.peakR > 0.0f && res.meter.peakR < base::kDenormalThreshold);
         if (needSanitize)
             sanitizeBlock(blk.l, blk.r, kN);
-        dsp::add(b.mainBus.l, blk.l, kN);
-        dsp::add(b.mainBus.r, blk.r, kN);
-        mainBusDirty_ = true;
+        if (! isExclusiveDirectOut(rackParams_[ri].outAssign))
+        {
+            dsp::add(b.mainBus.l, blk.l, kN);
+            dsp::add(b.mainBus.r, blk.r, kN);
+            mainBusDirty_ = true;
+        }
         rackOut_ = static_cast<std::uint16_t>(rackOut_ | (1u << r));
         meters_.rackPeak[ri][0] = res.meter.peakL;
         meters_.rackPeak[ri][1] = res.meter.peakR;
@@ -165,7 +168,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
     if (b.activeRacksMask == 0 && busyRackRamps_ == 0 && busyRackSendBRamps_ == 0 && unsettledRackMutes_ == 0)
         return;
 
-    std::array<std::uint16_t, kRackBuses> costs {};
+    std::array<std::uint16_t, kRackBuses> costs{};
     const std::uint32_t workMask =
         (static_cast<std::uint32_t>(b.activeRacksMask) | busyRackRamps_ | busyRackSendBRamps_ | unsettledRackMutes_) &
         ((1u << kRackBuses) - 1u);
@@ -182,7 +185,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
         }
     }
 
-    RackJobCtx ctx {this, &b, &h, b.activeRacksMask};
+    RackJobCtx ctx{this, &b, &h, b.activeRacksMask};
     const bool hasWorker = fj != nullptr && fj->hasWorker();
     if (sidechain_ != nullptr && sidechain_->rackWaveCount() > 1)
     {
@@ -195,7 +198,7 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
             std::uint32_t helper = 0u;
             if (hasWorker && waveActiveRackFx >= 2)
             {
-                std::array<std::uint16_t, kRackBuses> waveCosts {};
+                std::array<std::uint16_t, kRackBuses> waveCosts{};
                 for (std::uint32_t wm = waveMask; wm != 0; wm &= wm - 1)
                 {
                     const int r = __builtin_ctz(wm);
@@ -412,7 +415,9 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         masterFxIdleBlocks_ = 0;
         masterFxSleeping_ = false;
     }
-    const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || returnActive_ || returnBActive_;
+    const bool sendAToMain = returnActive_ && sendOutAssign_[0] == 0u;
+    const bool sendBToMain = returnBActive_ && sendOutAssign_[1] == 0u;
+    const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || sendAToMain || sendBToMain;
     const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive || b.masterAuxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
     const bool xyFxAwake = h.xyFx != nullptr && h.xyFxAwake; // SSOT-06: the engine's XY awake verdict
@@ -421,8 +426,8 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     // awake (a draining master FX is the XY FX's input, so it keeps the bus not-idle until it sleeps). The engine
     // returns this as the XY bus-sleep signal: feeding the master's XY-induced awakeness back instead would reset
     // the XY FX's idle drain every block and keep the master and the XY FX awake on each other forever.
-    masterIdleForXy_ = ! hasMasterInput && ! hasPostMasterAudio && masterRampsIdle &&
-                       (! masterFxAwake || masterFxSleeping_);
+    masterIdleForXy_ =
+        ! hasMasterInput && ! hasPostMasterAudio && masterRampsIdle && (! masterFxAwake || masterFxSleeping_);
     if (! hasMasterInput && ! hasPostMasterAudio && ! masterFxAwake && ! xyFxAwake && masterRampsIdle)
     {
         b.master.clear();
@@ -441,14 +446,14 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         return;
     }
     masterActive_ = true;
-    // Sum Send A + Send B returns into mainBus PRE-MASTER (PR-MR-05) so Master FX processes the full mix + tails.
-    if (returnActive_)
+    // Sum Send A + Send B returns into mainBus PRE-MASTER (PR-MR-05) only when assigned to Master (BOMB #2).
+    if (sendAToMain)
     {
         dsp::add(b.mainBus.l, return_.l, kN);
         dsp::add(b.mainBus.r, return_.r, kN);
         mainBusDirty_ = true;
     }
-    if (returnBActive_)
+    if (sendBToMain)
     {
         dsp::add(b.mainBus.l, returnB_.l, kN);
         dsp::add(b.mainBus.r, returnB_.r, kN);

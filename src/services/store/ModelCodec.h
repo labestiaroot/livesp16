@@ -175,6 +175,8 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
         report.warn(path.text, "not a map (kept the defaults)");
         return;
     }
+    bool hasLegacyChannels = false;
+    bool hasRackTrackChannels = false;
     for (const auto& [key, value] : in.asMap())
     {
         if (! key.isInt())
@@ -183,6 +185,13 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
             continue;
         }
         bool known = false;
+        if constexpr (std::is_same_v<S, model::MidiPortSettings>)
+        {
+            if (key.asInt() == 5)
+                hasLegacyChannels = true;
+            else if (key.asInt() == 8)
+                hasRackTrackChannels = true;
+        }
         model::forEachField<S>(
             [&](const auto& field)
             {
@@ -203,6 +212,21 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
                 else
                     report.warn(path.text, "unknown fields limit reached (256); extra tags ignored");
             }
+        }
+    }
+    if constexpr (std::is_same_v<S, model::MidiPortSettings>)
+    {
+        if (hasLegacyChannels && ! hasRackTrackChannels)
+        {
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+                out.rackTrackChannels[0][t] =
+                    static_cast<std::uint8_t>(std::clamp(out.channels[t], 0, base::kMidiChannels));
+        }
+        else if (hasRackTrackChannels && ! hasLegacyChannels)
+        {
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+                out.channels[t] =
+                    static_cast<int>(std::clamp<std::uint8_t>(out.rackTrackChannels[0][t], 0, base::kMidiChannels));
         }
     }
 }
@@ -484,6 +508,21 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         report.warn("settings.sendBReturnVolume", "out of range (clamped)");
         s.sendBReturnVolume = std::clamp(s.sendBReturnVolume, 0, 127);
     }
+    const auto isValidSendOutput = [](model::OutputAssign oa) noexcept -> bool
+    {
+        return oa == model::OutputAssign::Master || oa == model::OutputAssign::Out34 ||
+               oa == model::OutputAssign::Out56 || oa == model::OutputAssign::Out78;
+    };
+    if (! isValidSendOutput(s.sendAOutput))
+    {
+        report.warn("settings.sendAOutput", "invalid Send A OutputAssign (reset to Master)");
+        s.sendAOutput = model::OutputAssign::Master;
+    }
+    if (! isValidSendOutput(s.sendBOutput))
+    {
+        report.warn("settings.sendBOutput", "invalid Send B OutputAssign (reset to Master)");
+        s.sendBOutput = model::OutputAssign::Master;
+    }
     if (s.currentScene < 0 || s.currentScene >= base::kScenes)
     {
         report.warn("settings.currentScene", "out of range (clamped)");
@@ -519,6 +558,32 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         report.warn("settings.afs.routeMode", "invalid routeMode (reset to Off)");
         s.afs.routeMode = model::AfsRouteMode::Off;
     }
+    // Single-owner AFS two-layer consistency for active routes: clear unused lower-layer indices when owner is Master
+    // or Rack (preserving raw clamping / round-trip for disabled or Off routes).
+    if (s.afs.enabled && s.afs.routeMode != model::AfsRouteMode::Off)
+    {
+        if (s.afs.targetKind == model::AfsTargetKind::Master)
+        {
+            if (s.afs.targetRack != 0)
+            {
+                report.warn("settings.afs.targetRack", "cleared to 0 for Master AFS owner");
+                s.afs.targetRack = 0;
+            }
+            if (s.afs.sendTrack != -1)
+            {
+                report.warn("settings.afs.sendTrack", "cleared to -1 for Master AFS owner");
+                s.afs.sendTrack = -1;
+            }
+        }
+        else if (s.afs.targetKind == model::AfsTargetKind::Rack)
+        {
+            if (s.afs.sendTrack != -1)
+            {
+                report.warn("settings.afs.sendTrack", "cleared to -1 for Rack AFS owner");
+                s.afs.sendTrack = -1;
+            }
+        }
+    }
     const bool nonMasterAfsOwner = s.afs.targetKind == model::AfsTargetKind::Rack ||
                                    (s.afs.targetKind == model::AfsTargetKind::Track && s.afs.sendTrack >= 0);
     if (nonMasterAfsOwner)
@@ -534,6 +599,54 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
             s.afs.sendMode = 1;
         }
     }
+
+    auto sanitizeMidiPort = [&](model::MidiPortSettings& port, const std::string& portPath)
+    {
+        if (port.mapMode > 1u)
+        {
+            report.warn(portPath + ".mapMode", "out of range (reset to ByTrack)");
+            port.mapMode = 0u;
+        }
+        for (std::size_t r = 0; r < base::kRacks; ++r)
+        {
+            if (port.rackChannels[r] > static_cast<std::uint8_t>(base::kMidiChannels))
+            {
+                report.warn(portPath + ".rackChannels[" + std::to_string(r) + "]", "out of range (clamped)");
+                port.rackChannels[r] = static_cast<std::uint8_t>(base::kMidiChannels);
+            }
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+            {
+                if (port.rackTrackChannels[r][t] > static_cast<std::uint8_t>(base::kMidiChannels))
+                {
+                    report.warn(portPath + ".rackTrackChannels[" + std::to_string(r) + "][" + std::to_string(t) + "]",
+                                "out of range (clamped)");
+                    port.rackTrackChannels[r][t] = static_cast<std::uint8_t>(base::kMidiChannels);
+                }
+            }
+        }
+        for (std::size_t t = 0; t < base::kTracks; ++t)
+        {
+            if (port.channels[t] < 0 || port.channels[t] > base::kMidiChannels)
+            {
+                report.warn(portPath + ".channels[" + std::to_string(t) + "]", "out of range (clamped)");
+                port.channels[t] = std::clamp(port.channels[t], 0, base::kMidiChannels);
+            }
+        }
+        const bool legacyIsDefault = port.channels == model::kDefaultChannels;
+        const bool rack0IsDefault = port.rackTrackChannels[0] == model::kDefaultRackTrackChannels[0];
+        if (! legacyIsDefault && rack0IsDefault)
+        {
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+                port.rackTrackChannels[0][t] = static_cast<std::uint8_t>(port.channels[t]);
+        }
+        else
+        {
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+                port.channels[t] = static_cast<int>(port.rackTrackChannels[0][t]);
+        }
+    };
+    sanitizeMidiPort(project.midi.input, "midi.input");
+    sanitizeMidiPort(project.midi.output, "midi.output");
 
     for (int u = 0; u < model::Project::sendChainCount(); ++u)
         sanitizeEffectSlot(project.sendChainSlot(u), "sendChain[" + std::to_string(u) + "]", report);

@@ -57,13 +57,13 @@ struct TrackImage
     std::uint8_t midiNote = 60;
     std::uint8_t outAssign = 0;
     bool thruBypass = false;
-    voice::PlaybackParams playback {};
-    mod::AmpEnvParams env {};
-    mix::StripParams strip {};
-    mod::LfoParams lfo {};
-    seq::RetrigSpec retrig {};
-    float gateSteps = 0.0f; // the note length of note tracks (steps); 0 = sample tracks (no Off)
-    midi_rt::TxTrack midi {}; // what a MIDI / AS-1 track transmits (A.4)
+    voice::PlaybackParams playback{};
+    mod::AmpEnvParams env{};
+    mix::StripParams strip{};
+    mod::LfoParams lfo{};
+    seq::RetrigSpec retrig{};
+    float gateSteps = 0.0f;  // the note length of note tracks (steps); 0 = sample tracks (no Off)
+    midi_rt::TxTrack midi{}; // what a MIDI / AS-1 track transmits (A.4)
     std::int16_t offset24 = 0;
 };
 
@@ -71,17 +71,19 @@ struct SceneImage
 {
     std::uint8_t scene = 0;
     float bpm = 0.0f; // 0 = the scene has no BPM (the project's)
-    std::array<TrackImage, base::kTracks> tracks {};
-    std::array<std::uint8_t, base::kPatterns> patternLength {};
-    std::array<std::uint16_t, base::kPatterns> patternMute {}, patternSolo {};
+    std::array<TrackImage, base::kTracks> tracks{};
+    std::array<std::uint8_t, base::kPatterns> patternLength{};
+    std::array<std::uint16_t, base::kPatterns> patternMute{}, patternSolo{};
     model::AssignMode assignMode = model::AssignMode::MasterPlus6;
     std::uint8_t headphoneCue = 0;
     std::uint8_t sendBReturnVolume = 100;
-    afs::AfsConfig afs {}; // the analog filter's ACTIVE / INSERT TRACK / INSERT ORDER (the scene's or the project's)
-    fxbank::FxSlotState fx {};
-    std::array<mix::RackBusParams, base::kRackBuses> rackBuses {};
+    std::uint8_t sendAOutput = 0;
+    std::uint8_t sendBOutput = 0;
+    afs::AfsConfig afs{}; // the analog filter's ACTIVE / INSERT TRACK / INSERT ORDER (the scene's or the project's)
+    fxbank::FxSlotState fx{};
+    std::array<mix::RackBusParams, base::kRackBuses> rackBuses{};
     std::uint8_t scenePattern = 0;
-    std::array<std::uint8_t, base::kTracks> trackPatterns {};
+    std::array<std::uint8_t, base::kTracks> trackPatterns{};
 };
 static_assert(std::is_trivially_copyable_v<SceneImage>);
 

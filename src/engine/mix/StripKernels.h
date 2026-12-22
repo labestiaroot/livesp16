@@ -40,6 +40,7 @@ struct StripArgs
     const float* gains = nullptr; // rampGains: 4 × n planar per lane; else the 4 constant gains
     const float* mute = nullptr;  // n per-frame mute gains; null = open (gain 1, no multiply)
     bool rampGains = false;
+    bool sendPostFader = false; // false = pre-fader (post-mute), true = post-fader (post-mute & post-fader)
 };
 
 // The four linear ramps of one strip over one block (track_mix.Smoother, state 2 → 1 → 0): lane k holds `cur` before

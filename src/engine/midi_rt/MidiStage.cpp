@@ -9,8 +9,8 @@ namespace engine::midi_rt
 {
 namespace
 {
-constexpr int kSteerFrames = 2048; // the phase error is steered out over ~46 ms of the clock's tempo
-constexpr double kMaxSteer = 0.05; // ±5 % rate while steering (plan §9.3)
+constexpr int kSteerFrames = 2048;       // the phase error is steered out over ~46 ms of the clock's tempo
+constexpr double kMaxSteer = 0.05;       // ±5 % rate while steering (plan §9.3)
 constexpr int kAudioSteerFrames = 16384; // the audio input's grid: over ~370 ms (its beats jitter by a few ms)
 constexpr double kAudioMaxSteer = 0.02;
 constexpr double kMaxNudgeOffsetQuarters = 4.0; // ±1 bar clamp prevents runaway drift if nudge stays held
@@ -19,7 +19,18 @@ constexpr double kMaxNudgeOffsetQuarters = 4.0; // ±1 bar clamp prevents runawa
 MidiStage::MidiStage() noexcept
 {
     for (int t = 0; t < base::kTracks; ++t)
-        inChannel_[static_cast<std::size_t>(t)] = outChannel_[static_cast<std::size_t>(t)] = static_cast<std::int8_t>(t + 1);
+        inChannel_[static_cast<std::size_t>(t)] = outChannel_[static_cast<std::size_t>(t)] =
+            static_cast<std::int8_t>(t + 1);
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        inRackChannel_[ri] = outRackChannel_[ri] = static_cast<std::uint8_t>(r + 1);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            inRackTrackChannel_[ri][ti] = outRackTrackChannel_[ri][ti] = static_cast<std::uint8_t>(t + 1);
+        }
+    }
     outSched_.attach(&hub_);
     for (auto& port : ccCache_)
         for (auto& ch : port)
@@ -63,15 +74,85 @@ void MidiStage::setEnable(bool output, Enable which, bool on) noexcept
 
 void MidiStage::setInChannel(int track, int channel) noexcept
 {
-    inChannel_[static_cast<std::size_t>(track & kTracksMask)] =
-        static_cast<std::int8_t>(channel < 0 ? 0 : (channel > kChannels ? kChannels : channel));
+    const auto ti = static_cast<std::size_t>(track & kTracksMask);
+    const int clamped = channel < 0 ? 0 : (channel > kChannels ? kChannels : channel);
+    inChannel_[ti] = static_cast<std::int8_t>(clamped);
+    inRackTrackChannel_[0][ti] = static_cast<std::uint8_t>(clamped);
 }
 
 void MidiStage::setOutChannel(int track, int channel) noexcept
 {
-    // CH1–16, no OFF (A p.48).
-    outChannel_[static_cast<std::size_t>(track & kTracksMask)] =
-        static_cast<std::int8_t>(channel < 1 ? 1 : (channel > kChannels ? kChannels : channel));
+    // CH1–16, no OFF for legacy 1D API (A p.48).
+    const auto ti = static_cast<std::size_t>(track & kTracksMask);
+    const int clamped = channel < 1 ? 1 : (channel > kChannels ? kChannels : channel);
+    if (outChannel_[ti] != static_cast<std::int8_t>(clamped))
+        outSched_.rackTrackNotesOff(0, static_cast<int>(ti));
+    outChannel_[ti] = static_cast<std::int8_t>(clamped);
+    outRackTrackChannel_[0][ti] = static_cast<std::uint8_t>(clamped);
+}
+
+void MidiStage::setMapMode(bool output, std::uint8_t mode) noexcept
+{
+    const std::uint8_t m = mode != 0u ? 1u : 0u;
+    if (output)
+    {
+        if (outMapMode_ != m)
+        {
+            outMapMode_ = m;
+            outSched_.allNotesOff();
+        }
+    }
+    else
+    {
+        inMapMode_ = m;
+    }
+}
+
+void MidiStage::setInRackChannel(int rack, int channel) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (base::kRacks - 1));
+    const int clamped = channel < 0 ? 0 : (channel > kChannels ? kChannels : channel);
+    inRackChannel_[ri] = static_cast<std::uint8_t>(clamped);
+}
+
+void MidiStage::setOutRackChannel(int rack, int channel) noexcept
+{
+    const int r = rack & (base::kRacks - 1);
+    const auto ri = static_cast<std::size_t>(r);
+    const int clamped = channel < 0 ? 0 : (channel > kChannels ? kChannels : channel);
+    if (outRackChannel_[ri] != static_cast<std::uint8_t>(clamped))
+    {
+        outRackChannel_[ri] = static_cast<std::uint8_t>(clamped);
+        if (outMapMode_ == 1u)
+            outSched_.rackNotesOff(r);
+    }
+}
+
+void MidiStage::setInRackTrackChannel(int rack, int track, int channel) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (base::kRacks - 1));
+    const auto ti = static_cast<std::size_t>(track & kTracksMask);
+    const int clamped = channel < 0 ? 0 : (channel > kChannels ? kChannels : channel);
+    inRackTrackChannel_[ri][ti] = static_cast<std::uint8_t>(clamped);
+    if (ri == 0u)
+        inChannel_[ti] = static_cast<std::int8_t>(clamped);
+}
+
+void MidiStage::setOutRackTrackChannel(int rack, int track, int channel) noexcept
+{
+    const int r = rack & (base::kRacks - 1);
+    const int t = track & kTracksMask;
+    const auto ri = static_cast<std::size_t>(r);
+    const auto ti = static_cast<std::size_t>(t);
+    const int clamped = channel < 0 ? 0 : (channel > kChannels ? kChannels : channel);
+    if (outRackTrackChannel_[ri][ti] != static_cast<std::uint8_t>(clamped))
+    {
+        outRackTrackChannel_[ri][ti] = static_cast<std::uint8_t>(clamped);
+        if (outMapMode_ == 0u)
+            outSched_.rackTrackNotesOff(r, t);
+    }
+    if (ri == 0u)
+        outChannel_[ti] = static_cast<std::int8_t>(clamped);
 }
 
 void MidiStage::setSyncSource(SyncSource s) noexcept
@@ -121,8 +202,8 @@ void MidiStage::setTrack(int scene, int track, const TxTrack& t) noexcept
 bool MidiStage::setTrackParam(int scene, int track, params::ParamId id, float value) noexcept
 {
     return applyTxParam(
-        tracks_[static_cast<std::size_t>(scene & (base::kScenes - 1))][static_cast<std::size_t>(track & kTracksMask)], id,
-        value);
+        tracks_[static_cast<std::size_t>(scene & (base::kScenes - 1))][static_cast<std::size_t>(track & kTracksMask)],
+        id, value);
 }
 
 const TxTrack& MidiStage::track(int scene, int t) const noexcept
@@ -138,8 +219,8 @@ void MidiStage::beginPeriod(std::int64_t frame, std::int64_t timeNs, int frames,
 
 void MidiStage::updateFollowing() noexcept
 {
-    const bool midi = (sync_ == SyncSource::DinMidi || sync_ == SyncSource::UsbMidi) &&
-                      in_[static_cast<std::size_t>(Enable::Clock)];
+    const bool midi =
+        (sync_ == SyncSource::DinMidi || sync_ == SyncSource::UsbMidi) && in_[static_cast<std::size_t>(Enable::Clock)];
     const bool want = midi || followingGrid();
     if (midi != following_ || (midi && syncPort() != followPort_))
     {
@@ -173,9 +254,9 @@ void MidiStage::correct(double ppq, double& bpm, double& phase) noexcept
     {
         if (tr.nudge() != 0)
         {
-            nudgeOffset_ = std::clamp(
-                nudgeOffset_ + tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpf * kBlockFrames,
-                -kMaxNudgeOffsetQuarters, kMaxNudgeOffsetQuarters);
+            nudgeOffset_ =
+                std::clamp(nudgeOffset_ + tr.nudge() * static_cast<double>(tr.nudgeAmount()) * qpf * kBlockFrames,
+                           -kMaxNudgeOffsetQuarters, kMaxNudgeOffsetQuarters);
         }
     };
 
@@ -252,10 +333,14 @@ bool MidiStage::syncLost() const noexcept
 {
     switch (sync_)
     {
-    case SyncSource::Internal: return false;
-    case SyncSource::ProDjLink: return ! grid_.valid;
-    case SyncSource::AudioIn: return ! audioGrid_.valid || audioGrid_.holding;
-    default: return following_ && (follower_.ticks() == 0 || follower_.lost(blockStart_));
+    case SyncSource::Internal:
+        return false;
+    case SyncSource::ProDjLink:
+        return ! grid_.valid;
+    case SyncSource::AudioIn:
+        return ! audioGrid_.valid || audioGrid_.holding;
+    default:
+        return following_ && (follower_.ticks() == 0 || follower_.lost(blockStart_));
     }
 }
 

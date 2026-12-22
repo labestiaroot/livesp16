@@ -264,6 +264,16 @@ void Engine::stepTracks() noexcept
         const bool hasRamps = ((mixer_.unsettledRacksMask() >> r) & 1u) != 0;
         const bool rackMutedSettled = mixer_.rackMuteSettledClosed(r) && ! hasKeep && ! hasGhost && ! hasRamps &&
                                       ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
+        if (rackMutedSettled && fx_.rackIdle(r) && fx_.rackTracksIdle(r))
+        {
+            // Zero-Cost Gate (BOMB #1): muted & settled rack with no Ghost Key, AFS keepAlive, live FX tails, or busy
+            // ramps skips rendering all child tracks completely.
+            for (int t = 0; t < kTracks; ++t)
+                mixer_.setTrackPeak(r, t, 0.0f);
+            continue;
+        }
+        const bool rackSettledOnlyGhost = mixer_.rackMuteSettledClosed(r) && ! hasKeep && ! hasRamps &&
+                                          ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
 
         if (! hasTrig && ! hasPool && ! checkThru && ! checkPlugin && ! checkFx && ! hasKeep && ! hasGhost &&
             ! hasRamps && sleepingTracks_[ri] == 0xFFFFu)
@@ -285,6 +295,11 @@ void Engine::stepTracks() noexcept
             const bool fxActive = checkFx && ! rackMutedSettled && ! fx_.insertSleeping(r, t);
             const bool keepAliveBit = ((keepAlive >> t) & 1u) != 0;
             const bool ghostBit = ((ghostMask >> t) & 1u) != 0;
+            if (rackSettledOnlyGhost && ! ghostBit && ! fxActive)
+            {
+                mixer_.setTrackPeak(r, t, 0.0f);
+                continue;
+            }
             if (fxActive)
                 fxMask = static_cast<std::uint16_t>(fxMask | (1u << t));
 

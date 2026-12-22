@@ -32,7 +32,10 @@
 
 namespace app
 {
-inline std::size_t frameAt(int i) noexcept { return static_cast<std::size_t>(i); }
+inline std::size_t frameAt(int i) noexcept
+{
+    return static_cast<std::size_t>(i);
+}
 
 class RackValues final : public gui::ParamSource
 {
@@ -45,7 +48,7 @@ public:
 
 private:
     AppContext& c_;
-    gui::ColumnSpec volSpec_ {}, panSpec_ {}, sendASpec_ {}, sendBSpec_ {};
+    gui::ColumnSpec volSpec_{}, panSpec_{}, sendASpec_{}, sendBSpec_{}, sendAPreSpec_{}, sendBPreSpec_{};
 };
 
 class AfsValues final : public gui::ParamSource
@@ -78,7 +81,7 @@ struct FrameState
     gui::screens::ArrangerView arranger;
 
     domain::scenes::Clipboard clip;
-    std::array<gui::screens::SceneSlot, base::kScenes> slots {};
+    std::array<gui::screens::SceneSlot, base::kScenes> slots{};
     gui::screens::SceneManagerView sceneManager;
     std::uint64_t cachedState = ~0ull;
     const model::Project* cachedProject = nullptr;

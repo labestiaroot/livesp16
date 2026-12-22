@@ -32,11 +32,28 @@ int trackOf(int track) noexcept
     return std::clamp(track, 0, base::kTracks - 1);
 }
 
+int rackOf(int rack) noexcept
+{
+    return std::clamp(rack, 0, base::kRacks - 1);
+}
+
 int clampMidi(const MidiTarget& t, int v) noexcept
 {
-    if (t.field != MidiField::Channel)
+    switch (t.field)
+    {
+    case MidiField::Channel:
+        return std::clamp(v, t.output ? 1 : 0, base::kMidiChannels);
+    case MidiField::RackChannel:
+    case MidiField::RackTrackChannel:
+        return std::clamp(v, 0, base::kMidiChannels);
+    case MidiField::MapMode:
+    case MidiField::Clock:
+    case MidiField::StartStop:
+    case MidiField::NoteCc:
+    case MidiField::SongPosition:
         return v != 0 ? 1 : 0;
-    return std::clamp(v, t.output ? 1 : 0, base::kMidiChannels);
+    }
+    return 0;
 }
 
 void writeMidi(model::Project& p, const MidiTarget& t, int v) noexcept
@@ -44,11 +61,40 @@ void writeMidi(model::Project& p, const MidiTarget& t, int v) noexcept
     auto& port = portOf(p, t.output);
     switch (t.field)
     {
-    case MidiField::Clock: port.clock = v != 0; break;
-    case MidiField::StartStop: port.startStop = v != 0; break;
-    case MidiField::NoteCc: port.noteCc = v != 0; break;
-    case MidiField::SongPosition: port.songPosition = v != 0; break;
-    case MidiField::Channel: port.channels[static_cast<std::size_t>(trackOf(t.track))] = v; break;
+    case MidiField::Clock:
+        port.clock = v != 0;
+        break;
+    case MidiField::StartStop:
+        port.startStop = v != 0;
+        break;
+    case MidiField::NoteCc:
+        port.noteCc = v != 0;
+        break;
+    case MidiField::SongPosition:
+        port.songPosition = v != 0;
+        break;
+    case MidiField::Channel:
+    {
+        const auto ti = static_cast<std::size_t>(trackOf(t.track));
+        port.channels[ti] = v;
+        port.rackTrackChannels[0][ti] = static_cast<std::uint8_t>(v);
+        break;
+    }
+    case MidiField::MapMode:
+        port.mapMode = static_cast<std::uint8_t>(v != 0 ? 1 : 0);
+        break;
+    case MidiField::RackChannel:
+        port.rackChannels[static_cast<std::size_t>(rackOf(t.rack))] = static_cast<std::uint8_t>(v);
+        break;
+    case MidiField::RackTrackChannel:
+    {
+        const auto ri = static_cast<std::size_t>(rackOf(t.rack));
+        const auto ti = static_cast<std::size_t>(trackOf(t.track));
+        port.rackTrackChannels[ri][ti] = static_cast<std::uint8_t>(v);
+        if (ri == 0u)
+            port.channels[ti] = v;
+        break;
+    }
     }
 }
 
@@ -77,7 +123,9 @@ public:
     SetMidi(MidiTarget t, int value) noexcept : Command(CommandKind::Other), t_(t), value_(value) {}
     std::string_view label() const override
     {
-        return t_.field == MidiField::Channel ? kMidiChannelLabel : kMidiSettingLabel;
+        const bool isChan = t_.field == MidiField::Channel || t_.field == MidiField::RackChannel ||
+                            t_.field == MidiField::RackTrackChannel;
+        return isChan ? kMidiChannelLabel : kMidiSettingLabel;
     }
     void apply(model::Project& p) override { writeMidi(p, t_, value_); }
     std::unique_ptr<Command> inverse(const model::Project& before) const override
@@ -89,8 +137,15 @@ public:
         if (! labelled(newer, kMidiChannelLabel, kMidiSettingLabel))
             return false;
         const auto* o = static_cast<const SetMidi*>(&newer);
-        return o->t_.output == t_.output && o->t_.field == t_.field &&
-               (t_.field != MidiField::Channel || o->t_.track == t_.track);
+        if (o->t_.output != t_.output || o->t_.field != t_.field)
+            return false;
+        if (t_.field == MidiField::Channel)
+            return trackOf(o->t_.track) == trackOf(t_.track);
+        if (t_.field == MidiField::RackChannel)
+            return rackOf(o->t_.rack) == rackOf(t_.rack);
+        if (t_.field == MidiField::RackTrackChannel)
+            return rackOf(o->t_.rack) == rackOf(t_.rack) && trackOf(o->t_.track) == trackOf(t_.track);
+        return true;
     }
     void collectChanges(edit::ChangeSet& c) const override { c.add(midiChange()); }
     std::size_t sizeBytes() const override { return sizeof(*this); }
@@ -141,8 +196,8 @@ edit::ExchangeSlot<model::MidiSettings> midiSlot() noexcept
 }
 edit::ExchangeSlot<model::RibbonSettings> ribbonSlot() noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::RibbonSettings& { return p.ribbon; },
-            ribbonChange()};
+    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::RibbonSettings&
+            { return p.ribbon; }, ribbonChange()};
 }
 
 bool validPlace(int set, int place) noexcept
@@ -157,11 +212,22 @@ struct KeyRow
     MidiField field;
 };
 constexpr KeyRow kMidiKeys[] = {
-    {"midi.in.clock", false, MidiField::Clock},          {"midi.in.startStop", false, MidiField::StartStop},
-    {"midi.in.noteCc", false, MidiField::NoteCc},        {"midi.in.songPosition", false, MidiField::SongPosition},
-    {"midi.in.channel", false, MidiField::Channel},      {"midi.out.clock", true, MidiField::Clock},
-    {"midi.out.startStop", true, MidiField::StartStop},  {"midi.out.noteCc", true, MidiField::NoteCc},
-    {"midi.out.songPosition", true, MidiField::SongPosition}, {"midi.out.channel", true, MidiField::Channel},
+    {"midi.in.clock", false, MidiField::Clock},
+    {"midi.in.startStop", false, MidiField::StartStop},
+    {"midi.in.noteCc", false, MidiField::NoteCc},
+    {"midi.in.songPosition", false, MidiField::SongPosition},
+    {"midi.in.channel", false, MidiField::Channel},
+    {"midi.in.mapMode", false, MidiField::MapMode},
+    {"midi.in.rackChannel", false, MidiField::RackChannel},
+    {"midi.in.rackTrackChannel", false, MidiField::RackTrackChannel},
+    {"midi.out.clock", true, MidiField::Clock},
+    {"midi.out.startStop", true, MidiField::StartStop},
+    {"midi.out.noteCc", true, MidiField::NoteCc},
+    {"midi.out.songPosition", true, MidiField::SongPosition},
+    {"midi.out.channel", true, MidiField::Channel},
+    {"midi.out.mapMode", true, MidiField::MapMode},
+    {"midi.out.rackChannel", true, MidiField::RackChannel},
+    {"midi.out.rackTrackChannel", true, MidiField::RackTrackChannel},
 };
 constexpr std::string_view kRibbonBottom = "ribbon.userBottom", kRibbonTop = "ribbon.userTop";
 
@@ -179,11 +245,23 @@ int midiValue(const model::Project& p, const MidiTarget& t) noexcept
     const auto& port = portOf(p, t.output);
     switch (t.field)
     {
-    case MidiField::Clock: return port.clock ? 1 : 0;
-    case MidiField::StartStop: return port.startStop ? 1 : 0;
-    case MidiField::NoteCc: return port.noteCc ? 1 : 0;
-    case MidiField::SongPosition: return port.songPosition ? 1 : 0;
-    case MidiField::Channel: return port.channels[static_cast<std::size_t>(trackOf(t.track))];
+    case MidiField::Clock:
+        return port.clock ? 1 : 0;
+    case MidiField::StartStop:
+        return port.startStop ? 1 : 0;
+    case MidiField::NoteCc:
+        return port.noteCc ? 1 : 0;
+    case MidiField::SongPosition:
+        return port.songPosition ? 1 : 0;
+    case MidiField::Channel:
+        return port.channels[static_cast<std::size_t>(trackOf(t.track))];
+    case MidiField::MapMode:
+        return static_cast<int>(port.mapMode);
+    case MidiField::RackChannel:
+        return static_cast<int>(port.rackChannels[static_cast<std::size_t>(rackOf(t.rack))]);
+    case MidiField::RackTrackChannel:
+        return static_cast<int>(port.rackTrackChannels[static_cast<std::size_t>(rackOf(t.rack))]
+                                                      [static_cast<std::size_t>(trackOf(t.track))]);
     }
     return 0;
 }
@@ -197,12 +275,74 @@ bool setMidiValue(edit::CommandBus& bus, const MidiTarget& t, int value)
     return true;
 }
 
+std::uint8_t midiMapMode(const model::Project& p, bool output) noexcept
+{
+    return portOf(p, output).mapMode != 0u ? 1u : 0u;
+}
+
+bool setMidiMapMode(edit::CommandBus& bus, bool output, std::uint8_t mode)
+{
+    return setMidiValue(bus, {output, MidiField::MapMode, 0, 0}, mode != 0u ? 1 : 0);
+}
+
+std::uint8_t midiRackChannel(const model::Project& p, bool output, int rack) noexcept
+{
+    return portOf(p, output).rackChannels[static_cast<std::size_t>(rackOf(rack))];
+}
+
+bool setMidiRackChannel(edit::CommandBus& bus, bool output, int rack, int channel)
+{
+    return setMidiValue(bus, {output, MidiField::RackChannel, 0, rackOf(rack)}, channel);
+}
+
+std::uint8_t midiRackTrackChannel(const model::Project& p, bool output, int rack, int track) noexcept
+{
+    return portOf(p, output)
+        .rackTrackChannels[static_cast<std::size_t>(rackOf(rack))][static_cast<std::size_t>(trackOf(track))];
+}
+
+bool setMidiRackTrackChannel(edit::CommandBus& bus, bool output, int rack, int track, int channel)
+{
+    return setMidiValue(bus, {output, MidiField::RackTrackChannel, trackOf(track), rackOf(rack)}, channel);
+}
+
 bool resetMidiChannels(edit::CommandBus& bus, bool output)
 {
-    if (portOf(bus.project(), output).channels == model::kDefaultChannels)
+    const auto& port = portOf(bus.project(), output);
+    if (port.channels == model::kDefaultChannels && port.rackChannels == model::kDefaultRackChannels &&
+        port.rackTrackChannels == model::kDefaultRackTrackChannels)
         return false;
     auto next = std::make_unique<model::MidiSettings>(bus.project().midi);
-    (output ? next->output : next->input).channels = model::kDefaultChannels;
+    auto& dst = output ? next->output : next->input;
+    dst.channels = model::kDefaultChannels;
+    dst.rackChannels = model::kDefaultRackChannels;
+    dst.rackTrackChannels = model::kDefaultRackTrackChannels;
+    bus.execute(edit::makeExchange("CHANNEL MAPPING RESET", midiSlot(), std::move(next)));
+    return true;
+}
+
+bool resetMidiChannels(edit::CommandBus& bus, bool output, int rack)
+{
+    const auto& port = portOf(bus.project(), output);
+    if (rack < 0)
+    {
+        if (port.rackChannels == model::kDefaultRackChannels)
+            return false;
+        auto next = std::make_unique<model::MidiSettings>(bus.project().midi);
+        (output ? next->output : next->input).rackChannels = model::kDefaultRackChannels;
+        bus.execute(edit::makeExchange("CHANNEL MAPPING RESET", midiSlot(), std::move(next)));
+        return true;
+    }
+    const auto ri = static_cast<std::size_t>(rackOf(rack));
+    const bool trackRowDefault = port.rackTrackChannels[ri] == model::kDefaultRackTrackChannels[ri];
+    const bool legacyDefault = ri != 0u || port.channels == model::kDefaultChannels;
+    if (trackRowDefault && legacyDefault)
+        return false;
+    auto next = std::make_unique<model::MidiSettings>(bus.project().midi);
+    auto& dst = output ? next->output : next->input;
+    dst.rackTrackChannels[ri] = model::kDefaultRackTrackChannels[ri];
+    if (ri == 0u)
+        dst.channels = model::kDefaultChannels;
     bus.execute(edit::makeExchange("CHANNEL MAPPING RESET", midiSlot(), std::move(next)));
     return true;
 }
@@ -250,7 +390,7 @@ bool assignRibbonItem(edit::CommandBus& bus, int set, int place, const std::stri
     auto& item = next->user[static_cast<std::size_t>(set)][static_cast<std::size_t>(at)];
     if (item.kind == 0 && item.target == target)
         return false;
-    item = model::RibbonItem {};
+    item = model::RibbonItem{};
     item.target = target;
     bus.execute(edit::makeExchange("ASSIGN", ribbonSlot(), std::move(next)));
     return true;
@@ -296,7 +436,7 @@ bool deleteRibbonItem(edit::CommandBus& bus, int set, int place)
     auto next = std::make_unique<model::RibbonSettings>(bus.project().ribbon);
     auto& items = next->user[static_cast<std::size_t>(set)];
     std::rotate(items.begin() + place, items.begin() + place + 1, items.end()); // the later ones move up
-    items.back() = model::RibbonItem {};
+    items.back() = model::RibbonItem{};
     bus.execute(edit::makeExchange("DELETE", ribbonSlot(), std::move(next)));
     return true;
 }
@@ -325,10 +465,23 @@ bool isProjectSetting(std::string_view key) noexcept
 std::optional<float> projectSetting(const model::Project& p, std::string_view key, unsigned scope) noexcept
 {
     if (const auto* k = midiKey(key))
-        return static_cast<float>(midiValue(p, {k->output, k->field, static_cast<int>(scope & (base::kTracks - 1))}));
+    {
+        MidiTarget t{k->output, k->field, 0, 0};
+        if (k->field == MidiField::Channel)
+            t.track = static_cast<int>(scope & (base::kTracks - 1));
+        else if (k->field == MidiField::RackChannel)
+            t.rack = static_cast<int>(scope & (base::kRacks - 1));
+        else if (k->field == MidiField::RackTrackChannel)
+        {
+            t.rack = static_cast<int>((scope / base::kTracks) & (base::kRacks - 1));
+            t.track = static_cast<int>(scope & (base::kTracks - 1));
+        }
+        return static_cast<float>(midiValue(p, t));
+    }
     if (key == kRibbonBottom || key == kRibbonTop)
     {
-        const int set = static_cast<int>(scope / model::kRibbonItems), place = static_cast<int>(scope % model::kRibbonItems);
+        const int set = static_cast<int>(scope / model::kRibbonItems),
+                  place = static_cast<int>(scope % model::kRibbonItems);
         return static_cast<float>(ribbonRange(p, set, place, key == kRibbonTop));
     }
     return std::nullopt;
@@ -338,13 +491,23 @@ bool setProjectSetting(edit::CommandBus& bus, std::string_view key, unsigned sco
 {
     if (const auto* k = midiKey(key))
     {
-        setMidiValue(bus, {k->output, k->field, static_cast<int>(scope & (base::kTracks - 1))},
-                     static_cast<int>(std::lround(value)));
+        MidiTarget t{k->output, k->field, 0, 0};
+        if (k->field == MidiField::Channel)
+            t.track = static_cast<int>(scope & (base::kTracks - 1));
+        else if (k->field == MidiField::RackChannel)
+            t.rack = static_cast<int>(scope & (base::kRacks - 1));
+        else if (k->field == MidiField::RackTrackChannel)
+        {
+            t.rack = static_cast<int>((scope / base::kTracks) & (base::kRacks - 1));
+            t.track = static_cast<int>(scope & (base::kTracks - 1));
+        }
+        setMidiValue(bus, t, static_cast<int>(std::lround(value)));
         return true;
     }
     if (key == kRibbonBottom || key == kRibbonTop)
     {
-        const int set = static_cast<int>(scope / model::kRibbonItems), place = static_cast<int>(scope % model::kRibbonItems);
+        const int set = static_cast<int>(scope / model::kRibbonItems),
+                  place = static_cast<int>(scope % model::kRibbonItems);
         setRibbonRange(bus, set, place, key == kRibbonTop, static_cast<double>(value));
         return true;
     }

@@ -66,17 +66,17 @@ class TrackSinks
 {
 public:
     virtual ~TrackSinks() = default;
-    virtual void push(const NoteEvent&) noexcept = 0;              // in frame order, after the rules
-    virtual void setType(int track, TrackType) noexcept = 0;       // TRK-002: the old source fades out
-    virtual void setInput(int track, int inputCode) noexcept = 0;  // THRU SOURCE
+    virtual void push(const NoteEvent&) noexcept = 0;             // in frame order, after the rules
+    virtual void setType(int track, TrackType) noexcept = 0;      // TRK-002: the old source fades out
+    virtual void setInput(int track, int inputCode) noexcept = 0; // THRU SOURCE
     virtual void setRackType(int rack, int track, TrackType t) noexcept
     {
-        (void) rack;
+        (void)rack;
         setType(track, t);
     }
     virtual void setRackInput(int rack, int track, int code) noexcept
     {
-        (void) rack;
+        (void)rack;
         setInput(track, code);
     }
     void setType(int rack, int track, TrackType t) noexcept { setRackType(rack, track, t); }
@@ -102,7 +102,7 @@ public:
 
     NoteRouter() noexcept;
     NoteRouter(const NoteRouter&) = delete;
-    NoteRouter& operator= (const NoteRouter&) = delete;
+    NoteRouter& operator=(const NoteRouter&) = delete;
 
     // ---- message thread ----
     void prepare();
@@ -117,12 +117,12 @@ public:
     // (A.3: notes 0–15 → 0, notes 24–72 → note − 48), paired by (port, channel, key) like pushLive's MIDI notes;
     // midiOff releases every track the note plays (several tracks can share a channel, 1.60). False = the block's
     // live share is full (the note is not played).
-    bool pushMidi(int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port, std::uint8_t velocity,
-                  int semitones) noexcept;
+    bool pushMidi(int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port,
+                  std::uint8_t velocity, int semitones) noexcept;
     bool pushMidi(int rack, int track, int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port,
                   std::uint8_t velocity, int semitones) noexcept;
     void midiOff(int frame, std::uint8_t key, std::uint8_t channel, std::uint8_t port) noexcept;
-    std::int32_t newNoteId() noexcept;       // for producers that pair their own On / Off
+    std::int32_t newNoteId() noexcept; // for producers that pair their own On / Off
 
     void setChoke(int scene, int track, int group) noexcept; // 0 = none, 1–8 (TRK-020)
     // Parameter changes of the [scene][track] settings; type and input changes of the current scene reach the sinks.
@@ -141,13 +141,15 @@ public:
     {
         stepMuted_[static_cast<std::size_t>(rack & kRackMask)] = mask;
     }
-    void trackSilent(int track) noexcept { trackSilent(scene_, track); } // the track's sound ended: its TOGGLE latch clears
+    void trackSilent(int track) noexcept
+    {
+        trackSilent(scene_, track);
+    } // the track's sound ended: its TOGGLE latch clears
     void trackSilent(int rack, int track) noexcept;
-    void process() noexcept;              // sort by frame, apply the rules, drive the sinks
+    void process() noexcept; // sort by frame, apply the rules, drive the sinks
     // Before process: drops the pending events `take(e)` claims (the strip's REPEAT quantising pad presses); the
     // others keep their order. Returns how many were taken.
-    template <class Take>
-    int takePending(Take&& take) noexcept
+    template <class Take> int takePending(Take&& take) noexcept
     {
         int kept = 0;
         for (int i = 0; i < numEvents_; ++i)
@@ -179,15 +181,27 @@ public:
     const PadState& padState() const noexcept { return pads_; }
     int scene() const noexcept { return scene_; }
     int focusedRack() const noexcept { return focusedRack_; }
+    int selectedTrack() const noexcept { return static_cast<int>(pads_.selected); }
     std::uint16_t audibleRacks() const noexcept { return audibleRacks_; }
-    std::uint16_t audibleTracks(int rack) const noexcept { return audible_[static_cast<std::size_t>(rack & kRackMask)]; }
-    std::uint16_t stepMutedTracks(int rack) const noexcept { return stepMuted_[static_cast<std::size_t>(rack & kRackMask)]; }
-    std::uint16_t midiOutMask(int rack) const noexcept { return midiOutMask_[static_cast<std::size_t>(rack & kRackMask)]; }
+    std::uint16_t audibleTracks(int rack) const noexcept
+    {
+        return audible_[static_cast<std::size_t>(rack & kRackMask)];
+    }
+    std::uint16_t stepMutedTracks(int rack) const noexcept
+    {
+        return stepMuted_[static_cast<std::size_t>(rack & kRackMask)];
+    }
+    std::uint16_t midiOutMask(int rack) const noexcept
+    {
+        return midiOutMask_[static_cast<std::size_t>(rack & kRackMask)];
+    }
     std::uint16_t as1Mask(int rack) const noexcept { return as1Mask_[static_cast<std::size_t>(rack & kRackMask)]; }
     std::uint16_t midiOutRacksMask() const noexcept { return midiOutRacksMask_; }
     std::uint16_t chokeMask(int scene, int group) const noexcept
     {
-        return group >= 1 && group <= kChokeGroups ? groups_[static_cast<std::size_t>(scene & kRackMask)][static_cast<std::size_t>(group - 1)] : 0;
+        return group >= 1 && group <= kChokeGroups
+                   ? groups_[static_cast<std::size_t>(scene & kRackMask)][static_cast<std::size_t>(group - 1)]
+                   : 0;
     }
     std::int32_t latched(int track) const noexcept { return latched(scene_, track); }
     std::int32_t latched(int rack, int track) const noexcept
@@ -233,8 +247,8 @@ private:
     bool focusedRackDiverged_ = false;
     std::int32_t nextId_ = 0;
     TrackSettings settings_[kRacks][kTracks];
-    std::array<std::array<std::uint16_t, kChokeGroups>, kRacks> groups_ {}; // bit t = track t is in group g+1
-    PadState pads_ {};
+    std::array<std::array<std::uint16_t, kChokeGroups>, kRacks> groups_{}; // bit t = track t is in group g+1
+    PadState pads_{};
     struct HeldPad
     {
         std::int8_t track = -1; // −1: nothing to release (idle, or a TOGGLE press)
@@ -242,9 +256,9 @@ private:
         std::int8_t semitones = 0;
         std::int32_t noteId = kNoNote;
     };
-    std::array<HeldPad, base::kPads> heldPads_ {};
-    std::array<HeldMidi, kMaxHeldMidi> heldMidi_ {};
-    std::array<std::array<std::int32_t, kTracks>, kRacks> latch_ {}; // TOGGLE: the latched note per (rack, track)
+    std::array<HeldPad, base::kPads> heldPads_{};
+    std::array<HeldMidi, kMaxHeldMidi> heldMidi_{};
+    std::array<std::array<std::int32_t, kTracks>, kRacks> latch_{}; // TOGGLE: the latched note per (rack, track)
     // A sequencer note's semitones as its On played them (the PITCH lock on a plug-in track, SEQ TRANSPOSE): its Off
     // gets the same, so a plug-in matching NOTE_OFF by key hears it. Slots by note id; the oldest is overwritten.
     // Sized to 256 (16 racks x 16 tracks) so concurrent multi-rack gated CLAP notes never evict each other.
@@ -256,21 +270,22 @@ private:
         std::uint8_t track = 0;
     };
     static constexpr int kStepNotes = 256;
-    std::array<StepNote, kStepNotes> stepNotes_ {};
+    std::array<StepNote, kStepNotes> stepNotes_{};
     int nextStepNote_ = 0;
     std::array<NoteEvent, kMaxEvents> events_, applied_;
     int numEvents_ = 0, numApplied_ = 0;
     std::uint64_t dropped_ = 0;
     std::uint64_t evictedOnForOff_ = 0;
-    std::array<std::array<std::uint16_t, kTracks>, kRacks> hits_ {};
-    std::array<std::array<std::int8_t, kTracks>, kRacks> chokedAt_ {}, startedAt_ {}; // this block's choke / On frame per (rack, track) (−1 none)
-    std::array<std::array<std::int8_t, kTracks>, kRacks> duckFrame_ {};
-    std::array<std::uint16_t, kRacks> duckMask_ {};
-    std::array<std::uint32_t, kRacks> mixerLocked_ {}; // bit t = last note of (rack, track) locked a mixer slot
-    std::array<std::uint16_t, kRacks> audible_ {};
-    std::array<std::uint16_t, kRacks> stepMuted_ {};
-    std::array<std::uint16_t, kRacks> midiOutMask_ {};
-    std::array<std::uint16_t, kRacks> as1Mask_ {};
+    std::array<std::array<std::uint16_t, kTracks>, kRacks> hits_{};
+    std::array<std::array<std::int8_t, kTracks>, kRacks> chokedAt_{},
+        startedAt_{}; // this block's choke / On frame per (rack, track) (−1 none)
+    std::array<std::array<std::int8_t, kTracks>, kRacks> duckFrame_{};
+    std::array<std::uint16_t, kRacks> duckMask_{};
+    std::array<std::uint32_t, kRacks> mixerLocked_{}; // bit t = last note of (rack, track) locked a mixer slot
+    std::array<std::uint16_t, kRacks> audible_{};
+    std::array<std::uint16_t, kRacks> stepMuted_{};
+    std::array<std::uint16_t, kRacks> midiOutMask_{};
+    std::array<std::uint16_t, kRacks> as1Mask_{};
     std::uint16_t midiOutRacksMask_ = 0;
     std::uint16_t audibleRacks_ = 0xFFFFu;
     bool anyDuckMask_ = false;

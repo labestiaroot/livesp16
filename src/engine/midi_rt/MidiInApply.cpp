@@ -11,10 +11,13 @@ namespace
 {
 constexpr int kTrackNotes = base::kTracks; // notes 0–15 trigger tracks 1–16 (any channel)
 constexpr int kPitchedLow = 24, kPitchedHigh = 72, kPitchedRoot = 48;
-constexpr int kMasterTempoRange = 12;      // M.TMP clamps ±12
+constexpr int kMasterTempoRange = 12; // M.TMP clamps ±12
 constexpr int kCcScene = 0, kCcPattern = 32, kCcAllNotesOff = 123, kCcAllSoundOff = 120;
-constexpr int kCcFx1 = 46, kCcFx2 = 63;    // FX1 / FX2 knobs 1–6
-inline int clampi(int v, int lo, int hi) noexcept { return v < lo ? lo : (v > hi ? hi : v); }
+constexpr int kCcFx1 = 46, kCcFx2 = 63; // FX1 / FX2 knobs 1–6
+inline int clampi(int v, int lo, int hi) noexcept
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 } // namespace
 
 void MidiStage::event(int kind, int track, int scene, int value, float amount) noexcept
@@ -91,7 +94,7 @@ void MidiStage::processIn(const BlockContext& ctx) noexcept
         {
             lostHandled_ = true; // SYN-013: keep the last tempo (default) or stop
             if (clockLoss_ == ClockLoss::Stop && tr != nullptr && tr->playing())
-                tr->command(TransportCmd {TransportCmd::Stop, 1.0});
+                tr->command(TransportCmd{TransportCmd::Stop, 1.0});
         }
     }
     else if (followingGrid())
@@ -132,104 +135,105 @@ void MidiStage::realtime(const DueEvent& d) noexcept
     const bool startStop = in_[static_cast<std::size_t>(Enable::StartStop)];
     switch (e.bytes[0])
     {
-        case 0xF8: // timing clock: only from the SYNC SOURCE port, with IN CLOCK
-            if (! following_ || e.port != syncPort())
-                return;
-            follower_.onTick(d.exactFrame);
-            ++ticksIn_;
-            lostHandled_ = false;
-            if (pendingStart_ != Pending::None)
+    case 0xF8: // timing clock: only from the SYNC SOURCE port, with IN CLOCK
+        if (! following_ || e.port != syncPort())
+            return;
+        follower_.onTick(d.exactFrame);
+        ++ticksIn_;
+        lostHandled_ = false;
+        if (pendingStart_ != Pending::None)
+        {
+            // Start / Continue: the transport is at the start position on this tick — on the fitted line's time of
+            // it once locked (where correct() measures the phase from: no steering transient), else its own frame.
+            double at = d.exactFrame - static_cast<double>(blockStart_), q = startPpq_;
+            if (follower_.locked())
             {
-                // Start / Continue: the transport is at the start position on this tick — on the fitted line's time of
-                // it once locked (where correct() measures the phase from: no steering transient), else its own frame.
-                double at = d.exactFrame - static_cast<double>(blockStart_), q = startPpq_;
-                if (follower_.locked())
+                at = follower_.lastTickTime() - static_cast<double>(blockStart_);
+                if (at < 0.0) // the line puts it in the previous block: where the clock is at this block's start
                 {
-                    at = follower_.lastTickTime() - static_cast<double>(blockStart_);
-                    if (at < 0.0) // the line puts it in the previous block: where the clock is at this block's start
-                    {
-                        q = follower_.ppqAt(static_cast<double>(blockStart_));
-                        at = 0.0;
-                    }
+                    q = follower_.ppqAt(static_cast<double>(blockStart_));
+                    at = 0.0;
                 }
-                tr.transport().startAt(q + nudgeOffset_, at, follower_.tempo());
-                pendingStart_ = Pending::None;
-                pendingStartAt_ = 0;
-                resumePpq_ = -1.0;
             }
-            return;
-        case 0xFA: // Start
-            if (! startStop || ! fromSync)
-                return;
-            if (tr.playing() || tr.preCount())
-                tr.command(TransportCmd {TransportCmd::Stop, 1.0});
-            resumePpq_ = -1.0;
-            if (following_)
-            {
-                follower_.setNextTickPosition(0.0); // the next tick is beat 0
-                startPpq_ = 0.0;
-                pendingStart_ = Pending::Start;
-                pendingStartAt_ = blockStart_;
-            }
-            else
-                tr.command(TransportCmd {TransportCmd::Play, 0.0});
-            return;
-        case 0xFB: // Continue
-            if (! startStop || ! fromSync)
-                return;
-            if (following_)
-            {
-                // The next tick is where the clock stopped (or the SPP received since), else where the running clock is,
-                // else where the transport is.
-                startPpq_ = resumePpq_ >= 0.0           ? resumePpq_
-                            : follower_.positionKnown() ? follower_.lastTickPpq() + 1.0 / base::kPpqn
-                                                        : tr.ppq();
-                resumePpq_ = -1.0;
-                follower_.setNextTickPosition(startPpq_);
-                pendingStart_ = Pending::Continue;
-                pendingStartAt_ = blockStart_;
-            }
-            else
-                tr.command(TransportCmd {TransportCmd::Continue, 0.0});
-            return;
-        case 0xFC: // Stop: pause (a Continue resumes here, a Start restarts from 0)
-            if (! startStop || ! fromSync)
-                return;
-            if (following_ && pendingStart_ != Pending::None)
-                resumePpq_ = startPpq_;
-            else if (following_ && follower_.positionKnown())
-                resumePpq_ = follower_.lastTickPpq() + 1.0 / base::kPpqn;
+            tr.transport().startAt(q + nudgeOffset_, at, follower_.tempo());
             pendingStart_ = Pending::None;
             pendingStartAt_ = 0;
-            follower_.clearPosition();
-            tr.command(TransportCmd {TransportCmd::Stop, 0.0});
+            resumePpq_ = -1.0;
+        }
+        return;
+    case 0xFA: // Start
+        if (! startStop || ! fromSync)
             return;
-        case 0xF2: // Song Position Pointer (14-bit MIDI beats = sixteenths, 6 MIDI clocks per beat)
+        if (tr.playing() || tr.preCount())
+            tr.command(TransportCmd{TransportCmd::Stop, 1.0});
+        resumePpq_ = -1.0;
+        if (following_)
         {
-            if (! in_[static_cast<std::size_t>(Enable::SongPosition)] || ! fromSync)
-                return;
-            const int sppBeats = decodeSongPositionBeats(e.bytes[1], e.bytes[2]);
-            const double q = songPositionBeatsToPpq(sppBeats);
-            if (engine_->arranger().engaged())
-                engine_->arranger().locate16th(sppBeats);
-            if (following_ && pendingStart_ != Pending::None)
-                startPpq_ = q;
-            if (tr.playing() || tr.preCount())
-            {
-                // Honoured while playing (plan §9.3; v1 ignored it): when clock-following, the next tick carries the new
-                // position so correction() jumps; when internal/grid-synced and playing, locate immediately.
-                if (following_)
-                    follower_.setNextTickPosition(q);
-                else if (! tr.preCount())
-                    tr.command(TransportCmd {TransportCmd::Locate, q});
-                return;
-            }
-            tr.command(TransportCmd {TransportCmd::Locate, q});
-            resumePpq_ = q;
-            follower_.setNextTickPosition(q);
+            follower_.setNextTickPosition(0.0); // the next tick is beat 0
+            startPpq_ = 0.0;
+            pendingStart_ = Pending::Start;
+            pendingStartAt_ = blockStart_;
+        }
+        else
+            tr.command(TransportCmd{TransportCmd::Play, 0.0});
+        return;
+    case 0xFB: // Continue
+        if (! startStop || ! fromSync)
+            return;
+        if (following_)
+        {
+            // The next tick is where the clock stopped (or the SPP received since), else where the running clock is,
+            // else where the transport is.
+            startPpq_ = resumePpq_ >= 0.0           ? resumePpq_
+                        : follower_.positionKnown() ? follower_.lastTickPpq() + 1.0 / base::kPpqn
+                                                    : tr.ppq();
+            resumePpq_ = -1.0;
+            follower_.setNextTickPosition(startPpq_);
+            pendingStart_ = Pending::Continue;
+            pendingStartAt_ = blockStart_;
+        }
+        else
+            tr.command(TransportCmd{TransportCmd::Continue, 0.0});
+        return;
+    case 0xFC: // Stop: pause (a Continue resumes here, a Start restarts from 0)
+        if (! startStop || ! fromSync)
+            return;
+        if (following_ && pendingStart_ != Pending::None)
+            resumePpq_ = startPpq_;
+        else if (following_ && follower_.positionKnown())
+            resumePpq_ = follower_.lastTickPpq() + 1.0 / base::kPpqn;
+        pendingStart_ = Pending::None;
+        pendingStartAt_ = 0;
+        follower_.clearPosition();
+        tr.command(TransportCmd{TransportCmd::Stop, 0.0});
+        return;
+    case 0xF2: // Song Position Pointer (14-bit MIDI beats = sixteenths, 6 MIDI clocks per beat)
+    {
+        if (! in_[static_cast<std::size_t>(Enable::SongPosition)] || ! fromSync)
+            return;
+        const int sppBeats = decodeSongPositionBeats(e.bytes[1], e.bytes[2]);
+        const double q = songPositionBeatsToPpq(sppBeats);
+        if (engine_->arranger().engaged())
+            engine_->arranger().locate16th(sppBeats);
+        if (following_ && pendingStart_ != Pending::None)
+            startPpq_ = q;
+        if (tr.playing() || tr.preCount())
+        {
+            // Honoured while playing (plan §9.3; v1 ignored it): when clock-following, the next tick carries the new
+            // position so correction() jumps; when internal/grid-synced and playing, locate immediately.
+            if (following_)
+                follower_.setNextTickPosition(q);
+            else if (! tr.preCount())
+                tr.command(TransportCmd{TransportCmd::Locate, q});
             return;
         }
-        default: return; // FE active sensing, FF reset, F1 / F3 / F6: not received
+        tr.command(TransportCmd{TransportCmd::Locate, q});
+        resumePpq_ = q;
+        follower_.setNextTickPosition(q);
+        return;
+    }
+    default:
+        return; // FE active sensing, FF reset, F1 / F3 / F6: not received
     }
 }
 
@@ -256,21 +260,41 @@ void MidiStage::channelMessage(const MidiInEvent& e, int frame) noexcept
     }
     switch (type)
     {
-        case 0x80:
-        case 0x90: note(e, frame); return;
-        case 0xB0: controlChange(ch, d1, d2, frame); return;
-        case 0xE0: // pitch bend: the strip's PITCH mode, SAMPLE tracks of the channel (A.3)
-        {
-            if (engine_ == nullptr)
-                return;
-            const int v14 = d1 | (d2 << 7);
-            const int rack = engine_->router().focusedRack();
-            for (int t = 0; t < base::kTracks; ++t)
-                if (inChannel_[static_cast<std::size_t>(t)] == ch + 1 && trackIs(rack, t, true))
-                    engine_->ribbon().onPitchBend(t, v14);
+    case 0x80:
+    case 0x90:
+        note(e, frame);
+        return;
+    case 0xB0:
+        controlChange(ch, d1, d2, frame);
+        return;
+    case 0xE0: // pitch bend: the strip's PITCH mode, SAMPLE tracks of the channel (A.3)
+    {
+        if (engine_ == nullptr)
             return;
+        const int v14 = d1 | (d2 << 7);
+        const int rack = engine_->router().focusedRack();
+        if (inMapMode_ == 1u)
+        {
+            if (inRackChannel_[static_cast<std::size_t>(rack & (base::kRacks - 1))] ==
+                static_cast<std::uint8_t>(ch + 1))
+            {
+                const int sel = engine_->router().selectedTrack() & kTracksMask;
+                if (trackIs(rack, sel, true))
+                    engine_->ribbon().onPitchBend(sel, v14);
+            }
         }
-        default: ++ignored_; return; // program change, aftertouch: not received
+        else
+        {
+            const auto& row = inRackTrackChannel_[static_cast<std::size_t>(rack & (base::kRacks - 1))];
+            for (int t = 0; t < base::kTracks; ++t)
+                if (row[static_cast<std::size_t>(t)] == static_cast<std::uint8_t>(ch + 1) && trackIs(rack, t, true))
+                    engine_->ribbon().onPitchBend(t, v14);
+        }
+        return;
+    }
+    default:
+        ++ignored_;
+        return; // program change, aftertouch: not received
     }
 }
 
@@ -285,17 +309,44 @@ void MidiStage::note(const MidiInEvent& e, int frame) noexcept
         router.midiOff(frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port);
         return;
     }
-    const int rack = router.focusedRack();
-    const auto play = [&](int t, int semis) noexcept
+    const auto playAt = [&](int targetRack, int t, int semis) noexcept
     {
-        if (router.pushMidi(rack, t, frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port,
+        if (router.pushMidi(targetRack, t, frame, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(ch), e.port,
                             static_cast<std::uint8_t>(vel), semis))
             ++notesIn_;
     };
+    if (inMapMode_ == 1u)
+    {
+        const auto ch1 = static_cast<std::uint8_t>(ch + 1);
+        if (key < kTrackNotes) // BY RACK: notes 0..15 on rackChannels[r] trigger track `key` in rack r
+        {
+            for (int r = 0; r < base::kRacks; ++r)
+                if (inRackChannel_[static_cast<std::size_t>(r)] == ch1 && trackIs(r, key, true))
+                    playAt(r, key, 0);
+            return;
+        }
+        if (key < kPitchedLow || key > kPitchedHigh)
+        {
+            ++ignored_;
+            return;
+        }
+        const int sel = router.selectedTrack() & kTracksMask;
+        for (int r = 0; r < base::kRacks; ++r)
+        {
+            if (inRackChannel_[static_cast<std::size_t>(r)] != ch1 || ! trackIs(r, sel, true))
+                continue;
+            int semis = key - kPitchedRoot;
+            if (engine_->playback(r, sel).stretch == model::StretchMode::MasterTempo)
+                semis = clampi(semis, -kMasterTempoRange, kMasterTempoRange);
+            playAt(r, sel, semis);
+        }
+        return;
+    }
+    const int rack = router.focusedRack();
     if (key < kTrackNotes) // notes 0–15, any channel → track n + 1 (SAMPLE only)
     {
         if (trackIs(rack, key, true))
-            play(key, 0);
+            playAt(rack, key, 0);
         return;
     }
     if (key < kPitchedLow || key > kPitchedHigh)
@@ -303,14 +354,15 @@ void MidiStage::note(const MidiInEvent& e, int frame) noexcept
         ++ignored_;
         return;
     }
+    const auto& row = inRackTrackChannel_[static_cast<std::size_t>(rack & (base::kRacks - 1))];
     for (int t = 0; t < base::kTracks; ++t) // notes 24–72 on the channel → each SAMPLE track of it, note − 48
     {
-        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(rack, t, true))
+        if (row[static_cast<std::size_t>(t)] != static_cast<std::uint8_t>(ch + 1) || ! trackIs(rack, t, true))
             continue;
         int semis = key - kPitchedRoot;
         if (engine_->playback(rack, t).stretch == model::StretchMode::MasterTempo)
             semis = clampi(semis, -kMasterTempoRange, kMasterTempoRange);
-        play(t, semis);
+        playAt(rack, t, semis);
     }
 }
 
@@ -345,14 +397,44 @@ void MidiStage::controlChange(int ch, int cc, int value, int frame) noexcept
         select(scene, sel);
         return;
     }
+    if (inMapMode_ == 1u)
+    {
+        const auto ch1 = static_cast<std::uint8_t>(ch + 1);
+        const int sel = engine_->router().selectedTrack() & kTracksMask;
+        for (int r = 0; r < base::kRacks; ++r)
+        {
+            if (inRackChannel_[static_cast<std::size_t>(r)] != ch1)
+                continue;
+            if (cc == kCcAllNotesOff || cc == kCcAllSoundOff)
+            {
+                for (int t = 0; t < base::kTracks; ++t)
+                {
+                    if (! trackIs(r, t, false))
+                        continue;
+                    notes::NoteEvent off{};
+                    off.track = static_cast<std::uint8_t>(t);
+                    off.rack = static_cast<std::uint8_t>(r);
+                    off.kind = notes::NoteKind::AllOff;
+                    off.source = notes::NoteSource::Midi;
+                    off.frame = static_cast<std::uint8_t>(frame);
+                    engine_->router().push(off);
+                }
+                continue;
+            }
+            if (trackIs(r, sel, false))
+                applyCc(r, sel, cc, value);
+        }
+        return;
+    }
     const int scene = engine_->router().focusedRack();
+    const auto& row = inRackTrackChannel_[static_cast<std::size_t>(scene & (base::kRacks - 1))];
     for (int t = 0; t < base::kTracks; ++t)
     {
-        if (inChannel_[static_cast<std::size_t>(t)] != ch + 1 || ! trackIs(scene, t, false))
+        if (row[static_cast<std::size_t>(t)] != static_cast<std::uint8_t>(ch + 1) || ! trackIs(scene, t, false))
             continue; // SAMPLE and THRU tracks of the channel (A.3)
         if (cc == kCcAllNotesOff || cc == kCcAllSoundOff)
         {
-            notes::NoteEvent off {};
+            notes::NoteEvent off{};
             off.track = static_cast<std::uint8_t>(t);
             off.rack = static_cast<std::uint8_t>(scene);
             off.kind = notes::NoteKind::AllOff;
@@ -367,7 +449,7 @@ void MidiStage::controlChange(int ch, int cc, int value, int frame) noexcept
 
 void MidiStage::applyCc(int scene, int t, int cc, int value) noexcept
 {
-    const auto scope = base::Scope::ofTrack(base::SceneIndex {scene}, base::TrackIndex {t});
+    const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{t});
     if ((cc >= kCcFx1 && cc < kCcFx1 + base::kKnobs) || (cc >= kCcFx2 && cc < kCcFx2 + base::kKnobs))
     {
         // FX1 / FX2 knob k of the track's current effect (an Off slot ignores it).
@@ -398,6 +480,7 @@ void MidiStage::applyCc(int scene, int t, int cc, int value) noexcept
         v = std::round(static_cast<double>(buffer->frames) * value / 127.0);
     }
     if (bridge::applyParam(*engine_, spec->id, scope, static_cast<float>(v)))
-        event(static_cast<int>(EngineEvent::Kind::MidiParam), t, scene, static_cast<int>(spec->id), static_cast<float>(v));
+        event(static_cast<int>(EngineEvent::Kind::MidiParam), t, scene, static_cast<int>(spec->id),
+              static_cast<float>(v));
 }
 } // namespace engine::midi_rt

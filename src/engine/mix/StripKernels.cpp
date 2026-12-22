@@ -35,13 +35,14 @@ struct MeterAcc
     }
 };
 
-template <bool kRamp, bool kMute, bool kSend, bool kMain> StereoMeter stripT(const StripArgs& a, int n) noexcept
+template <bool kRamp, bool kMute, bool kSend, bool kMain, bool kSendPostFader>
+StereoMeter stripT(const StripArgs& a, int n) noexcept
 {
     MeterAcc m;
     const F32x4 lo = F32x4::splat(base::kDenormalThreshold);
     const F32x4 hi = F32x4::splat(std::numeric_limits<float>::max());
     const F32x4 zero = F32x4::zero();
-    F32x4 cpl {}, cpr {}, cs {}, cf {};
+    F32x4 cpl{}, cpr{}, cs{}, cf{};
     if constexpr (! kRamp)
     {
         cpl = F32x4::splat(a.gains[PanL]);
@@ -67,13 +68,18 @@ template <bool kRamp, bool kMute, bool kSend, bool kMain> StereoMeter stripT(con
             xl = xl * mg;
             xr = xr * mg;
         }
-        if constexpr (kSend)
+        if constexpr (kSend && ! kSendPostFader)
         {
             (F32x4::load(a.sendL + i) + xl * gs).store(a.sendL + i);
             (F32x4::load(a.sendR + i) + xr * gs).store(a.sendR + i);
         }
         xl = xl * gf;
         xr = xr * gf;
+        if constexpr (kSend && kSendPostFader)
+        {
+            (F32x4::load(a.sendL + i) + xl * gs).store(a.sendL + i);
+            (F32x4::load(a.sendR + i) + xr * gs).store(a.sendR + i);
+        }
         xl.store(a.l + i);
         xr.store(a.r + i);
         if constexpr (kMain)
@@ -86,19 +92,20 @@ template <bool kRamp, bool kMute, bool kSend, bool kMain> StereoMeter stripT(con
     return m.result();
 }
 
+template <bool kRamp, bool kMute, bool kMain> StereoMeter stripSend(const StripArgs& a, int n) noexcept
+{
+    if (a.sendL == nullptr)
+        return stripT<kRamp, kMute, false, kMain, false>(a, n);
+    return a.sendPostFader ? stripT<kRamp, kMute, true, kMain, true>(a, n)
+                           : stripT<kRamp, kMute, true, kMain, false>(a, n);
+}
+
 template <bool kMain> StereoMeter stripMain(const StripArgs& a, int n) noexcept
 {
-    const bool send = a.sendL != nullptr;
     const bool mute = a.mute != nullptr;
     if (a.rampGains)
-    {
-        if (mute)
-            return send ? stripT<true, true, true, kMain>(a, n) : stripT<true, true, false, kMain>(a, n);
-        return send ? stripT<true, false, true, kMain>(a, n) : stripT<true, false, false, kMain>(a, n);
-    }
-    if (mute)
-        return send ? stripT<false, true, true, kMain>(a, n) : stripT<false, true, false, kMain>(a, n);
-    return send ? stripT<false, false, true, kMain>(a, n) : stripT<false, false, false, kMain>(a, n);
+        return mute ? stripSend<true, true, kMain>(a, n) : stripSend<true, false, kMain>(a, n);
+    return mute ? stripSend<false, true, kMain>(a, n) : stripSend<false, false, kMain>(a, n);
 }
 } // namespace
 

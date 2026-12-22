@@ -48,16 +48,16 @@ inline void sanitizeStereoBlockIfNeeded(StereoBlock& blk) noexcept
 } // namespace
 struct TrackSlots::SplitTrackCell
 {
-    StereoBlock trackBuf {};
-    StereoBlock sendBuf {};
-    StereoBlock sendBBuf {};
-    Mixer::TrackResult tr {};
+    StereoBlock trackBuf{};
+    StereoBlock sendBuf{};
+    StereoBlock sendBBuf{};
+    Mixer::TrackResult tr{};
     bool on = false;
 };
 
 struct TrackSlots::SplitScratch
 {
-    std::array<SplitTrackCell, kMaxSplitTracks> cells {};
+    std::array<SplitTrackCell, kMaxSplitTracks> cells{};
 };
 
 TrackSlots::TrackSlots() : splitScratch_(std::make_unique<SplitScratch>()) // rt-ok: message thread, construction
@@ -72,8 +72,9 @@ void TrackSlots::renderTrack(int track) noexcept
     const bool awake = ((awakeMask_ >> t) & 1u) != 0;
     const bool trySources =
         sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(scene_, static_cast<int>(t)));
-    bool on = awake && trySources &&
-              sources_->render(static_cast<int>(t), b_->inputs.data(), static_cast<int>(b_->inputs.size()), blk.l, blk.r);
+    bool on =
+        awake && trySources &&
+        sources_->render(static_cast<int>(t), b_->inputs.data(), static_cast<int>(b_->inputs.size()), blk.l, blk.r);
     if (awake && voicePool_ != nullptr && ((voicePool_->activeTracksMask(scene_) >> t) & 1u) != 0)
     {
         if (! on)
@@ -83,8 +84,8 @@ void TrackSlots::renderTrack(int track) noexcept
         }
         else
         {
-            alignas(16) float poolL[kBlockFrames] {};
-            alignas(16) float poolR[kBlockFrames] {};
+            alignas(16) float poolL[kBlockFrames]{};
+            alignas(16) float poolR[kBlockFrames]{};
             if (voicePool_->renderTrack(scene_, static_cast<int>(t), poolL, poolR))
             {
                 dsp::add(blk.l, poolL, kBlockFrames);
@@ -207,8 +208,8 @@ void TrackSlots::renderSingleRackTrack(int track) noexcept
         }
         else
         {
-            alignas(16) float poolL[kBlockFrames] {};
-            alignas(16) float poolR[kBlockFrames] {};
+            alignas(16) float poolL[kBlockFrames]{};
+            alignas(16) float poolR[kBlockFrames]{};
             if (voicePool_->renderTrack(scene_, t, poolL, poolR))
             {
                 dsp::add(blk.l, poolL, kBlockFrames);
@@ -216,8 +217,7 @@ void TrackSlots::renderSingleRackTrack(int track) noexcept
             }
         }
     }
-    if (! on && awake &&
-        ((fx_ != nullptr && ! fx_->insertIdle(scene_, t)) || ((keepAlive_ >> t) & 1u) != 0))
+    if (! on && awake && ((fx_ != nullptr && ! fx_->insertIdle(scene_, t)) || ((keepAlive_ >> t) & 1u) != 0))
     {
         blk.clear();
         on = true;
@@ -339,14 +339,14 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
     //   uninitialized floats when on == false or a source partially writes trackBuf.
     // - rackSendAccum / rackSendBAccum are only read after summary.sendUsed / summary.sendBUsed is latched via
     //   memcpy(), and kept zero-initialized once per rack for deterministic MSan/UBSan cleanliness.
-    StageAScratch scratch {};
-    alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
-    alignas(16) float muteGain[kBlockFrames] {};
-    StereoBlock trackSendBBuf {};
-    StereoBlock rackSendAccum {};
-    StereoBlock rackSendBAccum {};
-    std::array<kernels::StereoMeter, kTracks> focusedMeters {};
-    Mixer::RackTrackSummary summary {};
+    StageAScratch scratch{};
+    alignas(16) float gains[kBlockFrames * kernels::kLanes]{};
+    alignas(16) float muteGain[kBlockFrames]{};
+    StereoBlock trackSendBBuf{};
+    StereoBlock rackSendAccum{};
+    StereoBlock rackSendBAccum{};
+    std::array<kernels::StereoMeter, kTracks> focusedMeters{};
+    Mixer::RackTrackSummary summary{};
 
     auto processOneTrack = [&](int t) noexcept
     {
@@ -363,8 +363,7 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
             return;
         }
 
-        const bool trySources =
-            sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(rack, t));
+        const bool trySources = sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(rack, t));
         bool on = awake && trySources &&
                   sources_->render(rack, t, ctx.b->inputs.data(), static_cast<int>(ctx.b->inputs.size()),
                                    scratch.trackBuf.l, scratch.trackBuf.r);
@@ -377,8 +376,8 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
             }
             else
             {
-                alignas(16) float poolL[kBlockFrames] {};
-                alignas(16) float poolR[kBlockFrames] {};
+                alignas(16) float poolL[kBlockFrames]{};
+                alignas(16) float poolR[kBlockFrames]{};
                 if (voicePool_->renderTrack(rack, t, poolL, poolR))
                 {
                     dsp::add(scratch.trackBuf.l, poolL, kBlockFrames);
@@ -397,7 +396,7 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
         if (mixer_ == nullptr)
             return;
 
-        Mixer::TrackResult tr {};
+        Mixer::TrackResult tr{};
         mixer_->stripTrackCell(rack, t, scratch.trackBuf, scratch.sendBuf, &trackSendBBuf, gains, muteGain, fx_, afs_,
                                nullptr, on, ghost, tr);
         if (tr.rampsIdle)
@@ -428,15 +427,26 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
             }
         }
 
-        if (! summary.rackHasOut)
+        // BOMB #2 exclusivity: direct-out tracks bypass parent rackBus (no double-output to MAIN + OUT 3/4..7/8).
+        if (! mixer_->isTrackDirectOut(rack, t))
         {
-            std::memcpy(&ctx.b->rackBus[ri], &scratch.trackBuf, sizeof(StereoBlock));
-            summary.rackHasOut = true;
+            if (! summary.rackHasOut)
+            {
+                std::memcpy(&ctx.b->rackBus[ri], &scratch.trackBuf, sizeof(StereoBlock));
+                summary.rackHasOut = true;
+            }
+            else
+            {
+                dsp::add(ctx.b->rackBus[ri].l, scratch.trackBuf.l, kBlockFrames);
+                dsp::add(ctx.b->rackBus[ri].r, scratch.trackBuf.r, kBlockFrames);
+            }
         }
-        else
+        // BOMB #1 + #2: populate all-16-rack direct-out storage for every audible rack independent of isFocused.
+        const bool rackAudible = ((mixer_->audibleRackMask() >> rack) & 1u) != 0u;
+        if (rackAudible && mixer_->trackOutput(rack, t) != 0u)
         {
-            dsp::add(ctx.b->rackBus[ri].l, scratch.trackBuf.l, kBlockFrames);
-            dsp::add(ctx.b->rackBus[ri].r, scratch.trackBuf.r, kBlockFrames);
+            std::memcpy(&ctx.b->rackTrack[ri][ti], &scratch.trackBuf, sizeof(StereoBlock));
+            ctx.b->rackStripOut[ri] = static_cast<std::uint16_t>(ctx.b->rackStripOut[ri] | (1u << t));
         }
         summary.renderedTracks = static_cast<std::uint16_t>(summary.renderedTracks | (1u << t));
 
@@ -474,7 +484,8 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
         {
             std::memcpy(&ctx.b->track[ti], &scratch.trackBuf, sizeof(StereoBlock));
             focusedMeters[ti] = tr.meter;
-            summary.focusedStripOut = static_cast<std::uint16_t>(summary.focusedStripOut | (1u << t));
+            if (rackAudible)
+                summary.focusedStripOut = static_cast<std::uint16_t>(summary.focusedStripOut | (1u << t));
         }
     };
 
@@ -511,7 +522,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
                                   const std::array<std::uint16_t, kScenes>& ghostMasks,
                                   std::uint32_t rackHelperMask) noexcept
 {
-    MultiRackCtx ctx {this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
+    MultiRackCtx ctx{this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
     const std::uint32_t work = static_cast<std::uint32_t>(workRacksMask);
     const bool hasWorker = forkJoin_ != nullptr && forkJoin_->hasWorker();
     const std::uint32_t helper = hasWorker ? (rackHelperMask & work) : 0u;
@@ -553,8 +564,7 @@ void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, flo
     cell.tr = {};
     cell.on = false;
 
-    const bool trySources =
-        sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(rack, track));
+    const bool trySources = sources_ != nullptr && (voicePool_ == nullptr || sources_->hasNonPoolSource(rack, track));
     bool on = awake && trySources &&
               sources_->render(rack, track, ctx.b->inputs.data(), static_cast<int>(ctx.b->inputs.size()),
                                cell.trackBuf.l, cell.trackBuf.r);
@@ -567,8 +577,8 @@ void TrackSlots::renderSplitTrack(int rack, int track, SplitTrackCell& cell, flo
         }
         else
         {
-            alignas(16) float poolL[kBlockFrames] {};
-            alignas(16) float poolR[kBlockFrames] {};
+            alignas(16) float poolL[kBlockFrames]{};
+            alignas(16) float poolR[kBlockFrames]{};
             if (voicePool_->renderTrack(rack, track, poolL, poolR))
             {
                 dsp::add(cell.trackBuf.l, poolL, kBlockFrames);
@@ -596,8 +606,8 @@ void TrackSlots::flatMultiRackJob(void* rawCtx, std::uint32_t workerMask) noexce
             ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
         if (ctx->coreSplitCount != 0u)
         {
-            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
-            alignas(16) float muteGain[kBlockFrames] {};
+            alignas(16) float gains[kBlockFrames * kernels::kLanes]{};
+            alignas(16) float muteGain[kBlockFrames]{};
             for (std::uint16_t i = 0; i < ctx->coreSplitCount; ++i)
             {
                 const auto& item = ctx->coreSplitTracks[i];
@@ -612,8 +622,8 @@ void TrackSlots::flatMultiRackJob(void* rawCtx, std::uint32_t workerMask) noexce
             ctx->self->renderRackAllTracks(std::countr_zero(rm), ctx->baseCtx);
         if (ctx->helperSplitCount != 0u)
         {
-            alignas(16) float gains[kBlockFrames * kernels::kLanes] {};
-            alignas(16) float muteGain[kBlockFrames] {};
+            alignas(16) float gains[kBlockFrames * kernels::kLanes]{};
+            alignas(16) float muteGain[kBlockFrames]{};
             for (std::uint16_t i = 0; i < ctx->helperSplitCount; ++i)
             {
                 const auto& item = ctx->helperSplitTracks[i];
@@ -630,7 +640,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
                                   const std::array<std::uint16_t, kScenes>& ghostMasks,
                                   const std::array<std::array<std::uint16_t, kTracks>, kScenes>& trackCosts) noexcept
 {
-    MultiRackCtx baseCtx {this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
+    MultiRackCtx baseCtx{this, &b, &awakeMasks, &keepAliveMasks, &ghostMasks};
     if (forkJoin_ == nullptr || ! forkJoin_->hasWorker() || splitScratch_ == nullptr)
     {
         if (forkJoin_ != nullptr)
@@ -651,9 +661,9 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         return;
     }
 
-    std::array<std::uint16_t, kScenes> helperTrackMasks {};
-    std::array<std::uint32_t, kScenes> rackCoreLoad {};
-    std::array<std::uint32_t, kScenes> rackHelperLoad {};
+    std::array<std::uint16_t, kScenes> helperTrackMasks{};
+    std::array<std::uint32_t, kScenes> rackCoreLoad{};
+    std::array<std::uint32_t, kScenes> rackHelperLoad{};
     for (std::uint16_t i = 0; i < part.coreCount; ++i)
     {
         const auto& it = part.coreItems[i];
@@ -671,7 +681,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
     std::uint16_t coreWhole = static_cast<std::uint16_t>(workRacksMask & ~splitRacks & ~helperWhole);
 
     // Ensure total tracks across split racks fit within pre-allocated kMaxSplitTracks (64) without RT allocation.
-    std::array<std::uint16_t, kScenes> splitNeedMasks {};
+    std::array<std::uint16_t, kScenes> splitNeedMasks{};
     std::size_t totalSplitNeeded = 0;
     for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
     {
@@ -694,7 +704,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
     {
         // Un-split the lowest-cost split rack and assign it whole to whichever core has more of its load.
         int bestRack = -1;
-        std::uint32_t bestLoad = ~std::uint32_t {0};
+        std::uint32_t bestLoad = ~std::uint32_t{0};
         for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
         {
             const int r = std::countr_zero(rm);
@@ -718,13 +728,13 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
             coreWhole = static_cast<std::uint16_t>(coreWhole | bit);
     }
 
-    FlatMultiRackCtx fctx {};
+    FlatMultiRackCtx fctx{};
     fctx.self = this;
     fctx.baseCtx = baseCtx;
     fctx.coreWholeRacks = coreWhole;
     fctx.helperWholeRacks = helperWhole;
 
-    std::array<std::array<std::int8_t, kTracks>, kScenes> slotMap {};
+    std::array<std::array<std::int8_t, kTracks>, kScenes> slotMap{};
     std::uint8_t nextSlot = 0;
     for (std::uint32_t rm = splitRacks; rm != 0u; rm &= rm - 1u)
     {
@@ -736,7 +746,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
             const int t = std::countr_zero(tm);
             const std::uint8_t slot = nextSlot++;
             slotMap[ri][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(slot);
-            const AssignedSplitTrack assigned {static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t), slot};
+            const AssignedSplitTrack assigned{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(t), slot};
             if (((helperTrackMasks[ri] >> t) & 1u) != 0u)
                 fctx.helperSplitTracks[fctx.helperSplitCount++] = assigned;
             else
@@ -746,8 +756,7 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
 
     const bool hasCoreWork = fctx.coreWholeRacks != 0u || fctx.coreSplitCount != 0u;
     const bool hasHelperWork = fctx.helperWholeRacks != 0u || fctx.helperSplitCount != 0u;
-    const bool managedParallel =
-        fx_ != nullptr && ! fx_->parallelProcessing() && hasCoreWork && hasHelperWork;
+    const bool managedParallel = fx_ != nullptr && ! fx_->parallelProcessing() && hasCoreWork && hasHelperWork;
     if (managedParallel)
         fx_->setParallelProcessing(true);
 
@@ -771,10 +780,10 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         const int r = std::countr_zero(rm);
         const auto ri = static_cast<std::size_t>(r);
         const bool isFocused = r == focusedRack_;
-        StereoBlock rackSendAccum {};
-        StereoBlock rackSendBAccum {};
-        std::array<kernels::StereoMeter, kTracks> focusedMeters {};
-        Mixer::RackTrackSummary summary {};
+        StereoBlock rackSendAccum{};
+        StereoBlock rackSendBAccum{};
+        std::array<kernels::StereoMeter, kTracks> focusedMeters{};
+        Mixer::RackTrackSummary summary{};
 
         for (int t = 0; t < kTracks; ++t)
         {
@@ -820,15 +829,26 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
                 }
             }
 
-            if (! summary.rackHasOut)
+            // BOMB #2 exclusivity: direct-out tracks bypass parent rackBus.
+            if (! mixer_->isTrackDirectOut(r, t))
             {
-                std::memcpy(&b.rackBus[ri], &cell.trackBuf, sizeof(StereoBlock));
-                summary.rackHasOut = true;
+                if (! summary.rackHasOut)
+                {
+                    std::memcpy(&b.rackBus[ri], &cell.trackBuf, sizeof(StereoBlock));
+                    summary.rackHasOut = true;
+                }
+                else
+                {
+                    dsp::add(b.rackBus[ri].l, cell.trackBuf.l, kBlockFrames);
+                    dsp::add(b.rackBus[ri].r, cell.trackBuf.r, kBlockFrames);
+                }
             }
-            else
+            // BOMB #1 + #2: populate all-16-rack direct-out storage for every audible rack independent of isFocused.
+            const bool rackAudible = ((mixer_->audibleRackMask() >> r) & 1u) != 0u;
+            if (rackAudible && mixer_->trackOutput(r, t) != 0u)
             {
-                dsp::add(b.rackBus[ri].l, cell.trackBuf.l, kBlockFrames);
-                dsp::add(b.rackBus[ri].r, cell.trackBuf.r, kBlockFrames);
+                std::memcpy(&b.rackTrack[ri][ti], &cell.trackBuf, sizeof(StereoBlock));
+                b.rackStripOut[ri] = static_cast<std::uint16_t>(b.rackStripOut[ri] | (1u << t));
             }
             summary.renderedTracks = static_cast<std::uint16_t>(summary.renderedTracks | (1u << t));
 
@@ -866,7 +886,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
             {
                 std::memcpy(&b.track[ti], &cell.trackBuf, sizeof(StereoBlock));
                 focusedMeters[ti] = tr.meter;
-                summary.focusedStripOut = static_cast<std::uint16_t>(summary.focusedStripOut | (1u << t));
+                if (rackAudible)
+                    summary.focusedStripOut = static_cast<std::uint16_t>(summary.focusedStripOut | (1u << t));
             }
         }
 
