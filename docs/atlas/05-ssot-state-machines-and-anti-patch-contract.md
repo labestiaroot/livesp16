@@ -318,6 +318,38 @@ None of the backlog items above is a P0 SSOT violation: each stays inside a sing
 
 ---
 
+## 8. ADR-TWL-09 Authority Organigram Contract (PR #167, B3B)
+
+This section records the PR-B3B authority/routing contract sealed by [`ADR-TWL-09`](../00-inception/ADR-TWL-09-authority-organigram.md). It is normative for engine, model, UI, and QA.
+
+### 8.1 Canonical Hierarchy
+
+`Master > Global Buses (Send A, Send B, AFS) > Racks (1..16) > Tracks (1..16 per Rack) > Devices (3/3/2/2/3) > Modulators`.
+
+Ownership/routing decisions must follow this hierarchy; UI selectors are projections of model/engine state (no shadow ownership).
+
+### 8.2 BOMB #1 — Rack Mute/Solo Gate
+
+Rack Mute/Solo gates child Track contribution to `rackBus`, Track Send A/B taps, Track Direct Out, and Sidechain PostFader taps. It explicitly preserves **Sidechain PreFader Ghost Key** subscription and the real **Zero-Cost Gate** when settled closed with no ghost key or FX tails.
+
+### 8.3 BOMB #2 — Direct Out Exclusivity & Output Assignment
+
+Track Direct Out (`OUT 3/4`, `5/6`, `7/8`) is strictly exclusive vs parent `rackBus` (no double-output to `MAIN + OUT 3/4`) and operates across all 16 active racks via zero-alloc `BlockBuffers::rackTrack`/`rackStripOut` independent of UI screen focus. Send A/B gain dedicated 8CH analog output assignment via project-scope `project.sendAOutput` / `project.sendBOutput`; USB UAC2 6.12 remains DEV STAGE on Linux 3.0.101.
+
+### 8.4 Sends Pre/Post-Fader
+
+Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) select pre-fader (post-FX/pre-fader, still gated by Rack Mute) vs post-fader (default).
+
+### 8.5 Prophet-6 AFS Two-Layer Single Owner
+
+Strict single-owner invariant across `MASTER`, `RACK 01..16`, and `RACK XX -> TRACK 01..16`. `ModelCodec` clamps/deserializes to valid two-layer targets; `AfsProcessorScreen` exposes the direct two-layer selector.
+
+### 8.6 MIDI Channel Map IN/OUT Two-Layer
+
+BY RACK (`16 Racks -> CH 1..16`) and BY TRACK (Rack selector `R01..R16` -> Tracks `1..16`) with backward-compatible `channels[16]` mirror and integrated RESET.
+
+---
+
 ## ATLAS-SYNC
 
 - Layer 1 (hardware truth): unaffected (this chapter documents software SSOT only).
