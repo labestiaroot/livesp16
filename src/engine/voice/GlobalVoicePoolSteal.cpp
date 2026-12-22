@@ -12,12 +12,22 @@ namespace engine::voice
 {
 using detail::sanitizeChannel;
 
+namespace
+{
+constexpr std::uint64_t allVoiceSlotsMask() noexcept
+{
+    if constexpr (base::kGlobalVoices >= 64)
+        return ~std::uint64_t{0};
+    else
+        return (std::uint64_t{1} << static_cast<unsigned>(base::kGlobalVoices)) - 1u;
+}
+} // namespace
+
 int GlobalVoicePool::selectStealVictim(int scene, int track, std::uint8_t cg) const noexcept
 {
     if (activeCount_ < softVoiceCap_)
     {
-        const std::uint64_t allSlotsMask = (std::uint64_t {1} << base::kGlobalVoices) - 1;
-        const std::uint64_t freeMask = (~occupiedMask_) & allSlotsMask;
+        const std::uint64_t freeMask = (~occupiedMask_) & allVoiceSlotsMask();
         if (freeMask != 0)
             return __builtin_ctzll(freeMask);
     }
@@ -97,8 +107,7 @@ int GlobalVoicePool::acquireSlot(int scene, int track, std::uint8_t cg, int stea
 {
     if (activeCount_ < softVoiceCap_)
     {
-        const std::uint64_t allSlotsMask = (std::uint64_t {1} << base::kGlobalVoices) - 1;
-        const std::uint64_t freeMask = (~occupiedMask_) & allSlotsMask;
+        const std::uint64_t freeMask = (~occupiedMask_) & allVoiceSlotsMask();
         if (freeMask != 0)
             return __builtin_ctzll(freeMask);
     }
@@ -291,7 +300,8 @@ void GlobalVoicePool::captureCrossTrackStealTail(int slot, int victimScene, int 
 
     st.len = std::max(st.len, rendered);
     if (st.len > 0)
-        activeStealTailsMask_ = static_cast<std::uint16_t>(activeStealTailsMask_ | (1u << static_cast<unsigned>(tailIdx)));
+        activeStealTailsMask_ =
+            static_cast<std::uint16_t>(activeStealTailsMask_ | (1u << static_cast<unsigned>(tailIdx)));
     else
         clearStealTail(tailIdx);
 }
@@ -451,7 +461,7 @@ void GlobalVoicePool::noteOff(int rack, int track, std::int32_t noteId, int fram
             continue;
         if (slotUsesEnv_[idx])
         {
-            notes::NoteEvent off {};
+            notes::NoteEvent off{};
             off.rack = static_cast<std::uint8_t>(rack);
             off.track = static_cast<std::uint8_t>(i);
             off.kind = (noteId == notes::kNoNote || noteId < 0) ? notes::NoteKind::AllOff : notes::NoteKind::Off;

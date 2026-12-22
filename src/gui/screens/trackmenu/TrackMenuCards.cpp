@@ -114,8 +114,7 @@ void TrackPanel::drawSignalCard(DrawList& dl, const UiContext& ctx, int idx, int
                 continue;
             dl.fill({kx0 + kw * (static_cast<float>(k) + 0.65f), ky, kw * 0.65f, kh * 0.58f}, p.bg, tk::radiusXs);
         }
-        dl.text(r.x + 12.0f, r.bottom() - 18.0f, Align::Left, TextStyleId::Caption, p.text2,
-                "4-VOICE POLYPHONIC NOTE");
+        dl.text(r.x + 12.0f, r.bottom() - 18.0f, Align::Left, TextStyleId::Caption, p.text2, "4-VOICE POLYPHONIC NOTE");
     }
     else if (cd.id == "cc1" || cd.id == "cc2")
     {
@@ -197,7 +196,7 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
         if (slots[static_cast<std::size_t>(u)].occupied && ! slots[static_cast<std::size_t>(u)].bypass)
             ++activeCount;
     }
-    chainHeader_.format("DEVICE CHAIN  (%d/6)", activeCount);
+    chainHeader_.format("DEVICE CHAIN  (%d/%d)", activeCount, kMaxSlots);
     dl.text(kDeviceChainBox.x + 12.0f, kDeviceChainBox.y + 20.0f, Align::Left, TextStyleId::Label, p.text1,
             chainHeader_.view());
 
@@ -226,9 +225,8 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
                     sl.bypass ? p.warn : p.accent, sl.bypass ? "BYP" : "ON");
 
             char nBuf[28];
-            const auto shown =
-                TrackTile::middleTruncate(sl.name, sr.w - 24.0f, TextStyleId::BodyStrong, ctx.measure, nBuf,
-                                          sizeof nBuf);
+            const auto shown = TrackTile::middleTruncate(sl.name, sr.w - 24.0f, TextStyleId::BodyStrong, ctx.measure,
+                                                         nBuf, sizeof nBuf);
             dl.text(sr.x + 12.0f, sr.y + 68.0f, Align::Left, TextStyleId::BodyStrong, sl.bypass ? p.text3 : p.text1,
                     shown);
             dl.text(sr.x + 12.0f, sr.bottom() - 16.0f, Align::Left, TextStyleId::Caption, p.text3, "TAP TO EDIT");

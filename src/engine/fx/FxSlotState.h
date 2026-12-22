@@ -2,19 +2,19 @@
 // sequencer's lock applier passes, and the meter feed the effect panels read. Trivially copyable, fixed size, no
 // engine state: prepared off the audio thread and installed (copy) at a block start.
 //
-// Unified 174-slot logical layout (ADR-TWL-02 / Dual Global Send, matching domain/ModelSlots.h):
-//   0..95     Track[0..15] x Unit[0..5]   (insertSlot(track, unit))
-//   96..159   RackBus[0..15] x Unit[0..3] (rackSlot(rack, unit))
-//   160..163  Send A x Unit[0..3]         (sendASlot(unit), kSendASlotBase = 160, compat kSendSlotBase = 160)
-//   164..167  Send B x Unit[0..3]         (sendBSlot(unit), kSendBSlotBase = 164)
-//   168..173  Master x Unit[0..5]         (masterSlot(unit), kMasterSlotBase = 168)
+// Unified 103-slot logical layout (Pro Groovebox 3/3/2/2/3, matching domain/ModelSlots.h):
+//   0..47     Track[0..15] x Unit[0..2]   (insertSlot(track, unit))
+//   48..95    RackBus[0..15] x Unit[0..2] (rackSlot(rack, unit))
+//   96..97    Send A x Unit[0..1]         (sendASlot(unit), kSendASlotBase = 96, compat kSendSlotBase = 96)
+//   98..99    Send B x Unit[0..1]         (sendBSlot(unit), kSendBSlotBase = 98)
+//   100..102  Master x Unit[0..2]         (masterSlot(unit), kMasterSlotBase = 100)
 //
-// Sparse 462-slot physical engine layout (ADR-TWL-05, PR-MR-03 / PR-MR-05):
-//   0..383    TrackChain[0..63] x Unit[0..5] (sparseInsertSlot(chain, unit), fxMap_[rack][track])
-//   384..447  RackBus[0..15] x Unit[0..3]    (sparseRackSlot(rack, unit))
-//   448..451  Send A x Unit[0..3]            (sparseSendASlot(unit), kSparseSendASlotBase = 448)
-//   452..455  Send B x Unit[0..3]            (sparseSendBSlot(unit), kSparseSendBSlotBase = 452)
-//   456..461  Master x Unit[0..5]            (sparseMasterSlot(unit), kSparseMasterSlotBase = 456)
+// Sparse 439-slot physical engine layout (ADR-TWL-05, Pro Groovebox 128 chains):
+//   0..383    TrackChain[0..127] x Unit[0..2] (sparseInsertSlot(chain, unit), fxMap_[rack][track])
+//   384..431  RackBus[0..15] x Unit[0..2]     (sparseRackSlot(rack, unit))
+//   432..433  Send A x Unit[0..1]             (sparseSendASlot(unit), kSparseSendASlotBase = 432)
+//   434..435  Send B x Unit[0..1]             (sparseSendBSlot(unit), kSparseSendBSlotBase = 434)
+//   436..438  Master x Unit[0..2]             (sparseMasterSlot(unit), kSparseMasterSlotBase = 436)
 // Type index: the position in the slot kind's list (fx/EffectRegistryOrder.h engineTypes), -1 = Off.
 // Knob k: the effect's internal index (FX-060, fx::EffectParamDef::k), not the page position.
 #pragma once
@@ -30,36 +30,39 @@
 
 namespace engine::fxbank
 {
-constexpr int kInsertUnits = base::kTrackChainMax;            // 6
-constexpr int kInsertSlots = base::kTracks * kInsertUnits;    // 96
-constexpr int kRackUnits = base::kRackChainMax;               // 4
-constexpr int kRackSlots = base::kRackBuses * kRackUnits;     // 64
-constexpr int kRackSlotBase = kInsertSlots;                   // 96
-constexpr int kSendUnits = base::kSendChainMax;                  // 4
-constexpr int kSendBuses = base::kSendBuses;                     // 2
-constexpr int kSendASlotBase = kRackSlotBase + kRackSlots;       // 160
-constexpr int kSendSlotBase = kSendASlotBase;                    // backward-compat alias
-constexpr int kSendSlot = kSendASlotBase;                        // Send A unit 0
-constexpr int kSendBSlotBase = kSendASlotBase + kSendUnits;      // 164
-constexpr int kSendBSlot = kSendBSlotBase;                       // Send B unit 0
-constexpr int kMasterUnits = base::kMasterChainMax;              // 6
-constexpr int kMasterSlotBase = kSendASlotBase + kSendBuses * kSendUnits; // 168
-constexpr int kMasterSlot = kMasterSlotBase;                     // Master unit 0
-constexpr int kFxSlots = base::kTotalFxChainSlots;               // 174 (logical)
+constexpr int kInsertUnits = base::kTrackChainMax;                        // 3
+constexpr int kInsertSlots = base::kTracks * kInsertUnits;                // 48
+constexpr int kRackUnits = base::kRackChainMax;                           // 3
+constexpr int kRackSlots = base::kRackBuses * kRackUnits;                 // 48
+constexpr int kRackSlotBase = kInsertSlots;                               // 48
+constexpr int kSendUnits = base::kSendChainMax;                           // 2
+constexpr int kSendBuses = base::kSendBuses;                              // 2
+constexpr int kSendASlotBase = kRackSlotBase + kRackSlots;                // 96
+constexpr int kSendSlotBase = kSendASlotBase;                             // backward-compat alias
+constexpr int kSendSlot = kSendASlotBase;                                 // Send A unit 0
+constexpr int kSendBSlotBase = kSendASlotBase + kSendUnits;               // 98
+constexpr int kSendBSlot = kSendBSlotBase;                                // Send B unit 0
+constexpr int kMasterUnits = base::kMasterChainMax;                       // 3
+constexpr int kMasterSlotBase = kSendASlotBase + kSendBuses * kSendUnits; // 100
+constexpr int kMasterSlot = kMasterSlotBase;                              // Master unit 0
+constexpr int kFxSlots = base::kTotalFxChainSlots;                        // 103 (logical)
 constexpr int kSlotOptions = 8;
 
-// Physical sparse 462-slot engine pool constants (ADR-TWL-05, PR-MR-03 / PR-MR-05).
-constexpr int kMaxTrackChains = base::kMaxActiveTrackChains;                    // 64
-constexpr int kTrackChainCount = kMaxTrackChains;                               // 64
-constexpr int kSparseInsertSlots = kMaxTrackChains * kInsertUnits;              // 384
-constexpr int kSparseRackSlotBase = kSparseInsertSlots;                         // 384
-constexpr int kSparseSendASlotBase = kSparseRackSlotBase + kRackSlots;          // 448
-constexpr int kSparseSendSlotBase = kSparseSendASlotBase;                       // backward-compat alias
-constexpr int kSparseSendBSlotBase = kSparseSendASlotBase + kSendUnits;         // 452
-constexpr int kSparseMasterSlotBase = kSparseSendASlotBase + kSendBuses * kSendUnits; // 456
-constexpr int kSparseFxSlots = base::kSparseTotalFxChainSlots;                  // 462
-constexpr int kSparseMaskWords = 8;                                             // 512 >= 462 bits
+// Physical sparse 439-slot engine pool constants (ADR-TWL-05, Pro Groovebox 128 chains).
+constexpr int kMaxTrackChains = base::kMaxActiveTrackChains;                          // 128
+constexpr int kTrackChainCount = kMaxTrackChains;                                     // 128
+constexpr int kTrackChainMaskWords = (kMaxTrackChains + 63) / 64;                     // 2 words (128 bits)
+constexpr int kSparseInsertSlots = kMaxTrackChains * kInsertUnits;                    // 384
+constexpr int kSparseRackSlotBase = kSparseInsertSlots;                               // 384
+constexpr int kSparseSendASlotBase = kSparseRackSlotBase + kRackSlots;                // 432
+constexpr int kSparseSendSlotBase = kSparseSendASlotBase;                             // backward-compat alias
+constexpr int kSparseSendBSlotBase = kSparseSendASlotBase + kSendUnits;               // 434
+constexpr int kSparseMasterSlotBase = kSparseSendASlotBase + kSendBuses * kSendUnits; // 436
+constexpr int kSparseFxSlots = base::kSparseTotalFxChainSlots;                        // 439
+constexpr int kSparseMaskWords = (kSparseFxSlots + 63) / 64;                          // 7 words (448 >= 439 bits)
 
+static_assert(kMaxTrackChains > 0 && kMaxTrackChains <= 128,
+              "fxMap int8_t cell holds chain indices 0..127 (-1 = unassigned)");
 static_assert(kMasterSlotBase + kMasterUnits == kFxSlots, "FX slot count must match base::kTotalFxChainSlots");
 static_assert(kSparseMasterSlotBase + kMasterUnits == kSparseFxSlots,
               "Sparse FX slot count must match base::kSparseTotalFxChainSlots");
@@ -137,12 +140,12 @@ constexpr int sparseMasterSlot(int unit = 0) noexcept
 
 struct FxSlotSettings
 {
-    std::int8_t type = -1;                 // -1 = Off
-    std::uint8_t bypass = 0;               // FX-044/045 inserts, FX-046 Send/Master
-    std::uint8_t optionMask = 0;           // which of options[] are set
-    model::SidechainSource sidechain {};   // optional external sidechain key (ADR-TWL-03)
-    float params[base::kKnobs]{};          // stored step fractions, internal index k (FX-060)
-    std::int16_t options[kSlotOptions]{};  // EffectBase::setOption(i, options[i]) for each set bit i
+    std::int8_t type = -1;                // -1 = Off
+    std::uint8_t bypass = 0;              // FX-044/045 inserts, FX-046 Send/Master
+    std::uint8_t optionMask = 0;          // which of options[] are set
+    model::SidechainSource sidechain{};   // optional external sidechain key (ADR-TWL-03)
+    float params[base::kKnobs]{};         // stored step fractions, internal index k (FX-060)
+    std::int16_t options[kSlotOptions]{}; // EffectBase::setOption(i, options[i]) for each set bit i
 };
 
 // One scene's FX (FX-004/045, OQ-12): applied at the switch block (FxSlotBank::applyScene).
@@ -171,11 +174,11 @@ struct FxMeterFeed
     std::int16_t meteredPhysical = -1; // physical sparse slot (0..461), -1 = none
     std::int16_t meteredRack = -1;     // rack/scene for Track/Rack slots, -1 = none
     float inPeak = 0.0f, outPeak = 0.0f;
-    float telemetry[2]{};                         // the metered slot's current effect: telemetry(0), telemetry(1)
-    std::array<std::uint64_t, 3> runningMask {};  // bit s = slot s has an effect running (192 >= 170 bits)
-    std::uint32_t triggerFlash = 0;               // tracks triggered in the last block (Ducker SOURCE flash)
-    std::array<std::int8_t, kFxSlots> current{};  // current type index per slot, -1 = Off
-    std::array<float, base::kRacks> rackGrDb{};   // max gain reduction (dB) across each Rack's 4 FX units
+    float telemetry[2]{};                        // the metered slot's current effect: telemetry(0), telemetry(1)
+    std::array<std::uint64_t, 3> runningMask{};  // bit s = slot s has an effect running (192 >= 170 bits)
+    std::uint32_t triggerFlash = 0;              // tracks triggered in the last block (Ducker SOURCE flash)
+    std::array<std::int8_t, kFxSlots> current{}; // current type index per slot, -1 = Off
+    std::array<float, base::kRacks> rackGrDb{};  // max gain reduction (dB) across each Rack's 4 FX units
 
     constexpr bool isRunning(int slot) const noexcept
     {
@@ -190,7 +193,7 @@ struct FxMeterFeed
         if (slot < 0 || slot >= kFxSlots)
             return;
         const auto s = static_cast<std::size_t>(slot);
-        const std::uint64_t bit = std::uint64_t {1} << (s & 63u);
+        const std::uint64_t bit = std::uint64_t{1} << (s & 63u);
         if (on)
             runningMask[s >> 6] |= bit;
         else
@@ -199,7 +202,7 @@ struct FxMeterFeed
 };
 
 // Compatibility bit-shift helper for 192-bit runningMask expressions like `(feed.runningMask >> kMasterSlot) & 1u`.
-constexpr std::uint64_t operator>> (const std::array<std::uint64_t, 3>& mask, int shift) noexcept
+constexpr std::uint64_t operator>>(const std::array<std::uint64_t, 3>& mask, int shift) noexcept
 {
     if (shift < 0 || shift >= 192)
         return 0;

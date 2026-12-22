@@ -2,8 +2,8 @@
 //
 //   process(io)       the device callback (audio thread): any period 1…kMaxPeriod frames, cut into 64-frame engine
 //                     blocks. Inputs are one block late (a block reads the 64 input frames the device delivered before
-//                     it: the latency the sampler compensates, SMP-027); outputs have no extra latency when the period is
-//                     a multiple of 64, otherwise the remainder of a block waits for the next callback.
+//                     it: the latency the sampler compensates, SMP-027); outputs have no extra latency when the period
+//                     is a multiple of 64, otherwise the remainder of a block waits for the next callback.
 //   processBlock()    one engine block, steps 1–14 (one function per step in Engine.cpp):
 //      1 drain        the bridge's messages and swaps (drainHook; engine/bridge wires it)
 //      2 inputs       BlockBuffers::inputs ← the previous device block; SamplingStage::input (limiter, meters,
@@ -131,7 +131,7 @@ struct EngineConfig
     }
 
     double sampleRate = base::kEngineRate;
-    AudioTopology topology {};
+    AudioTopology topology{};
     // D7: AllTypes pre-allocates every FX type in every slot (tests, goldens, the desktop); OnDemand holds the live,
     // the fading and one prefetched instance per slot (the unit) — the bridge then makes the instances (collect()).
     ::fx::Instances fxInstances = ::fx::Instances::AllTypes;
@@ -148,34 +148,34 @@ struct EngineConfig
 // clip bit m = meter m reached 1.0 in the period.
 struct UiFeed
 {
-    float peak[mix::kMeters][2] {};
+    float peak[mix::kMeters][2]{};
     std::uint32_t clip = 0;
-    float headphonePeak[2] {};              // post-cue/monitor/headphoneVolume stereo peak from OutputRouterStage
+    float headphonePeak[2]{}; // post-cue/monitor/headphoneVolume stereo peak from OutputRouterStage
     bool headphoneClip = false;
-    std::array<float, kTracks> position {}; // play position 0–1 of each track's sample voice, −1 idle
-    double ppq = 0.0;                       // the transport's position (the render's)
-    double heardPpq = 0.0;                  // the position being heard (ppq less the output latency): the playhead
-    double patternStartPpq = 0.0;           // where the current pattern's pass started (its step 1)
-    float bpm = 0.0f;                       // the stored tempo
+    std::array<float, kTracks> position{}; // play position 0–1 of each track's sample voice, −1 idle
+    double ppq = 0.0;                      // the transport's position (the render's)
+    double heardPpq = 0.0;                 // the position being heard (ppq less the output latency): the playhead
+    double patternStartPpq = 0.0;          // where the current pattern's pass started (its step 1)
+    float bpm = 0.0f;                      // the stored tempo
     bool playing = false;
-    std::uint8_t scene = 0, pattern = 0;    // current scene / pattern (0-based)
+    std::uint8_t scene = 0, pattern = 0;                // current scene / pattern (0-based)
     std::int8_t pendingScene = -1, pendingPattern = -1; // the switch the switcher has queued (−1 none)
-    std::int16_t arrangerRow = -1;          // the arrangement row the song plays (−1 none, ARR-007)
-    std::uint8_t arrangerRemaining = 0;     // passes left in it, the current one included
-    std::uint64_t blocks = 0;               // engine blocks since prepare
-     std::uint32_t transportSeq = 0;         // monotonic counter bumped on bridge transport/scene commands
-    float afsOver = 0.0f;                   // the analog filter's drive output peak, held (OVER ≥ afs::kOverThreshold)
-    std::int32_t afsLatency = 0;            // the loop's measured latency in frames (0 none, −1 failed)
-    std::uint32_t afsPings = 0;             // measurements finished so far
-    bool afsLoop = false;                   // the send and the return ports are there (else the filter passes through)
-    bool afsLooping = false;                // ACTIVE and the loop in use
-    fxbank::FxMeterFeed fx {};              // the metered FX slot's peaks and telemetry (the effect panel's visual)
-    std::uint8_t syncSource = 0;            // midi_rt::SyncSource
-    float syncBpm = 0.0f;                   // the followed tempo shown (0 = INTERNAL, or none yet)
-    bool syncLost = false;                  // the followed source is lost now (the transport keeps its tempo)
-    std::int32_t periodFrames = 0;          // the device's period (the audio input's latency estimate)
-    std::int32_t leadFrames = 0;            // frames from render to heard (the output latency; 0 = unknown)
-    float nudgeOffsetMs = 0.0f;             // external sync nudge phase offset in ms (0 when centered or internal)
+    std::int16_t arrangerRow = -1;                      // the arrangement row the song plays (−1 none, ARR-007)
+    std::uint8_t arrangerRemaining = 0;                 // passes left in it, the current one included
+    std::uint64_t blocks = 0;                           // engine blocks since prepare
+    std::uint32_t transportSeq = 0;                     // monotonic counter bumped on bridge transport/scene commands
+    float afsOver = 0.0f;          // the analog filter's drive output peak, held (OVER ≥ afs::kOverThreshold)
+    std::int32_t afsLatency = 0;   // the loop's measured latency in frames (0 none, −1 failed)
+    std::uint32_t afsPings = 0;    // measurements finished so far
+    bool afsLoop = false;          // the send and the return ports are there (else the filter passes through)
+    bool afsLooping = false;       // ACTIVE and the loop in use
+    fxbank::FxMeterFeed fx{};      // the metered FX slot's peaks and telemetry (the effect panel's visual)
+    std::uint8_t syncSource = 0;   // midi_rt::SyncSource
+    float syncBpm = 0.0f;          // the followed tempo shown (0 = INTERNAL, or none yet)
+    bool syncLost = false;         // the followed source is lost now (the transport keeps its tempo)
+    std::int32_t periodFrames = 0; // the device's period (the audio input's latency estimate)
+    std::int32_t leadFrames = 0;   // frames from render to heard (the output latency; 0 = unknown)
+    float nudgeOffsetMs = 0.0f;    // external sync nudge phase offset in ms (0 when centered or internal)
     std::uint16_t activeScenesMask = 0;
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
@@ -183,15 +183,15 @@ struct UiFeed
     std::uint8_t busSleepMask{0}; // bit 0 = master Sleep, bit 1 = sendA Sleep, bit 2 = sendB Sleep
     std::uint16_t sceneTriggeredMask = 0;
     std::uint16_t activeVoices = 0;
-    float rackPeak[base::kRacks][2] {};
-    float rackGrDb[base::kRacks] {};
+    float rackPeak[base::kRacks][2]{};
+    float rackGrDb[base::kRacks]{};
     std::uint16_t rackClip = 0;
     std::uint8_t focusedRack = 0;
     bool dspHigh = false;
     float dspLoad = 0.0f;
-    std::uint32_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid bytes (ADR-DSP-LIFECYCLE §6.3)
-    bool xyFxActive = false;       // XY FX running or engaged (PR-HF4)
-    std::uint64_t voiceDroppedEvents = 0;   // SSOT-05: the 48-lane pool's voice event-queue drops (droppedVoiceEvents)
+    std::uint32_t onDemandBytes = 0;        // shared FxSlotBank OnDemand + XyFx hybrid bytes (ADR-DSP-LIFECYCLE §6.3)
+    bool xyFxActive = false;                // XY FX running or engaged (PR-HF4)
+    std::uint64_t voiceDroppedEvents = 0;   // SSOT-05: the 64-lane pool's voice event-queue drops (droppedVoiceEvents)
     std::uint64_t stretchLaneFallbacks = 0; // SSOT-05: MASTER TEMPO notes that fell back to RESAMPLE (no lane)
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
@@ -207,7 +207,7 @@ public:
     Engine();
     ~Engine();
     Engine(const Engine&) = delete;
-    Engine& operator= (const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
 
     // ---- message thread ----
     void prepare(const EngineConfig& config); // builds and prepares every stage (allocates)
@@ -264,6 +264,7 @@ public:
     void setMeasureBlockCycles(bool on, double scale = 1.0) noexcept;
     bool measureBlockCycles() const noexcept { return measureBlockCycles_; }
     double lastMeasuredBlockCycles() const noexcept { return lastMeasuredBlockCycles_; }
+    double lastMeasuredWallRatio() const noexcept { return lastMeasuredWallRatio_; }
     voice::stretch::StretcherBank& stretchBank() noexcept { return stretch_; }
     mix::Mixer& mixer() noexcept { return mixer_; }
     mix::TrackSlots& tracks() noexcept { return slots_; }
@@ -365,7 +366,10 @@ public:
     {
         return samples_[static_cast<std::size_t>(s & (kScenes - 1))][static_cast<std::size_t>(t & (kTracks - 1))];
     }
-    const fxbank::FxSlotState& fxScene(int s) const noexcept { return fxScenes_[static_cast<std::size_t>(s & (kScenes - 1))]; }
+    const fxbank::FxSlotState& fxScene(int s) const noexcept
+    {
+        return fxScenes_[static_cast<std::size_t>(s & (kScenes - 1))];
+    }
     // FX edits of scene s: the scene's snapshot follows, the bank too when s is current (FX-004: FX are per scene).
     void setFxType(int s, int slot, int type) noexcept;
     void setFxBypass(int s, int slot, bool on) noexcept;
@@ -416,13 +420,13 @@ public:
 private:
     void accumulateFeed() noexcept; // end of every block
     void publishFeed() noexcept;    // end of every process()
-    base::rt::SeqLock<UiFeed> feed_ {};
-    UiFeed feedAcc_ {};
+    base::rt::SeqLock<UiFeed> feed_{};
+    UiFeed feedAcc_{};
     std::unique_ptr<base::capture::CaptureRing> inputTap_;
-    std::atomic<int> inputTapUsers_ {0};
-    std::atomic<int> inputTapSource_ {0}; // LINE IN
-    std::atomic<std::int64_t> inputTapOrigin_ {0};
-    std::array<float, kBlockFrames> silence_ {};
+    std::atomic<int> inputTapUsers_{0};
+    std::atomic<int> inputTapSource_{0}; // LINE IN
+    std::atomic<std::int64_t> inputTapOrigin_{0};
+    std::array<float, kBlockFrames> silence_{};
     void stepDrain() noexcept;
     void stepInputs() noexcept;
     void stepMidiIn() noexcept;
@@ -436,10 +440,10 @@ private:
     void stepMaster() noexcept;
     void stepOutputs() noexcept;
     void stepTaps() noexcept;
-    void updateDspGovernor(double measuredCycles) noexcept;
+    void updateDspGovernor(double measuredCycles, double measuredWallRatio) noexcept;
     ::fx::ProcessContext fxContext() const noexcept;
 
-    EngineConfig config_ {};
+    EngineConfig config_{};
     DrainHook drain_ = nullptr;
     void* drainUser_ = nullptr;
 
@@ -458,13 +462,13 @@ private:
     mod::TrackModSink modSink_;
     mod::MotionPlayer motion_;
     mod::Ribbon ribbon_;
-    mod::StripPlugModBus stripModBus_ {};
+    mod::StripPlugModBus stripModBus_{};
     fxbank::FxSlotBank fx_;
     fxbank::XyFx xyFx_;
     std::atomic<std::uint16_t> xyAvailableOutputs_{1};
-    mix::Hooks hooks_ {};
+    mix::Hooks hooks_{};
     afs::AnalogFilterSlot afs_;
-    std::array<afs::AfsConfig, kScenes> afsScenes_ {};
+    std::array<afs::AfsConfig, kScenes> afsScenes_{};
     struct RackAfsHook final : mix::BusInsert
     {
         afs::AnalogFilterSlot* afs = nullptr;
@@ -478,7 +482,7 @@ private:
             afs->processRack(rack, true, l, r);
         }
     };
-    std::array<RackAfsHook, kRackBuses> rackAfsHooks_ {};
+    std::array<RackAfsHook, kRackBuses> rackAfsHooks_{};
     bool filterSendPort_ = false; // this period's device has the FilterSend output
     mix::TrackSlots slots_;
     mix::OutputRouterStage outputs_;
@@ -492,20 +496,20 @@ private:
 
     // The per-scene tables of the single-scene stages (the rest keep their own per-scene tables).
     voice::PlaybackParamBlock playback_;
-    std::array<std::array<mod::AmpEnvParams, kTracks>, kScenes> env_ {};
-    std::array<std::array<const voice::SampleBuffer*, kTracks>, kScenes> samples_ {};
-    std::array<std::array<const voice::SliceMap*, kTracks>, kScenes> sliceMaps_ {};
-    std::array<std::array<sources::InstrumentSource*, kTracks>, kScenes> instruments_ {};
+    std::array<std::array<mod::AmpEnvParams, kTracks>, kScenes> env_{};
+    std::array<std::array<const voice::SampleBuffer*, kTracks>, kScenes> samples_{};
+    std::array<std::array<const voice::SliceMap*, kTracks>, kScenes> sliceMaps_{};
+    std::array<std::array<sources::InstrumentSource*, kTracks>, kScenes> instruments_{};
     std::array<std::array<fxbank::FxPlugin*, fxbank::kFxSlots>, kScenes> fxPlugins_{};
     voice::SlicePadLocks slicePads_;
     voice::stretch::StretcherBank stretch_;
     voice::GlobalVoicePool voicePool_;
-    std::array<std::array<std::uint8_t, kTracks>, kScenes> idleBlocks_ {};
-    std::array<std::uint16_t, kScenes> sleepingTracks_ {};
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> idleBlocks_{};
+    std::array<std::uint16_t, kScenes> sleepingTracks_{};
     std::uint16_t sleepingRacks_ = 0;
     std::uint32_t lastMixerGatesRev_ = 0;
     bool fxHooksDirty_ = true;
-    std::array<std::uint16_t, kScenes> lastAudibleTracksMask_ {};
+    std::array<std::uint16_t, kScenes> lastAudibleTracksMask_{};
     std::uint16_t lastAudibleRackMask_ = 0xFFFFu;
     std::uint16_t emitRacksMask_ = 0xFFFFu;
     std::uint16_t prevEmitRacksMask_ = 0xFFFFu;
@@ -519,7 +523,8 @@ private:
     bool measureBlockCycles_ = EngineConfig::defaultMeasureBlockCycles();
     double measuredCyclesScale_ = 1.0;
     double lastMeasuredBlockCycles_ = 0.0;
-    voice::stretch::GovernorInput blockGovIn_ {};
+    double lastMeasuredWallRatio_ = -1.0;
+    voice::stretch::GovernorInput blockGovIn_{};
     bool blockFastIdle_ = false;
     bool blockBusFxActive_ = false;
     bool previewPhonesOnly_ = false;
@@ -529,18 +534,18 @@ private:
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
 
     std::unique_ptr<BlockBuffers> b_;
-    BlockContext ctx_ {};
-    std::atomic<std::uint64_t> blockIndexAtomic_ {0};
+    BlockContext ctx_{};
+    std::atomic<std::uint64_t> blockIndexAtomic_{0};
 
     // The period adapter: the device input of the block being collected and of the previous block (read by the
     // next engine block), and the output of the last block not yet handed to the device.
     using Block = std::array<float, kBlockFrames>;
     std::unique_ptr<std::array<Block, kInputs>> inCollect_, inReady_;
-    std::array<bool, kInputs> inPresentCollect_ {}, inPresentReady_ {};
+    std::array<bool, kInputs> inPresentCollect_{}, inPresentReady_{};
     int inFill_ = 0;
     std::unique_ptr<std::array<Block, kOutputs>> outBlock_;
-    std::array<float*, kOutputs> directOut_ {};
-    std::array<bool, kOutputs> outValid_ {};
+    std::array<float*, kOutputs> directOut_{};
+    std::array<bool, kOutputs> outValid_{};
     int outPos_ = kBlockFrames; // frames of outBlock_ already handed out (kBlockFrames = none left)
 };
 } // namespace engine

@@ -1,5 +1,5 @@
-// Shared polyphonic voice pool (ADR-TWL-03, ADR-TWL-05, TWL-02.1, MR-02.4): 48 pre-allocated stereo TrackVoices
-// with integrated AmpEnvelopeLanes<48> shared across all 16 Racks x 16 Tracks, pooled StretcherBank(24) leases,
+// Shared polyphonic voice pool (ADR-TWL-03, ADR-TWL-05, TWL-02.1, MR-02.4): 64 pre-allocated stereo TrackVoices
+// with integrated AmpEnvelopeLanes<64> shared across all 16 Racks x 16 Tracks, pooled StretcherBank(32) leases,
 // deterministic 4-tier stealing, 2 ms click-free cut fades, lock-free deferred reap for ForkJoin, and zero RT allocs.
 #pragma once
 
@@ -36,10 +36,12 @@ struct VoiceSlotMeta
 class GlobalVoicePool
 {
 public:
+    static_assert(base::kGlobalVoices > 0 && base::kGlobalVoices <= 64,
+                  "GlobalVoicePool 64-bit masks support up to 64 voices");
     GlobalVoicePool() noexcept { stretchLane_.fill(-1); }
     ~GlobalVoicePool() = default;
     GlobalVoicePool(const GlobalVoicePool&) = delete;
-    GlobalVoicePool& operator= (const GlobalVoicePool&) = delete;
+    GlobalVoicePool& operator=(const GlobalVoicePool&) = delete;
 
     // Message thread setup: initializes all kGlobalVoices slots and envelope lanes with zero dynamic allocations.
     void prepare(double sampleRate, int maxBlock); // rt-ok: message thread setup
@@ -145,7 +147,7 @@ private:
         std::int8_t track = -1;
         int len = 0;
         int pos = 0;
-        alignas(16) float buf[2][kMaxStealTailFrames] {};
+        alignas(16) float buf[2][kMaxStealTailFrames]{};
     };
 
     static bool validScene(int scene) noexcept { return scene >= 0 && scene < base::kScenes; }
@@ -154,10 +156,7 @@ private:
     static std::uint8_t clampChokeGroup(int group) noexcept;
     static int clampFrame(int frame) noexcept;
     static float sanitizePeak(float peak) noexcept;
-    bool isRackGated(int rack) const noexcept
-    {
-        return validScene(rack) && ((gatedRacksMask_ >> rack) & 1u) != 0;
-    }
+    bool isRackGated(int rack) const noexcept { return validScene(rack) && ((gatedRacksMask_ >> rack) & 1u) != 0; }
 
     void ensureStretchLane(int slot, StretchMode mode) noexcept;
     void releaseStretchLane(int slot) noexcept;
@@ -182,13 +181,13 @@ private:
     int softVoiceCap_ = base::kGlobalVoices;
     std::uint16_t activeScenesMask_ = 0;
     std::uint16_t gatedRacksMask_ = 0;
-    std::array<std::uint16_t, base::kScenes> activeTracksMask_ {};
+    std::array<std::uint16_t, base::kScenes> activeTracksMask_{};
     std::uint64_t occupiedMask_ = 0;
     std::uint64_t masterTempoSlotsMask_ = 0;
-    std::atomic<std::uint64_t> stretchLaneFallbacks_ {0};
-    std::array<std::array<std::uint64_t, base::kTracks>, base::kScenes> trackSlotMask_ {};
+    std::atomic<std::uint64_t> stretchLaneFallbacks_{0};
+    std::array<std::array<std::uint64_t, base::kTracks>, base::kScenes> trackSlotMask_{};
     stretch::StretcherBank* stretchBank_ = nullptr;
-    std::array<std::int8_t, base::kGlobalVoices> stretchLane_ {};
+    std::array<std::int8_t, base::kGlobalVoices> stretchLane_{};
 
     bool prepareDirty_ = true;
     bool wasScratchMode_ = false;
@@ -197,19 +196,19 @@ private:
     std::uint32_t lastStretchGen_ = 0;
 
     bool deferredReap_ = false;
-    std::array<std::uint8_t, base::kGlobalVoices> slotReapAction_ {};
-    std::array<std::uint8_t, kMaxStealTails> stealTailReap_ {};
-    std::atomic<bool> hasPendingReap_ {false};
+    std::array<std::uint8_t, base::kGlobalVoices> slotReapAction_{};
+    std::array<std::uint8_t, kMaxStealTails> stealTailReap_{};
+    std::atomic<bool> hasPendingReap_{false};
     std::uint16_t activeStealTailsMask_ = 0;
-    std::array<StealTail, kMaxStealTails> stealTails_ {};
+    std::array<StealTail, kMaxStealTails> stealTails_{};
 
-    mod::AmpEnvelopeLanes<base::kGlobalVoices> envelopes_ {};
-    std::array<std::array<mod::AmpEnvParams, base::kTracks>, base::kScenes> envParams_ {};
-    std::array<std::array<std::array<float, kModSources>, base::kTracks>, base::kScenes> trackModCents_ {};
-    std::array<std::array<std::array<mod::ModValue, kEnvModFields>, base::kTracks>, base::kScenes> trackEnvMod_ {};
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> trackEnvModMask_ {};
-    std::array<TrackVoice, base::kGlobalVoices> voices_ {};
-    std::array<VoiceSlotMeta, base::kGlobalVoices> meta_ {};
-    std::array<bool, base::kGlobalVoices> slotUsesEnv_ {};
+    mod::AmpEnvelopeLanes<base::kGlobalVoices> envelopes_{};
+    std::array<std::array<mod::AmpEnvParams, base::kTracks>, base::kScenes> envParams_{};
+    std::array<std::array<std::array<float, kModSources>, base::kTracks>, base::kScenes> trackModCents_{};
+    std::array<std::array<std::array<mod::ModValue, kEnvModFields>, base::kTracks>, base::kScenes> trackEnvMod_{};
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> trackEnvModMask_{};
+    std::array<TrackVoice, base::kGlobalVoices> voices_{};
+    std::array<VoiceSlotMeta, base::kGlobalVoices> meta_{};
+    std::array<bool, base::kGlobalVoices> slotUsesEnv_{};
 };
 } // namespace engine::voice

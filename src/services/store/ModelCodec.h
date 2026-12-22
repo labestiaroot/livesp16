@@ -40,28 +40,22 @@ struct DecodeReport
 
 namespace codec
 {
-template <typename T>
-struct IsStdArray : std::false_type
+template <typename T> struct IsStdArray : std::false_type
 {
 };
-template <typename T, std::size_t N>
-struct IsStdArray<std::array<T, N>> : std::true_type
+template <typename T, std::size_t N> struct IsStdArray<std::array<T, N>> : std::true_type
 {
 };
-template <typename T>
-struct IsVector : std::false_type
+template <typename T> struct IsVector : std::false_type
 {
 };
-template <typename T, typename A>
-struct IsVector<std::vector<T, A>> : std::true_type
+template <typename T, typename A> struct IsVector<std::vector<T, A>> : std::true_type
 {
 };
-template <typename T>
-struct IsOptional : std::false_type
+template <typename T> struct IsOptional : std::false_type
 {
 };
-template <typename T>
-struct IsOptional<std::optional<T>> : std::true_type
+template <typename T> struct IsOptional<std::optional<T>> : std::true_type
 {
 };
 
@@ -69,20 +63,17 @@ template <typename T>
 inline constexpr bool kScalar = std::is_arithmetic_v<T> || std::is_enum_v<T> || std::is_same_v<T, std::string>;
 
 // A default value of T that lives as long as the program (big structs: one heap copy each).
-template <typename T>
-const T& defaultOf()
+template <typename T> const T& defaultOf()
 {
-    static const auto* value = new T {}; // never freed: reachable until exit
+    static const auto* value = new T{}; // never freed: reachable until exit
     return *value;
 }
 
-template <typename T>
-cbor::Value encodeValue(const T& v, const T& def);
+template <typename T> cbor::Value encodeValue(const T& v, const T& def);
 
-template <model::Reflected S>
-cbor::Value encodeStruct(const S& s, const S& def)
+template <model::Reflected S> cbor::Value encodeStruct(const S& s, const S& def)
 {
-    cbor::Value out(cbor::Map {});
+    cbor::Value out(cbor::Map{});
     model::forEachField<S>(
         [&](const auto& field)
         {
@@ -98,8 +89,7 @@ cbor::Value encodeStruct(const S& s, const S& def)
     return out;
 }
 
-template <typename T>
-cbor::Value encodeValue(const T& v, const T& def)
+template <typename T> cbor::Value encodeValue(const T& v, const T& def)
 {
     if constexpr (std::is_same_v<T, bool>)
         return cbor::Value(v);
@@ -122,14 +112,14 @@ cbor::Value encodeValue(const T& v, const T& def)
         using E = typename T::value_type;
         if constexpr (kScalar<E>)
         {
-            cbor::Value out(cbor::Array {});
+            cbor::Value out(cbor::Array{});
             for (std::size_t i = 0; i < v.size(); ++i)
                 out.array().push_back(encodeValue(v[i], def[i]));
             return out;
         }
         else
         {
-            cbor::Value out(cbor::Map {});
+            cbor::Value out(cbor::Map{});
             for (std::size_t i = 0; i < v.size(); ++i)
                 if (! (v[i] == def[i]))
                     out.map().emplace_back(static_cast<long long>(i), encodeValue(v[i], def[i]));
@@ -139,7 +129,7 @@ cbor::Value encodeValue(const T& v, const T& def)
     else if constexpr (IsVector<T>::value)
     {
         using E = typename T::value_type;
-        cbor::Value out(cbor::Array {});
+        cbor::Value out(cbor::Array{});
         for (const auto& e : v)
             out.array().push_back(encodeValue(e, defaultOf<E>()));
         return out;
@@ -176,11 +166,9 @@ struct Path
     }
 };
 
-template <typename T>
-void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report);
+template <typename T> void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report);
 
-template <model::Reflected S>
-void decodeStruct(const cbor::Value& in, S& out, Path& path, DecodeReport& report)
+template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, Path& path, DecodeReport& report)
 {
     if (! in.isMap())
     {
@@ -219,8 +207,7 @@ void decodeStruct(const cbor::Value& in, S& out, Path& path, DecodeReport& repor
     }
 }
 
-template <typename T>
-constexpr bool isValidEnumValue(std::int64_t v) noexcept
+template <typename T> constexpr bool isValidEnumValue(std::int64_t v) noexcept
 {
     if constexpr (std::is_same_v<T, model::LockSlot>)
         return v >= 0 && v < static_cast<std::int64_t>(model::LockSlot::Count_);
@@ -244,8 +231,7 @@ constexpr bool isValidEnumValue(std::int64_t v) noexcept
         return true;
 }
 
-template <typename T>
-void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report)
+template <typename T> void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report)
 {
     if constexpr (std::is_same_v<T, bool>)
     {
@@ -338,6 +324,22 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
         }
         else
         {
+            if constexpr (std::is_same_v<E, model::EffectSlot>)
+            {
+                if (in.isArray())
+                {
+                    const auto& a = in.asArray();
+                    if (a.size() > out.size())
+                        report.warn(path.text, "legacy FX chain truncated from " + std::to_string(a.size()) + " to " +
+                                                   std::to_string(out.size()) + " slots");
+                    for (std::size_t i = 0; i < a.size() && i < out.size(); ++i)
+                    {
+                        const auto scope = path.index(i);
+                        decodeValue(a[i], out[i], path, report);
+                    }
+                    return;
+                }
+            }
             if (! in.isMap())
             {
                 report.warn(path.text, "not a map of elements");
@@ -345,9 +347,18 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
             }
             for (const auto& [key, value] : in.asMap())
             {
-                if (! key.isInt() || key.asInt() < 0 || static_cast<std::uint64_t>(key.asInt()) >= out.size())
+                if (! key.isInt() || key.asInt() < 0)
                 {
                     report.warn(path.text, "element index out of range (ignored)");
+                    continue;
+                }
+                if (static_cast<std::uint64_t>(key.asInt()) >= out.size())
+                {
+                    if constexpr (std::is_same_v<E, model::EffectSlot>)
+                        report.warn(path.text, "legacy FX slot index " + std::to_string(key.asInt()) +
+                                                   " exceeds chain cap " + std::to_string(out.size()) + " (truncated)");
+                    else
+                        report.warn(path.text, "element index out of range (ignored)");
                     continue;
                 }
                 const auto i = static_cast<std::size_t>(key.asInt());
@@ -383,16 +394,14 @@ void decodeValue(const cbor::Value& in, T& out, Path& path, DecodeReport& report
 } // namespace codec
 
 // Entry points (one struct at a time; the bundle splits a Project into chunks).
-template <model::Reflected S>
-cbor::Value toCbor(const S& s)
+template <model::Reflected S> cbor::Value toCbor(const S& s)
 {
     return codec::encodeStruct(s, codec::defaultOf<S>());
 }
 
-template <model::Reflected S>
-void fromCbor(const cbor::Value& in, S& out, DecodeReport& report, std::string root = {})
+template <model::Reflected S> void fromCbor(const cbor::Value& in, S& out, DecodeReport& report, std::string root = {})
 {
-    codec::Path path {std::move(root)};
+    codec::Path path{std::move(root)};
     codec::decodeStruct(in, out, path, report);
 }
 
@@ -532,6 +541,17 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         sanitizeEffectSlot(project.sendBChainSlot(u), "sendBChain[" + std::to_string(u) + "]", report);
     for (int u = 0; u < model::Project::masterChainCount(); ++u)
         sanitizeEffectSlot(project.masterChainSlot(u), "masterChain[" + std::to_string(u) + "]", report);
+    for (int set = 0; set < model::kRibbonUserSets; ++set)
+        for (int place = 0; place < model::kRibbonItems; ++place)
+        {
+            auto& item = project.ribbon.user[static_cast<std::size_t>(set)][static_cast<std::size_t>(place)];
+            if (item.kind == 2 && item.scope >= static_cast<std::uint16_t>(base::kTotalFxChainSlots))
+            {
+                report.warn("ribbon.user[" + std::to_string(set) + "][" + std::to_string(place) + "].scope",
+                            "legacy FX slot " + std::to_string(item.scope) + " exceeds chain cap (cleared)");
+                item = {};
+            }
+        }
 
     for (int r = 0; r < base::kRacks; ++r)
     {
@@ -737,8 +757,10 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
 inline bool validateFxMap(const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
                           DecodeReport& report)
 {
-    static_assert(base::kMaxActiveTrackChains <= 64, "fxMap occupancy mask requires <= 64 active track chains");
-    std::uint64_t mask = 0;
+    static_assert(base::kMaxActiveTrackChains > 0 && base::kMaxActiveTrackChains <= 128,
+                  "fxMap int8_t cell holds indices 0..127 (-1 = unassigned)");
+    constexpr int kMaskWords = (base::kMaxActiveTrackChains + 63) / 64;
+    std::array<std::uint64_t, kMaskWords> mask{};
     bool valid = true;
     for (int r = 0; r < base::kRacks; ++r)
     {
@@ -754,15 +776,16 @@ inline bool validateFxMap(const std::array<std::array<std::int8_t, base::kTracks
                 valid = false;
                 continue;
             }
-            const std::uint64_t bit = std::uint64_t {1} << static_cast<unsigned>(idx);
-            if ((mask & bit) != 0)
+            const auto word = static_cast<std::size_t>(idx >> 6);
+            const std::uint64_t bit = std::uint64_t{1} << static_cast<unsigned>(idx & 63);
+            if ((mask[word] & bit) != 0)
             {
                 report.warn("fxMap[" + std::to_string(r) + "][" + std::to_string(t) + "]",
                             "duplicate chain index: " + std::to_string(idx));
                 valid = false;
                 continue;
             }
-            mask |= bit;
+            mask[word] |= bit;
         }
     }
     return valid;

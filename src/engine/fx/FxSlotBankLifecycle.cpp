@@ -19,7 +19,7 @@ void FxSlotBank::markReleaseCandidate(int p) noexcept
     if (! validSparseSlot(p))
         return;
     const auto w = static_cast<std::size_t>(p >> 6);
-    releaseCandidateMask_[w] |= std::uint64_t {1} << (p & 63);
+    releaseCandidateMask_[w] |= std::uint64_t{1} << (p & 63);
 }
 
 int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
@@ -29,15 +29,26 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
     auto& cell = fxMap_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
     if (cell >= 0)
         return cell;
-    if (allocatedChainsMask_ == ~std::uint64_t {0})
+    int chain = -1;
+    for (int w = 0; w < kTrackChainMaskWords; ++w)
+    {
+        const std::uint64_t word = allocatedChainsMask_[static_cast<std::size_t>(w)];
+        if (word != ~std::uint64_t{0})
+        {
+            const int bit = std::countr_one(word);
+            const int candidate = (w << 6) + bit;
+            if (candidate < kMaxTrackChains)
+                chain = candidate;
+            break;
+        }
+    }
+    if (chain < 0)
     {
         chainAllocFailed_.fetch_add(1u, std::memory_order_relaxed);
-        return -1; // M-MR-05: hard cap 64 chains, clean rejection without RT alloc or UB
+        return -1; // M-MR-05: hard cap kMaxTrackChains chains, clean rejection without RT alloc or UB
     }
-    const int chain = std::countr_one(allocatedChainsMask_);
-    if (chain < 0 || chain >= kMaxTrackChains)
-        return -1;
-    allocatedChainsMask_ |= (std::uint64_t {1} << chain);
+    allocatedChainsMask_[static_cast<std::size_t>(chain >> 6)] |=
+        (std::uint64_t{1} << static_cast<unsigned>(chain & 63));
     cell = static_cast<std::int8_t>(chain);
     pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = false;
     const bool midiDisabled = ((midiMasks_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
@@ -94,7 +105,8 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
     }
     cell = -1;
     pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = false;
-    allocatedChainsMask_ &= ~(std::uint64_t {1} << chain);
+    allocatedChainsMask_[static_cast<std::size_t>(chain >> 6)] &=
+        ~(std::uint64_t{1} << static_cast<unsigned>(chain & 63));
     if (rack == focusedRack_)
         projectFocusedActiveMask();
     if (sidechainGraph_ != nullptr)
@@ -171,7 +183,7 @@ void FxSlotBank::updateActiveBitPhysicalNoProject(int p) noexcept
         return;
     physicalSlot(p).refreshIdle();
     const auto w = static_cast<std::size_t>(p >> 6);
-    const std::uint64_t bit = std::uint64_t {1} << (p & 63);
+    const std::uint64_t bit = std::uint64_t{1} << (p & 63);
     const auto& proc = physicalSlot(p);
     const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
     const bool dispatchable = ! proc.idle();
@@ -214,17 +226,30 @@ void FxSlotBank::projectFocusedActiveMask() const noexcept
             if (((sparseActiveSlotsMask_[static_cast<std::size_t>(p >> 6)] >> (p & 63)) & 1u) != 0)
             {
                 const int ls = logBase + u;
-                activeSlotsMask_[static_cast<std::size_t>(ls >> 6)] |= (std::uint64_t {1} << (ls & 63));
+                activeSlotsMask_[static_cast<std::size_t>(ls >> 6)] |= (std::uint64_t{1} << (ls & 63));
             }
         }
     }
-    // Physical words starting at kSparseRackSlotBase (384 = 6*64) project directly onto logical words 1..2 (96..173).
-    constexpr int kBusWord0 = kSparseRackSlotBase >> 6;
-    constexpr int kHalfWordBits = 32;
-    const std::uint64_t w6 = sparseActiveSlotsMask_[static_cast<std::size_t>(kBusWord0)];
-    const std::uint64_t w7 = sparseActiveSlotsMask_[static_cast<std::size_t>(kBusWord0 + 1)];
-    activeSlotsMask_[1] |= (w6 << kHalfWordBits);
-    activeSlotsMask_[2] |= (w6 >> kHalfWordBits) | (w7 << kHalfWordBits);
+    // Project physical bus slots [kSparseRackSlotBase .. kSparseFxSlots) onto logical [kRackSlotBase .. kFxSlots).
+    static_assert(kSparseFxSlots - kSparseRackSlotBase == kFxSlots - kRackSlotBase,
+                  "Physical and logical bus slot counts must match");
+    static_assert((kSparseRackSlotBase & 63) == 0, "Physical bus region starts on a 64-bit word boundary");
+    constexpr int kBusWords = ((kSparseFxSlots - kSparseRackSlotBase) + 63) >> 6;
+    constexpr int kSrcWord0 = kSparseRackSlotBase >> 6;
+    constexpr int kDstWord0 = kRackSlotBase >> 6;
+    constexpr int kDstBit0 = kRackSlotBase & 63;
+    for (int i = 0; i < kBusWords; ++i)
+    {
+        const std::uint64_t w = sparseActiveSlotsMask_[static_cast<std::size_t>(kSrcWord0 + i)];
+        if (w == 0)
+            continue;
+        activeSlotsMask_[static_cast<std::size_t>(kDstWord0 + i)] |= (w << kDstBit0);
+        if constexpr (kDstBit0 != 0)
+        {
+            if (kDstWord0 + i + 1 < static_cast<int>(activeSlotsMask_.size()))
+                activeSlotsMask_[static_cast<std::size_t>(kDstWord0 + i + 1)] |= (w >> (64 - kDstBit0));
+        }
+    }
 }
 
 void FxSlotBank::rebuildActiveMask() noexcept
@@ -236,7 +261,7 @@ void FxSlotBank::rebuildActiveMask() noexcept
     {
         physicalSlot(p).refreshIdle();
         const auto w = static_cast<std::size_t>(p >> 6);
-        const std::uint64_t bit = std::uint64_t {1} << (p & 63);
+        const std::uint64_t bit = std::uint64_t{1} << (p & 63);
         const auto& proc = physicalSlot(p);
         const bool hasPlugin = plugins_[static_cast<std::size_t>(p)] != nullptr;
         const bool dispatchable = ! proc.idle();
@@ -258,7 +283,7 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         row.fill(-1);
     for (auto& row : pendingChainRelease_)
         row.fill(false);
-    allocatedChainsMask_ = 0;
+    allocatedChainsMask_.fill(0);
     focusedRack_ = 0;
     sidechainDirty_ = false;
     midiMask_ = 0;
@@ -288,13 +313,12 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         const auto kind = kindOfPhysical(p);
         const auto list = types(kind);
         const bool baselineLogicalSlot = (p < kInsertSlots) || (p >= kSparseRackSlotBase);
-        const ::fx::Instances slotMode =
-            (instances == ::fx::Instances::AllTypes && baselineLogicalSlot)
-                ? ::fx::Instances::AllTypes
-                : ::fx::Instances::OnDemand;
+        const ::fx::Instances slotMode = (instances == ::fx::Instances::AllTypes && baselineLogicalSlot)
+                                             ? ::fx::Instances::AllTypes
+                                             : ::fx::Instances::OnDemand;
         physicalSlot(p).build(kind, list, slotMode);
         auto& st = state_[static_cast<std::size_t>(p)];
-        st = SlotParams {};
+        st = SlotParams{};
         st.stored.assign(list.size() * kK, 0.0f); // rt-ok: message thread, build()
         sidechain_[static_cast<std::size_t>(p)] = {};
         plugins_[static_cast<std::size_t>(p)] = nullptr;
@@ -308,7 +332,8 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
 {
     const auto k = kindOfPhysical(p);
     const int t = pluginType_[k == ::fx::SlotKind::Insert ? 0u : (k == ::fx::SlotKind::Send ? 1u : 2u)];
-    return t < 0 ? nullptr : static_cast<::fx::effects::Plugin*>(physicalSlot(p).effect(t)); // isPluginEffect: its class
+    return t < 0 ? nullptr
+                 : static_cast<::fx::effects::Plugin*>(physicalSlot(p).effect(t)); // isPluginEffect: its class
 }
 
 void FxSlotBank::attachPluginPhysical(int p) noexcept
@@ -416,7 +441,8 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
         return e;
     auto& proc = physicalSlot(p);
     if (proc.instances() == ::fx::Instances::OnDemand)
-        onDemandBytes_.fetch_add(e->footprintBytes(), std::memory_order_relaxed); // SSOT-02: counted from offer to retire
+        onDemandBytes_.fetch_add(e->footprintBytes(),
+                                 std::memory_order_relaxed); // SSOT-02: counted from offer to retire
     auto* rejected = proc.adopt(type, e);
     if (rejected != nullptr && proc.instances() == ::fx::Instances::OnDemand)
         onDemandBytes_.fetch_sub(rejected->footprintBytes(), std::memory_order_relaxed); // never entered the slot
@@ -442,7 +468,7 @@ std::unique_ptr<::fx::EffectBase> FxSlotBank::acquireInstancePhysical(int p, int
         {
             const int bit = std::countr_zero(m);
             const int p = (w << 6) + bit;
-            const std::uint64_t bitMask = std::uint64_t {1} << bit;
+            const std::uint64_t bitMask = std::uint64_t{1} << bit;
             m &= m - 1;
             if (p >= kSparseFxSlots)
                 continue;
@@ -477,7 +503,7 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
         {
             const int bit = std::countr_zero(m);
             const int p = (w << 6) + bit;
-            const std::uint64_t bitMask = std::uint64_t {1} << bit;
+            const std::uint64_t bitMask = std::uint64_t{1} << bit;
             m &= m - 1;
             if (p >= kSparseFxSlots)
                 continue;
@@ -489,7 +515,7 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
                 const auto rel = proc.peekReleased();
                 if (rel.instance == nullptr)
                 {
-                    (void) proc.takeReleasedWithDescriptor();
+                    (void)proc.takeReleasedWithDescriptor();
                     continue;
                 }
                 if (! devicePool_.retire(rel.instance, rel.descriptor, blockIndex, proc.sampleRate(),
@@ -498,7 +524,7 @@ void FxSlotBank::retireReleased(std::uint64_t blockIndex) noexcept
                 if (proc.instances() == ::fx::Instances::OnDemand)
                     onDemandBytes_.fetch_sub(rel.instance->footprintBytes(),
                                              std::memory_order_relaxed); // SSOT-02: pool-resident from here
-                (void) proc.takeReleasedWithDescriptor();
+                (void)proc.takeReleasedWithDescriptor();
             }
             if (! proc.hasReleased())
                 releaseCandidateMask_[static_cast<std::size_t>(w)] &= ~bitMask;
@@ -546,7 +572,7 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
         row.fill(-1);
     for (auto& row : pendingChainRelease_)
         row.fill(false);
-    allocatedChainsMask_ = 0;
+    allocatedChainsMask_.fill(0);
     sidechainDirty_ = false;
     midiMask_ = 0;
     midiMasks_.fill(0);

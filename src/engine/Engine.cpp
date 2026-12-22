@@ -120,9 +120,8 @@ void Engine::publishFeed() noexcept
     {
         // The playhead is what is heard: the render's position less the output latency (the MIDI clock's lead).
         const auto& a = midi_.clock().anchor();
-        const double lead = midi_.clock().synthetic() || a.nsPerFrame <= 0.0
-                                ? 0.0
-                                : static_cast<double>(a.leadNs) / a.nsPerFrame;
+        const double lead =
+            midi_.clock().synthetic() || a.nsPerFrame <= 0.0 ? 0.0 : static_cast<double>(a.leadNs) / a.nsPerFrame;
         const double ppf = transport_.transport().ppqPerFrame();
         feedAcc_.heardPpq = transport_.playing() ? std::max(0.0, feedAcc_.ppq - lead * ppf) : feedAcc_.ppq;
     }
@@ -152,9 +151,8 @@ void Engine::publishFeed() noexcept
     feedAcc_.periodFrames = midi_.clock().periodFrames();
     {
         const auto& a = midi_.clock().anchor();
-        const double lead = midi_.clock().synthetic() || a.nsPerFrame <= 0.0
-                                ? 0.0
-                                : static_cast<double>(a.leadNs) / a.nsPerFrame;
+        const double lead =
+            midi_.clock().synthetic() || a.nsPerFrame <= 0.0 ? 0.0 : static_cast<double>(a.leadNs) / a.nsPerFrame;
         feedAcc_.leadFrames = static_cast<std::int32_t>(std::lround(lead));
     }
     feedAcc_.activeScenesMask = b_->activeScenesMask;
@@ -172,7 +170,7 @@ void Engine::publishFeed() noexcept
         feedAcc_.busSleepMask = busSleep;
     }
     feedAcc_.activeVoices = static_cast<std::uint16_t>(voicePool_.activeCount());
-    feedAcc_.voiceDroppedEvents = voicePool_.droppedVoiceEvents();     // SSOT-05: the real 48-lane pool
+    feedAcc_.voiceDroppedEvents = voicePool_.droppedVoiceEvents();     // SSOT-05: the real 64-lane pool
     feedAcc_.stretchLaneFallbacks = voicePool_.stretchLaneFallbacks(); // SSOT-05: lane pressure telemetry
     feedAcc_.focusedRack = static_cast<std::uint8_t>(focusedRack());
     feedAcc_.dspHigh = governor_.dspHigh();
@@ -198,7 +196,7 @@ void Engine::processBlock() noexcept
 {
     const bool measure = measureBlockCycles_;
     const std::int64_t startNs = measure ? base::os::monotonicNs() : 0;
-    stepDrain();      // 1
+    stepDrain(); // 1
     xyFx_.drainPendingBuffers(ctx_.blockIndex);
     xyFx_.routeOutput(xyAvailableOutputs_.load(std::memory_order_relaxed), 0);
     stepInputs();     // 2
@@ -214,14 +212,23 @@ void Engine::processBlock() noexcept
     stepTaps();       // 13 (14: the events are pushed by the stages as they happen)
     accumulateFeed();
     double measuredCycles = 0.0;
+    double measuredWallRatio = -1.0;
     if (measure)
     {
         const std::int64_t deltaNs = base::os::monotonicNs() - startNs;
-        if (deltaNs > 0)
-            measuredCycles = static_cast<double>(deltaNs) * measuredCyclesScale_;
+        if (deltaNs >= 0)
+        {
+            const double elapsedNs = static_cast<double>(deltaNs) * measuredCyclesScale_;
+            measuredCycles = elapsedNs;
+            const double rate = config_.sampleRate > 0.0 ? config_.sampleRate : base::kEngineRate;
+            const double periodNs = (static_cast<double>(kBlockFrames) * 1.0e9) / rate;
+            if (kBlockFrames > 0 && rate > 0.0 && periodNs > 0.0 && std::isfinite(elapsedNs))
+                measuredWallRatio = elapsedNs / periodNs;
+        }
     }
     lastMeasuredBlockCycles_ = measuredCycles;
-    updateDspGovernor(measuredCycles);
+    lastMeasuredWallRatio_ = measuredWallRatio;
+    updateDspGovernor(measuredCycles, measuredWallRatio);
     ++ctx_.blockIndex;
     blockIndexAtomic_.store(ctx_.blockIndex, std::memory_order_release);
 }
@@ -256,9 +263,15 @@ void Engine::stepInputs() noexcept
     }
 }
 
-void Engine::stepMidiIn() noexcept { midi_.processIn(ctx_); }
+void Engine::stepMidiIn() noexcept
+{
+    midi_.processIn(ctx_);
+}
 
-void Engine::stepMidiOut() noexcept { midi_.processOut(ctx_); }
+void Engine::stepMidiOut() noexcept
+{
+    midi_.processOut(ctx_);
+}
 
 void Engine::stepTransport() noexcept
 {
@@ -268,27 +281,28 @@ void Engine::stepTransport() noexcept
     // PAD STARTS SEQ (SEQ-047): the hit the sequencer took on step 1 while stopped starts the transport, as PLAY would
     // (not while a MIDI clock's START owns it: the bridge's drain refuses PLAY then too).
     if (sequencer_.takeStartRequest() && ! midi_.clockStarts() && ! transport_.playing())
-        transport_.command(TransportCmd {TransportCmd::Play, 0.0});
+        transport_.command(TransportCmd{TransportCmd::Play, 0.0});
     transport_.process(ctx_, b);
     voicePool_.setTempo(ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
     switch (transport_.stopAction())
     {
-        case transport::StopAction::None: break;
-        case transport::StopAction::Loops: // 1st STOP: cut voices/repeats, preserve FX tails and GlobalVoicePool
-            sources_.stopPlayback(false);
-            sampling_.live().stopPlayback();
-            ribbon_.stopRepeats();
-            break;
-        case transport::StopAction::All: // 2nd STOP (FX-036): HardStop cuts all voices and FX tails
-            sources_.stopPlayback(true);
-            voicePool_.hardStop();
-            sampling_.live().stopPlayback();
-            ribbon_.stopRepeats();
-            fx_.silenceAndClear();
-            xyFx_.stop();
-            sidechainGraph_->clear();
-            preview_.stop();
-            break;
+    case transport::StopAction::None:
+        break;
+    case transport::StopAction::Loops: // 1st STOP: cut voices/repeats, preserve FX tails and GlobalVoicePool
+        sources_.stopPlayback(false);
+        sampling_.live().stopPlayback();
+        ribbon_.stopRepeats();
+        break;
+    case transport::StopAction::All: // 2nd STOP (FX-036): HardStop cuts all voices and FX tails
+        sources_.stopPlayback(true);
+        voicePool_.hardStop();
+        sampling_.live().stopPlayback();
+        ribbon_.stopRepeats();
+        fx_.silenceAndClear();
+        xyFx_.stop();
+        sidechainGraph_->clear();
+        preview_.stop();
+        break;
     }
     chain_.setSuspended(arranger_.engaged());
     chain_.process(ctx_, b.timing, switcher_, chainPlan_);
@@ -298,8 +312,7 @@ void Engine::stepTransport() noexcept
     if (arranger_.engaged())
         arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore);
     sequencer_.syncPatternsFrom(switcher_);
-    const std::uint16_t emitMask =
-        static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
+    const std::uint16_t emitMask = static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
     const std::uint16_t gatedEdges = static_cast<std::uint16_t>(prevEmitRacksMask_ & ~emitMask);
     for (std::uint32_t m = gatedEdges; m != 0; m &= m - 1)
         voicePool_.fadeOutRack(__builtin_ctz(m), 0);
@@ -318,7 +331,8 @@ void Engine::stepProducers() noexcept
 {
     auto& b = *b_;
     const auto& tm = b.timing;
-    ribbon_.setGrid(tm.patternStartPpq, switcher_.currentLength() * 0.25, tm.boundary.has, tm.boundary.ppq, tm.preCount);
+    ribbon_.setGrid(tm.patternStartPpq, switcher_.currentLength() * 0.25, tm.boundary.has, tm.boundary.ppq,
+                    tm.preCount);
     ribbon_.quantizePadHits(ctx_, router_); // REPEAT engaged: a pad press plays on the grid (before any stage sees it)
     sampling_.schedule(ctx_, b.timing, switcher_, &router_);
     sequencer_.collect(ctx_, b.timing, router_);
@@ -329,14 +343,14 @@ void Engine::stepProducers() noexcept
     {
         const bool preStealTails = voicePool_.hasActiveStealTails();
         const int preActiveVoices = voicePool_.activeCount();
-        std::array<std::uint16_t, kScenes> prePoolTracks {};
+        std::array<std::uint16_t, kScenes> prePoolTracks{};
         if (preActiveVoices > 0)
         {
             for (int r = 0; r < kScenes; ++r)
                 prePoolTracks[static_cast<std::size_t>(r)] = voicePool_.activeTracksMask(r);
         }
         router_.process();
-        std::array<std::uint16_t, kScenes> newlyStartedTracks {};
+        std::array<std::uint16_t, kScenes> newlyStartedTracks{};
         int newTrackStarts = 0;
         std::int8_t stealRack = -1;
         std::int8_t stealTrack = -1;
@@ -394,19 +408,21 @@ void Engine::stepModulation() noexcept
     ribbon_.publish(matrix_);
     const int focused = ribbon_.focusedRack();
     ribbon_.collectStripMods(
-        [this](int rack, int track, const mod::StripPlugMod& ev) noexcept {
+        [this](int rack, int track, const mod::StripPlugMod& ev) noexcept
+        {
             if (auto* inst = sources_.instrument(rack, track); inst != nullptr)
                 inst->pushStripMod(ev);
         },
-        [this](int fxSlot, const mod::StripPlugMod& ev) noexcept {
-            stripModBus_.pushFx(fxSlot, ev);
-        },
+        [this](int fxSlot, const mod::StripPlugMod& ev) noexcept { stripModBus_.pushFx(fxSlot, ev); },
         sources_.pluginTracksMask(focused));
     seq::applyFxLocks(router_, fx_);
     matrix_.applyBlock(fx_, modSink_);
 }
 
-void Engine::stepSend() noexcept { mixer_.processSend(*b_, hooks_); }
+void Engine::stepSend() noexcept
+{
+    mixer_.processSend(*b_, hooks_);
+}
 
 void Engine::stepMaster() noexcept
 {
@@ -438,15 +454,17 @@ void Engine::stepMaster() noexcept
     // The XY FX's bus-sleep signal is the master's own idle state (SSOT-06), never its XY-induced awakeness:
     // setBusSleeping(false) resets the XY FX's idle drain, and hasActiveAudio() is true exactly while the XY
     // FX keeps the master awake, so feeding it back here would wedge both awake on each other.
-    xyFx_.setBusSleeping(mixer_.masterIdleForXy() && ! xyFx_.running() && ! xyFx_.engaged() &&
-                         ! afsMasterKeepAlive);
+    xyFx_.setBusSleeping(mixer_.masterIdleForXy() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);
     const bool afsIdle = ! afs_.needsHook() && ! afsMasterKeepAlive;
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
     sidechainGraph_->endBlock();
 }
 
-void Engine::stepOutputs() noexcept { outputs_.process(*b_, mixer_); }
+void Engine::stepOutputs() noexcept
+{
+    outputs_.process(*b_, mixer_);
+}
 
 void Engine::stepTaps() noexcept
 {

@@ -89,7 +89,7 @@ std::uint8_t FxSlotBank::lockMask(int s) const noexcept
 model::SidechainSource FxSlotBank::sidechain(int s) const noexcept
 {
     const int p = mapLogicalToPhysical(focusedRack_, s);
-    return p >= 0 ? sidechain_[static_cast<std::size_t>(p)] : model::SidechainSource {};
+    return p >= 0 ? sidechain_[static_cast<std::size_t>(p)] : model::SidechainSource{};
 }
 
 void FxSlotBank::pushPhysical(int p, int type, int k) noexcept
@@ -243,7 +243,7 @@ bool FxSlotBank::setTrackType(int rack, int track, int unit, int type) noexcept
         return false;
     const int chain = (type >= 0) ? allocateTrackChain(rack, track) : trackChainFor(rack, track);
     if (type >= 0 && chain < 0)
-        return false; // M-MR-05: 64/64 pool exhausted
+        return false; // M-MR-05: sparse track chain pool exhausted
     if (chain < 0)
         return true; // already Off and unallocated
 

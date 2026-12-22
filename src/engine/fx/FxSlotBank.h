@@ -1,20 +1,20 @@
-// FxSlotBank — Two-Space Logical (174) / Physical Sparse (462) FX Bank (ADR-TWL-02 / ADR-TWL-05, PR-MR-03 / PR-MR-05):
+// FxSlotBank — Two-Space Logical (103) / Physical Sparse (439) FX Bank (Pro Groovebox 3/3/2/2/3 & 128 chains):
 //
-// Logical 1D surface (0..173, projected onto focusedRack_):
-//   - 16 tracks x 6 serial units (0..95)
-//   - 16 rack buses x 4 serial units (96..159)
-//   - Send A x 4 serial units (160..163)
-//   - Send B x 4 serial units (164..167)
-//   - Master x 6 serial units (168..173)
+// Logical 1D surface (0..102, projected onto focusedRack_):
+//   - 16 tracks x 3 serial units (0..47)
+//   - 16 rack buses x 3 serial units (48..95)
+//   - Send A x 2 serial units (96..97)
+//   - Send B x 2 serial units (98..99)
+//   - Master x 3 serial units (100..102)
 //
-// Physical Sparse 2D pool (kSparseFxSlots = 462):
-//   - 64 pooled Track FX chains x 6 serial units (0..383), leased via fxMap_[rack][track]
-//   - 16 Rack buses x 4 serial units (384..447)
-//   - Send A x 4 serial units (448..451)
-//   - Send B x 4 serial units (452..455)
-//   - Master x 6 serial units (456..461)
+// Physical Sparse 2D pool (kSparseFxSlots = 439):
+//   - 128 pooled Track FX chains x 3 serial units (0..383), leased via fxMap_[rack][track]
+//   - 16 Rack buses x 3 serial units (384..431)
+//   - Send A x 2 serial units (432..433)
+//   - Send B x 2 serial units (434..435)
+//   - Master x 3 serial units (436..438)
 //
-// Active slots are tracked in sparseActiveSlotsMask_[8] (512 >= 462 bits) so anyActive(), onTransportStart(),
+// Active slots are tracked in sparseActiveSlotsMask_[kSparseMaskWords] so anyActive(), onTransportStart(),
 // silenceAndClear(), and idle checks run in O(active) via std::countr_zero without scanning empty slots.
 #pragma once
 
@@ -55,21 +55,37 @@ public:
     FxSlotBank();
     ~FxSlotBank();
     FxSlotBank(const FxSlotBank&) = delete;
-    FxSlotBank& operator= (const FxSlotBank&) = delete;
+    FxSlotBank& operator=(const FxSlotBank&) = delete;
 
     // Message thread. Builds every slot from the registry (types in engineTypes order with `enabledFlags`).
     void build(const ::fx::EffectRegistry& registry, std::span<const std::string_view> enabledFlags = {},
                ::fx::Instances instances = ::fx::Instances::AllTypes);
     bool prepare(double sampleRate, int maxBlock); // message thread: allocates every effect's buffers
 
-    // ---- Sparse 64-Chain Leasing & 2D Multi-Rack Control (ADR-TWL-05, M-MR-05) ----
+    // ---- Sparse 128-Chain Leasing & 2D Multi-Rack Control (ADR-TWL-05, M-MR-05) ----
     int allocateTrackChain(int rack, int track) noexcept;
     bool releaseTrackChain(int rack, int track) noexcept;
     int trackChainFor(int rack, int track) const noexcept;
     int insertSlotForRack(int rack, int track, int unit) const noexcept;
-    std::uint64_t allocatedChainsMask() const noexcept { return allocatedChainsMask_; }
-    int allocatedChainCount() const noexcept { return std::popcount(allocatedChainsMask_); }
-    bool chainPoolExhausted() const noexcept { return allocatedChainsMask_ == ~std::uint64_t {0}; }
+    const std::array<std::uint64_t, kTrackChainMaskWords>& allocatedChainsMask() const noexcept
+    {
+        return allocatedChainsMask_;
+    }
+    bool hasAllocatedChains() const noexcept
+    {
+        std::uint64_t any = 0;
+        for (const auto w : allocatedChainsMask_)
+            any |= w;
+        return any != 0;
+    }
+    int allocatedChainCount() const noexcept
+    {
+        int total = 0;
+        for (const auto w : allocatedChainsMask_)
+            total += std::popcount(w);
+        return total;
+    }
+    bool chainPoolExhausted() const noexcept { return allocatedChainCount() >= kMaxTrackChains; }
     std::uint64_t chainAllocFailed() const noexcept { return chainAllocFailed_.load(std::memory_order_relaxed); }
     void setFocusedRack(int rack) noexcept;
     int focusedRack() const noexcept { return focusedRack_; }
@@ -111,17 +127,17 @@ public:
     void setKnob(int slot, int type, int k, float v01) noexcept;   // the stored value (FX-006/081)
     void setOption(int slot, int type, int which, int v) noexcept; // the descriptor's options[which]
     void setSidechain(int slot, model::SidechainSource src) noexcept;
-    void applyScene(const FxSlotState& scene) noexcept;            // FX-004/045, at the switch block
-    void applyStepLocks(int track, const FxStepLocks&) noexcept;   // FX-079: locked or stored value, every k
+    void applyScene(const FxSlotState& scene) noexcept;          // FX-004/045, at the switch block
+    void applyStepLocks(int track, const FxStepLocks&) noexcept; // FX-079: locked or stored value, every k
     void setModulation(int track, int unit, int type, int k, float amount) noexcept; // FX-084
     void setFxMode(::fx::FxMode) noexcept;                                           // FX-008/009
     void setQuirkProfile(std::uint32_t mask) noexcept;                               // FX-052/053
     void setRestartLfosOnPlay(bool on) noexcept { restartLfos_ = on; }               // preference, default on (FX-089)
-    void setMeteredSlot(int slot) noexcept;                                          // -1 = none (logical, focused rack)
-    void setMeteredSlotForRack(int rack, int slot) noexcept;                         // -1 = none (logical, explicit rack)
+    void setMeteredSlot(int slot) noexcept;                  // -1 = none (logical, focused rack)
+    void setMeteredSlotForRack(int rack, int slot) noexcept; // -1 = none (logical, explicit rack)
     void setMeteredPhysicalSlot(int physicalSlot, int logicalAlias = -1, int rack = -1) noexcept;
-    void onTransportStart() noexcept;                                                // FX-089: retrigger the LFOs
-    void silenceAndClear() noexcept;                                                 // FX-036: second STOP
+    void onTransportStart() noexcept; // FX-089: retrigger the LFOs
+    void silenceAndClear() noexcept;  // FX-036: second STOP
 
     void setSidechainGraph(SidechainGraph* graph) noexcept
     {
@@ -165,9 +181,7 @@ public:
     bool insertIdle(int track) const noexcept { return insertIdle(focusedRack_, track); }
     bool rackIdle(int rack) const noexcept
     {
-        return (rack >= 0 && rack < base::kRackBuses)
-                   ? rangeIdlePhysical(sparseRackSlot(rack, 0), kRackUnits)
-                   : true;
+        return (rack >= 0 && rack < base::kRackBuses) ? rangeIdlePhysical(sparseRackSlot(rack, 0), kRackUnits) : true;
     }
     bool rackSleeping(int rack) const noexcept;
     bool sendIdle(int bus) const noexcept
@@ -234,9 +248,9 @@ public:
 private:
     struct SlotParams
     {
-        std::vector<float> stored;         // [type][kKnobs]
-        float effective[base::kKnobs]{};   // of the pending type
-        float amount[base::kKnobs]{};      // LFO
+        std::vector<float> stored;       // [type][kKnobs]
+        float effective[base::kKnobs]{}; // of the pending type
+        float amount[base::kKnobs]{};    // LFO
         std::uint8_t lockMask = 0, modMask = 0;
         std::int8_t modType = -1;
     };
@@ -271,13 +285,13 @@ private:
         const int b0 = firstSlot & 63;
         if (w0 == w1)
         {
-            const std::uint64_t mask = (count == 64 ? ~0ull : ((std::uint64_t {1} << count) - 1u)) << b0;
+            const std::uint64_t mask = (count == 64 ? ~0ull : ((std::uint64_t{1} << count) - 1u)) << b0;
             return (sparseActiveSlotsMask_[static_cast<std::size_t>(w0)] & mask) == 0;
         }
         const int loCount = 64 - b0;
         const int hiCount = count - loCount;
         const std::uint64_t loMask = ~0ull << b0;
-        const std::uint64_t hiMask = (std::uint64_t {1} << hiCount) - 1u;
+        const std::uint64_t hiMask = (std::uint64_t{1} << hiCount) - 1u;
         return (sparseActiveSlotsMask_[static_cast<std::size_t>(w0)] & loMask) == 0 &&
                (sparseActiveSlotsMask_[static_cast<std::size_t>(w1)] & hiMask) == 0;
     }
@@ -287,7 +301,13 @@ private:
     class Hook final : public mix::BusInsert
     {
     public:
-        enum class Target : std::uint8_t { Track, Rack, Send, Master };
+        enum class Target : std::uint8_t
+        {
+            Track,
+            Rack,
+            Send,
+            Master
+        };
         void process(float* l, float* r) noexcept override;
         FxSlotBank* bank = nullptr;
         Target target = Target::Track;
@@ -316,8 +336,8 @@ private:
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap_{};
     std::array<std::array<bool, base::kTracks>, base::kRacks> pendingChainRelease_{};
     bool hasPendingChainRelease_ = false;
-    std::uint64_t allocatedChainsMask_ = 0;
-    std::atomic<std::uint64_t> chainAllocFailed_ {0};
+    std::array<std::uint64_t, kTrackChainMaskWords> allocatedChainsMask_{};
+    std::atomic<std::uint64_t> chainAllocFailed_{0};
     int focusedRack_ = 0;
 
     ::fx::FxMode mode_ = ::fx::FxMode::Both;
@@ -330,11 +350,11 @@ private:
     int meteredRack_ = -1;
     bool restartLfos_ = true;
     bool parallelProcessing_ = false;
-    std::atomic<std::size_t> onDemandBytes_ {0}; // SSOT-02: slot-held OnDemand instance footprints
-    alignas(64) std::atomic<bool> hasParallelUpdates_ {false};
-    std::atomic<bool> hasParallelChainReleases_ {false};
-    std::array<std::atomic<std::uint64_t>, kSparseMaskWords> parallelTouchedMask_ {};
-    std::array<std::atomic<std::uint16_t>, base::kRacks> parallelChainReleaseMask_ {};
-    SpectrumTap spectrumTap_ {};
+    std::atomic<std::size_t> onDemandBytes_{0}; // SSOT-02: slot-held OnDemand instance footprints
+    alignas(64) std::atomic<bool> hasParallelUpdates_{false};
+    std::atomic<bool> hasParallelChainReleases_{false};
+    std::array<std::atomic<std::uint64_t>, kSparseMaskWords> parallelTouchedMask_{};
+    std::array<std::atomic<std::uint16_t>, base::kRacks> parallelChainReleaseMask_{};
+    SpectrumTap spectrumTap_{};
 };
 } // namespace engine::fxbank

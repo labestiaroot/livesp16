@@ -125,7 +125,10 @@ bool StretcherBank::select(std::string_view backend, const Log& log)
     return true;
 }
 
-void StretcherBank::collect() { swap_.collect(blockSeen_.load(std::memory_order_acquire)); }
+void StretcherBank::collect()
+{
+    swap_.collect(blockSeen_.load(std::memory_order_acquire));
+}
 
 void StretcherBank::setSampleTempo(int scene, int track, float bpm) noexcept
 {
@@ -159,11 +162,11 @@ TimeStretcher* StretcherBank::lane(int track) noexcept
 
 int StretcherBank::acquireLane() noexcept
 {
-    if (current_ == nullptr || current_->none || holdNew())
+    if (current_ == nullptr || current_->none || holdNew() || laneLeaseMask_ == ~std::uint32_t{0})
         return -1;
     for (int i = 0; i < kLanes; ++i)
     {
-        const std::uint32_t bit = std::uint32_t {1} << i;
+        const std::uint32_t bit = std::uint32_t{1} << static_cast<unsigned>(i);
         if ((laneLeaseMask_ & bit) == 0u)
         {
             laneLeaseMask_ |= bit;
@@ -177,14 +180,13 @@ void StretcherBank::releaseLane(int lane) noexcept
 {
     if (lane < 0 || lane >= kLanes)
         return;
-    laneLeaseMask_ &= ~(std::uint32_t {1} << lane);
+    laneLeaseMask_ &= ~(std::uint32_t{1} << static_cast<unsigned>(lane));
 }
 
 float* StretcherBank::scratch(int lane, int c) noexcept
 {
-    return current_ != nullptr
-               ? current_->scratch[static_cast<std::size_t>(2 * laneIndex(lane) + (c & 1))].get()
-               : nullptr;
+    return current_ != nullptr ? current_->scratch[static_cast<std::size_t>(2 * laneIndex(lane) + (c & 1))].get()
+                               : nullptr;
 }
 
 int StretcherBank::grantPrimes(int wanted) noexcept
@@ -194,7 +196,10 @@ int StretcherBank::grantPrimes(int wanted) noexcept
     return n;
 }
 
-int StretcherBank::scratchFrames() const noexcept { return current_ != nullptr ? current_->scratchFrames : 0; }
+int StretcherBank::scratchFrames() const noexcept
+{
+    return current_ != nullptr ? current_->scratchFrames : 0;
+}
 
 std::string_view StretcherBank::installedName() const noexcept
 {

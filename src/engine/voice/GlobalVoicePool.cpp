@@ -58,8 +58,8 @@ int GlobalVoicePool::trigger(int scene, int track, int chokeGroup, const SampleB
                              const PlaybackParams& params, float modCents, int frame, float tailGain,
                              float envPeak) noexcept
 {
-    if (sample == nullptr || ! validScene(scene) || ! validTrack(track) ||
-        ! std::isfinite(sampleRate_) || sampleRate_ <= 0.0 || isRackGated(scene))
+    if (sample == nullptr || ! validScene(scene) || ! validTrack(track) || ! std::isfinite(sampleRate_) ||
+        sampleRate_ <= 0.0 || isRackGated(scene))
         return -1;
     const std::uint8_t cg = clampChokeGroup(chokeGroup);
     const int f = clampFrame(frame);
@@ -116,45 +116,45 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
     const int frame = clampFrame(ev.frame);
     switch (ev.kind)
     {
-        case notes::NoteKind::Off:
-            noteOff(rack, track, ev.noteId, frame);
-            return -1;
-        case notes::NoteKind::AllOff:
-            noteOff(rack, track, notes::kNoNote, frame);
-            return -1;
-        case notes::NoteKind::Choke:
-            releaseTrack(rack, track, frame);
-            return -1;
-        case notes::NoteKind::LockOnly:
-        case notes::NoteKind::Half:
+    case notes::NoteKind::Off:
+        noteOff(rack, track, ev.noteId, frame);
+        return -1;
+    case notes::NoteKind::AllOff:
+        noteOff(rack, track, notes::kNoNote, frame);
+        return -1;
+    case notes::NoteKind::Choke:
+        releaseTrack(rack, track, frame);
+        return -1;
+    case notes::NoteKind::LockOnly:
+    case notes::NoteKind::Half:
+    {
+        const auto ri = static_cast<std::size_t>(rack);
+        const auto ti = static_cast<std::size_t>(track);
+        for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
         {
-            const auto ri = static_cast<std::size_t>(rack);
-            const auto ti = static_cast<std::size_t>(track);
-            for (std::uint64_t sm = trackSlotMask_[ri][ti]; sm != 0; sm &= sm - 1)
+            const int i = __builtin_ctzll(sm);
+            const auto idx = static_cast<std::size_t>(i);
+            voices_[idx].update(params);
+            if (params.stretch == StretchMode::MasterTempo)
+                masterTempoSlotsMask_ |= (std::uint64_t{1} << static_cast<unsigned>(i));
+            if (slotUsesEnv_[idx])
             {
-                const int i = __builtin_ctzll(sm);
-                const auto idx = static_cast<std::size_t>(i);
-                voices_[idx].update(params);
-                if (params.stretch == StretchMode::MasterTempo)
-                    masterTempoSlotsMask_ |= (std::uint64_t {1} << i);
-                if (slotUsesEnv_[idx])
-                {
-                    notes::NoteEvent envEv = ev;
-                    envEv.track = static_cast<std::uint8_t>(i);
-                    envEv.frame = static_cast<std::uint8_t>(frame);
-                    envelopes_.trigger(envEv, ev.kind == notes::NoteKind::Half ? gate : false);
-                }
+                notes::NoteEvent envEv = ev;
+                envEv.track = static_cast<std::uint8_t>(i);
+                envEv.frame = static_cast<std::uint8_t>(frame);
+                envelopes_.trigger(envEv, ev.kind == notes::NoteKind::Half ? gate : false);
             }
-            prepareDirty_ = true;
-            return -1;
         }
-        case notes::NoteKind::Bend:
-        case notes::NoteKind::Pressure:
-        case notes::NoteKind::Cc:
-        case notes::NoteKind::Expr:
-            return -1;
-        case notes::NoteKind::On:
-            break;
+        prepareDirty_ = true;
+        return -1;
+    }
+    case notes::NoteKind::Bend:
+    case notes::NoteKind::Pressure:
+    case notes::NoteKind::Cc:
+    case notes::NoteKind::Expr:
+        return -1;
+    case notes::NoteKind::On:
+        break;
     }
 
     if (isRackGated(rack) || buf == nullptr)
@@ -215,9 +215,8 @@ int GlobalVoicePool::trigger(const notes::NoteEvent& ev, int chokeGroup, const S
     voice.start(params, safeMod, frame, tailGain);
 
     const std::uint8_t vel = ev.velocity < 1 ? 1 : (ev.velocity > 127 ? 127 : ev.velocity);
-    const float initPeak = env.velocitySensitive
-                               ? (static_cast<float>(vel) / 127.0f) * (static_cast<float>(vel) / 127.0f)
-                               : 1.0f;
+    const float initPeak =
+        env.velocitySensitive ? (static_cast<float>(vel) / 127.0f) * (static_cast<float>(vel) / 127.0f) : 1.0f;
 
     auto& m = meta_[idx];
     m.scene = static_cast<std::int8_t>(rack);
@@ -248,7 +247,7 @@ void GlobalVoicePool::rebuildActiveMasks() noexcept
         if (! m.occupied)
             continue;
         ++count;
-        const std::uint64_t slotBit = std::uint64_t {1} << i;
+        const std::uint64_t slotBit = std::uint64_t{1} << static_cast<unsigned>(i);
         occ |= slotBit;
         if (validScene(m.scene))
         {
@@ -344,8 +343,8 @@ bool GlobalVoicePool::renderTrack(int scene, int track, float* dstL, float* dstR
             rebuildActiveMasks();
         return true;
     }
-    auto finalizeSlot = [&](int i, std::size_t idx, TrackVoice& v, VoiceSlotMeta& m, float* tailL, float* tailR,
-                            bool hasTail) noexcept
+    auto finalizeSlot =
+        [&](int i, std::size_t idx, TrackVoice& v, VoiceSlotMeta& m, float* tailL, float* tailR, bool hasTail) noexcept
     {
         const bool envDone = slotUsesEnv_[idx] && envelopes_.finished(i);
         bool releaseEmpty = false;

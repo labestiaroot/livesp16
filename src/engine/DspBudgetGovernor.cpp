@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine
 {
@@ -18,8 +19,8 @@ void DspBudgetGovernor::observeLoad(float ratio01) noexcept
 {
     if (! std::isfinite(ratio01) || ratio01 < 0.0f)
         ratio01 = 0.0f;
-    const float alpha = ratio01 > smoothedLoad_ ? std::clamp(cfg_.attackAlpha, 0.0f, 1.0f)
-                                                : std::clamp(cfg_.releaseAlpha, 0.0f, 1.0f);
+    const float alpha =
+        ratio01 > smoothedLoad_ ? std::clamp(cfg_.attackAlpha, 0.0f, 1.0f) : std::clamp(cfg_.releaseAlpha, 0.0f, 1.0f);
     smoothedLoad_ = smoothedLoad_ + alpha * (ratio01 - smoothedLoad_);
     lastCycles_ = static_cast<double>(smoothedLoad_) * cfg_.deadlineCycles;
 
@@ -50,7 +51,7 @@ void DspBudgetGovernor::observeLoad(float ratio01) noexcept
 
 void DspBudgetGovernor::observeCycles(double cycles) noexcept
 {
-    const double deadline = cfg_.deadlineCycles > 0.0 ? cfg_.deadlineCycles : 700000.0;
+    const double deadline = cfg_.deadlineCycles > 0.0 ? cfg_.deadlineCycles : 1445442.0;
     const double clamped = std::isfinite(cycles) && cycles > 0.0 ? cycles : 0.0;
     observeLoad(static_cast<float>(clamped / deadline));
 }
@@ -58,11 +59,22 @@ void DspBudgetGovernor::observeCycles(double cycles) noexcept
 void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
 {
     onDemandBytes_ = sample.onDemandBytes;
+    if (std::isfinite(sample.measuredWallRatio) && sample.measuredWallRatio >= 0.0)
+    {
+        const double maxFloat = static_cast<double>(std::numeric_limits<float>::max());
+        const double bounded = sample.measuredWallRatio > maxFloat ? maxFloat : sample.measuredWallRatio;
+        observeLoad(static_cast<float>(bounded));
+        return;
+    }
+    if (std::isfinite(sample.measuredCycles) && sample.measuredCycles > 0.0)
+    {
+        observeCycles(sample.measuredCycles);
+        return;
+    }
     const bool workloadsIdle = sample.stretch.reverb == 0 && sample.stretch.activeInserts == 0 &&
                                sample.stretch.masterTempoVoices == 0 && sample.poolVoices <= 0 &&
                                sample.activeRacks <= 0 && ! sample.xyFxActive;
-    const bool hasMeasured = std::isfinite(sample.measuredCycles) && sample.measuredCycles > 0.0;
-    if (workloadsIdle && ! hasMeasured)
+    if (workloadsIdle)
     {
         observeLoad(0.0f);
         return;
@@ -77,7 +89,6 @@ void DspBudgetGovernor::update(const BudgetSample& sample) noexcept
     if (sample.xyFxActive)
         estimated += cfg_.xyFxCycles + (sample.xyFxPair ? cfg_.xyFxPairExtraCycles : 0.0);
 
-    const double effectiveCycles = hasMeasured ? sample.measuredCycles : estimated;
-    observeCycles(effectiveCycles);
+    observeCycles(estimated);
 }
 } // namespace engine

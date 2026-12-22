@@ -1,8 +1,9 @@
-// Real-time DSP Budget Governor (ADR-TWL-03): monitors rolling per-block DSP load against the 700,000-cycle
-// (1.45 ms @ 44.1 kHz) Cortex-A9 block deadline and engages graceful degradation at 80% load (560,000 cycles):
-//   1. Activates GlobalVoicePool softVoiceCap = base::kSoftVoiceCap (32) instead of 48.
+// Real-time DSP Budget Governor (ADR-TWL-03): monitors rolling per-block DSP load against the real 1,445,442-cycle
+// (1.45 ms @ 44.1 kHz, 996 MHz Cortex-A9) single-core deadline via monotonic wall-time ratio (fallback: cycles/model)
+// and engages graceful degradation at 85% load:
+//   1. Activates GlobalVoicePool softVoiceCap = base::kSoftVoiceCap (48) instead of 64.
 //   2. Forces StretchGovernor tier-1 / holdNew fallback on new MASTER TEMPO notes.
-//   3. Publishes UiFeed::dspHigh = true with clean hysteresis (80% engage, 70% release holdout).
+//   3. Publishes UiFeed::dspHigh = true with clean hysteresis (85% engage, 75% release holdout).
 #pragma once
 
 #include "base/Limits.h"
@@ -12,28 +13,29 @@ namespace engine
 {
 struct BudgetGovernorConfig
 {
-    double deadlineCycles = 700000.0;      // 64 frames @ 44.1 kHz on 1 GHz Cortex-A9
-    float highThreshold = 0.80f;           // 80% (560,000 cycles) -> engage governor
-    float releaseThreshold = 0.70f;        // 70% (490,000 cycles) -> release hysteresis band
-    int releaseHoldBlocks = 16;            // consecutive blocks <= releaseThreshold to clear dspHigh
-    float attackAlpha = 0.50f;             // EMA smoothing when load rises
-    float releaseAlpha = 0.20f;            // EMA smoothing when load falls
-    double extraPoolVoiceCycles = 4500.0;  // per active pool voice beyond base
-    double rackBusCycles = 2500.0;         // per active RackBus
-    double xyFxCycles = 18000.0;           // active XY FX processing estimate
-    double xyFxPairExtraCycles = 14000.0;  // second FX in XY pair (FILTER/REVERB, FILTER/DELAY)
-    std::size_t onDemandByteCap = 4u * 1024u * 1024u; // 4 MiB shared OnDemand heap cap (ADR-DSP-LIFECYCLE §6.3)
+    double deadlineCycles = 1445442.0;                 // 64 frames @ 44.1 kHz on 996 MHz Cortex-A9 (64 / 44100 * 996e6)
+    float highThreshold = 0.85f;                       // 85% -> engage governor
+    float releaseThreshold = 0.75f;                    // 75% -> release hysteresis band
+    int releaseHoldBlocks = 16;                        // consecutive blocks <= releaseThreshold to clear dspHigh
+    float attackAlpha = 0.50f;                         // EMA smoothing when load rises
+    float releaseAlpha = 0.20f;                        // EMA smoothing when load falls
+    double extraPoolVoiceCycles = 4500.0;              // per active pool voice beyond base
+    double rackBusCycles = 2500.0;                     // per active RackBus
+    double xyFxCycles = 18000.0;                       // active XY FX processing estimate
+    double xyFxPairExtraCycles = 14000.0;              // second FX in XY pair (FILTER/REVERB, FILTER/DELAY)
+    std::size_t onDemandByteCap = 64u * 1024u * 1024u; // 64 MiB shared OnDemand cap on 1,016 MiB DDR3 RAM
 };
 
 struct BudgetSample
 {
-    voice::stretch::GovernorInput stretch {};
+    voice::stretch::GovernorInput stretch{};
     int poolVoices = 0;
     int activeRacks = 0;
-    double measuredCycles = 0.0; // optional direct measurement (0 = use model estimate only)
+    double measuredCycles = 0.0; // optional direct cycle measurement (0 = use model estimate)
     bool xyFxActive = false;
     bool xyFxPair = false;
-    std::size_t onDemandBytes = 0; // shared FxSlotBank OnDemand + XyFx hybrid ring/tank bytes
+    std::size_t onDemandBytes = 0;   // shared FxSlotBank OnDemand + XyFx hybrid ring/tank bytes
+    double measuredWallRatio = -1.0; // real elapsedNs / periodNs (< 0 = unmeasured; primary SSOT when >= 0)
 };
 
 class DspBudgetGovernor
@@ -62,7 +64,7 @@ public:
     bool onDemandOverBudget() const noexcept { return onDemandBytes_ > cfg_.onDemandByteCap; }
 
 private:
-    BudgetGovernorConfig cfg_ {};
+    BudgetGovernorConfig cfg_{};
     float smoothedLoad_ = 0.0f;
     double lastCycles_ = 0.0;
     std::size_t onDemandBytes_ = 0;
