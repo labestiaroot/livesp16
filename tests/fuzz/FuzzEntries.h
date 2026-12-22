@@ -159,7 +159,8 @@ inline void fuzzClapEvents(const std::uint8_t* data, std::size_t size)
         if (bounded.size > sizeof buffer)
             bounded.size = static_cast<std::uint32_t>(sizeof buffer);
         std::memcpy(buffer, &bounded, sizeof bounded);
-        (void)out.list()->try_push(out.list(), reinterpret_cast<const clap_event_header_t*>(buffer));
+        (void)out.list()->try_push(out.list(),
+                                   static_cast<const clap_event_header_t*>(static_cast<const void*>(buffer)));
 
         // A record that really fits is dispatched to the typed input list.
         if (h.size >= sizeof h && h.size <= avail)
