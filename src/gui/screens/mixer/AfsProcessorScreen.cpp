@@ -230,6 +230,8 @@ public:
         if (afsValue(host_, "afs.loop") >= 0.5f && contains(kMeasure, x, y))
         {
             const auto* ping = afsColumn("afs.ping");
+            if (ping == nullptr)
+                return false;
             const float next = afsValue(host_, "afs.ping") + 1.0f;
             return set("afs.ping", next > ping->maxValue ? 0.0f : next);
         }
