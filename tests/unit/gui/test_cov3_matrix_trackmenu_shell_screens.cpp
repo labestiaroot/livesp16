@@ -325,7 +325,6 @@ constexpr gui::RectF kOutAssignBtn{24.0f, kOutSubY, 200.0f, kOutSubH};
 constexpr gui::RectF kOutCueBtn{232.0f, kOutSubY, 224.0f, kOutSubH};
 constexpr gui::RectF kOutLayerRackBtn{472.0f, kOutSubY, 116.0f, kOutSubH};
 constexpr gui::RectF kOutLayerTrackBtn{592.0f, kOutSubY, 116.0f, kOutSubH};
-constexpr gui::RectF kOutLayerBusBtn{712.0f, kOutSubY, 116.0f, kOutSubH};
 constexpr float kOutVpY = 260.0f;
 constexpr float kOutColX0 = 424.0f;
 constexpr float kOutThruX = 1184.0f;
