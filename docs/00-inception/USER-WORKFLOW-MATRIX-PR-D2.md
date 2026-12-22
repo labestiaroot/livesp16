@@ -29,7 +29,7 @@
 | **`WF-D2-15`** | `UID-913` Live Performance Passthrough & Automatic `KnobStrip` Collapse + `STEP n` P-Lock Override | `D-02`, `D-13`, `INV-D2-02`, `INV-D2-09` | `E2` |
 | **`WF-D2-16`** | `UTILITY` `2`-Panes Modal — Plug-and-Play `AUDIO` (`4` Controls), `DEVELOPER MODE: OFF → ON` & Full-Screen `touchCalibration` | `D-16`, `INV-D2-12` | `E1`, `E4` |
 | **`WF-D2-17`** | `5` Unused / Legacy Screens (`trackSetting` `SHIFT+UTILITY`, `sceneManager`, `track.fx1/2`, `mixer.busFx`) — Lazy `0%` CPU / `0` RAM | `D-08`, `D-17`, `INV-D2-08` | `E2`, `E4` |
-| **`WF-D2-18`** | Pioneer Industrial Rigid Grammar (`D-18`), `Light` Removal & Zero-Alloc `ThemeStyle` Across `53/53` Screens (`800×480` / `armel`) | `D-18`, `D-19`, `INV-D2-13..16` | `E2`, `E5` |
+| **`WF-D2-18`** | Pioneer Industrial Rigid Grammar (`D-18`), `Light` Removal & Zero-Alloc `ThemeStyle` Across `54/54` Screens (`800×480` / `armel`) | `D-18`, `D-19`, `INV-D2-13..16` | `E2`, `E5` |
 
 ---
 
@@ -297,15 +297,15 @@
 
 ---
 
-### `WF-D2-18`: Pioneer Industrial Rigid Grammar (`D-18`), `Light` Removal & Zero-Alloc `ThemeStyle` Across `53/53` Screens (`800×480` / `armel`)
+### `WF-D2-18`: Pioneer Industrial Rigid Grammar (`D-18`), `Light` Removal & Zero-Alloc `ThemeStyle` Across `54/54` Screens (`800×480` / `armel`)
 - **Preconditions:** Full `PR-D2` build compiled on WSL2 (`wsl-headless`, `wsl-linux-release`, `wsl-unit-armel`).
 - **Wire-to-Glass Trace:**
-  1. **Gesto:** Automated capture (`sp16live-media-capture`) and QA harness iterate through all **`53/53` registered screens** + all key popups/modals at native `800×480 px` (`1280×768 lpx`), verifying draw lists, theme tokens, memory allocations, VBO ring usage, and `armel` symbol table.
+  1. **Gesto:** Automated capture (`sp16live-media-capture` with dynamic `catalog` + `sp16live-ui-sheet` + `build-ui-audit-sheets.py --catalog`) iterates through all **`54/54` registered screens**, **`45/45` `PopupSpec` popups**, **`24/24` FX `EffectPanel` visuals**, runtime modals/toasts/`PresetBrowser`, and icon/glyph atlases at native `800×480 px` (`1280×768 lpx`), verifying draw lists, theme tokens, memory allocations, VBO ring usage, and `armel` symbol table.
   2. **Surface/Shell:** Every widget reads `ctx.palette` (`TORAIZ PRO STUDIO` dark) and `ctx.style` (`ThemeStyle`: `radius 0–2 lpx`, outlines `1.5–2 lpx`, `FolderTabs` metrics) by `const` reference; zero `light` palette tokens exist in `tokens.json` or `Theme.h`.
   3. **Bridge/Wire:** Zero heap allocations inside frame `build()`/`draw()` (`APP_RT_CHECKS`) and zero mocks/stub data (`craftsman_scan_mocks`).
   4. **Engine/Model/HW:** `Vivante GC2000` VBO ring remains `<= 768 KiB`; Core 0 CPU remains `<= 25% @ 60 FPS` (`<= 5.0%` `S0` idle); `toolchain/check-glibc.sh` confirms `<= GLIBC_2.13` on `armel softfp`; `sp16_safety_preflight` reports `0` `BLOCK` findings (`H-05`, `ERR-11`, `ERR-12`, `INV-MS-BL`, `INV-MS-WDG`, `CDC-SPI-32`, `RED-09`, `INV-FW-03`).
-  5. **Vidrio/LEDs:** All `53/53` PNG captures (`missing_screens: []`) exhibit cohesive Pioneer Industrial Rigid geometry (`0–2 lpx` corners, crisp `2 lpx` outlines, seamless `FolderTabs`, zero dev subtitles, zero `"HOLD PAD"` / blue `PAD FOCUS` bar).
-- **Happy Path:** `100%` of `53` screens certified visually, functionally, and ABI-wise on `800×480` / `armel <= GLIBC_2.13` with future custom `.json` theme extensibility intact.
+  5. **Vidrio/LEDs:** All `54/54` PNG captures (`missing_screens: []`, `missing_popups: []`, `missing_effects: []`, `12` contact sheets) exhibit cohesive Pioneer Industrial Rigid geometry (`0–2 lpx` corners, crisp `2 lpx` outlines, seamless `FolderTabs`, zero dev subtitles, zero `"HOLD PAD"` / blue `PAD FOCUS` bar).
+- **Happy Path:** `100%` of `54` screens, `45` popups, and `24` FX visuals certified visually, functionally, and ABI-wise on `800×480` / `armel <= GLIBC_2.13` with future custom `.json` theme extensibility intact.
 - **Bad Paths:**
   - *Legacy Config File Containing Removed `theme = "light"` Key:* Config loader ignores/coerces obsolete `"light"` value safely to default `TORAIZ PRO STUDIO` (Dark) without crash, error loop, or white-screen glitch.
   - *Missing / Corrupt Future Custom Theme File:* Falls back deterministically to compiled-in `TORAIZ PRO STUDIO` `Palette` + `ThemeStyle` (`0` undefined colors, `0` contrast collapse).

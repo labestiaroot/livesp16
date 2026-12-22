@@ -19,9 +19,12 @@ int EffectsPart::kindOfTarget(domain::ChainTarget t) noexcept
     switch (t)
     {
     case domain::ChainTarget::Track:
-    case domain::ChainTarget::Rack: return 0;
-    case domain::ChainTarget::Send: return 1;
-    case domain::ChainTarget::Master: return 2;
+    case domain::ChainTarget::Rack:
+        return 0;
+    case domain::ChainTarget::Send:
+        return 1;
+    case domain::ChainTarget::Master:
+        return 2;
     }
     return 0;
 }
@@ -77,8 +80,7 @@ void EffectsPart::fillSlot(FxSlotView& v, int slot, int scene, int track)
     v.icon = gui::iconIdFor(d->id);
     v.visual = d->visual;
     for (int n = 0; n < base::kKnobs; ++n)
-        v.columns[static_cast<std::size_t>(n)] =
-            keys.knobKey(slot, *d, d->params[static_cast<std::size_t>(n)], s.sync);
+        v.columns[static_cast<std::size_t>(n)] = keys.knobKey(slot, *d, d->params[static_cast<std::size_t>(n)], s.sync);
     if (fx::isPluginEffect(*d)) // the plug-in's page on the knobs (MIX on knob 6 unless its EDITOR is open)
         plugins.columns(slot, v.columns[base::kKnobs - 1], v.columns);
     const int count = std::min<int>(static_cast<int>(d->options.size()), base::kKnobs);
@@ -116,8 +118,7 @@ void EffectsPart::fillChainSlotView(FxSlotView& v, const domain::ChainAddress& a
     v.icon = gui::iconIdFor(d->id);
     v.visual = d->visual;
     for (int n = 0; n < base::kKnobs; ++n)
-        v.columns[static_cast<std::size_t>(n)] =
-            keys.knobKey(addr, *d, d->params[static_cast<std::size_t>(n)], s.sync);
+        v.columns[static_cast<std::size_t>(n)] = keys.knobKey(addr, *d, d->params[static_cast<std::size_t>(n)], s.sync);
     if (fx::isPluginEffect(*d))
         plugins.chainColumns(addr, scene, v.columns[base::kKnobs - 1], v.columns);
     const int count = std::min<int>(static_cast<int>(d->options.size()), base::kKnobs);
@@ -155,7 +156,7 @@ const gui::screens::FxSlotsView* EffectsPart::fillSlots()
         if (m.type == model::EffectType::Plugin)
             h = (h ^ plugins.changes(s)) * 16777619u;
     }
-    const domain::ChainAddress sendBAddr {domain::ChainTarget::Send, 1, 0};
+    const domain::ChainAddress sendBAddr{domain::ChainTarget::Send, 1, 0};
     fillChainSlotView(slots.sendB, sendBAddr, scene);
     const auto& sb = domain::chainSlotOf(sh.project(), scene, sendBAddr);
     h = (h ^ (static_cast<std::uint32_t>(sb.type) << 2 | (sb.bypass ? 2u : 0u) | (sb.sync ? 1u : 0u))) * 16777619u;
@@ -216,6 +217,27 @@ bool EffectsPart::choose(const gui::UiCommand& c)
     const auto type = l[static_cast<std::size_t>(c.c)] == nullptr
                           ? model::EffectType::Off
                           : engine::fxbank::effectTypeOf(l[static_cast<std::size_t>(c.c)]->id);
+    std::string err;
+    if (! domain::selectFxType(sh.bus(), slot, scene, track, type, &err))
+    {
+        if (! err.empty())
+        {
+            toastError(err);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool EffectsPart::setType(const gui::UiCommand& c)
+{
+    const auto& all = fx::EffectRegistry::builtin().all(); // registration order: the catalog's effect indices
+    if (c.c < 0 || static_cast<std::size_t>(c.c) >= all.size())
+        return false;
+    // a = slot (FxSlot), b = packed scene/track (UiState::trackScope), c = the registry index — so any registered
+    // descriptor is reachable without the SELECT FX list order (tools/media/capture-media.cpp's `effect` verb).
+    const int slot = c.a & 3, scene = (c.b >> 4) & (base::kScenes - 1), track = c.b & (base::kTracks - 1);
+    const auto type = engine::fxbank::effectTypeOf(all[static_cast<std::size_t>(c.c)].id);
     std::string err;
     if (! domain::selectFxType(sh.bus(), slot, scene, track, type, &err))
     {

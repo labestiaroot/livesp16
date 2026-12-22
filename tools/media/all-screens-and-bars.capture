@@ -1,14 +1,16 @@
-# Full PR-D2 Compiled Visual Capture at 800x480
-# Covers ALL 53 registered ScreenSpec IDs (including device.matrix 4 tabs), multi-state variants, bar/chrome states, and popups.
+# Full PR-B2 Compiled Visual Capture at 800x480
+# Covers 100% of registered ScreenSpec IDs (54/54 incl. xyfx & device.matrix tabs), 45/45 PopupSpecs, 24/24 FX
+# EffectPanel visuals, runtime modals/toasts/PresetBrowser, and bar/chrome/KnobStrip states.
 # Run via sp16live-media-capture --size 800x480 --resources resources --script tools/media/all-screens-and-bars.capture
 
+catalog
 samples
 expect home
 press play
 wait 1800
 level
 
-# ---- 1. Core Performance & BUSES Matrix (14 shots) --------------------------------------------------------------------
+# ---- 1. Core Performance & BUSES Matrix (15 shots) --------------------------------------------------------------------
 shot core-home-global
 
 # Focus rack 4 (ACID, bottom-up Dual 4x4 left grid col=3 visualRow=3 center 486,580) -> switches focus to right TRACKS grid.
@@ -56,6 +58,9 @@ shot core-device-fx-mst
 open arranger
 shot core-arranger
 
+open xyfx
+shot core-xyfx
+
 open mixer
 shot core-mixer-racks
 cmd mixer.toggleLayer 1
@@ -64,7 +69,7 @@ shot core-mixer-tracks
 cmd mixer.toggleLayer 0
 wait 120
 
-# ---- 2. Unused / Legacy & Mixer Sub-Screens (10 shots) --------------------------------------------------------------
+# ---- 2. Unused / Legacy & Mixer Sub-Screens (10 shots) ---------------------------------------------------------------
 open trackSetting
 shot unused-track-setting
 
@@ -290,57 +295,368 @@ shot bar-strip-plock-step
 up step.1
 wait 60
 
-# ---- 8. Popups & Overlays (12 shots) ---------------------------------------------------------------------------------
+# ---- 8. ALL 45 Registered PopupSpecs (45 shots) ----------------------------------------------------------------------
 home
 popup bpmQuantize
+expect popup bpmQuantize
 shot pop-bpm-quantize
-dismiss
-
-popup track.copyToTrack
-shot pop-copy-track-to-track
-dismiss
-
-popup track.copyToScene
-shot pop-copy-track-to-scene
-dismiss
-
-popup scene.copyToScene
-shot pop-copy-scene-to-scene
-dismiss
-
-popup confirm.deleteTrack
-shot pop-confirm-delete-track
-dismiss
-
-open track.fx1
-popup fx.select
-shot pop-fx-select
 dismiss
 
 open track.menu
 popup track.type
+expect popup track.type
 shot pop-track-type
+dismiss
+
+popup track.copyToTrack
+expect popup track.copyToTrack
+shot pop-copy-to-track
+dismiss
+
+popup track.copyToScene
+expect popup track.copyToScene
+shot pop-copy-to-scene
+dismiss
+
+popup confirm.deleteTrack
+expect popup confirm.deleteTrack
+shot pop-confirm-delete-track
+dismiss
+
+open sceneManager
+popup scene.copyToScene
+expect popup scene.copyToScene
+shot pop-copy-scene-to-scene
+dismiss
+
+popup confirm.deleteScene
+expect popup confirm.deleteScene
+shot pop-confirm-delete-scene
+dismiss
+
+open track.menu
+popup track.midiChannel
+expect popup track.midiChannel
+shot pop-midi-channel
+dismiss
+
+popup midi.bankSelect
+expect popup midi.bankSelect
+shot pop-midi-bank-select
+dismiss
+
+popup midi.progChange
+expect popup midi.progChange
+shot pop-midi-prog-change
+dismiss
+
+open track.setScaleMidi
+popup midi.scale.type
+expect popup midi.scale.type
+shot pop-midi-scale-type
+dismiss
+
+open track.menu
+popup as1.bankSelect
+expect popup as1.bankSelect
+shot pop-as1-bank-select
+dismiss
+
+popup as1.progChange
+expect popup as1.progChange
+shot pop-as1-prog-change
+dismiss
+
+open track.plugin
+popup plugin.select
+expect popup plugin.select
+shot pop-plugin-select
+dismiss
+
+popup plugin.presets
+expect popup plugin.presets
+shot pop-plugin-presets
+dismiss
+
+open track.fx1
+effect 0 ducker
+effect 1 ducker
+popup fx1.ducker.type1
+expect popup fx1.ducker.type1
+shot pop-fx1-ducker-type1
+dismiss
+
+popup fx.pluginSelect
+expect popup fx.pluginSelect
+shot pop-fx-plugin-select
+dismiss
+
+popup fx.select
+expect popup fx.select
+shot pop-fx-select
+dismiss
+
+popup fx2.ducker.type1
+expect popup fx2.ducker.type1
+shot pop-fx2-ducker-type1
+dismiss
+
+open track.playback
+popup track.source
+expect popup track.source
+shot pop-track-source
+dismiss
+
+popup playback.sampleEdit
+expect popup playback.sampleEdit
+shot pop-playback-sample-edit
+dismiss
+
+open track.playback.setScale
+popup scale.type
+expect popup scale.type
+shot pop-scale-type
+dismiss
+
+open track.playback.setSlice
+popup slice.grid
+expect popup slice.grid
+shot pop-slice-grid
+dismiss
+
+open track.lfo
+popup lfo.shape
+expect popup lfo.shape
+shot pop-lfo-shape
+dismiss
+
+popup lfo.setting
+expect popup lfo.setting
+shot pop-lfo-setting
+dismiss
+
+popup lfo.destination
+expect popup lfo.destination
+shot pop-lfo-destination
+dismiss
+
+open track.ampEnvelope
+popup env.setting
+expect popup env.setting
+shot pop-env-setting
+dismiss
+
+open track.motion
+popup motion.addParameter
+expect popup motion.addParameter
+shot pop-motion-add-parameter
+dismiss
+
+open track.browse
+popup browse.filterType
+expect popup browse.filterType
+shot pop-browse-filter-type
+dismiss
+
+popup browse.setting
+expect popup browse.setting
+shot pop-browse-setting
 dismiss
 
 open sampling.edit
 popup sampling.source
+expect popup sampling.source
 shot pop-sampling-source
+dismiss
+
+popup sampling.discard
+expect popup sampling.discard
+shot pop-sampling-discard
+dismiss
+
+popup sampling.editList
+expect popup sampling.editList
+shot pop-sampling-edit-list
+dismiss
+
+popup sampling.saveSelection
+expect popup sampling.saveSelection
+shot pop-sampling-save-selection
+dismiss
+
+open utility.touchStrip.user1
+popup utility.touchStrip.pitchRange
+expect popup utility.touchStrip.pitchRange
+shot pop-touchstrip-pitch-range
+dismiss
+
+popup utility.touchStrip.select
+expect popup utility.touchStrip.select
+shot pop-touchstrip-select
+dismiss
+
+popup utility.touchStrip.delete
+expect popup utility.touchStrip.delete
+shot pop-touchstrip-delete
+dismiss
+
+open utility.channelMapIn
+popup utility.channelMapReset.in
+expect popup utility.channelMapReset.in
+shot pop-channelmap-reset-in
+dismiss
+
+open utility.channelMapOut
+popup utility.channelMapReset.out
+expect popup utility.channelMapReset.out
+shot pop-channelmap-reset-out
+dismiss
+
+open utility.library
+popup utility.library.add
+expect popup utility.library.add
+shot pop-library-add
+dismiss
+
+popup utility.library.remove
+expect popup utility.library.remove
+shot pop-library-remove
+dismiss
+
+open utility.controllers
+popup utility.controllers.profile
+expect popup utility.controllers.profile
+shot pop-controllers-profile
+dismiss
+
+popup utility.controllers.learnControl
+expect popup utility.controllers.learnControl
+shot pop-controllers-learn-control
 dismiss
 
 open utility.system
 popup utility.confirm.massStorage
+expect popup utility.confirm.massStorage
 shot pop-confirm-mass-storage
 dismiss
 
 home
-dialog RENAME TRACK
-shot pop-dialog-keyboard
+popup scene.bpmPrompt
+expect popup scene.bpmPrompt
+shot pop-scene-bpm-prompt
 dismiss
 
-message STANDBY SAVE FAILED
-shot pop-message-standby
+# ---- 9. ALL 24 FX EffectPanel Visuals (24 shots) ---------------------------------------------------------------------
+open track.fx1
+effect 0 autoFilter
+shot fx-autoFilter
+effect 0 chorus
+shot fx-chorus
+effect 0 compressor
+shot fx-compressor
+effect 0 distortion
+shot fx-distortion
+effect 0 ducker
+shot fx-ducker
+effect 0 flanger
+shot fx-flanger
+effect 0 gainTest
+shot fx-gainTest
+effect 0 delay
+shot fx-delay
+effect 0 lofi
+shot fx-lofi
+effect 0 masterLimiter
+shot fx-masterLimiter
+effect 0 multiDelay
+shot fx-multiDelay
+effect 0 filter
+shot fx-filter
+effect 0 multiReverb
+shot fx-multiReverb
+effect 0 none
+shot fx-none
+effect 0 eq2
+shot fx-eq2
+effect 0 phaser
+shot fx-phaser
+effect 0 plugin
+shot fx-plugin
+effect 0 reverb
+shot fx-reverb
+effect 0 saturator
+shot fx-saturator
+cmd mixer.busPage 0
+open mixer.busFx
+effect 2 delayBus
+shot fx-delayBus
+open track.fx1
+effect 0 studioComp
+shot fx-studioComp
+effect 0 studioEq
+shot fx-studioEq
+effect 0 utility
+shot fx-utility
+effect 0 vpitch
+shot fx-vpitch
+
+# ---- 10. Runtime Modals, Dialogs, Keyboard, Progress, Toasts & PresetBrowser (16 shots) -------------------------------
+home
+dialog RENAME TRACK
+shot rt-dialog-keyboard
+dismiss
+
+dialog error RENAME TRACK
+shot rt-dialog-error
+dismiss
+
+message info PROJECT SAVED
+shot rt-message-info
+dismiss
+
+message caution STANDBY SAVE FAILED
+shot rt-message-caution
+dismiss
+
+message error IMPORT FAILED
+shot rt-message-error
+dismiss
+
+progress "RENDERING AUDIO" 0
+shot rt-progress-0
 dismiss
 
 progress "RENDERING AUDIO" 0.65
-shot pop-progress
+shot rt-progress-065
+dismiss
+
+progress "RENDERING AUDIO" 1
+shot rt-progress-1
+dismiss
+
+toast Pattern 01 queued
+shot rt-toast-plain
+
+toast check Preset loaded
+shot rt-toast-check
+
+toast info Samples rescanned
+shot rt-toast-info
+
+toast caution SD card almost full
+shot rt-toast-caution
+
+toast error Export failed: disk full
+shot rt-toast-error
+
+toast progress Rendering master mix...
+shot rt-toast-progress
+
+toast Long: Writing the project to the internal drive; do not switch the unit off while the indicator is on
+shot rt-toast-long
+
+open track.fx1
+effect 0 multiDelay
+presetbrowser
+shot rt-preset-browser
 dismiss

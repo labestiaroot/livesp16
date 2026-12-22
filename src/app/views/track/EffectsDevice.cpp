@@ -18,7 +18,7 @@ const gui::screens::DeviceSlotView* EffectsPart::fillDeviceSlot()
     const int rack = effectiveRack();
     const int track = effectiveTrack();
     const int scopeInt = static_cast<int>(activeScope);
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(scopeInt, activeUnit, rack, track, addr))
     {
         activeScope = gui::screens::DeviceScope::Track;
@@ -66,7 +66,7 @@ bool EffectsPart::toggleDeviceBypass(const gui::UiCommand& c)
     const bool home = onHomeScreen();
     const int scene = (c.c > 0 && c.c <= base::kScenes) ? (c.c - 1) : (home ? sh.scene() : effectiveRack());
     const int track = home ? sh.track() : effectiveTrack();
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(c.a, c.b, scene, track, addr))
         return false;
     const auto& cur = domain::chainSlotOf(sh.project(), scene, addr);
@@ -78,7 +78,7 @@ bool EffectsPart::selectDeviceFx(const gui::UiCommand& c)
     if (choices[0].empty())
         buildLists();
     const int rack = effectiveRack();
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
         return false;
     const auto& l = lists[static_cast<std::size_t>(kindOfTarget(addr.target))];
@@ -104,7 +104,7 @@ bool EffectsPart::insertDeviceFx(const gui::UiCommand& c)
     if (choices[0].empty())
         buildLists();
     const int rack = effectiveRack();
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
         return false;
     const auto& l = lists[static_cast<std::size_t>(kindOfTarget(addr.target))];
@@ -125,10 +125,10 @@ bool EffectsPart::insertDeviceFx(const gui::UiCommand& c)
 bool EffectsPart::setDeviceSidechain(const gui::UiCommand& c)
 {
     const int rack = effectiveRack();
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(c.a, c.b, rack, effectiveTrack(), addr))
         return false;
-    model::SidechainSource src {};
+    model::SidechainSource src{};
     src.kind = static_cast<model::BusKind>(c.c & 0x7);
     src.index = static_cast<std::uint8_t>((c.c >> 4) & (base::kTracks - 1));
     src.tap = static_cast<model::SidechainTap>((c.c >> 8) & 0x3);
@@ -177,7 +177,7 @@ bool EffectsPart::openDeviceSlot(const gui::UiCommand& c)
             break;
         }
     }
-    domain::ChainAddress addr {};
+    domain::ChainAddress addr{};
     if (! resolveDeviceAddress(scopeVal, unitIndex, rack, track, addr))
         return false;
     if (sh.ctx.host == nullptr)
@@ -270,7 +270,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                  [part](const gui::UiCommand& c)
                  {
                      const int rack = part->effectiveRack();
-                     domain::ChainAddress addr {};
+                     domain::ChainAddress addr{};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      return part->plugins.chooseChain(rack, addr, c.c);
@@ -280,30 +280,30 @@ void registerEffects(UiRouter& r, Shared& sh)
                  [part](const gui::UiCommand& c)
                  {
                      const int rack = part->effectiveRack();
-                     domain::ChainAddress addr {};
+                     domain::ChainAddress addr{};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      if (part->sh.ctx.plugins != nullptr)
                          part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
                      return domain::removeDevice(part->sh.bus(), rack, addr);
                  });
-    r.addCommand("device.move",
-                 [part](const gui::UiCommand& c)
-                 {
-                     const int rack = part->effectiveRack();
-                     domain::ChainAddress addr {};
-                     if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
-                         return false;
-                     if (part->sh.ctx.plugins != nullptr)
-                         part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
-                     if (! domain::moveDevice(part->sh.bus(), rack, addr.target, static_cast<int>(addr.busIndex), c.b,
-                                              c.c))
-                         return false;
-                     const int cap = domain::chainCapacity(addr.target);
-                     if (cap > 0)
-                         part->activeUnit = std::clamp(c.c, 0, cap - 1);
-                     return true;
-                 });
+    r.addCommand(
+        "device.move",
+        [part](const gui::UiCommand& c)
+        {
+            const int rack = part->effectiveRack();
+            domain::ChainAddress addr{};
+            if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
+                return false;
+            if (part->sh.ctx.plugins != nullptr)
+                part->sh.ctx.plugins->snapshotChainStates(rack, addr.target, static_cast<int>(addr.busIndex));
+            if (! domain::moveDevice(part->sh.bus(), rack, addr.target, static_cast<int>(addr.busIndex), c.b, c.c))
+                return false;
+            const int cap = domain::chainCapacity(addr.target);
+            if (cap > 0)
+                part->activeUnit = std::clamp(c.c, 0, cap - 1);
+            return true;
+        });
     r.addCommand("device.setScope",
                  [part](const gui::UiCommand& c)
                  {
@@ -319,7 +319,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                  {
                      const int curScene = part->sh.scene();
                      const int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : part->effectiveRack();
-                     domain::ChainAddress addr {};
+                     domain::ChainAddress addr{};
                      if (! EffectsPart::resolveDeviceAddress(c.a, c.b, rack, part->effectiveTrack(), addr))
                          return false;
                      part->activeScope = static_cast<gui::screens::DeviceScope>(c.a);
@@ -334,7 +334,7 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addCommand("device.stepUnit",
                  [part](const gui::UiCommand& c)
                  {
-                     domain::ChainAddress addr {};
+                     domain::ChainAddress addr{};
                      const int rack = part->effectiveRack();
                      if (! EffectsPart::resolveDeviceAddress(static_cast<int>(part->activeScope), 0, rack,
                                                              part->effectiveTrack(), addr))
@@ -367,6 +367,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                      });
     r.addCommand("fx.meter", [part](const gui::UiCommand& c) { return part->meter(c); });
     r.addCommand("fx.select", [part](const gui::UiCommand& c) { return part->choose(c); });
+    r.addCommand("fx.type", [part](const gui::UiCommand& c) { return part->setType(c); });
     r.addCommand("fx.toggleBypass",
                  [part](const gui::UiCommand& c)
                  {
@@ -377,9 +378,9 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addCommand("fx.setMode",
                  [part](const gui::UiCommand& c)
                  {
-                     part->sh.bus().execute(std::make_unique<edit::SetParam>(
-                         params::ParamId::RoutingFxMode, base::Scope::project(), std::clamp(c.b, 0, 2),
-                         edit::Coalesce::No));
+                     part->sh.bus().execute(
+                         std::make_unique<edit::SetParam>(params::ParamId::RoutingFxMode, base::Scope::project(),
+                                                          std::clamp(c.b, 0, 2), edit::Coalesce::No));
                      return true;
                  });
     if (! r.hasCommand("mixer.busPage")) // the MIXER part may own it: SELECT FX then lists SEND unless told

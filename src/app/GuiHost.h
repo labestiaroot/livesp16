@@ -49,6 +49,9 @@ public:
 
     gui::Shell& shell() noexcept { return *shell_; }
     UiRouter& router() noexcept { return router_; }
+    // The registered screen / popup descriptors (tools/media/capture-media.cpp's `catalog` verb dumps them).
+    const gui::ScreenRegistry& screens() const noexcept { return screens_; }
+    const gui::PopupRegistry& popups() const noexcept { return popups_; }
     SurfaceHost& surface() noexcept { return *surface_; }
     AppContext& context() noexcept { return context_; }
     std::uint64_t framesDrawn() const noexcept { return drawn_; }
@@ -80,15 +83,15 @@ private:
     Presenter* presenter_ = nullptr; // owned by renderer_
     gui::DrawList dl_;
     int canvasW_ = 0, canvasH_ = 0;
-    hal::Size surfaceSize_ {};
-    bool blanked_ = false;      // the screen saver's dark frame is on screen
-    bool swallowTouch_ = false; // the touch that woke the screen, until it lifts
+    hal::Size surfaceSize_{};
+    bool blanked_ = false;                              // the screen saver's dark frame is on screen
+    bool swallowTouch_ = false;                         // the touch that woke the screen, until it lifts
     hal::Control swallowControl_ = hal::Control::Count; // the press that woke the screen, until its release
     std::uint64_t drawn_ = 0;
     bool idle_ = false;
     bool atlasFailed_ = false;
     gui::FixedText<20> lastCpu_{};
     bool lastCpuHigh_ = false;
-    UiSyncCache uiSyncCache_ {};
+    UiSyncCache uiSyncCache_{};
 };
 } // namespace app
