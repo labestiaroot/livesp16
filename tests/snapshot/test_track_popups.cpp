@@ -144,7 +144,7 @@ TEST_CASE("track popups: DESTINATION and ADD PARAMETER choose through the app's 
     fx.selector(hal::ControlEvent::Kind::Turn, 1);
     fx.selector(hal::ControlEvent::Kind::Press);
     REQUIRE(fx.sent.size() == 1);
-    CHECK(fx.sent[0] == "lfo.setDestination 0 3 0");
+    CHECK(fx.sent[0] == "lfo.setTarget 0 0 2");
 
     const std::vector<gui::screens::MotionSlot> slots{{0, "track.volume", "MIXER"}, {4, "playback.pitch", "PLAYBACK"}};
     gui::screens::MotionView motion;

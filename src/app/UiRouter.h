@@ -66,21 +66,23 @@ struct AppContext
     Document* document = nullptr;
     SettingsValues* settings = nullptr;
     hal::Platform* platform = nullptr;
-    MidiHost* midi = nullptr;              // the MIDI ports (null: midi=0, tests)
-    ExtAudioHost* extAudio = nullptr;      // the external audio interface (null: no master device, tests)
-    ControllerHost* controllers = nullptr; // the MIDI controllers (null: no MIDI, tests)
-    hal::KeyBindings* keys = nullptr;      // KEYBOARD MAP (null: the platform has no keyboard)
-    const StripLive* strip = nullptr;      // the touch strip's live contact (null: not observed)
-    PowerHost* power = nullptr;            // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (null: tests)
-    PluginHost* plugins = nullptr;         // PLUGIN tracks' CLAP host (null: plugins=0, tests)
-    std::string fxPresetsFolder;           // the built-in effects' user presets (<shared>/Presets/FX; "" = none)
-    hal::AnalogLoop* analogLoop = nullptr; // the unit's analog filter board (null: a computer, tests)
+    MidiHost* midi = nullptr;                // the MIDI ports (null: midi=0, tests)
+    ExtAudioHost* extAudio = nullptr;        // the external audio interface (null: no master device, tests)
+    ControllerHost* controllers = nullptr;   // the MIDI controllers (null: no MIDI, tests)
+    hal::KeyBindings* keys = nullptr;        // KEYBOARD MAP (null: the platform has no keyboard)
+    const StripLive* strip = nullptr;        // the touch strip's live contact (null: not observed)
+    PowerHost* power = nullptr;              // SCREEN SAVER / AUTO STANDBY / LCD BRIGHTNESS (null: tests)
+    PluginHost* plugins = nullptr;           // PLUGIN tracks' CLAP host (null: plugins=0, tests)
+    std::string fxPresetsFolder;             // the built-in effects' user presets (<shared>/Presets/FX; "" = none)
+    hal::AnalogLoop* analogLoop = nullptr;   // the unit's analog filter board (null: a computer, tests)
     const hal::AudioDevice* audio = nullptr; // the master audio device (null: no device, tests)
     gui::ScreenHost* host = nullptr;
     std::function<void()> exitToBootmenu;
     // Why the open project may not be replaced now (OPEN, CREATE NEW): a live take not saved or unloaded, a take still
     // being recorded (the sampling session sets it). "" or null: it may.
     std::function<std::string()> projectChangeBlocked;
+    // Touch-to-Learn edit interceptor: returning true consumes a parameter edit before it mutates the model.
+    std::function<void(std::function<bool(std::string_view, std::uint16_t)>)> setParamInterceptor;
     // The UI's selection (1-based track / scene / pattern as UiState holds them).
     const gui::UiState* state() const;
 };
@@ -138,7 +140,7 @@ private:
 
     std::map<std::string, Command, std::less<>> exact_;
     std::vector<std::pair<std::string, Command>> prefixes_; // longest first
-    std::array<View, params::kRouteCount> typedViews_ {};
+    std::array<View, params::kRouteCount> typedViews_{};
     std::map<std::string, View, std::less<>> extraViews_;
     std::vector<Frame> frames_;
     Values values_;

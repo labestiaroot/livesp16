@@ -109,7 +109,8 @@ int formatOption(const void* ctx, float v, char* buf, int size) noexcept
         label = i != 0 ? "ON" : "OFF";
     else if (i >= 0 && i < static_cast<int>(e.opt->enumLabels.size()))
         label = e.opt->enumLabels[static_cast<std::size_t>(i)];
-    const int n = std::snprintf(buf, static_cast<std::size_t>(size), "%.*s", static_cast<int>(label.size()), label.data());
+    const int n =
+        std::snprintf(buf, static_cast<std::size_t>(size), "%.*s", static_cast<int>(label.size()), label.data());
     return n < 0 ? 0 : (n < size ? n : size - 1);
 }
 
@@ -121,7 +122,7 @@ model::LockSlot lockSlotOf(int slot, int k) noexcept
 
 struct StackKey
 {
-    char buf[128] {};
+    char buf[128]{};
     std::size_t len = 0;
 
     bool append(std::string_view s) noexcept
@@ -174,7 +175,8 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                     e.spec.kind = gui::ColumnSpec::Kind::Continuous;
                     e.spec.minValue = 0;
                     e.spec.maxValue = 1;
-                    e.spec.lockable = (slotDef.target == domain::ChainTarget::Track && slotDef.unitIndex < 2); // FX-078 / FX-094
+                    e.spec.lockable =
+                        (slotDef.target == domain::ChainTarget::Track && slotDef.unitIndex < 2); // FX-078 / FX-094
                     e.spec.bipolar = d.bipolar && ! e.div;
                     e.spec.coarseStep =
                         static_cast<float>(fx::coarseMultiplier(g, d.family, e.defaultValue, e.div, false)) / span;
@@ -195,7 +197,8 @@ FxKeys::FxKeys(Shared& shared) : shared_(shared)
                 e.bit = bit;
                 e.effect = set->effect;
                 e.opt = &o;
-                e.defaultValue = bit == fx::kSlotSend ? o.defSend : (bit == fx::kSlotMaster ? o.defMaster : o.defInsert);
+                e.defaultValue =
+                    bit == fx::kSlotSend ? o.defSend : (bit == fx::kSlotMaster ? o.defMaster : o.defInsert);
                 e.spec.label = o.label;
                 e.spec.kind = o.enumLabels.empty() ? gui::ColumnSpec::Kind::Bool : gui::ColumnSpec::Kind::Enum;
                 e.spec.minValue = 0;
@@ -236,13 +239,19 @@ int FxKeys::knobOf(std::string_view key) const
 std::string_view FxKeys::effectOf(std::string_view key) const
 {
     const auto* e = find(key);
-    return e != nullptr ? e->effect : std::string_view {};
+    return e != nullptr ? e->effect : std::string_view{};
 }
 
 int FxKeys::slotOf(std::string_view key) const
 {
     const auto* e = find(key);
     return e != nullptr ? e->slot : -1;
+}
+
+int FxKeys::trackUnitOf(std::string_view key) const
+{
+    const auto* e = find(key);
+    return e != nullptr && e->target == domain::ChainTarget::Track ? e->unitIndex : -1;
 }
 
 float FxKeys::get(std::string_view key, std::uint16_t scope) const
@@ -280,7 +289,8 @@ void FxKeys::set(std::string_view key, std::uint16_t scope, float value)
     if (e->slot >= 0)
     {
         if (e->def != nullptr)
-            domain::setFxKnob(shared_.bus(), e->slot, scene, track, e->def->k, static_cast<double>(e->spec.clamp(value)));
+            domain::setFxKnob(shared_.bus(), e->slot, scene, track, e->def->k,
+                              static_cast<double>(e->spec.clamp(value)));
         else
             domain::setFxOption(shared_.bus(), e->slot, scene, track, e->opt->key,
                                 static_cast<int>(std::lround(e->spec.clamp(value))));
@@ -299,7 +309,8 @@ bool FxKeys::lockOf(std::string_view key, std::uint16_t scope, int step, float& 
     if (e == nullptr || e->def == nullptr || (e->slot != 0 && e->slot != 1) || step < 1 ||
         step > base::kStepsPerPattern)
         return false;
-    const auto& pat = shared_.project().scenes[static_cast<std::size_t>(scope >> 4 & (base::kScenes - 1))]
+    const auto& pat = shared_.project()
+                          .scenes[static_cast<std::size_t>(scope >> 4 & (base::kScenes - 1))]
                           .patterns[static_cast<std::size_t>(shared_.pattern())];
     const auto* l = pat.lock(step - 1, scope & (base::kTracks - 1), lockSlotOf(e->slot, e->def->k));
     if (l == nullptr)
@@ -314,16 +325,16 @@ void FxKeys::setLock(std::string_view key, std::uint16_t scope, int step, float 
     if (e == nullptr || e->def == nullptr || (e->slot != 0 && e->slot != 1) || step < 1 ||
         step > base::kStepsPerPattern)
         return;
-    const edit::StepAt at {base::SceneIndex {scope >> 4 & (base::kScenes - 1)}, base::PatternIndex {shared_.pattern()},
-                           base::TrackIndex {scope & (base::kTracks - 1)}, step - 1};
-    edit::SetStepLock::Lock lock {};
+    const edit::StepAt at{base::SceneIndex{scope >> 4 & (base::kScenes - 1)}, base::PatternIndex{shared_.pattern()},
+                          base::TrackIndex{scope & (base::kTracks - 1)}, step - 1};
+    edit::SetStepLock::Lock lock{};
     lock.value = static_cast<double>(e->spec.clamp(value));
     shared_.bus().execute(std::make_unique<edit::SetStepLock>(at, lockSlotOf(e->slot, e->def->k), lock));
 }
 
 std::string_view FxKeys::knobKey(int slot, const fx::EffectDescriptor& d, std::string_view param, bool sync) const
 {
-    (void) d;
+    (void)d;
     if (param.size() < 3 || param.substr(0, 3) != "fx.")
         return {};
     StackKey k;
@@ -338,7 +349,7 @@ std::string_view FxKeys::knobKey(int slot, const fx::EffectDescriptor& d, std::s
         k.len = baseLen;
     }
     const auto it = entries_.find(k.view());
-    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
 }
 
 std::string_view FxKeys::keyOfKnob(int slot, std::string_view effect, int k, bool sync) const
@@ -346,6 +357,23 @@ std::string_view FxKeys::keyOfKnob(int slot, std::string_view effect, int k, boo
     std::string_view plain;
     for (const auto& [key, e] : entries_)
         if (e.slot >= 0 && e.slot == (slot & 3) && e.def != nullptr && e.def->k == k && e.effect == effect)
+        {
+            if (e.div == sync)
+                return key;
+            if (! e.div)
+                plain = key;
+        }
+    return plain;
+}
+
+std::string_view FxKeys::keyOfChainKnob(domain::ChainTarget target, int busIndex, int unitIndex,
+                                        std::string_view effect, int k, bool sync) const
+{
+    const int wantedBus = (target == domain::ChainTarget::Send) ? (busIndex & 1) : 0;
+    std::string_view plain;
+    for (const auto& [key, e] : entries_)
+        if (e.target == target && e.busIndex == wantedBus && e.unitIndex == unitIndex && e.def != nullptr &&
+            e.def->k == k && e.effect == effect)
         {
             if (e.div == sync)
                 return key;
@@ -363,15 +391,16 @@ std::string_view FxKeys::optionKey(int slot, std::string_view option) const
     if (! k.append(kPrefixes[slot & 3]) || ! k.appendDot(option.substr(3)))
         return {};
     const auto it = entries_.find(k.view());
-    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
 }
 
-std::string_view FxKeys::knobKey(const domain::ChainAddress& addr, const fx::EffectDescriptor&,
-                                 std::string_view param, bool sync) const
+std::string_view FxKeys::knobKey(const domain::ChainAddress& addr, const fx::EffectDescriptor&, std::string_view param,
+                                 bool sync) const
 {
     if (param.size() < 3 || param.substr(0, 3) != "fx.")
         return {};
-    const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
+    const SlotDef* slotDef =
+        findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
     if (slotDef == nullptr)
         return {};
     StackKey k;
@@ -386,21 +415,22 @@ std::string_view FxKeys::knobKey(const domain::ChainAddress& addr, const fx::Eff
         k.len = baseLen;
     }
     const auto it = entries_.find(k.view());
-    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
 }
 
 std::string_view FxKeys::optionKey(const domain::ChainAddress& addr, std::string_view option) const
 {
     if (option.size() < 3 || option.substr(0, 3) != "fx.")
         return {};
-    const SlotDef* slotDef = findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
+    const SlotDef* slotDef =
+        findSlotDef(addr.target, static_cast<int>(addr.busIndex), static_cast<int>(addr.unitIndex));
     if (slotDef == nullptr)
         return {};
     StackKey k;
     if (! k.append(slotDef->prefix) || ! k.appendDot(option.substr(3)))
         return {};
     const auto it = entries_.find(k.view());
-    return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+    return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
 }
 
 void FxKeys::fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
@@ -432,7 +462,7 @@ void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitInd
             k.len = baseLen;
         }
         const auto it = entries_.find(k.view());
-        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+        return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
     };
 
     auto lookupKnob = [&](std::string_view paramId) -> std::string_view
@@ -453,7 +483,7 @@ void FxKeys::fillSlotPages(domain::ChainTarget target, int busIndex, int unitInd
         if (! k.append(slotDef->prefix) || ! k.appendDot(optId.substr(3)))
             return {};
         const auto it = entries_.find(k.view());
-        return it == entries_.end() ? std::string_view {} : std::string_view(it->first);
+        return it == entries_.end() ? std::string_view{} : std::string_view(it->first);
     };
 
     for (int n = 0; n < base::kKnobs; ++n)

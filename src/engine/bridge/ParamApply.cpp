@@ -1,7 +1,9 @@
 #include "engine/bridge/ParamApply.h"
 
 #include "engine/Engine.h"
+#include "engine/bridge/EngineMsg.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace engine::bridge
@@ -242,6 +244,10 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         e.switcher().setSceneBpm(s.scene, v > 0.0f ? v : 0.0f);
         return true;
     }
+    case ParamId::RackVolume:
+    case ParamId::RackPan:
+    case ParamId::RackSendA:
+    case ParamId::RackSendB:
     case ParamId::RackSendAPreFader:
     case ParamId::RackSendBPreFader:
     {
@@ -249,10 +255,29 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         if (! s.ok)
             return false;
         auto rp = e.mixer().rackBus(s.scene);
-        if (id == ParamId::RackSendAPreFader)
+        switch (id)
+        {
+        case ParamId::RackVolume:
+            rp.volume = clampTo<std::uint8_t>(v, 0, 127);
+            break; // lint-ok: the knob range
+        case ParamId::RackPan:
+            rp.pan = clampTo<std::int8_t>(v, -64, 64);
+            break; // lint-ok: the pan range
+        case ParamId::RackSendA:
+            rp.send = clampTo<std::uint8_t>(v, 0, 127);
+            break; // lint-ok: the knob range
+        case ParamId::RackSendB:
+            rp.sendB = clampTo<std::uint8_t>(v, 0, 127);
+            break; // lint-ok: the knob range
+        case ParamId::RackSendAPreFader:
             rp.sendAPreFader = on(v);
-        else
+            break;
+        case ParamId::RackSendBPreFader:
             rp.sendBPreFader = on(v);
+            break;
+        default:
+            return false;
+        }
         e.mixer().setRackBus(s.scene, s.scene, rp, 0);
         return true;
     }
@@ -354,6 +379,51 @@ bool applyLfoDestination(Engine& e, base::Scope scope, int dest) noexcept
         return false;
     auto p = e.lfos().params(t.scene, t.track);
     p.destination = dest >= 0 && dest < params::kParamCount ? static_cast<params::ParamId>(dest) : mod::kNoDest;
+    if (dest < 0)
+    {
+        p.targets[0].dest = mod::kNoDest;
+        p.targets[0].kind = mod::LfoTargetKind::Catalogue;
+        p.targets[0].clapParamId = 0;
+    }
+    else if (p.targets[0].isActive())
+    {
+        p.targets[0].dest = p.destination;
+        p.targets[0].kind = mod::LfoTargetKind::Catalogue;
+        p.targets[0].clapParamId = 0;
+    }
+    e.lfos().setParams(t.scene, t.track, p);
+    return true;
+}
+
+bool applyLfoTarget(Engine& e, const LfoDestMsg& msg) noexcept
+{
+    if ((msg.flags & kLfoDestExplicitSlot) == 0u)
+        return applyLfoDestination(e, msg.scope, msg.dest);
+    const Where t = trackOf(msg.scope);
+    if (! t.ok)
+        return false;
+    auto p = e.lfos().params(t.scene, t.track);
+    const int idx = std::clamp<int>(static_cast<int>(msg.slotIndex), 0, model::kLfoTargets - 1);
+    auto& slot = p.targets[static_cast<std::size_t>(idx)];
+    const auto kind = msg.kind <= static_cast<std::uint8_t>(mod::LfoTargetKind::ClapTrack)
+                          ? static_cast<mod::LfoTargetKind>(msg.kind)
+                          : mod::LfoTargetKind::Catalogue;
+    slot.kind = kind;
+    slot.depth = static_cast<std::int8_t>(std::clamp<int>(msg.depth, -100, 100));
+    slot.fxUnit = static_cast<std::uint8_t>(std::clamp<int>(msg.fxUnit, 0, base::kTrackChainMax - 1));
+    if (kind == mod::LfoTargetKind::Catalogue)
+    {
+        slot.dest =
+            (msg.dest >= 0 && msg.dest < params::kParamCount) ? static_cast<params::ParamId>(msg.dest) : mod::kNoDest;
+        slot.clapParamId = 0;
+    }
+    else
+    {
+        slot.dest = mod::kNoDest;
+        slot.clapParamId = msg.clapParamId;
+    }
+    if (idx == 0)
+        p.destination = (kind == mod::LfoTargetKind::Catalogue) ? slot.dest : mod::kNoDest;
     e.lfos().setParams(t.scene, t.track, p);
     return true;
 }

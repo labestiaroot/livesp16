@@ -1935,7 +1935,7 @@ TEST_CASE("COV4: LfoScreen stale destination, sync divisions, stepHeld lock over
     rig.shell->state().stepHeld = 0;
     CHECK(so->stripTurn(0, *rig.params.spec("lfo.speed"), 1, false));
     CHECK(so->stripTurn(3, *destSpec, -1, false));
-    CHECK(hasCmd(rig.cmds, "lfo.setDestination"));
+    CHECK(hasCmd(rig.cmds, "lfo.setTarget"));
 
     // Free running mode with !playing turns off live dot.
     rig.params.set("lfo.sync", scope, 0.0f);

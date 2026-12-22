@@ -103,6 +103,29 @@ std::string fxSlotTag(int slot)
     return "MASTER " + std::to_string((slot - engine::fxbank::kMasterSlotBase) + 1);
 }
 
+std::uint8_t paramLayerOf(params::ParamScope scope) noexcept
+{
+    switch (scope)
+    {
+    case params::ParamScope::Scene:
+        return 1; // Rack
+    case params::ParamScope::Project:
+        return 2; // Send
+    case params::ParamScope::Track:
+        break;
+    }
+    return 0; // Track
+}
+
+std::uint8_t fxSlotLayer(int slot) noexcept
+{
+    if (slot < engine::fxbank::kRackSlotBase)
+        return 0; // Track
+    if (slot < engine::fxbank::kSendASlotBase)
+        return 1; // Rack
+    return 2;     // Send A/B & Master
+}
+
 std::string rateText(double rate)
 {
     char t[32];
@@ -140,7 +163,7 @@ public:
     {
         for (const auto& p : params::catalogue())
             if (p.has(params::kStripTarget))
-                targets_.push_back({p.key, p.label, p.group});
+                targets_.push_back({p.key, p.label, p.group, paramLayerOf(p.scope)});
         // Grouped by module in the catalogue's order of the groups.
         std::vector<std::string_view> order;
         for (const auto& t : targets_)
@@ -530,6 +553,7 @@ private:
         std::uint8_t ccNo = 0;
         std::uint8_t channel = 0;
         std::uint8_t flags = 0;
+        std::uint8_t layer = 0;
     };
 
     struct TargetFingerprint
@@ -614,6 +638,7 @@ private:
                         m.kind = 1;
                         m.clapId = p.id;
                         m.flags = clapFlags(p);
+                        m.layer = 0;
                         extraTargetMeta_.push_back(std::move(m));
                     }
                 }
@@ -638,6 +663,7 @@ private:
                     m.clapId = p.id;
                     m.scope = static_cast<std::uint16_t>(slot);
                     m.flags = clapFlags(p);
+                    m.layer = fxSlotLayer(slot);
                     extraTargetMeta_.push_back(std::move(m));
                 }
             }
@@ -653,13 +679,14 @@ private:
             m.ccNo = static_cast<std::uint8_t>(cc);
             m.channel = 0;
             m.flags = 2u;
+            m.layer = 0;
             extraTargetMeta_.push_back(std::move(m));
         }
 
         extraTargets_.clear();
         extraTargets_.reserve(extraTargetMeta_.size());
         for (const auto& m : extraTargetMeta_)
-            extraTargets_.push_back({m.key, m.label, m.group});
+            extraTargets_.push_back({m.key, m.label, m.group, m.layer});
     }
 
     AppContext& ctx_;

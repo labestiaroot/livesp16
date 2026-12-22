@@ -262,6 +262,11 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
     }
     if (scSub)
         sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, blk.l, blk.r);
+    if (h.xyFx != nullptr && h.xyFxTargetRack == static_cast<int>(ri))
+    {
+        sanitizeBlock(blk.l, blk.r, kN);
+        h.xyFx->process(blk.l, blk.r);
+    }
 
     kernels::StripArgs a;
     a.l = blk.l;

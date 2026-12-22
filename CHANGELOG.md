@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **LFO Auto-Discover Modulation Matrix (`#169`):** Up to 4 simultaneous modulation targets per track with independent bipolar depth (-100%..+100%), `SendAmountB` modulation, full 3-slot FX/CLAP parameter modulation via `StripPlugMod` (hiding empty slots and showing real CLAP parameter names), 2-panel `LfoScreen` redesign with draggable bipolar depth bars and `+MAP` Touch-to-Learn, and backward-compatible CBOR migration of legacy destination/depth into target 0.
+- **XY FX Rack Routing (`#169`):** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
+- **Touch Strip USER1/USER2 and Motion Two-Layer (`#169`):** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
+- **Certification:** `3,201/3,201` CTest PASS + `404/404` tests/ci PASS across 5 new forensic suites.
 - **PR-B3C Sidechain DSP, Two-Layer Picker & Track Menu polish (`#168`):** Closed the sidechain authoring loop across DSP, UI, and certification.
   - **Compressor / Ducker external audio sidechain:** `Compressor` consumes an external stereo key (Peak & RMS detection) with self-fallback when unassigned while preserving main-input metering; `Ducker` adds an external-sidechain rising-edge audio trigger at `-24 dBFS` with `-30 dBFS` hysteresis re-arm, preserving legacy `triggerMask` behavior when unassigned.
   - **Two-Layer Sidechain Source & Tap picker (`DeviceView`):** `OFF`, current-rack tracks, 2-step `OTHER RACK TRACK R01..R16 -> T01..T16`, `RACK 01..16`, `SEND A/B`, `MASTER`, plus an interactive `SC TAP` pill (`POST` / `PRE` / `POST-FX`) with enriched `SC` badge and cycle-rejection toast.

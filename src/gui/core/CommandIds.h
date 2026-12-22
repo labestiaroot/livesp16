@@ -34,7 +34,15 @@ inline constexpr std::string_view kSliceSetCount = "slice.setCount";
 
 // LFO / motion.
 inline constexpr std::string_view kLfoSetDestination = "lfo.setDestination";
+inline constexpr std::string_view kLfoSetTarget = "lfo.setTarget";
+inline constexpr std::string_view kLfoSetTargetDepth = "lfo.setTargetDepth";
+inline constexpr std::string_view kLfoClearTarget = "lfo.clearTarget";
+inline constexpr std::string_view kLfoToggleLearn = "lfo.toggleLearn";
 inline constexpr std::string_view kMotionAddLane = "motion.addLane";
+inline constexpr std::string_view kMotionSetLayer = "motion.setLayer";
+
+// XY FX.
+inline constexpr std::string_view kXyFxSetTargetRack = "xyfx.setTargetRack";
 
 // Browse (the search text and the saved selection's name ride on the id's tail: these are the prefixes).
 inline constexpr std::string_view kBrowseSetting = "browse.setting";

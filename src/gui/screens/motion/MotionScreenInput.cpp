@@ -3,6 +3,8 @@
 // the shared geometry and class declaration in MotionScreenInternal.h.
 #include "gui/screens/motion/MotionScreenInternal.h"
 
+#include "gui/core/CommandIds.h"
+
 namespace gui::screens
 {
 namespace motion_detail
@@ -54,8 +56,25 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
         return true;
     }
     // Down.
+    for (int i = 0; i < kLayerCount; ++i)
+        if (contains(layerPillRect(i), x, y))
+        {
+            if (layer_ != i)
+            {
+                top_ = 0;
+                zoomSlot_ = -1;
+                fresh_ = true;
+                drawing_ = false;
+                drawLane_ = -1;
+                host_->command({cmd::kMotionSetLayer, i, 0, 0});
+                refresh();
+            }
+            return true;
+        }
     if (contains(kRecToggle, x, y))
     {
+        if (layer_ != 0)
+            return true;
         if (zoom < 0)
             focus_ = kRecItem;
         activate(kRecItem);
@@ -75,7 +94,8 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
     for (int i = 0; i < kButtons; ++i)
         if (contains(buttonRect(i), x, y))
         {
-            activate(buttonItem(i));
+            if (layer_ == 0)
+                activate(buttonItem(i));
             return true;
         }
     if (zoom >= 0) // the zoomed lane: a touch on it draws
@@ -167,6 +187,8 @@ void MotionBody::activate(int item)
     auto& h = *host_;
     if (item == kRecItem)
     {
+        if (layer_ != 0)
+            return;
         setTrackParam(h, "track.motionRec", track_, trackFlag(h, "track.motionRec", track_) ? 0.0f : 1.0f);
         return;
     }
@@ -178,6 +200,8 @@ void MotionBody::activate(int item)
         refresh();
         return;
     }
+    if (layer_ != 0)
+        return;
     const int b = item - laneCount_;
     const int sel = selectedLane();
     focus_ = item;
@@ -208,6 +232,8 @@ void MotionBody::activate(int item)
 
 void MotionBody::togglePoint(int i)
 {
+    if (! lane(i).lockable)
+        return;
     float v = 0;
     if (lockAt(i, cursor_, v))
         host_->command({"motion.clearStep", track_ - 1, lane(i).slot, cursor_});
@@ -237,6 +263,8 @@ void MotionBody::addParameter()
 
 bool MotionBody::lockAt(int i, int step, float& v) const
 {
+    if (! lane(i).lockable)
+        return false;
     return host_->values().lockOf(lane(i).key, host_->state().trackScope(), step + 1, v);
 }
 
@@ -247,6 +275,11 @@ float MotionBody::base(int i) const
 
 void MotionBody::write(int i, int step, float value) const
 {
+    if (! lane(i).lockable)
+    {
+        host_->values().set(lane(i).key, host_->state().trackScope(), value);
+        return;
+    }
     host_->values().setLock(lane(i).key, host_->state().trackScope(), step + 1, value);
 }
 
@@ -292,6 +325,13 @@ void MotionBody::drawAt(int i, float x, float y)
     const float y01 = 1.0f - (y - plot.y) / plot.h;
     const int step = stepAtX(plot, x);
     const auto& spec = *lane(i).spec;
+    if (! lane(i).lockable)
+    {
+        write(i, step, valueAt(spec, y01));
+        cursor_ = lastDrawStep_ = step;
+        lastDrawY_ = y01;
+        return;
+    }
     const bool hasPrev = lastDrawStep_ >= 0 && lastDrawStep_ < length_;
     const int from = hasPrev && lastDrawStep_ != step ? lastDrawStep_ : step;
     const int dir = step >= from ? 1 : -1;

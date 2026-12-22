@@ -62,7 +62,8 @@ struct Hooks // null = no FX; the FX slot bank installs them (virtual per block 
     BusInsert* sendFx = nullptr;                 // Send A: null = Off = return is silence (audio-engine.md)
     BusInsert* sendBFx = nullptr;                // Send B: null = Off = return is silence
     BusInsert* masterFx = nullptr;               // null = pass-through
-    BusInsert* xyFx = nullptr;                   // Master XY FX: pre-masterRamp_ & pre-AFS (ADR-DSP-LIFECYCLE §6.1)
+    BusInsert* xyFx = nullptr; // XY FX hook: Master (targetRack < 0) or Rack 0..15 (ADR-DSP-LIFECYCLE §6.1)
+    int xyFxTargetRack = -1;   // -1 = MASTER, 0..kRackBuses-1 = Rack bus
     // SSOT-06: the engine's awake verdict for the XY FX hook (!sleeping || running || engaged; stepMaster sets
     // it). Default true so a Hooks with xyFx set and xyFxAwake untouched (tests, standalone Mixer use) stays
     // awake exactly as before.
@@ -238,7 +239,8 @@ public:
     {
         Volume,
         Pan,
-        Send
+        Send,
+        SendB
     };
     void setModulation(int track, StripMod which, float offset, bool hasOverride = false,
                        float override = 0.0f) noexcept
@@ -247,6 +249,18 @@ public:
     }
     void setModulation(int rack, int track, StripMod which, float offset, bool hasOverride = false,
                        float override = 0.0f) noexcept;
+    enum class RackMod : std::uint8_t
+    {
+        Volume,
+        Pan,
+        SendA,
+        SendB
+    };
+    void setRackModulation(int rack, RackMod which, float offset, bool hasOverride = false,
+                           float override = 0.0f) noexcept;
+    RackBusParams appliedRackBus(int rack) const noexcept;
+    void setSendReturnModulation(int bus, float offset, bool hasOverride = false, float override = 0.0f) noexcept;
+    int appliedSendReturn(int bus) const noexcept;
     // Cuts the track at once (tails included, no ramp) for the current block; it fades back in over 128 samples from
     // the next block if it is still audible (audio-engine.md "Hard mute"). For choke / mode changes.
     void hardMute(int track) noexcept { hardMute(scene_, track); }
@@ -439,6 +453,10 @@ public:
     // reason it stayed awake. The engine feeds this back as the XY FX's bus-sleep signal, so the master's
     // XY-induced awakeness never resets the XY FX's own idle drain.
     bool masterIdleForXy() const noexcept { return masterIdleForXy_; }
+    bool rackIdleForXy(int rack) const noexcept
+    {
+        return rack < 0 || rack >= kRackBuses || ((rackIdleForXyMask_ >> rack) & 1u) != 0u;
+    }
     dsp::DspLifecycleState sendALifecycleState(bool hasFx) const noexcept
     {
         if (! hasFx)
@@ -487,6 +505,8 @@ private:
     void updateRackGates(int frame) noexcept;
     void updateBusyRackTrackBit(int rack) noexcept;
     StripParams effective(int rack, int track) const noexcept;
+    RackBusParams effectiveRack(int rack) const noexcept;
+    int effectiveSendReturn(int bus) const noexcept;
     bool finishLanes(int rack, int track,
                      const float* acc) noexcept; // true = every lane of the track is idle afterwards
     bool finishRackLanes(int rack, const float* acc) noexcept;
@@ -504,8 +524,8 @@ private:
 
     std::array<std::array<StripParams, kTracks>, kScenes> params_{};
     std::array<std::array<LockState, kTracks>, kScenes> locks_{};
-    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> mod_{};      // StripMod offsets (index units)
-    std::array<std::array<std::array<float, 3>, kTracks>, kScenes> override_{}; // StripMod overrides (index units)
+    std::array<std::array<std::array<float, 4>, kTracks>, kScenes> mod_{};      // StripMod offsets (index units)
+    std::array<std::array<std::array<float, 4>, kTracks>, kScenes> override_{}; // StripMod overrides (index units)
     std::array<std::array<std::uint8_t, kTracks>, kScenes> overridden_{};       // bit w = StripMod w has override
     int scene_ = 0;
 
@@ -531,6 +551,9 @@ private:
     std::array<std::uint8_t, 2> sendOutAssign_{};
     std::uint16_t sceneHasRackBus_ = 0;
     std::array<RackBusParams, kRackBuses> rackParams_{};
+    std::array<std::array<float, 4>, kRackBuses> rackMod_{};      // RackMod offsets (index units)
+    std::array<std::array<float, 4>, kRackBuses> rackOverride_{}; // RackMod overrides (index units)
+    std::array<std::uint8_t, kRackBuses> rackOverridden_{};       // bit w = RackMod w has override
     std::array<std::array<GainRamp, kernels::kLanes>, kRackBuses> rackRamps_{};
     std::array<GainRamp, kRackBuses> rackSendBRamps_{};
     std::uint32_t busyRackRamps_ = 0;
@@ -543,6 +566,9 @@ private:
 
     // Buses.
     std::array<int, 7> globals_{100, 100, 100, 100, 0, 0, 1023};
+    std::array<float, 2> sendMod_{};      // Send A / Send B return modulation offsets (index units)
+    std::array<float, 2> sendOverride_{}; // Send A / Send B return modulation overrides (index units)
+    std::uint8_t sendOverridden_ = 0;     // bit b = send return bus b has override
     GainRamp returnRamp_, returnBRamp_, masterRamp_, trimRamp_;
     SoftLimiter limiter_;
     StereoBlock return_{}, returnB_{};
@@ -560,9 +586,10 @@ private:
     int masterFxIdleBlocks_ = 0;
     bool masterFxSleeping_ = false;
     const BusInsert* lastMasterFx_ = nullptr;
-    bool masterIdleForXy_ = false;    // SSOT-06: set by processMaster, read by Engine::stepMaster
-    std::uint16_t stripOut_ = 0;      // tracks whose post-fader block is valid (focused rack)
-    const float* monitorL_ = nullptr; // input monitor (step 11)
+    bool masterIdleForXy_ = false;              // SSOT-06: set by processMaster, read by Engine::stepMaster
+    std::uint16_t rackIdleForXyMask_ = 0xFFFFu; // SSOT-06: per-rack non-XY idle verdict, set by processRacks
+    std::uint16_t stripOut_ = 0;                // tracks whose post-fader block is valid (focused rack)
+    const float* monitorL_ = nullptr;           // input monitor (step 11)
     const float* monitorR_ = nullptr;
     fxbank::SidechainGraph* sidechain_ = nullptr;
     bool trimInMaster_ = true; // false = the output stage trims

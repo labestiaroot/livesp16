@@ -128,6 +128,8 @@ void Engine::stepTracks() noexcept
     xyFx_.setContext(&fx_.context());
     xyFx_.setBlock(&ctx_);
     hooks_.xyFx = (xyFx_.running() || xyFx_.engaged() || xyFx_.needsHistoryWrite()) ? &xyFx_ : nullptr;
+    hooks_.xyFxTargetRack = xyFx_.targetRack();
+    hooks_.xyFxAwake = ! xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged();
     if (afsHookNeed)
     {
         afs_.wrapHooks(hooks_, focused);

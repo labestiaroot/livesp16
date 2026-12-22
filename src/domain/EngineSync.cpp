@@ -188,6 +188,9 @@ bool EngineSync::syncGlobalFx(const model::Project& project)
                          std::clamp(s.effect, 0, engine::fxbank::kXyFxCount - 1) * engine::fxbank::XyFx::kOptions +
                              std::clamp(s.optionIndex, 0, engine::fxbank::XyFx::kOptions - 1)) &&
          ok;
+    ok = bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(s.targetRack), false,
+                         static_cast<int>(engine::fxbank::XyField::TargetRack)) &&
+         ok;
     return ok;
 }
 
@@ -324,6 +327,8 @@ void EngineSync::installProject(const model::Project& project, const std::functi
                     static_cast<int>(engine::fxbank::XyField::Option),
                     std::clamp(xs.effect, 0, engine::fxbank::kXyFxCount - 1) * engine::fxbank::XyFx::kOptions +
                         std::clamp(xs.optionIndex, 0, engine::fxbank::XyFx::kOptions - 1));
+    bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(xs.targetRack), false,
+                    static_cast<int>(engine::fxbank::XyField::TargetRack));
     bridge_.control(engine::bridge::ControlId::ResetDspGovernor, 0.0f);
 }
 
@@ -344,6 +349,7 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
     static_assert(base::kPatterns <= 8 * sizeof(std::uint64_t) && base::kTracks <= 8 * sizeof(std::uint16_t) &&
                   base::kScenes <= 8 * sizeof(std::uint16_t));
     bool arrangement = false;
+    bool syncXyTarget = false;
     for (const auto& c : changes.structural())
     {
         const int s = c.scope.scene.valid() ? c.scope.scene.value() : -1;
@@ -371,6 +377,15 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
                 sampleTracks[static_cast<std::size_t>(s)] |= static_cast<std::uint16_t>(1u << c.scope.track.value());
             break;
         case Structure::Effect:
+            if (s < 0)
+            {
+                if (! c.pattern.valid())
+                    scenes = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
+                syncXyTarget = true;
+            }
+            else
+                scenes |= sceneBit;
+            break;
         case Structure::Afs:
             if (s < 0)
                 scenes = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
@@ -451,6 +466,9 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
                 ++stats_.samples;
             }
     }
+    if (syncXyTarget)
+        bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(project.xyFx.targetRack), false,
+                        static_cast<int>(engine::fxbank::XyField::TargetRack));
     if (arrangement)
         installArrangement(project);
 }

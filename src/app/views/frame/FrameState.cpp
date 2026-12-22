@@ -350,6 +350,7 @@ const gui::screens::BpmQuantizeView* FrameState::bpmView()
 
 const viewmodel::XyFxView* FrameState::xyFxView()
 {
+    xyFx.targetRack = static_cast<int>(project().xyFx.targetRack);
     if (ctx.engine != nullptr)
     {
         const auto& x = ctx.engine->engine().xyFx();

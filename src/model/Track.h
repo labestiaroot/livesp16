@@ -207,6 +207,18 @@ struct Send // SendData
     friend bool operator==(const Send&, const Send&) = default;
 };
 
+inline constexpr int kLfoTargets = 4;
+
+struct LfoTarget
+{
+    std::string destination{};     // "" = none; catalogue key, "clap.fx:<unit>:<id>", or "clap.inst:<id>"
+    std::int8_t depth = 63;        // bipolar percentage [-100, +100]
+    std::uint8_t fxUnit = 0;       // [0, base::kTrackChainMax - 1] (0..2)
+    std::uint32_t clapParamId = 0; // CLAP parameter id (only used when destination is CLAP)
+    Unknown unknown{};
+    friend bool operator==(const LfoTarget&, const LfoTarget&) = default;
+};
+
 struct Lfo // LfoData
 {
     double speed = 21.0;             // the stock default
@@ -219,6 +231,7 @@ struct Lfo // LfoData
     int randomSeedCount = 0;
     bool bypass = false;
     lfo::SyncTable syncTable = lfo::SyncTable::Steps; // SYNC SPEED's division table
+    std::array<LfoTarget, kLfoTargets> targets{};
     Unknown unknown{};
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };

@@ -32,11 +32,20 @@ struct ParamMsg
     float value = 0.0f;
 };
 
+inline constexpr std::uint8_t kLfoDestExplicitSlot = 1u << 0;
+
 struct LfoDestMsg
 {
     base::Scope scope{};
-    std::int32_t dest = -1; // a params::ParamId, −1 = none
+    std::int32_t dest = -1;        // params::ParamId when kind==0, -1 = none
+    std::uint32_t clapParamId = 0; // CLAP parameter id when kind==1|2
+    std::uint8_t slotIndex = 0;    // 0..3
+    std::int8_t depth = 63;        // bipolar -100..+100
+    std::uint8_t kind = 0;         // 0=Catalogue, 1=ClapFx, 2=ClapTrack
+    std::uint8_t fxUnit = 0;       // 0..2
+    std::uint8_t flags = 0;        // bit 0: kLfoDestExplicitSlot
 };
+static_assert(sizeof(LfoDestMsg) <= 24);
 
 enum class SwitchOp : std::uint8_t
 {

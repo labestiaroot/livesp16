@@ -477,6 +477,14 @@ void FxSlotBank::setModulation(int track, int unit, int type, int k, float amoun
     setTrackModulation(focusedRack_, track, unit, type, k, amount);
 }
 
+void FxSlotBank::setSlotModulation(int logicalSlot, int type, int k, float amount) noexcept
+{
+    const int p = mapLogicalToPhysical(focusedRack_, logicalSlot);
+    if (p < 0)
+        return;
+    setSlotModulationPhysical(p, type, k, amount);
+}
+
 void FxSlotBank::setFxMode(::fx::FxMode m) noexcept
 {
     mode_ = m;

@@ -654,6 +654,12 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         sanitizeEffectSlot(project.sendBChainSlot(u), "sendBChain[" + std::to_string(u) + "]", report);
     for (int u = 0; u < model::Project::masterChainCount(); ++u)
         sanitizeEffectSlot(project.masterChainSlot(u), "masterChain[" + std::to_string(u) + "]", report);
+    if (project.xyFx.targetRack < -1 || project.xyFx.targetRack >= base::kRacks)
+    {
+        report.warn("xyFx.targetRack", "out of range (clamped)");
+        project.xyFx.targetRack =
+            static_cast<std::int8_t>(std::clamp<int>(project.xyFx.targetRack, -1, base::kRacks - 1));
+    }
     for (int set = 0; set < model::kRibbonUserSets; ++set)
         for (int place = 0; place < model::kRibbonItems; ++place)
         {
@@ -755,6 +761,26 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
             {
                 report.warn(trackPath + ".lfo.shape", "invalid LfoShape (reset to Sine)");
                 track.lfo.shape = model::LfoShape::Sine;
+            }
+            if (track.lfo.targets[0].destination.empty() && ! track.lfo.destination.empty())
+            {
+                track.lfo.targets[0].destination = track.lfo.destination;
+                track.lfo.targets[0].depth = static_cast<std::int8_t>(std::clamp(track.lfo.depth, -100, 100));
+            }
+            for (int k = 0; k < model::kLfoTargets; ++k)
+            {
+                auto& lt = track.lfo.targets[static_cast<std::size_t>(k)];
+                const std::string ltPath = trackPath + ".lfo.targets[" + std::to_string(k) + "]";
+                if (lt.depth < -100 || lt.depth > 100)
+                {
+                    report.warn(ltPath + ".depth", "out of range (clamped)");
+                    lt.depth = static_cast<std::int8_t>(std::clamp<int>(lt.depth, -100, 100));
+                }
+                if (lt.fxUnit >= static_cast<std::uint8_t>(base::kTrackChainMax))
+                {
+                    report.warn(ltPath + ".fxUnit", "out of range (clamped)");
+                    lt.fxUnit = static_cast<std::uint8_t>(base::kTrackChainMax - 1);
+                }
             }
             if (static_cast<std::uint8_t>(track.plugin.mark.origin) >
                 static_cast<std::uint8_t>(model::PresetOrigin::Init))

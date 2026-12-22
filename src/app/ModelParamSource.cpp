@@ -14,7 +14,7 @@ namespace
 {
 base::Scope scopeOf(const params::ParamSpec& p, std::uint16_t gui) noexcept
 {
-    const base::SceneIndex scene {(gui >> 4) & (base::kScenes - 1)};
+    const base::SceneIndex scene{(gui >> 4) & (base::kScenes - 1)};
     switch (p.scope)
     {
     case params::ParamScope::Project:
@@ -24,7 +24,7 @@ base::Scope scopeOf(const params::ParamSpec& p, std::uint16_t gui) noexcept
     case params::ParamScope::Track:
         break;
     }
-    return base::Scope::ofTrack(scene, base::TrackIndex {gui & (base::kTracks - 1)});
+    return base::Scope::ofTrack(scene, base::TrackIndex{gui & (base::kTracks - 1)});
 }
 } // namespace
 
@@ -51,6 +51,8 @@ float ModelParamSource::get(std::string_view key, std::uint16_t scope) const
 
 void ModelParamSource::set(std::string_view key, std::uint16_t scope, float value)
 {
+    if (interceptor_ && interceptor_(key, scope))
+        return;
     const auto* p = params::find(key);
     if (p == nullptr)
     {
@@ -100,7 +102,7 @@ void ModelParamSource::setLock(std::string_view key, std::uint16_t scope, int st
     const auto s = scopeOf(*p, scope);
     if (! s.isTrack())
         return;
-    edit::StepAt at {s.scene, base::PatternIndex {*pattern_ & (base::kPatterns - 1)}, s.track, step - 1};
+    edit::StepAt at{s.scene, base::PatternIndex{*pattern_ & (base::kPatterns - 1)}, s.track, step - 1};
     edit::SetStepLock::Lock lock;
     lock.value = p->clamp(static_cast<double>(value));
     bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock));

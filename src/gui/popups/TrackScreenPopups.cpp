@@ -194,16 +194,20 @@ std::unique_ptr<PopupWidget> makeSliceGrid(const PopupSpec& s, ScreenHost& h)
     return std::make_unique<ListPopup>(std::move(req));
 }
 
-// ---- LFO DESTINATION: the app's generated list, grouped by module.
+// ---- LFO DESTINATION: the app's auto-discovered list, grouped by module (FX1..FX3, INST, MIXER, etc.).
 std::string_view targetGroup(int id) noexcept
 {
     if (id < 0)
         return {};
-    const int fx1 = static_cast<int>(params::ParamId::Fx1P1), fx2 = static_cast<int>(params::ParamId::Fx2P1);
+    const int fx1 = static_cast<int>(params::ParamId::Fx1P1);
+    const int fx2 = static_cast<int>(params::ParamId::Fx2P1);
+    const int fx3 = static_cast<int>(params::ParamId::Fx3P1);
     if (id >= fx1 && id < fx1 + base::kKnobs)
         return "FX1";
     if (id >= fx2 && id < fx2 + base::kKnobs)
         return "FX2";
+    if (id >= fx3 && id < fx3 + base::kKnobs)
+        return "FX3";
     return params::spec(static_cast<params::ParamId>(id)).group;
 }
 
@@ -215,11 +219,15 @@ std::unique_ptr<PopupWidget> makeLfoDestination(const PopupSpec& s, ScreenHost& 
     ListRequest req;
     req.title = s.title;
     req.grouped = true;
-    for (const auto& target : v->targets)
-        req.items.push_back({target.name, targetGroup(target.id), {}, target.id});
+    for (std::size_t i = 0; i < v->targets.size(); ++i)
+    {
+        const auto& target = v->targets[i];
+        const std::string_view group = ! target.group.empty() ? target.group : targetGroup(target.id);
+        req.items.push_back({target.name, group, {}, static_cast<int>(i)});
+    }
     req.current = v->none ? 0 : v->current;
     const int t = track0(h);
-    req.onChoose = [&h, t](int, const ListItem& it) { h.command({cmd::kLfoSetDestination, t, it.value}); };
+    req.onChoose = [&h, t](int, const ListItem& it) { h.command({cmd::kLfoSetTarget, t, 0, it.value}); };
     return std::make_unique<ListPopup>(std::move(req));
 }
 

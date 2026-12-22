@@ -4,11 +4,11 @@
 #include "app/PowerHost.h"
 #include "app/SurfaceHost.h"
 #include "app/UiSync.h"
-#include "gui/popups/InputSourcesView.h"
 #include "app/views/Areas.h"
 #include "base/Log.h"
 #include "edit/CommandBus.h"
 #include "gui/core/Touch.h"
+#include "gui/popups/InputSourcesView.h"
 #include "gui/render/GlesRenderer.h"
 #include "gui/screens/Screens.h"
 
@@ -46,8 +46,8 @@ private:
         const std::uint32_t bg = px_.empty() ? 0u : px_[0]; // the canvas background fills the letterbox
         for (int y = 0; y < H; ++y)
         {
-            auto* row = static_cast<std::uint32_t*>(
-                static_cast<void*>(static_cast<std::uint8_t*>(fb->pixels) + static_cast<std::ptrdiff_t>(y) * fb->strideBytes));
+            auto* row = static_cast<std::uint32_t*>(static_cast<void*>(
+                static_cast<std::uint8_t*>(fb->pixels) + static_cast<std::ptrdiff_t>(y) * fb->strideBytes));
             const int sy = y - oy;
             if (sy < 0 || sy >= h_)
             {
@@ -57,7 +57,8 @@ private:
             const int x0 = std::max(0, ox), x1 = std::min(W, ox + w_);
             std::fill(row, row + x0, bg);
             if (x1 > x0)
-                std::memcpy(row + x0, px_.data() + static_cast<std::size_t>(sy) * static_cast<std::size_t>(w_) + (x0 - ox),
+                std::memcpy(row + x0,
+                            px_.data() + static_cast<std::size_t>(sy) * static_cast<std::size_t>(w_) + (x0 - ox),
                             sizeof(std::uint32_t) * static_cast<std::size_t>(x1 - x0));
             std::fill(row + std::max(x1, x0), row + W, bg);
         }
@@ -71,8 +72,8 @@ private:
 
 GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir, std::filesystem::path settingsFile,
                  AppContext context)
-    : bus_(bus), engine_(engine), atlasDir_(std::move(atlasDir)), settings_(std::move(settingsFile), /*deferWrites=*/true),
-      context_(context), values_(bus, &pattern_)
+    : bus_(bus), engine_(engine), atlasDir_(std::move(atlasDir)),
+      settings_(std::move(settingsFile), /*deferWrites=*/true), context_(context), values_(bus, &pattern_)
 {
     context_.bus = &bus;
     context_.engine = engine;
@@ -88,12 +89,14 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     cfg.screens = &screens_;
     cfg.bodies = &bodies_;
     cfg.values = &values_;
-    cfg.measure = [this](gui::TextStyleId s, std::string_view t) {
+    cfg.measure = [this](gui::TextStyleId s, std::string_view t)
+    {
         // Canvas lpx: the atlas measures surface pixels at its scale. Before the atlas exists: a rough width.
         return atlas_.loaded() ? atlas_.measure(s, t) / atlas_.scale() : 9.0f * static_cast<float>(t.size());
     };
     cfg.log = [](const std::string& line) { APP_LOG_DEBUG("gui", "%s", line.c_str()); };
-    cfg.commands = [this](const gui::UiCommand& c) {
+    cfg.commands = [this](const gui::UiCommand& c)
+    {
         if (router_.command(c))
             return true;
         if (! router_.hasCommand(c.id))
@@ -106,6 +109,8 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     context_.host = shell_.get();
     surface_ = std::make_unique<SurfaceHost>(*shell_, bus, engine, context_.settings, context_.platform);
     surface_->exitToBootmenu = context_.exitToBootmenu;
+    context_.setParamInterceptor = [this](std::function<bool(std::string_view, std::uint16_t)> fn)
+    { values_.setParamInterceptor(std::move(fn)); };
     registerAreas(router_, context_);
 }
 
@@ -167,7 +172,7 @@ void GuiHost::touch(const hal::TouchEvent& t, double nowMs)
     hal::ControlEvent e;
     e.kind = hal::ControlEvent::Kind::Touch;
     e.control = hal::Control::Screen;
-    e.value = t.kind == hal::TouchEvent::Kind::Down ? gui::touch::kDown
+    e.value = t.kind == hal::TouchEvent::Kind::Down   ? gui::touch::kDown
               : t.kind == hal::TouchEvent::Kind::Move ? gui::touch::kDrag
                                                       : gui::touch::kUp;
     e.x = static_cast<std::int16_t>(t.x);
@@ -217,7 +222,7 @@ bool GuiHost::ensureRenderer(hal::RenderSurface& surface, std::string& error)
 bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
 {
     auto& state = shell_->state();
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     const bool live = engine_ != nullptr;
     if (live)
     {
@@ -312,7 +317,8 @@ bool GuiHost::writeScreenshot(const std::string& path) const // rt-ok: message t
     {
         for (int x = 0; x < w; ++x)
         {
-            const std::uint32_t c = (*px)[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
+            const std::uint32_t c =
+                (*px)[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
             row[static_cast<std::size_t>(x) * 3 + 0] = static_cast<unsigned char>(c >> 16);
             row[static_cast<std::size_t>(x) * 3 + 1] = static_cast<unsigned char>(c >> 8);
             row[static_cast<std::size_t>(x) * 3 + 2] = static_cast<unsigned char>(c);

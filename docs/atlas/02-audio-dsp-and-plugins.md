@@ -123,6 +123,14 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
   - **1st `STOP` (`StopAction::Loops`):** `SourceBank::stopPlayback(false)` (`2 ms` / `88`-frame fade), `LiveSampler::stopPlayback()`, `Ribbon::stopRepeats()`, **preserving FX tails and `GlobalVoicePool`**.
   - **2nd `STOP` (`StopAction::All`, `FX-036`):** `SourceBank::stopPlayback(true)`, `GlobalVoicePool::hardStop()`, `LiveSampler::stopPlayback()`, `Ribbon::stopRepeats()`, `FxSlotBank::silenceAndClear()`, `SidechainGraph::clear()`, and `PreviewVoice::stop()`.
 
+### 3.5 LFO Auto-Discover & Two-Layer Modulation (`#169`, PR-B3D Pass 1A/1B)
+
+- **LFO 4-Target Modulation Matrix:** Up to 4 simultaneous modulation targets per track, each with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. Full 3-slot FX/CLAP parameter modulation via `StripPlugMod`, hiding empty slots and showing real CLAP parameter names. Backward-compatible CBOR migration of legacy destination/depth into target 0.
+- **Touch Strip USER1/USER2 Two-Layer Targets:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen, preserving `sizeof(EngineMsg) <= 32`.
+- **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
+- **Certified:** `3,201/3,201` CTest PASS + `404/404` tests/ci PASS across 5 new forensic suites.
+- **Two-Layer AFS Owner:** Strict single-owner invariant across `MASTER`, `RACK 01..16`, and `RACK XX -> TRACK 01..16` with `ModelCodec` clamping and direct `AfsProcessorScreen` selector, aligned with ADR-TWL-09.
+
 ### 3.5 Wave-A DSP Stability, Isolated Pre-Listening & Hybrid XY FX (`ADR-DSP-LIFECYCLE`, PR-1..PR-4)
 
 - **Aux arbitration (`Engine.cpp:1622-1650`, `OutputRouterStage.cpp:165-168`, `HeadphoneRouter.cpp:189-194, 254`):** `b.aux` carries metronome (`transport_.renderClick`) and legacy preview; `b.phonesAux` (`src/engine/BlockBuffers.h:32-33`, `phonesAuxActive`) carries isolated `PreviewVoice` only when `previewPhonesOnly_ && outputs_.hasPhones()` (`Engine.h:263-264, 495`). `OutputRouterStage::process` maps them to `buses_.auxL/R` vs `buses_.phonesL/R`; `HeadphoneRouter` sums `phonesAux` at unity across all cues (no gate, never double-summed in `b.master`), gates `aux`/InputMonitor closed on `Cue::Master`, and sleeps the S24 path below `kPhonesSleepThreshold` (`-120 dBFS`) for `kIdleSleepHoldBlocks` (`HeadphoneRouter.h:51`).

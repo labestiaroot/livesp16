@@ -18,13 +18,29 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
     const int t = st.selectedTrack;
     const auto colour = theme::trackColour(padColour(h, t));
 
-    // Compact 40 lpx top toolbar (PR-D2 D-11/D-14): Track | passive BAR x/y | lane selector | actions | REC
+    // Compact 40 lpx top toolbar: Badge | TRK/RCK/SND pills | passive BAR x/y | lane selector | actions | REC
     const float rad = std::min(ctx.style.cornerRadius, 2.0f);
     const float barCy = kBarY + kBarH * 0.5f;
-    header_.format("T%02d MOT", t);
+    if (layer_ == 1)
+        header_.format("R%02d MOT", st.activeScene() + 1);
+    else if (layer_ == 2)
+        header_.set("SND MOT");
+    else
+        header_.format("T%02d MOT", t);
     dl.fill(kTrackBadge, colour, rad);
     dl.stroke(kTrackBadge, p.borderStrong, ctx.style.outlineWidth, rad);
     dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
+
+    for (int i = 0; i < kLayerCount; ++i)
+    {
+        const auto pill = layerPillRect(i);
+        const bool active = i == layer_;
+        dl.fill(pill, active ? p.accentWeak : p.surface2, rad);
+        dl.stroke(pill, active ? p.accent : p.borderStrong,
+                  active ? ctx.style.focusOutlineWidth : ctx.style.outlineWidth, rad);
+        dl.text(pill.x + pill.w * 0.5f, barCy, Align::Centre, TextStyleId::Caption, active ? p.text1 : p.text2,
+                kLayerLabels[static_cast<std::size_t>(i)]);
+    }
 
     // Passive BAR x/y readout (responds to physical Bar1..Bar4 keys & state.sequenceFollow).
     const int bars = std::clamp((length_ + kBarSteps - 1) / kBarSteps, 1, 4);
@@ -47,23 +63,24 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
             laneCount_ > 0 ? p.text1 : p.text3, scroll_.view());
     Button::draw(dl, ctx, kLaneNext, {"\xE2\x96\xB6", ButtonStyle::Plain, ! canNavLanes});
 
-    // Toolbar action buttons (ADD PARAM, CLR STEP, CLEAR, CLR ALL).
+    // Toolbar action buttons (ADD PARAM, CLR STEP, CLEAR, CLR ALL). Disabled on live Rack/Send layers.
+    const bool trackLayer = layer_ == 0;
     for (int i = 0; i < kButtons; ++i)
     {
-        const bool disabled = i > 0 && laneCount_ == 0;
+        const bool disabled = ! trackLayer || (i > 0 && laneCount_ == 0);
         Button::draw(dl, ctx, buttonRect(i),
                      {kButtonLabels[i], i == 3 ? ButtonStyle::Destructive : ButtonStyle::Plain, disabled, false,
                       focus_ == buttonItem(i)});
     }
 
-    // REC toggle on right end of top toolbar.
-    const bool rec = trackFlag(h, "track.motionRec", t);
-    dl.fill(kRecToggle, rec ? theme::withOpacity(p.rec, 0.22f) : p.surface2, rad);
-    dl.stroke(kRecToggle, rec ? p.rec : p.borderStrong, ctx.style.focusOutlineWidth, rad);
-    if (focus_ == kRecItem)
+    // REC toggle on right end of top toolbar (Track layer only).
+    const bool rec = trackLayer && trackFlag(h, "track.motionRec", t);
+    dl.fill(kRecToggle, rec ? theme::withOpacity(p.rec, 0.22f) : (trackLayer ? p.surface2 : p.surface1), rad);
+    dl.stroke(kRecToggle, rec ? p.rec : (trackLayer ? p.borderStrong : p.border), ctx.style.focusOutlineWidth, rad);
+    if (trackLayer && focus_ == kRecItem)
         draw::focusRing(dl, p, kRecToggle, rad);
-    dl.text(kRecToggle.x + kRecToggle.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, rec ? p.rec : p.text1,
-            rec ? "\xE2\x97\x8F REC ON" : "\xE2\x97\x8F REC");
+    dl.text(kRecToggle.x + kRecToggle.w * 0.5f, barCy, Align::Centre, TextStyleId::Label,
+            rec ? p.rec : (trackLayer ? p.text1 : p.text3), rec ? "\xE2\x97\x8F REC ON" : "\xE2\x97\x8F REC");
 
     if (const int z = zoomLane(); z >= 0)
     {
@@ -110,7 +127,8 @@ void MotionBody::drawLane(DrawList& dl, const UiContext& ctx, int row, int i, st
               rad);
 
     // Name and the cursor step's value.
-    dl.text(kNameX, r.y + 28, Align::Left, TextStyleId::Label, p.text1, spec.label);
+    const std::string_view laneName = ! lane(i).label.empty() ? lane(i).label : spec.label;
+    dl.text(kNameX, r.y + 28, Align::Left, TextStyleId::Label, p.text1, laneName);
     const bool locked = cursorText(i, valueText_[static_cast<std::size_t>(row)], false);
     dl.text(kNameX, r.y + 56, Align::Left, TextStyleId::Caption, locked ? colour : p.text3,
             valueText_[static_cast<std::size_t>(row)].view());
@@ -128,7 +146,8 @@ void MotionBody::drawZoom(DrawList& dl, const UiContext& ctx, int i, std::uint32
     const auto& spec = *lane(i).spec;
     dl.fill(r, p.surface2, rad);
     dl.stroke(r, p.borderStrong, ctx.style.focusOutlineWidth, rad);
-    dl.text(kNameX, r.y + 24, Align::Left, TextStyleId::Title, p.text1, spec.label);
+    const std::string_view laneName = ! lane(i).label.empty() ? lane(i).label : spec.label;
+    dl.text(kNameX, r.y + 24, Align::Left, TextStyleId::Title, p.text1, laneName);
     const bool locked = cursorText(i, valueText_[0], true);
     dl.text(kNameX + 360, r.y + 24, Align::Left, TextStyleId::Label, locked ? colour : p.text2, valueText_[0].view());
     if (laneCount_ > 1)
@@ -164,6 +183,13 @@ void MotionBody::drawZoom(DrawList& dl, const UiContext& ctx, int i, std::uint32
 bool MotionBody::cursorText(int i, FixedText<40>& text, bool zoomed) const
 {
     const auto& spec = *lane(i).spec;
+    if (! lane(i).lockable)
+    {
+        char buf[24];
+        const int n = spec.formatValue(base(i), buf, sizeof buf);
+        text.format("LIVE: %.*s", std::max(0, n), buf);
+        return false;
+    }
     float v = 0;
     const bool locked = lockAt(i, cursor_, v);
     char buf[24];
