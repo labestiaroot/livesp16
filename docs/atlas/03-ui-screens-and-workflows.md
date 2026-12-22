@@ -278,7 +278,7 @@ Politica: **NO duplicar controles**. Cada fila se cableo o se limpio:
 - **Send B VU y fader:** `MixerScreen.cpp`.
 - **Compressor telemetry IN/GR/OUT y curva:** `FxView.h`, `Adapters.cpp`, `DynamicsVisuals.cpp`, `fx.meter`.
 - **Clear Tail / `kClearState` automatico en segundo STOP:** `Engine.cpp`, `FX-036`; tambien al cambiar o desactivar FX (`FxShell.cpp`).
-- **Device chain > 2 slots:** `DeviceView` caps `6/4/4/6` en `EffectScreensRegistration.cpp` y matriz `16x6`/`16x4` en `DeviceMatrixScreen.cpp`; dispatches `device.insert` y `device.matrix.move` completados en `Ola F` (`#149`).
+- **Device chain > 2 slots:** `DeviceView` caps `3/3/2/2/3` en `EffectScreensRegistration.cpp` y matriz `16x3`/`16x2` en `DeviceMatrixScreen.cpp` (PR #166, Pro Groovebox sizing); dispatches `device.insert` y `device.matrix.move` completados en `Ola F` (`#149`).
 - **Stretch Engine UI:** ya existe en `UTILITY->AUDIO` (cableado en `Ola F`).
 - **Master Limiter UI:** ya existe en `UTILITY->PLAYBACK->OUTPUT`.
 - **Input Latency UI:** ya existe en `UTILITY->AUDIO` (DEV) y esta cableada E2E (`live.inputLatency` -> `ControlId::SamplingLatency`).

@@ -24,6 +24,8 @@ tags:
 > **Author:** `chief-architect` (Tier 1)  
 > **Companions:** `ADR-TWL-01` (16×16 Model) · `ADR-TWL-02` (DeviceChain & StudioComp/AutoFilter) · `ADR-TWL-04` (UI & Core 0 GPU)  
 > **Real-Time Gate:** `tools/lint/rt-lint.py = 0` · `tools/lint/check-deps.py = 0` · `1.45 ms` (`64` frames @ `44.1 kHz`) Block Deadline (`700k` Cortex-A9 cycles)
+>
+> **Current-state note (PR #166):** the shipped `DspBudgetGovernor` uses a real monotonic wall-time budget of `1,445,442` cycles (`996 MHz` Cortex-A9, `64` frames) with `85%` engage / `75%` release hysteresis. The `700k` / `80%` figures below are the original `PR-TWL-00` design record.
 
 ---
 

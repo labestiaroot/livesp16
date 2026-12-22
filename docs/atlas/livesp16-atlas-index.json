@@ -958,7 +958,7 @@
       "id": "engine-14-step",
       "dir": "src/engine",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Fixed 64-frame Engine::processBlock() (14 steps: drain -> inputs -> MIDI in -> sync -> transport -> producers -> modulation -> MIDI out -> tracks -> send -> master -> outputs -> taps -> publish) with zero-copy directOut_ period adapter, 1-block input delay, emitMask = mixer_.audibleRackMask() & switcher_.playingRacksMask(), 2D Idle-Sleep (sleepingRacks_ + sleepingTracks_[16] + canFastIdleMultiRack), DspBudgetGovernor (700k-cycle / 1.45 ms deadline, 80%/70% hysteresis, 16-block hold, softVoiceCap=32), EngineBridge (SPSC 4096, MPSC 256, RetireQueue 1024, postSeq_ kMaxPerBlock=512, 12 InstallKinds), and SeqLock UiFeed"
+      "summary": "Fixed 64-frame Engine::processBlock() (14 steps: drain -> inputs -> MIDI in -> sync -> transport -> producers -> modulation -> MIDI out -> tracks -> send -> master -> outputs -> taps -> publish) with zero-copy directOut_ period adapter, 1-block input delay, emitMask = mixer_.audibleRackMask() & switcher_.playingRacksMask(), 2D Idle-Sleep (sleepingRacks_ + sleepingTracks_[16] + canFastIdleMultiRack), DspBudgetGovernor (1,445,442-cycle / 996 MHz 64-frame wall-time budget, measuredWallRatio primary, 85%/75% hysteresis, 16-block hold, softVoiceCap=48), EngineBridge (SPSC 4096, MPSC 256, RetireQueue 1024, postSeq_ kMaxPerBlock=512, 12 InstallKinds), and SeqLock UiFeed"
     },
     {
       "id": "fork-join-dsp",
@@ -970,7 +970,7 @@
       "id": "mixer-and-fx-bank",
       "dir": "src/engine/fx",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "Two-stage Mixer (NEON F32x4 StripKernels, Stage A stripTrackCell -> 16 RackBus buffers + Dual Send A/B Pre-Master taps; Stage B processRacks -> mainBus + Send A/B -> SoftLimiter -3/-0.3 dBFS -> OutputRouterStage) + Sparse FxSlotBank mapping 174 logical slots onto 462 physical sparse slots (64 pooled 6-unit track chains 0..383 + 16x4 Rack + Send A/B 2x4 + Master 6 = 384..461), sparseActiveSlotsMask_[8], 24 built-in effects, OnDemand/AllTypes"
+      "summary": "Two-stage Mixer (NEON F32x4 StripKernels, Stage A stripTrackCell -> 16 RackBus buffers + Dual Send A/B Pre-Master taps; Stage B processRacks -> mainBus + Send A/B -> SoftLimiter -3/-0.3 dBFS -> OutputRouterStage) + Sparse FxSlotBank mapping 103 logical slots onto 439 physical sparse slots (128 pooled 3-unit track chains 0..383 + 16x3 Rack + Send A/B 2x2 + Master 3 = 384..438), sparseActiveSlotsMask_[7], 24 built-in effects, OnDemand/AllTypes"
     },
     {
       "id": "sequencer-and-live-sampler",
@@ -1000,19 +1000,19 @@
       "id": "dsp-stretch",
       "dir": "src/dsp",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "SampleBuffer, Asrc, Filters, DelayLine, GainLaw, and StretcherBank (24 pooled TimeStretcher lanes: wsola default, pvoc, none; ObjectSwap backend swap; kMaxPrimesPerBlock=2; StretchGovernor)"
+      "summary": "SampleBuffer, Asrc, Filters, DelayLine, GainLaw, and StretcherBank (32 pooled TimeStretcher lanes: wsola default, pvoc, none; ObjectSwap backend swap; kMaxPrimesPerBlock=2; StretchGovernor)"
     },
     {
       "id": "global-voice-pool",
       "dir": "src/engine/voice",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "GlobalVoicePool: 48 pre-allocated stereo TrackVoices (main_/tail_/cut_ heads, ScratchScrubber) + integrated AmpEnvelopeLanes<48> shared across 16 Racks x 16 Tracks, 4-tier victim stealing, DspBudgetGovernor softVoiceCap (48 -> 32), and ForkJoin-safe deferredReap_ / reapFinished()"
+      "summary": "GlobalVoicePool: 64 pre-allocated stereo TrackVoices (main_/tail_/cut_ heads, ScratchScrubber) + integrated AmpEnvelopeLanes<64> shared across 16 Racks x 16 Tracks, 4-tier victim stealing, DspBudgetGovernor softVoiceCap (64 -> 48), and ForkJoin-safe deferredReap_ / reapFinished()"
     },
     {
       "id": "sidechain-graph",
       "dir": "src/engine/fx",
       "doc": "02-audio-dsp-and-plugins.md",
-      "summary": "SidechainGraph: 83 keyed bus sources (64 Track chains + 16 Racks + Send A + Send B + Master) x 3 taps (PreFader, PostInsert, PostFader) = 249 double-buffered stereo taps, POD topological wave sorting across Track/Rack/Bus tiers, deterministic N-1 cycle break, iterative DFS validation over 275 endpoints, and muted/ghost key support"
+      "summary": "SidechainGraph: 147 keyed bus sources (128 Track chains + 16 Racks + Send A + Send B + Master) x 3 taps (PreFader, PostInsert, PostFader) = 441 double-buffered stereo taps, POD topological wave sorting across Track/Rack/Bus tiers, deterministic N-1 cycle break, iterative DFS validation over 275 endpoints, and muted/ghost key support"
     },
     {
       "id": "sample-streaming",

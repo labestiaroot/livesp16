@@ -253,6 +253,8 @@ flowchart TD
 
 ## 6. Decision 5 — 2-Stage Concurrent Mixer & Sparse Track FX (`64` Active Insert Chains)
 
+> **Current-state note (PR #166, Pro Groovebox):** the shipped sizing is `3 Track / 3 Rack / 2 Send A / 2 Send B / 3 Master` = `103` logical / `439` physical slots, `128` pooled 3-unit Track chains, `64` voices (`48` soft cap) and `32` stretch lanes. The `PR #38` record below is retained as history.
+
 ### 6.1 Stage A: Per-Track Render, Sparse FX (`fxMap[16][16]`), Strip & Direct Rack Accumulation
 
 1. **Per-Worker `1 KB` L1 Scratch Buffer:** Eliminates `b.track[256]` (`128 KB`). Each worker (`Core 1`, `Core 3`) holds one L1-resident scratch pair: `StereoBlock trackBuf` (`512 B`) + `StereoBlock sendBuf` (`512 B`) = **`1,024 B` (`1 KB`)**, plus `gains[4 * 64]` (`1,024 B`) and `muteGain[64]` (`256 B`).

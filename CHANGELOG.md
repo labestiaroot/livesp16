@@ -7,6 +7,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B3A (`#166`):** Pro Groovebox device-chain sizing (`3 Track / 3 Rack / 2 Send A / 2 Send B / 3 Master`; `128` sparse active Track FX chains, `103` logical / `439` sparse FX slots, `147` sidechain bus sources).
+  - Engine capacity unlock: `64` polyphonic voices (`48` soft cap under real load), `32` time-stretch lanes (full 32-bit lease mask), `64 MiB` shared OnDemand FX cap (up from `4 MiB` on `1,016 MiB` DDR3).
+  - Real monotonic wall-time `DspBudgetGovernor` (`BudgetSample::measuredWallRatio` primary over synthetic estimates, `1,445,442`-cycle `996 MHz` Cortex-A9 64-frame budget, `85%` engage / `75%` release hysteresis, deterministic offline-render gating) and `StretchGovernor` calibrated to `1,445,442` cycles.
+  - Backward-compatible `ModelCodec` deserialization clamps legacy `6/4/4/6` FX chains and out-of-range `ribbon.user` FX slots with non-fatal truncation warnings; `128`-bit `validateFxMap`.
 - **PR-B2 (`#165`):** Full `800×480` UI screenshot harness (`sp16live-media-capture` verbs `catalog`, `effect`, `expect popup`, `toast`, `presetbrowser`, `dialog`/`message`/`progress` variants), standalone icon/glyph sheet renderer `sp16live-ui-sheet` (`tools/media/ui-sheets.cpp`), pure stdlib Python 3 PNG encoder + `5×7` bitmap font fallback in `tools/media/build-ui-audit-sheets.py`, dynamic `catalog.json` parity gate (`54/54` screens, `45/45` popups, `24/24` FX visuals), and `12` audit contact sheets + `audit-manifest.json` wired via `scripts/capture-docs-media.sh --audit-sheets`.
 - **PR-B1C (`#163`):** Full CHANGELOG Keep a Changelog 1.1.0 sync (`#105`–`#162` + post-`v0.0.1` backfill), Atlas/guides parity, and the blocking `tools/lint/check-docs-sync.py` CI gate with `75` unit tests.
 - **`#164`:** Added the `--pr-number <N>` pre-merge check flag to `tools/lint/check-docs-sync.py` to prevent post-merge PR token drift on `two-layer`, and synced Atlas metrics to `c8ac228ec77b`.
