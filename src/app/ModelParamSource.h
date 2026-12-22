@@ -9,6 +9,8 @@
 
 #include "gui/core/ScreenHost.h"
 
+#include <functional>
+
 namespace edit
 {
 class CommandBus;
@@ -19,11 +21,15 @@ namespace app
 class ModelParamSource final : public gui::ParamSource
 {
 public:
+    using ParamInterceptor = std::function<bool(std::string_view key, std::uint16_t scope)>;
+
     // `pattern` (0-based) = the pattern whose step locks the strip edits while a step is held: the UI's current one.
-    explicit ModelParamSource(edit::CommandBus& bus, const int* pattern = nullptr) noexcept : bus_(bus), pattern_(pattern)
+    explicit ModelParamSource(edit::CommandBus& bus, const int* pattern = nullptr) noexcept
+        : bus_(bus), pattern_(pattern)
     {
     }
     void setFallback(gui::ParamSource* f) noexcept { fallback_ = f; }
+    void setParamInterceptor(ParamInterceptor fn) { interceptor_ = std::move(fn); }
 
     const gui::ColumnSpec* spec(std::string_view key) const override;
     float get(std::string_view key, std::uint16_t scope) const override;
@@ -36,5 +42,6 @@ private:
     edit::CommandBus& bus_;
     const int* pattern_;
     gui::ParamSource* fallback_ = nullptr;
+    ParamInterceptor interceptor_;
 };
 } // namespace app

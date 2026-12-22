@@ -68,6 +68,14 @@ void MotionBody::refresh() const
         zoomSlot_ = -1;
     }
     const auto* v = view();
+    const int viewLayer = v != nullptr ? std::clamp(v->layer, 0, kLayerCount - 1) : 0;
+    if (viewLayer != layer_)
+    {
+        layer_ = viewLayer;
+        top_ = 0;
+        fresh_ = true;
+        zoomSlot_ = -1;
+    }
     length_ = std::clamp(v != nullptr ? v->length : MotionView{}.length, 1, kSteps);
     cursor_ = std::clamp(cursor_, 0, length_ - 1);
     if (h.state().playing && h.state().sequenceFollow && v != nullptr && v->playStep > 0)
@@ -88,7 +96,7 @@ void MotionBody::refresh() const
                 if (ms.slot == s)
                 {
                     if (const auto* spec = h.values().spec(ms.key))
-                        lanes_[static_cast<std::size_t>(laneCount_++)] = {s, ms.key, spec};
+                        lanes_[static_cast<std::size_t>(laneCount_++)] = {s, ms.key, ms.label, spec, ms.lockable};
                     break;
                 }
     // Keep the focus on the same lane / button when lanes come and go; on entry: the first lane (or ADD).
@@ -144,6 +152,8 @@ void MotionBody::bindStrip(std::string_view key) const
 
 bool MotionBody::focusable(int f) const noexcept
 {
+    if (layer_ != 0)
+        return f >= 0 && f < laneCount_;
     if (f == kRecItem || (f >= 0 && f < laneCount_))
         return true;
     const int b = f - laneCount_;

@@ -15,11 +15,20 @@
 
 namespace gui::screens
 {
+enum class MotionLayer : int
+{
+    Track = 0,
+    Rack = 1,
+    Send = 2
+};
+
 struct MotionSlot
 {
-    int slot = 0;           // the lock slot 0–63
-    std::string_view key{}; // the parameter it locks (catalogue key)
+    int slot = 0;             // the lock slot 0–63 (or synthetic index on Rack / Send layers)
+    std::string_view key{};   // the parameter it locks or drives (catalogue key)
     std::string_view group{}; // the ADD PARAMETER list's group (the parameter's group, or FX1 / FX2)
+    bool lockable = true;     // false for live-only Rack / Send bus lanes
+    std::string_view label{}; // optional display label override (e.g. real FX knob label)
 };
 
 struct MotionView
@@ -30,5 +39,6 @@ struct MotionView
     std::uint64_t added = 0;     // bit s = lane added with ADD PARAMETER, no point yet
     std::span<const MotionSlot> slots{};
     int playStep = 0; // 1–64 while the transport plays this pattern, 0 = none
+    int layer = 0;    // MotionLayer: 0 = Track, 1 = Rack, 2 = Send
 };
 } // namespace gui::screens

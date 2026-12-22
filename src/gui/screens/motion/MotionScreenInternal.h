@@ -55,20 +55,26 @@ constexpr int kSlots = 64; // lint-ok: the lock slot bits of MotionView (std::ui
 constexpr int kSteps = base::kStepsPerPattern;
 constexpr int kVisibleLanes = 5;
 constexpr int kBeatSteps = 4, kBarSteps = base::kStepsPerPattern / 4;
-// PR-D2 D-11/D-14: compact 40 lpx top toolbar (y=128..168) with passive BAR x/y, lane selector, ADD PARAM, CLEAR, REC;
-// lanes fill y=176..656 (480 lpx) in rigid Pioneer aesthetic (radius <= 2 lpx, 2 lpx outlines).
+// PR-D2 D-11/D-14 + PR-B3D Two-Layer: compact 40 lpx top toolbar (y=128..168) with Badge | TRK/RCK/SND pills |
+// passive BAR x/y | lane selector | ADD PARAM, CLEAR, REC; lanes fill y=176..656 (480 lpx).
 constexpr float kBarY = L::contentTop; // 128
 constexpr float kBarH = 40.0f;
-constexpr RectF kTrackBadge{16, kBarY, 96, kBarH};
-constexpr RectF kBarReadout{120, kBarY, 120, kBarH};
-constexpr RectF kLanePrev{248, kBarY, 44, kBarH};
-constexpr RectF kLaneInfo{296, kBarY, 160, kBarH};
-constexpr RectF kLaneNext{460, kBarY, 44, kBarH};
-constexpr RectF kRecToggle{1116, kBarY, 148, kBarH};
+constexpr RectF kTrackBadge{16, kBarY, 84, kBarH};
+constexpr int kLayerCount = 3;
+constexpr std::array<std::string_view, kLayerCount> kLayerLabels{"TRK", "RCK", "SND"};
+constexpr RectF layerPillRect(int i) noexcept
+{
+    return {108.0f + 56.0f * static_cast<float>(std::clamp(i, 0, kLayerCount - 1)), kBarY, 52.0f, kBarH};
+}
+constexpr RectF kBarReadout{280, kBarY, 96, kBarH};
+constexpr RectF kLanePrev{384, kBarY, 40, kBarH};
+constexpr RectF kLaneInfo{428, kBarY, 116, kBarH};
+constexpr RectF kLaneNext{548, kBarY, 40, kBarH};
+constexpr RectF kRecToggle{1124, kBarY, 140, kBarH};
 constexpr int kButtons = 4;
 constexpr std::string_view kButtonLabels[kButtons] = {"ADD PARAM", "CLR STEP", "CLEAR", "CLR ALL"};
 constexpr RectF kButtonRects[kButtons] = {
-    {512, kBarY, 160, kBarH}, {680, kBarY, 140, kBarH}, {828, kBarY, 140, kBarH}, {976, kBarY, 132, kBarH}};
+    {596, kBarY, 140, kBarH}, {744, kBarY, 128, kBarH}, {880, kBarY, 112, kBarH}, {1000, kBarY, 116, kBarH}};
 constexpr RectF buttonRect(int i) noexcept
 {
     return kButtonRects[std::clamp(i, 0, kButtons - 1)];
@@ -81,11 +87,14 @@ constexpr RectF laneRect(int row) noexcept
 }
 constexpr RectF kZoomRect{16, kLaneY, 1248, L::contentBottom - kLaneY};
 constexpr float kZoomScaleW = 120, kZoomStepsH = 32;
-static_assert(L::onGrid(kTrackBadge) && L::onGrid(kBarReadout) && L::onGrid(kLanePrev) && L::onGrid(kLaneInfo) &&
-              L::onGrid(kLaneNext) && L::onGrid(kRecToggle));
+static_assert(L::onGrid(kTrackBadge) && L::onGrid(layerPillRect(0)) && L::onGrid(layerPillRect(2)) &&
+              L::onGrid(kBarReadout) && L::onGrid(kLanePrev) && L::onGrid(kLaneInfo) && L::onGrid(kLaneNext) &&
+              L::onGrid(kRecToggle));
 static_assert(L::onGrid(buttonRect(0)) && L::onGrid(buttonRect(3)) && L::onGrid(laneRect(0)) &&
               L::onGrid(laneRect(kVisibleLanes - 1)) && L::onGrid(kZoomRect));
-static_assert(L::insideTemplate(BodyTemplate::Full, kZoomRect) && L::insideTemplate(BodyTemplate::Full, kRecToggle));
+static_assert(L::insideTemplate(BodyTemplate::Full, kZoomRect) && L::insideTemplate(BodyTemplate::Full, kRecToggle) &&
+              L::insideTemplate(BodyTemplate::Full, layerPillRect(0)) &&
+              L::insideTemplate(BodyTemplate::Full, layerPillRect(2)));
 
 // The STEP column (v1's UI-only motion.step: never saved, never sent; the page handles its turns).
 inline const ColumnSpec kStepColumn = []
@@ -125,7 +134,9 @@ private:
     {
         int slot = 0;
         std::string_view key{};
+        std::string_view label{};
         const ColumnSpec* spec = nullptr;
+        bool lockable = true;
     };
     static constexpr int kRecItem = -1;
 
@@ -184,7 +195,7 @@ private:
     static void segment(DrawList& dl, float xa, float ya, float xb, float yb, std::uint32_t c, float t);
 
     ScreenHost* host_;
-    mutable int track_ = 1, length_ = MotionView{}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
+    mutable int track_ = 1, layer_ = 0, length_ = MotionView{}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
     mutable int laneCount_ = 0, stripIndex_ = 0, zoomSlot_ = -1; // zoomSlot_: zoomed lane's lock slot, -1 on the lanes
     mutable bool fresh_ = true, bound_ = false;
     mutable std::array<Lane, kSlots> lanes_{};

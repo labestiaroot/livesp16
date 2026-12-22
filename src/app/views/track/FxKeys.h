@@ -48,13 +48,17 @@ public:
     float defaultOf(std::string_view key) const;
     // The knob key of internal index k (FX-060) of `effect` in slot `slot` (its .div form while SYNC); "" = none.
     std::string_view keyOfKnob(int slot, std::string_view effect, int k, bool sync) const;
+    // The knob key of internal index k for any chain slot (Track unit 0..5, Rack 0..3, Send A/B 0..3, Master 0..5).
+    std::string_view keyOfChainKnob(domain::ChainTarget target, int busIndex, int unitIndex, std::string_view effect,
+                                    int k, bool sync) const;
     // The knob's internal index (FX-060) and the effect of a key; −1 / "" when not a knob key.
     int knobOf(std::string_view key) const;
     std::string_view effectOf(std::string_view key) const;
     int slotOf(std::string_view key) const;
+    int trackUnitOf(std::string_view key) const;
     void fillSlotPages(domain::ChainTarget target, int unitIndex, const fx::EffectDescriptor& d, bool sync,
-                       std::array<std::string_view, base::kKnobs>& p1,
-                       std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const;
+                       std::array<std::string_view, base::kKnobs>& p1, std::array<std::string_view, base::kKnobs>& p2,
+                       int& pageCount) const;
     void fillSlotPages(domain::ChainTarget target, int busIndex, int unitIndex, const fx::EffectDescriptor& d,
                        bool sync, std::array<std::string_view, base::kKnobs>& p1,
                        std::array<std::string_view, base::kKnobs>& p2, int& pageCount) const;
@@ -68,8 +72,8 @@ public:
         int unitIndex = 0;
         std::uint8_t bit = 0;
         std::string_view effect;
-        const fx::EffectParamDef* def = nullptr;   // a knob
-        const fx::EffectOptionDef* opt = nullptr;  // an option
+        const fx::EffectParamDef* def = nullptr;  // a knob
+        const fx::EffectOptionDef* opt = nullptr; // an option
         bool div = false;
         float defaultValue = 0;
     };
