@@ -145,6 +145,7 @@ const utility::Setting* findBackendSetting(params::SettingId id) noexcept
     case params::SettingId::UiScale:
     case params::SettingId::UiEnvAutoZoom:
     case params::SettingId::UiShowDsp:
+    case params::SettingId::TouchPickupMode:
     case params::SettingId::SceneSwitchMode:
     case params::SettingId::ArrangementLoop:
     case params::SettingId::RibbonApplyTo:

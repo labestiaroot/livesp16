@@ -63,6 +63,7 @@ constexpr std::array<SettingMeta, kSettingCount> kSettings = {{
     {SettingId::UiScale, "ui.scale", "UI SCALE"},
     {SettingId::UiEnvAutoZoom, "ui.envAutoZoom", "AMP ENV AUTO ZOOM"},
     {SettingId::UiShowDsp, "ui.showDsp", "DSP / CPU USAGE"},
+    {SettingId::TouchPickupMode, "touch.pickupMode", "TOUCH PICKUP"},
     {SettingId::SceneSwitchMode, "scene.switchMode", "SWITCH MODE"},
     {SettingId::ArrangementLoop, "arrangement.loop", "ARRANGEMENT END"},
     {SettingId::RibbonApplyTo, "ribbon.applyTo", "STRIP ACTS ON"},

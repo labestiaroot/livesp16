@@ -65,6 +65,7 @@ enum class SettingId : std::uint16_t
     UiScale,
     UiEnvAutoZoom,
     UiShowDsp,
+    TouchPickupMode,
     SceneSwitchMode,
     ArrangementLoop,
     RibbonApplyTo,

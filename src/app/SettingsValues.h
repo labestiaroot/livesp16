@@ -53,6 +53,9 @@ public:
     void setDeveloperMode(bool on);
     bool masterLimiter() const noexcept;
     void setMasterLimiter(bool on);
+    // PR-B4A: touchscreen knob/slider pickup mode (0 = RELATIVE default, 1 = CATCH).
+    int touchPickupMode() const noexcept;
+    void setTouchPickupMode(int mode);
     void setDevModeLockedOff(bool locked) noexcept { devModeLockedOff_ = locked; }
     bool isDevModeLockedOff() const noexcept { return devModeLockedOff_; }
 
