@@ -5,6 +5,7 @@
 //   "confirm.deleteTrack" destructive confirmation -> track.delete (a = scene, b = track, c = 1)
 //   "confirm.deleteScene" destructive confirmation -> scene.delete (a = scene)
 #include "base/Limits.h"
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
@@ -318,7 +319,7 @@ private:
         if (closed)
             return;
         if (host != nullptr)
-            host->command({"track.copyTo", srcScene_ * base::kTracks + srcTrack_,
+            host->command({cmd::kTrackCopyTo, srcScene_ * base::kTracks + srcTrack_,
                            dstScene_ * base::kTracks + dstTrack_, withSeq_ ? 1 : 0});
         closed = true;
     }
@@ -484,7 +485,7 @@ private:
         if (closed || sceneMask_ == 0)
             return;
         if (host != nullptr)
-            host->command({"track.copyToScenes", srcScene_ * base::kTracks + srcTrack_,
+            host->command({cmd::kTrackCopyToScenes, srcScene_ * base::kTracks + srcTrack_,
                            static_cast<int>(sceneMask_), withSeq_ ? 1 : 0});
         closed = true;
     }
@@ -608,7 +609,7 @@ private:
         if (closed || dstScene_ == srcScene_)
             return;
         if (host != nullptr)
-            host->command({"scene.copyTo", srcScene_, dstScene_, 0});
+            host->command({cmd::kSceneCopyTo, srcScene_, dstScene_, 0});
         closed = true;
     }
 
@@ -649,7 +650,7 @@ std::unique_ptr<PopupWidget> makeConfirmDeleteTrack(const PopupSpec&, ScreenHost
     r.onResult = [&h, sceneIdx, trackIdx](int button)
     {
         if (button == 1)
-            h.command({"track.delete", sceneIdx, trackIdx, 1});
+            h.command({cmd::kTrackDelete, sceneIdx, trackIdx, 1});
     };
     return std::make_unique<Message>(std::move(r));
 }
@@ -669,7 +670,7 @@ std::unique_ptr<PopupWidget> makeConfirmDeleteScene(const PopupSpec&, ScreenHost
     r.onResult = [&h, sceneIdx](int button)
     {
         if (button == 1)
-            h.command({"scene.delete", sceneIdx, 0, 0});
+            h.command({cmd::kSceneDelete, sceneIdx, 0, 0});
     };
     return std::make_unique<Message>(std::move(r));
 }

@@ -113,7 +113,7 @@ void Shell::contextAction(ContextBar::Item item)
         open(kBpmQuantize);
         break;
     case ContextBar::PatternScope:
-        if (! command({"pattern.cycleScope", 0}))
+        if (! command({cmd::kPatternCycleScope, 0}))
         {
             state_.patternScope = (state_.patternScope + 1) % 3;
             changedSinceFrame_ = true;
@@ -129,7 +129,7 @@ void Shell::contextAction(ContextBar::Item item)
             if (current != kDeviceMatrix)
                 open(kDeviceMatrix);
         }
-        else if (! command({"devices.open", 0}))
+        else if (! command({cmd::kDevicesOpen, 0}))
             open(kDeviceFx);
         break;
     case ContextBar::Song:

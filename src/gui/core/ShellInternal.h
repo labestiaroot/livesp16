@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
 #include "params/Ids.h"

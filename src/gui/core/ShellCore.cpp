@@ -220,7 +220,7 @@ void Shell::back()
         // cleared with it — previewRack never stays stale after exiting focus (PR-SSOT-RACK W8).
         const int last = std::clamp(state_.focusedScene, 0, base::kScenes - 1);
         state_.previewRack = last;
-        if (! command({"scene.focus", -1, last}))
+        if (! command({cmd::kSceneFocus, -1, last}))
         {
             state_.focusedScene = -1;
             state_.previewRack = -1;
@@ -231,7 +231,7 @@ void Shell::back()
     if (! popupOpen() && nav_.hasCurrent() && nav_.current().id == kMixer && state_.mixerLayer != 0)
     {
         state_.mixerLayer = 0;
-        command({"mixer.toggleLayer", 0});
+        command({cmd::kMixerToggleLayer, 0});
         changedSinceFrame_ = true;
         return;
     }

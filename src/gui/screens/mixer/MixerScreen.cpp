@@ -4,6 +4,7 @@
 // wide) + vertical divider + 3 widened bus return strips (SND A, SND B, MST; 48 lpx pitch / 44 lpx wide). All 19
 // strips support direct-over-VU vertical fader drag (markerOver = true), numeric Peak dB hold readouts, passive M/S
 // micro-badges, pure square footers (zero FX chips), and frame-only 2 lpx accent selection.
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
@@ -423,7 +424,7 @@ public:
                 // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value
                 // idempotently and pushes FocusedRack, queuing only when stopped.
                 host_->state().previewRack = -1;
-                host_->command({"scene.focus", next});
+                host_->command({cmd::kSceneFocus, next});
                 syncStripBinding();
                 return true;
             }
@@ -437,7 +438,7 @@ public:
             {
                 const int rack = host_->state().activeScene();
                 host_->state().previewRack = -1;
-                host_->command({"scene.focus", rack});
+                host_->command({cmd::kSceneFocus, rack});
                 setLayer(1);
             }
             else
@@ -473,7 +474,7 @@ private:
         if (host_->state().mixerLayer != clamped)
         {
             host_->state().mixerLayer = clamped;
-            host_->command({"mixer.toggleLayer", clamped});
+            host_->command({cmd::kMixerToggleLayer, clamped});
             syncStripBinding();
         }
     }
@@ -631,7 +632,7 @@ private:
             {
                 const int r0 = ch - 1;
                 host_->state().previewRack = -1;
-                host_->command({"scene.focus", r0});
+                host_->command({cmd::kSceneFocus, r0});
                 syncStripBinding();
             }
             else
@@ -660,7 +661,7 @@ private:
         {
             const int r0 = (ch1Based - 1) & (base::kRackBuses - 1);
             host_->state().racks[static_cast<std::size_t>(r0)].volume = vol;
-            host_->command({"rack.setVolume", r0, vol});
+            host_->command({cmd::kRackSetVolume, r0, vol});
             return;
         }
         setTrackParam(*host_, "track.volume", ch1Based, static_cast<float>(vol));

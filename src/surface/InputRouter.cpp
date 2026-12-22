@@ -579,6 +579,7 @@ void InputRouter::frame(double nowMs)
         patternHeld_ = false;
         patternHeldSinceMs_ = -1.0;
         patternUsed_ = false;
+        patternExitLength_ = false;
         patternCascadeStage_ = 0;
         patternCascadeScene_ = -1;
         patternCascadeTrack_ = -1;
