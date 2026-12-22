@@ -17,13 +17,31 @@ using model::Project;
 using model::Scene;
 using model::Track;
 
-std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
-bool sceneOk(int s) noexcept { return s >= 0 && s < base::kScenes; }
-bool patternOk(int p) noexcept { return p >= 0 && p < base::kPatterns; }
-bool trackOk(int t) noexcept { return t >= 0 && t < base::kTracks; }
-base::SceneIndex sceneIx(int s) noexcept { return base::SceneIndex {s}; }
+std::size_t at(int i) noexcept
+{
+    return static_cast<std::size_t>(i);
+}
+bool sceneOk(int s) noexcept
+{
+    return s >= 0 && s < base::kScenes;
+}
+bool patternOk(int p) noexcept
+{
+    return p >= 0 && p < base::kPatterns;
+}
+bool trackOk(int t) noexcept
+{
+    return t >= 0 && t < base::kTracks;
+}
+base::SceneIndex sceneIx(int s) noexcept
+{
+    return base::SceneIndex{s};
+}
 
-const Pattern& patternOf(const Project& p, int s, int pat) noexcept { return p.scenes[at(s)].patterns[at(pat)]; }
+const Pattern& patternOf(const Project& p, int s, int pat) noexcept
+{
+    return p.scenes[at(s)].patterns[at(pat)];
+}
 
 // Every sample a track refers to is in the project's pool (EDT-011: a clip from another project is refused).
 bool samplesKnown(const Project& p, const Track& t) noexcept
@@ -59,7 +77,7 @@ public:
     }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::Name, base::Scope::ofScene(sceneIx(scene_)), {}});
+        c.add(edit::StructuralChange{edit::Structure::Name, base::Scope::ofScene(sceneIx(scene_)), {}});
     }
     std::size_t sizeBytes() const override { return sizeof(*this) + name_.size(); }
 
@@ -91,7 +109,7 @@ public:
     void collectChanges(edit::ChangeSet& c) const override
     {
         if (tempo_)
-            c.add(edit::ParamChange {params::ParamId::ProjectTempo, base::Scope::project()});
+            c.add(edit::ParamChange{params::ParamId::ProjectTempo, base::Scope::project()});
     }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
@@ -116,7 +134,8 @@ public:
     }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene_), base::TrackIndex {track_}), {}});
+        c.add(edit::StructuralChange{
+            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene_), base::TrackIndex{track_}), {}});
     }
     std::size_t sizeBytes() const override
     {
@@ -148,9 +167,9 @@ public:
     }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::TrackPattern,
-                                      base::Scope::ofTrack(sceneIx(scene_), base::TrackIndex {track_}),
-                                      base::PatternIndex {pattern_}});
+        c.add(edit::StructuralChange{edit::Structure::TrackPattern,
+                                     base::Scope::ofTrack(sceneIx(scene_), base::TrackIndex{track_}),
+                                     base::PatternIndex{pattern_}});
     }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
@@ -197,9 +216,8 @@ void addMotion(edit::CommandGroup& g, const Project& p, int scene, int track, La
 // The same lanes, whichever pattern they are tagged with.
 bool sameLanes(const Lanes& a, const Lanes& b)
 {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const model::MotionLane& x, const model::MotionLane& y) {
-        return x.param == y.param && x.points == y.points && x.unknown == y.unknown;
-    });
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const model::MotionLane& x, const model::MotionLane& y)
+                      { return x.param == y.param && x.points == y.points && x.unknown == y.unknown; });
 }
 
 // Every track's lanes of (scene, pattern) replaced by `lanes[track]` (missing = none), when they differ.
@@ -225,7 +243,7 @@ std::vector<Lanes> patternMotion(const Project& p, int scene, int pattern)
 
 std::unique_ptr<edit::Command> exchangePattern(std::string_view label, int s, int pat, Pattern value)
 {
-    return edit::makeExchange(label, edit::patternSlot(sceneIx(s), base::PatternIndex {pat}),
+    return edit::makeExchange(label, edit::patternSlot(sceneIx(s), base::PatternIndex{pat}),
                               std::make_unique<Pattern>(std::move(value)));
 }
 
@@ -382,8 +400,7 @@ void sanitizeSceneTrackSidechains(const Project& p, int scene, Scene& next)
             {
                 continue;
             }
-            const ChainAddress address {ChainTarget::Track, static_cast<std::uint8_t>(t),
-                                        static_cast<std::uint8_t>(u)};
+            const ChainAddress address{ChainTarget::Track, static_cast<std::uint8_t>(t), static_cast<std::uint8_t>(u)};
             if (wouldCreateSidechainCycle(tmp, scene, address, sidechain))
             {
                 sidechain = {};
@@ -424,7 +441,8 @@ void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Projec
             next->insertFx = {};
             next->extraInsertFx = {};
             if (warningOut != nullptr)
-                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+                *warningOut =
+                    std::to_string(base::kMaxActiveTrackChains) + "-track FX chain limit reached: Track FX omitted";
         }
         else
         {
@@ -442,17 +460,16 @@ void appendCopyTrack(edit::CommandGroup& g, std::string_view label, const Projec
         auto& sc = next->chainSlot(u).sidechain;
         if (! sc.isActive())
             continue;
-        const ChainAddress cAddr {ChainTarget::Track, static_cast<std::uint8_t>(dstTrack),
-                                  static_cast<std::uint8_t>(u)};
+        const ChainAddress cAddr{ChainTarget::Track, static_cast<std::uint8_t>(dstTrack), static_cast<std::uint8_t>(u)};
         if (wouldCreateSidechainCycle(p, dstScene, cAddr, sc))
             sc = {};
     }
     if (*next != old)
     {
-        g.add(edit::makeExchange(label, edit::trackSlot(sceneIx(dstScene), base::TrackIndex {dstTrack}),
-                                 std::move(next)));
-        g.add(std::make_unique<Touch>(edit::StructuralChange {
-            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(dstScene), base::TrackIndex {dstTrack}), {}}));
+        g.add(
+            edit::makeExchange(label, edit::trackSlot(sceneIx(dstScene), base::TrackIndex{dstTrack}), std::move(next)));
+        g.add(std::make_unique<Touch>(edit::StructuralChange{
+            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(dstScene), base::TrackIndex{dstTrack}), {}}));
     }
     if (withSequence && srcColumns != nullptr)
     {
@@ -618,8 +635,7 @@ bool Clipboard::copyTrack(const Project& p, int scene, int track, bool withSeque
     return true;
 }
 
-std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene,
-                                                       std::string* warningOut) const
+std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene, std::string* warningOut) const
 {
     if (warningOut != nullptr)
         warningOut->clear();
@@ -644,7 +660,8 @@ std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene
             t.insertFx = {};
             t.extraInsertFx = {};
             if (warningOut != nullptr)
-                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+                *warningOut =
+                    std::to_string(base::kMaxActiveTrackChains) + "-track FX chain limit reached: Track FX omitted";
         }
     }
     sanitizeSceneTrackSidechains(p, scene, *next);
@@ -673,7 +690,8 @@ std::unique_ptr<edit::Command> Clipboard::pastePattern(const Project& p, int sce
     return finish(std::move(g));
 }
 
-std::unique_ptr<edit::Command> Clipboard::pasteSteps(const Project& p, int scene, int pattern, int track, int first) const
+std::unique_ptr<edit::Command> Clipboard::pasteSteps(const Project& p, int scene, int pattern, int track,
+                                                     int first) const
 {
     if (kind_ != Kind::Steps || ! sceneOk(scene) || ! patternOk(pattern) || (track != -1 && ! trackOk(track)) ||
         first < 0 || first >= base::kStepsPerPattern)
@@ -704,7 +722,7 @@ std::unique_ptr<edit::Command> Clipboard::pasteSteps(const Project& p, int scene
 }
 
 std::unique_ptr<edit::Command> Clipboard::pasteTrack(const Project& p, int scene, int track, bool withSequence,
-                                                       std::string* warningOut) const
+                                                     std::string* warningOut) const
 {
     if (warningOut != nullptr)
         warningOut->clear();
@@ -723,9 +741,8 @@ bool trackOwnsAfs(const Project& p, int scene, int track) noexcept
     if (! sceneOk(scene) || ! trackOk(track))
         return false;
     const auto& a = p.settings.afs;
-    return a.enabled && a.targetKind == model::AfsTargetKind::Track &&
-           a.routeMode != model::AfsRouteMode::Master && a.routeMode != model::AfsRouteMode::Off &&
-           a.targetRack == scene && a.sendTrack == track;
+    return a.enabled && a.targetKind == model::AfsTargetKind::Track && a.routeMode != model::AfsRouteMode::Master &&
+           a.routeMode != model::AfsRouteMode::Off && a.targetRack == scene && a.sendTrack == track;
 }
 
 bool copyTrackAfsNotice(const Project& p, int srcScene, int srcTrack, int dstScene, int dstTrack) noexcept
@@ -779,8 +796,7 @@ std::unique_ptr<edit::Command> copyTrackTo(const Project& p, int srcScene, int s
 }
 
 std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene, int srcTrack,
-                                                 std::uint16_t dstSceneMask, bool withSequence,
-                                                 std::string* warningOut)
+                                                 std::uint16_t dstSceneMask, bool withSequence, std::string* warningOut)
 {
     if (warningOut != nullptr)
         warningOut->clear();
@@ -797,11 +813,10 @@ std::unique_ptr<edit::Command> copyTrackToScenes(const Project& p, int srcScene,
     auto g = std::make_unique<edit::CommandGroup>("COPY TRACK TO SCENES");
     for (int dstScene = 0; dstScene < base::kScenes; ++dstScene)
     {
-        if ((dstSceneMask & (std::uint16_t {1} << dstScene)) == 0 || dstScene == srcScene)
+        if ((dstSceneMask & (std::uint16_t{1} << dstScene)) == 0 || dstScene == srcScene)
             continue;
         appendCopyTrack(*g, "COPY TRACK TO SCENES", p, srcScene, srcTrackObj, srcOwnsAfs, srcTrackPat,
-                        withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence, remainingBudget,
-                        warningOut);
+                        withSequence ? &cols : nullptr, dstScene, srcTrack, withSequence, remainingBudget, warningOut);
     }
     return finish(std::move(g));
 }
@@ -828,7 +843,8 @@ std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int d
             t.insertFx = {};
             t.extraInsertFx = {};
             if (warningOut != nullptr)
-                *warningOut = "64-track FX chain limit reached: Track FX omitted";
+                *warningOut =
+                    std::to_string(base::kMaxActiveTrackChains) + "-track FX chain limit reached: Track FX omitted";
         }
     }
     sanitizeSceneTrackSidechains(p, dstScene, *next);
@@ -855,7 +871,7 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
     auto intoB = std::make_unique<Scene>(p.scenes[at(a)]);
     sanitizeSceneTrackSidechains(p, a, *intoA);
     sanitizeSceneTrackSidechains(p, b, *intoB);
-    const std::pair<int, Scene*> targets[] {{a, intoA.get()}, {b, intoB.get()}};
+    const std::pair<int, Scene*> targets[]{{a, intoA.get()}, {b, intoB.get()}};
     for (const auto& entry : targets)
     {
         model::Project tmp = p;
@@ -873,7 +889,8 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
                 sc = {};
                 continue;
             }
-            if ((sc.kind == model::BusKind::Track && (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks)) ||
+            if ((sc.kind == model::BusKind::Track &&
+                 (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks)) ||
                 (sc.kind == model::BusKind::Rack && sc.index >= base::kRackBuses) ||
                 (sc.kind == model::BusKind::Send && sc.index >= base::kSendBuses) ||
                 (sc.kind == model::BusKind::Master && sc.index != 0))
@@ -881,14 +898,14 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
                 sc = {};
                 continue;
             }
-            const ChainAddress addr {ChainTarget::Rack, static_cast<std::uint8_t>(entry.first),
-                                     static_cast<std::uint8_t>(u)};
+            const ChainAddress addr{ChainTarget::Rack, static_cast<std::uint8_t>(entry.first),
+                                    static_cast<std::uint8_t>(u)};
             if (wouldCreateSidechainCycle(tmp, entry.first, addr, sc))
                 sc = {};
         }
     }
-    if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)] &&
-        p.settings.afs.targetRack != a && p.settings.afs.targetRack != b)
+    if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)] && p.settings.afs.targetRack != a &&
+        p.settings.afs.targetRack != b)
         return nullptr;
     auto g = std::make_unique<edit::CommandGroup>("SWAP SCENE");
     if (*intoA != p.scenes[at(a)])
@@ -896,8 +913,7 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
     if (*intoB != p.scenes[at(b)])
         g->add(edit::makeExchange("SWAP SCENE", edit::sceneSlot(sceneIx(b)), std::move(intoB)));
     const auto& afs = p.settings.afs;
-    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Off &&
-        afs.routeMode != model::AfsRouteMode::Master &&
+    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Off && afs.routeMode != model::AfsRouteMode::Master &&
         (afs.targetKind == model::AfsTargetKind::Rack || afs.targetKind == model::AfsTargetKind::Track) &&
         (afs.targetRack == a || afs.targetRack == b))
     {
@@ -954,8 +970,8 @@ std::unique_ptr<edit::Command> resetPattern(const Project& p, int scene, int pat
     if (! sceneOk(scene) || ! patternOk(pattern))
         return nullptr;
     auto g = std::make_unique<edit::CommandGroup>("DELETE PATTERN");
-    if (patternOf(p, scene, pattern) != Pattern {})
-        g->add(exchangePattern("DELETE PATTERN", scene, pattern, Pattern {}));
+    if (patternOf(p, scene, pattern) != Pattern{})
+        g->add(exchangePattern("DELETE PATTERN", scene, pattern, Pattern{}));
     putPatternMotion(*g, p, scene, pattern, {});
     return finish(std::move(g));
 }
@@ -972,7 +988,7 @@ std::unique_ptr<edit::Command> clearSteps(const Project& p, int scene, int patte
             continue;
         for (int s = first; s < first + count; ++s)
         {
-            next.cells[at(t)][at(s)] = model::StepCell {};
+            next.cells[at(t)][at(s)] = model::StepCell{};
             clearLocksAt(next, s, t);
         }
     }
@@ -992,16 +1008,17 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
         fresh->motion = old.motion;
     if (*fresh != old)
     {
-        g->add(edit::makeExchange("DELETE TRACK", edit::trackSlot(sceneIx(scene), base::TrackIndex {track}), std::move(fresh)));
-        g->add(std::make_unique<Touch>(edit::StructuralChange {
-            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene), base::TrackIndex {track}), {}}));
+        g->add(edit::makeExchange("DELETE TRACK", edit::trackSlot(sceneIx(scene), base::TrackIndex{track}),
+                                  std::move(fresh)));
+        g->add(std::make_unique<Touch>(edit::StructuralChange{
+            edit::Structure::Motion, base::Scope::ofTrack(sceneIx(scene), base::TrackIndex{track}), {}}));
     }
     if (withSequence)
     {
         for (int pat = 0; pat < base::kPatterns; ++pat)
         {
             Pattern np = patternOf(p, scene, pat);
-            putColumn(np, track, Column {});
+            putColumn(np, track, Column{});
             if (np != patternOf(p, scene, pat))
                 g->add(exchangePattern("DELETE TRACK", scene, pat, std::move(np)));
         }
@@ -1019,7 +1036,7 @@ std::unique_ptr<edit::Command> renameScene(const Project& p, int scene, std::str
     {
         std::size_t n = kMaxSceneName;
         while (n > 0 && (static_cast<unsigned char>(name[n]) & 0xC0u) == 0x80u) // lint-ok: UTF-8 continuation bits
-            --n;                                                                 // not inside a UTF-8 sequence
+            --n;                                                                // not inside a UTF-8 sequence
         name = name.substr(0, n);
     }
     if (p.scenes[at(scene)].name == name)

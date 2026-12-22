@@ -91,13 +91,9 @@ SidechainGraph::RouteEndpoint endpointFromSource(const model::SidechainSource& s
 }
 
 template <int Count, int UnitsPerBus, typename SlotAtFn, typename SourceAtFn>
-void sortWavesGeneric(std::array<std::uint16_t, Count>& deps,
-                      model::BusKind sameKind,
-                      SlotAtFn&& slotAt,
-                      SourceAtFn&& sourceAt,
-                      std::array<bool, kSparseFxSlots>& usePrevBlock,
-                      std::array<std::uint16_t, Count>& outWaves,
-                      int& outWaveCount) noexcept
+void sortWavesGeneric(std::array<std::uint16_t, Count>& deps, model::BusKind sameKind, SlotAtFn&& slotAt,
+                      SourceAtFn&& sourceAt, std::array<bool, kSparseFxSlots>& usePrevBlock,
+                      std::array<std::uint16_t, Count>& outWaves, int& outWaveCount) noexcept
 {
     static_assert(Count <= 16, "16-bit mask covers up to 16 buses per tier"); // lint-ok: uint16_t bitmask width
     outWaveCount = 0;
@@ -125,7 +121,8 @@ void sortWavesGeneric(std::array<std::uint16_t, Count>& deps,
             if (s < 0 || s >= kSparseFxSlots)
                 continue;
             const auto& sc = sourceAt(s);
-            const int idx = (sameKind == model::BusKind::Track) ? static_cast<int>(sc.track) : static_cast<int>(sc.rack);
+            const int idx =
+                (sameKind == model::BusKind::Track) ? static_cast<int>(sc.track) : static_cast<int>(sc.rack);
             if (sc.kind == sameKind && idx >= 0 && idx < Count && ((remaining >> idx) & 1u) != 0)
                 usePrevBlock[static_cast<std::size_t>(s)] = true;
         }
@@ -144,7 +141,7 @@ void sortWavesGeneric(std::array<std::uint16_t, Count>& deps,
 
 void SidechainGraph::compile(const FxSlotState& state) noexcept
 {
-    std::array<model::SidechainSource, kFxSlots> sources {};
+    std::array<model::SidechainSource, kFxSlots> sources{};
     for (int s = 0; s < kFxSlots; ++s)
         sources[static_cast<std::size_t>(s)] = state.slot[static_cast<std::size_t>(s)].sidechain;
     compile(sources);
@@ -155,7 +152,7 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
     const std::uint8_t cur = activeIdx_.load(std::memory_order_relaxed) & 1u;
     const std::uint8_t next = static_cast<std::uint8_t>(cur ^ 1u);
     Compiled& dst = compiled_[next];
-    dst = Compiled {};
+    dst = Compiled{};
     dst.sparseMode = false;
     focusedRack_ = 0;
     for (auto& row : dst.trackSourceKey)
@@ -167,8 +164,8 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
     for (int t = 0; t < base::kTracks; ++t)
         dst.fxMapCopy[0][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(t);
 
-    std::array<std::uint16_t, base::kTracks> trackDeps {};
-    std::array<std::uint16_t, base::kRackBuses> rackDeps {};
+    std::array<std::uint16_t, base::kTracks> trackDeps{};
+    std::array<std::uint16_t, base::kRackBuses> rackDeps{};
 
     for (int s = 0; s < kFxSlots; ++s)
     {
@@ -177,7 +174,8 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
 
         RouteEndpoint dstEp;
         if (s < kInsertSlots)
-            dstEp = {model::BusKind::Track, 0, static_cast<std::int8_t>(s / kInsertUnits), model::SidechainTap::PostFader};
+            dstEp = {model::BusKind::Track, 0, static_cast<std::int8_t>(s / kInsertUnits),
+                     model::SidechainTap::PostFader};
         else if (s < kSendASlotBase)
             dstEp = {model::BusKind::Rack, static_cast<std::int8_t>((s - kRackSlotBase) / kRackUnits), 0,
                      model::SidechainTap::PostFader};
@@ -299,8 +297,8 @@ void SidechainGraph::compileSparse(const std::array<model::SidechainSource, kSpa
                                    const std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& fxMap,
                                    int focusedRack) noexcept
 {
-    std::array<RouteEndpoint, kSparseFxSlots> eps {};
-    std::array<int, kMaxTrackChains> chainRack {};
+    std::array<RouteEndpoint, kSparseFxSlots> eps{};
+    std::array<int, kMaxTrackChains> chainRack{};
     chainRack.fill(0);
     for (int r = 0; r < base::kRacks; ++r)
         for (int t = 0; t < base::kTracks; ++t)
@@ -329,13 +327,13 @@ void SidechainGraph::compileSparse(const std::array<RouteEndpoint, kSparseFxSlot
     const std::uint8_t cur = activeIdx_.load(std::memory_order_relaxed) & 1u;
     const std::uint8_t next = static_cast<std::uint8_t>(cur ^ 1u);
     Compiled& dst = compiled_[next];
-    dst = Compiled {};
+    dst = Compiled{};
     dst.sparseMode = true;
     focusedRack_ = focusedRack & (base::kRacks - 1);
     dst.fxMapCopy = fxMap;
 
-    std::array<std::int8_t, kMaxTrackChains> chainRack {};
-    std::array<std::int8_t, kMaxTrackChains> chainTrack {};
+    std::array<std::int8_t, kMaxTrackChains> chainRack{};
+    std::array<std::int8_t, kMaxTrackChains> chainTrack{};
     chainRack.fill(-1);
     chainTrack.fill(-1);
     for (int r = 0; r < base::kRacks; ++r)
@@ -392,15 +390,17 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
     for (auto& row : dst.trackSourceKey)
         row.fill(-1);
 
-    std::uint64_t usedKeysMask = 0;
+    constexpr int kKeyWords = (kTrackKeys + 63) / 64;
+    std::array<std::uint64_t, kKeyWords> usedKeysMask{};
     for (int r = 0; r < base::kRacks; ++r)
         for (int t = 0; t < base::kTracks; ++t)
         {
             const int c = dst.fxMapCopy[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)];
             if (c >= 0 && c < kTrackKeys)
             {
-                dst.trackSourceKey[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(c);
-                usedKeysMask |= (std::uint64_t {1} << c);
+                dst.trackSourceKey[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] =
+                    static_cast<std::int8_t>(c);
+                usedKeysMask[static_cast<std::size_t>(c >> 6)] |= (std::uint64_t{1} << static_cast<unsigned>(c & 63));
             }
         }
 
@@ -417,8 +417,8 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
     dst.ghostKeyMask.fill(0);
     dst.ghostKeyRacksMask = 0;
 
-    std::array<std::uint16_t, base::kTracks> focusedTrackDeps {};
-    std::array<std::uint16_t, base::kRackBuses> rackDeps {};
+    std::array<std::uint16_t, base::kTracks> focusedTrackDeps{};
+    std::array<std::uint16_t, base::kRackBuses> rackDeps{};
 
     for (int s = 0; s < kSparseFxSlots; ++s)
     {
@@ -437,11 +437,24 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
             const auto t = static_cast<std::size_t>(sc.track);
             dst.subscribedTrackMask[r] = static_cast<std::uint16_t>(dst.subscribedTrackMask[r] | (1u << t));
             dst.subscribedTrackTaps[r][t] = static_cast<std::uint8_t>(dst.subscribedTrackTaps[r][t] | tapBit);
-            if (dst.trackSourceKey[r][t] < 0 && usedKeysMask != ~std::uint64_t {0})
+            if (dst.trackSourceKey[r][t] < 0)
             {
-                const int key = std::countr_one(usedKeysMask);
-                usedKeysMask |= (std::uint64_t {1} << key);
-                dst.trackSourceKey[r][t] = static_cast<std::int8_t>(key);
+                for (int w = 0; w < kKeyWords; ++w)
+                {
+                    const std::uint64_t word = usedKeysMask[static_cast<std::size_t>(w)];
+                    if (word != ~std::uint64_t{0})
+                    {
+                        const int bit = std::countr_one(word);
+                        const int key = (w << 6) + bit;
+                        if (key < kTrackKeys)
+                        {
+                            usedKeysMask[static_cast<std::size_t>(w)] |=
+                                (std::uint64_t{1} << static_cast<unsigned>(bit));
+                            dst.trackSourceKey[r][t] = static_cast<std::int8_t>(key);
+                        }
+                        break;
+                    }
+                }
             }
             if (sc.tap == model::SidechainTap::PreFader || sc.tap == model::SidechainTap::PostInsert)
             {
@@ -485,7 +498,8 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
                     focusedTrackDeps[static_cast<std::size_t>(consumer.track)] = static_cast<std::uint16_t>(
                         focusedTrackDeps[static_cast<std::size_t>(consumer.track)] | (1u << sc.track));
                 else
-                    dst.sparseUsePrevBlock[static_cast<std::size_t>(s)] = true; // cross-rack Stage A edges use N-1 safely
+                    dst.sparseUsePrevBlock[static_cast<std::size_t>(s)] =
+                        true; // cross-rack Stage A edges use N-1 safely
             }
             else
             {
@@ -569,14 +583,14 @@ bool SidechainGraph::wouldCreateCycle(const RouteEndpoint& consumer, const Route
     if (dstNode == srcNode)
         return true; // direct self-cycle A -> A
 
-    std::array<std::uint64_t, (kLogicalNodes + 63) / 64> visited {};
-    std::array<std::uint16_t, kLogicalNodes> stack {};
+    std::array<std::uint64_t, (kLogicalNodes + 63) / 64> visited{};
+    std::array<std::uint16_t, kLogicalNodes> stack{};
     int top = 0;
 
     const auto markVisited = [&visited](int node) noexcept
     {
         const auto w = static_cast<std::size_t>(node >> 6);
-        const std::uint64_t bit = std::uint64_t {1} << (node & 63);
+        const std::uint64_t bit = std::uint64_t{1} << (node & 63);
         const bool was = (visited[w] & bit) != 0;
         visited[w] |= bit;
         return ! was;
@@ -913,8 +927,8 @@ void SidechainGraph::resolveKey(int fxSlot, const float*& outL, const float*& ou
         outL = outR = nullptr;
         return;
     }
-    resolveEndpoint(c, c.sparseSources[static_cast<std::size_t>(p)],
-                    c.sparseUsePrevBlock[static_cast<std::size_t>(p)], outL, outR);
+    resolveEndpoint(c, c.sparseSources[static_cast<std::size_t>(p)], c.sparseUsePrevBlock[static_cast<std::size_t>(p)],
+                    outL, outR);
 }
 
 void SidechainGraph::resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept

@@ -44,11 +44,10 @@ int waveOfBus(const SidechainGraph& g, bool rack, int bus)
 }
 } // namespace
 
-TEST_CASE("fx.sidechain: intra-tier topological waves and deterministic N vs N-1 resolution",
-          "[engine][fx][sidechain]")
+TEST_CASE("fx.sidechain: intra-tier topological waves and deterministic N vs N-1 resolution", "[engine][fx][sidechain]")
 {
     SidechainGraph graph;
-    std::array<model::SidechainSource, kFxSlots> sources {};
+    std::array<model::SidechainSource, kFxSlots> sources{};
 
     // Intra-tier Track DAG: Track 4 <- Track 1 <- Track 0 (Track 4 reads Track 1, Track 1 reads Track 0).
     sources[static_cast<std::size_t>(insertSlot(1, 0))] = {model::BusKind::Track, 0, model::SidechainTap::PostFader};
@@ -63,11 +62,16 @@ TEST_CASE("fx.sidechain: intra-tier topological waves and deterministic N vs N-1
     sources[static_cast<std::size_t>(masterSlot(0))] = {model::BusKind::Send, 0, model::SidechainTap::PostFader};
 
     // Self-edges & upstream edges (must use block N-1):
-    sources[static_cast<std::size_t>(insertSlot(2, 0))] = {model::BusKind::Track, 2, model::SidechainTap::PostFader}; // self
-    sources[static_cast<std::size_t>(insertSlot(3, 0))] = {model::BusKind::Rack, 0, model::SidechainTap::PostFader};  // upstream Tier B->A
-    sources[static_cast<std::size_t>(rackSlot(1, 0))] = {model::BusKind::Send, 0, model::SidechainTap::PostFader};    // upstream Tier C->B
-    sources[static_cast<std::size_t>(sendSlot(1))] = {model::BusKind::Master, 0, model::SidechainTap::PostFader};     // upstream Master->Send
-    sources[static_cast<std::size_t>(masterSlot(1))] = {model::BusKind::Master, 0, model::SidechainTap::PostFader};   // self Master
+    sources[static_cast<std::size_t>(insertSlot(2, 0))] = {model::BusKind::Track, 2,
+                                                           model::SidechainTap::PostFader}; // self
+    sources[static_cast<std::size_t>(insertSlot(3, 0))] = {model::BusKind::Rack, 0,
+                                                           model::SidechainTap::PostFader}; // upstream Tier B->A
+    sources[static_cast<std::size_t>(rackSlot(1, 0))] = {model::BusKind::Send, 0,
+                                                         model::SidechainTap::PostFader}; // upstream Tier C->B
+    sources[static_cast<std::size_t>(sendSlot(1))] = {model::BusKind::Master, 0,
+                                                      model::SidechainTap::PostFader}; // upstream Master->Send
+    sources[static_cast<std::size_t>(masterSlot(1))] = {model::BusKind::Master, 0,
+                                                        model::SidechainTap::PostFader}; // self Master
 
     // Intra-tier Track cycle: Track 8 <-> Track 9 (deterministic back-edge break -> Track 8 reads N-1 from Track 9,
     // Track 9 reads N from Track 8 in wave after Track 8).
@@ -102,7 +106,7 @@ TEST_CASE("fx.sidechain: intra-tier topological waves and deterministic N vs N-1
 
     // Simulate 3 audio blocks and verify N vs N-1 buffers frame-by-frame.
     graph.clear();
-    alignas(16) std::array<float, base::kBlockFrames> buf {};
+    alignas(16) std::array<float, base::kBlockFrames> buf{};
     const float* keyL = nullptr;
     const float* keyR = nullptr;
 
@@ -177,7 +181,7 @@ TEST_CASE("fx.sidechain: FxSlotBank delivers resolved N / N-1 sidechain key to H
     graph.compile(st);
     graph.clear();
 
-    alignas(16) std::array<float, base::kBlockFrames> tap {}, io {};
+    alignas(16) std::array<float, base::kBlockFrames> tap{}, io{};
     base::rt::ScopedRealtimeThread rt;
     bank.applyScene(st);
 
@@ -205,20 +209,21 @@ TEST_CASE("fx.sidechain: FxSlotBank delivers resolved N / N-1 sidechain key to H
     }
 }
 
-TEST_CASE("fx.sidechain.sparse_multirack: 83-bus sparse routing, Send A/B, ghost-key mute guard & iterative cycle rejection",
-          "[engine][fx][sidechain][multirack][MR-03.1]")
+TEST_CASE(
+    "fx.sidechain.sparse_multirack: 147-bus sparse routing, Send A/B, ghost-key mute guard & iterative cycle rejection",
+    "[engine][fx][sidechain][multirack][MR-03.1]")
 {
-    STATIC_REQUIRE(SidechainGraph::kBusCount == 83);
-    STATIC_REQUIRE(SidechainGraph::kTotalTaps == 249);
+    STATIC_REQUIRE(SidechainGraph::kBusCount == 147);
+    STATIC_REQUIRE(SidechainGraph::kTotalTaps == 441);
     STATIC_REQUIRE(SidechainGraph::kLogicalNodes == 275);
-    STATIC_REQUIRE(SidechainGraph::sendKey(0) == 80);
-    STATIC_REQUIRE(SidechainGraph::sendKey(1) == 81);
-    STATIC_REQUIRE(SidechainGraph::masterKey() == 82);
+    STATIC_REQUIRE(SidechainGraph::sendKey(0) == 144);
+    STATIC_REQUIRE(SidechainGraph::sendKey(1) == 145);
+    STATIC_REQUIRE(SidechainGraph::masterKey() == 146);
 
     SidechainGraph graph;
     graph.clear();
 
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap{};
     for (auto& row : fxMap)
         row.fill(-1);
     fxMap[0][0] = 0; // chain 0 -> (Rack 0, Track 0)
@@ -227,7 +232,7 @@ TEST_CASE("fx.sidechain.sparse_multirack: 83-bus sparse routing, Send A/B, ghost
     fxMap[4][0] = 3; // chain 3 -> (Rack 4, Track 0)
     fxMap[7][5] = 4; // chain 4 -> (Rack 7, Track 5)
 
-    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes {};
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes{};
     // Focused same-rack forward edge: (0,1) <- (0,0) PostFader (block N)
     const int slotSameRack = sparseInsertSlot(1, 0);
     routes[static_cast<std::size_t>(slotSameRack)] = {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
@@ -254,12 +259,12 @@ TEST_CASE("fx.sidechain.sparse_multirack: 83-bus sparse routing, Send A/B, ghost
 
     // Mute (Rack 0, Track 0) via setMutedMask: PostFader consumers resolve cleanly to silence (0.0f),
     // while PreFader ghost-key tap on muted (Rack 7, Track 5) still delivers valid key signal.
-    std::array<std::uint16_t, base::kRacks> mutedTracks {};
+    std::array<std::uint16_t, base::kRacks> mutedTracks{};
     mutedTracks[0] = static_cast<std::uint16_t>(1u << 0);
     mutedTracks[7] = static_cast<std::uint16_t>(1u << 5);
     graph.setMutedMask(static_cast<std::uint16_t>(1u << 7), mutedTracks);
 
-    alignas(16) std::array<float, base::kBlockFrames> tap0 {}, tapGhost {};
+    alignas(16) std::array<float, base::kBlockFrames> tap0{}, tapGhost{};
     tap0.fill(0.6f);
     tapGhost.fill(0.35f);
     const float* keyL = nullptr;
@@ -289,9 +294,9 @@ TEST_CASE("fx.sidechain.sparse_multirack: 83-bus sparse routing, Send A/B, ghost
     // (Rack 2, Track 1) <- (Rack 7, Track 4) <- (Rack 11, Rack) <- (Rack 2, Track 1)
     SidechainGraph acyclicGraph;
     acyclicGraph.clear();
-    const SidechainGraph::RouteEndpoint r2t1 {model::BusKind::Track, 2, 1, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint r7t4 {model::BusKind::Track, 7, 4, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint r11 {model::BusKind::Rack, 11, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r2t1{model::BusKind::Track, 2, 1, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r7t4{model::BusKind::Track, 7, 4, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint r11{model::BusKind::Rack, 11, 0, model::SidechainTap::PostFader};
 
     REQUIRE(acyclicGraph.setRoute(sparseInsertSlot(10, 0), r2t1, r7t4));
     REQUIRE(acyclicGraph.setRoute(sparseInsertSlot(11, 0), r7t4, r11));
@@ -323,18 +328,18 @@ TEST_CASE("fx.sidechain.cross_rack_studiocomp: acyclic Rack 1 Track 2 key modula
     REQUIRE(physConsumer >= 0);
     REQUIRE(physKey >= 0);
 
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap{};
     for (auto& row : fxMap)
         row.fill(-1);
     fxMap[0][0] = 0;
     fxMap[1][2] = 1;
 
-    // Configure StudioComp on (Rack 0, Track 0) with low threshold (0.0 -> -60 dB), high ratio (1.0), fast attack (0.0),
-    // and 100% mix (1.0), keyed by Rack 1 Track 2 PostFader.
-    const SidechainGraph::RouteEndpoint dst {model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
-    const SidechainGraph::RouteEndpoint src {model::BusKind::Track, 1, 2, model::SidechainTap::PostFader};
+    // Configure StudioComp on (Rack 0, Track 0) with low threshold (0.0 -> -60 dB), high ratio (1.0), fast attack
+    // (0.0), and 100% mix (1.0), keyed by Rack 1 Track 2 PostFader.
+    const SidechainGraph::RouteEndpoint dst{model::BusKind::Track, 0, 0, model::SidechainTap::PostFader};
+    const SidechainGraph::RouteEndpoint src{model::BusKind::Track, 1, 2, model::SidechainTap::PostFader};
     REQUIRE(graph.validateRoute(dst, src));
-    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> sparseRoutes {};
+    std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> sparseRoutes{};
     sparseRoutes[static_cast<std::size_t>(physConsumer)] = src;
     graph.compileSparse(sparseRoutes, fxMap, 0);
     REQUIRE(graph.hasActiveEdges());
@@ -349,7 +354,7 @@ TEST_CASE("fx.sidechain.cross_rack_studiocomp: acyclic Rack 1 Track 2 key modula
         REQUIRE(bank.setTrackKnob(0, 0, 0, scIdx, 5, 1.0f)); // Mix: 100%
         REQUIRE(bank.setTrackSidechain(0, 0, 0, {model::BusKind::Track, 2, model::SidechainTap::PostFader, 1}));
 
-        alignas(16) std::array<float, base::kBlockFrames> keyBuf {}, targetBuf {};
+        alignas(16) std::array<float, base::kBlockFrames> keyBuf{}, targetBuf{};
         // First pass: silent key (0.0f) on Rack 1 Track 2 -> StudioComp does NOT compress quiet 0.01f target!
         for (int b = 0; b < 6; ++b)
         {
@@ -365,7 +370,8 @@ TEST_CASE("fx.sidechain.cross_rack_studiocomp: acyclic Rack 1 Track 2 key modula
         const float silentKeyGr = bank.physicalSlot(physConsumer).telemetry(0);
         CHECK(silentKeyGr == Catch::Approx(0.0f).margin(1e-3f));
 
-        // Second pass: loud key (0.9f) on Rack 1 Track 2 -> StudioComp triggers substantial GR and ducks Rack 0 Track 0!
+        // Second pass: loud key (0.9f) on Rack 1 Track 2 -> StudioComp triggers substantial GR and ducks Rack 0 Track
+        // 0!
         for (int b = 0; b < 8; ++b)
         {
             graph.beginBlock();
@@ -397,14 +403,15 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
     REQUIRE(gainIdx >= 0);
     REQUIRE(scIdx >= 0);
 
-    const model::SidechainSource srcTrackA {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcTrackA{model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
 
-    // Part 1: Immediate idle release of key source Track A (rack 0, track 0), then reallocate chain 0 to Track B (rack 2, track 5).
+    // Part 1: Immediate idle release of key source Track A (rack 0, track 0), then reallocate chain 0 to Track B (rack
+    // 2, track 5).
     {
         base::rt::ScopedRealtimeThread rt;
         REQUIRE(bank.setTrackType(0, 0, 0, gainIdx)); // allocates physical chain 0 for Track A
         REQUIRE(bank.trackChainFor(0, 0) == 0);
-        REQUIRE(bank.setTrackType(0, 1, 0, scIdx));   // allocates physical chain 1 for target Track C
+        REQUIRE(bank.setTrackType(0, 1, 0, scIdx)); // allocates physical chain 1 for target Track C
         REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 0, 0.0f));
         REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 1, 1.0f));
         REQUIRE(bank.setTrackKnob(0, 1, 0, scIdx, 2, 0.0f));
@@ -442,7 +449,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
     // Publish loud 0.9f on Track B (rack 2, track 5) and silence on Track A (0, 0): Track C must NOT hear Track B!
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> tapB {}, tapZero {}, targetBuf {};
+        alignas(16) std::array<float, base::kBlockFrames> tapB{}, tapZero{}, targetBuf{};
         for (int blk = 0; blk < 6; ++blk)
         {
             graph.beginBlock();
@@ -464,7 +471,8 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         CHECK(bank.physicalSlot(physC).telemetry(0) == Catch::Approx(0.0f).margin(1e-3f));
     }
 
-    // Part 2: Deferred tail release drained in beginBlock() on Track A2 (rack 0, track 3), which also had a sidechain edge.
+    // Part 2: Deferred tail release drained in beginBlock() on Track A2 (rack 0, track 3), which also had a sidechain
+    // edge.
     {
         base::rt::ScopedRealtimeThread rt;
         // Clear Track C edge first so only Part 2 edges govern the graph.
@@ -472,7 +480,8 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         REQUIRE(bank.setTrackType(0, 1, 0, -1));
         REQUIRE(bank.setTrackType(2, 5, 0, -1));
 
-        // Track A2 (0, 3) has active GainTest + subscribes to Track 4 (0, 4); Track D (0, 2) subscribes to Track A2 (0, 3).
+        // Track A2 (0, 3) has active GainTest + subscribes to Track 4 (0, 4); Track D (0, 2) subscribes to Track A2 (0,
+        // 3).
         REQUIRE(bank.setTrackType(0, 3, 0, gainIdx));
         REQUIRE(bank.setTrackKnob(0, 3, 0, gainIdx, 0, 1.0f));
         REQUIRE(bank.setTrackSidechain(0, 3, 0, {model::BusKind::Track, 4, model::SidechainTap::PostFader, 0}));
@@ -488,7 +497,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
     // Process audio on Track A2 so its shell is running() and cannot release immediately.
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> buf {};
+        alignas(16) std::array<float, base::kBlockFrames> buf{};
         for (int blk = 0; blk < 4; ++blk)
         {
             graph.beginBlock();
@@ -533,7 +542,7 @@ TEST_CASE("fx.sidechain.bug08: SidechainGraph recompiles on immediate & deferred
         graph.resolveKeySparse(physB2, keyL, keyR);
         CHECK(keyL == nullptr); // freed slot has no stale sidechain edge
 
-        alignas(16) std::array<float, base::kBlockFrames> tapB2 {}, tapZero {};
+        alignas(16) std::array<float, base::kBlockFrames> tapB2{}, tapZero{};
         for (int blk = 0; blk < 3; ++blk)
         {
             graph.beginBlock();
@@ -565,7 +574,7 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain publishes SidechainGraph at the
     constexpr int rack = 0;
     constexpr int srcTrack = 0;
     constexpr int targetTrack = 1;
-    const model::SidechainSource src {model::BusKind::Track, srcTrack, model::SidechainTap::PostFader, rack};
+    const model::SidechainSource src{model::BusKind::Track, srcTrack, model::SidechainTap::PostFader, rack};
 
     bool setupOk = false;
     {
@@ -593,7 +602,7 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain publishes SidechainGraph at the
     float preKey0 = -1.0f;
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> tap {}, targetBuf {};
+        alignas(16) std::array<float, base::kBlockFrames> tap{}, targetBuf{};
         for (int blk = 0; blk < 8; ++blk)
         {
             graph.beginBlock();
@@ -627,7 +636,7 @@ TEST_CASE("fx.sidechain.bug08: releaseTrackChain publishes SidechainGraph at the
 
     const float* postKeyL = nullptr;
     const float* postKeyR = nullptr;
-    alignas(16) std::array<float, base::kBlockFrames> postTap {}, postTargetBuf {};
+    alignas(16) std::array<float, base::kBlockFrames> postTap{}, postTargetBuf{};
     {
         base::rt::ScopedRealtimeThread rt;
         graph.beginBlock();
@@ -657,9 +666,9 @@ TEST_CASE("fx.sidechain.dirty_coalescing: N mutations coalesce into exactly one 
     const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
     REQUIRE(scIdx >= 0);
 
-    const model::SidechainSource srcA {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
-    const model::SidechainSource srcB {model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
-    const model::SidechainSource srcC {model::BusKind::Track, 3, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcA{model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcB{model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcC{model::BusKind::Track, 3, model::SidechainTap::PostFader, 0};
 
     // Baseline: one edge, published once.
     {
@@ -687,7 +696,7 @@ TEST_CASE("fx.sidechain.dirty_coalescing: N mutations coalesce into exactly one 
         REQUIRE(chain >= 0);
         CHECK(bank.sidechainDirty());
         CHECK(graph.compileCount() == baseCount);
-        FxSlotState scene {};
+        FxSlotState scene{};
         scene.slot[static_cast<std::size_t>(insertSlot(1, 0))].sidechain = srcC;
         bank.applyScene(scene);
         CHECK(bank.sidechainDirty());
@@ -736,8 +745,8 @@ TEST_CASE("fx.sidechain.double_buffer: readers stay consistent until beginBlock 
     const int scIdx = fx::typeIndexOf(bank.types(fx::SlotKind::Insert), "studioComp");
     REQUIRE(scIdx >= 0);
 
-    const model::SidechainSource srcOld {model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
-    const model::SidechainSource srcNew {model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcOld{model::BusKind::Track, 0, model::SidechainTap::PostFader, 0};
+    const model::SidechainSource srcNew{model::BusKind::Track, 2, model::SidechainTap::PostFader, 0};
 
     {
         base::rt::ScopedRealtimeThread rt;
@@ -758,7 +767,7 @@ TEST_CASE("fx.sidechain.double_buffer: readers stay consistent until beginBlock 
     // Old routing resolves the old key.
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        alignas(16) std::array<float, base::kBlockFrames> tapOld{}, tapNew{};
         tapOld.fill(0.5f);
         tapNew.fill(0.9f);
         graph.beginBlock();
@@ -786,7 +795,7 @@ TEST_CASE("fx.sidechain.double_buffer: readers stay consistent until beginBlock 
     CHECK_FALSE(graph.usesPrevBlockSparse(physC));
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        alignas(16) std::array<float, base::kBlockFrames> tapOld{}, tapNew{};
         tapOld.fill(0.5f);
         tapNew.fill(0.9f);
         graph.beginBlock();
@@ -810,7 +819,7 @@ TEST_CASE("fx.sidechain.double_buffer: readers stay consistent until beginBlock 
     CHECK(graph.hasSubscribedTrackTap(0, 2));
     {
         base::rt::ScopedRealtimeThread rt;
-        alignas(16) std::array<float, base::kBlockFrames> tapOld {}, tapNew {};
+        alignas(16) std::array<float, base::kBlockFrames> tapOld{}, tapNew{};
         tapOld.fill(0.5f);
         tapNew.fill(0.9f);
         graph.beginBlock();

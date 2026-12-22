@@ -38,11 +38,11 @@ TEST_CASE("multirack model: Unified 16-Rack hierarchy invariants, absence of v4 
 {
     STATIC_REQUIRE(base::kRacks == base::kScenes);
     STATIC_REQUIRE(base::kRackBuses == base::kRacks);
-    STATIC_REQUIRE(base::kSendChainMax == 4);
-    STATIC_REQUIRE(base::kMasterChainMax == 6);
-    STATIC_REQUIRE(base::kRackChainMax == 4);
-    STATIC_REQUIRE(base::kTrackChainMax == 6);
-    STATIC_REQUIRE(base::kMaxActiveTrackChains == 64);
+    STATIC_REQUIRE(base::kSendChainMax == 2);
+    STATIC_REQUIRE(base::kMasterChainMax == 3);
+    STATIC_REQUIRE(base::kRackChainMax == 3);
+    STATIC_REQUIRE(base::kTrackChainMax == 3);
+    STATIC_REQUIRE(base::kMaxActiveTrackChains == 128);
 
     STATIC_REQUIRE(std::is_same_v<model::Rack, model::Scene>);
     STATIC_REQUIRE(std::is_same_v<model::ProjectRouting, model::SceneRouting>);
@@ -114,7 +114,7 @@ TEST_CASE("multirack model: Project-global Send/Master chains, routing, tempo, a
     const model::Project& cproj = *proj;
 
     CHECK(proj->settings.tempo == 120.0);
-    CHECK(proj->routing == model::ProjectRouting {});
+    CHECK(proj->routing == model::ProjectRouting{});
     CHECK(proj->settings.afs.targetKind == model::AfsTargetKind::Master);
     CHECK(proj->settings.afs.targetRack == 0);
     CHECK(proj->settings.afs.sendTrack == -1);
@@ -290,10 +290,10 @@ TEST_CASE("multirack model: Section::rackMask, Track::chokeGroup, and SidechainS
     model::Section sec;
     CHECK(sec.rackMask == 0u);
     sec.rackMask = 0x8005u; // Racks 0, 2, 15
-    CHECK((sec.rackMask & (std::uint16_t {1} << 0)) != 0);
-    CHECK((sec.rackMask & (std::uint16_t {1} << 2)) != 0);
-    CHECK((sec.rackMask & (std::uint16_t {1} << 15)) != 0);
-    CHECK((sec.rackMask & (std::uint16_t {1} << 1)) == 0);
+    CHECK((sec.rackMask & (std::uint16_t{1} << 0)) != 0);
+    CHECK((sec.rackMask & (std::uint16_t{1} << 2)) != 0);
+    CHECK((sec.rackMask & (std::uint16_t{1} << 15)) != 0);
+    CHECK((sec.rackMask & (std::uint16_t{1} << 1)) == 0);
 
     model::Track tr;
     CHECK(tr.chokeGroup == 0);
@@ -303,14 +303,13 @@ TEST_CASE("multirack model: Section::rackMask, Track::chokeGroup, and SidechainS
         CHECK(tr.chokeGroup == g);
     }
 
-    const model::SidechainSource oobTrack {model::BusKind::Track, 200, model::SidechainTap::PostFader};
+    const model::SidechainSource oobTrack{model::BusKind::Track, 200, model::SidechainTap::PostFader};
     CHECK(oobTrack.clamped().index == static_cast<std::uint8_t>(base::kTracks - 1));
 
-    const model::SidechainSource oobRack {model::BusKind::Rack, 255, model::SidechainTap::PreFader};
+    const model::SidechainSource oobRack{model::BusKind::Rack, 255, model::SidechainTap::PreFader};
     CHECK(oobRack.clamped().index == static_cast<std::uint8_t>(base::kRacks - 1));
 
-    const model::SidechainSource badTap {
-        model::BusKind::Send, 5, static_cast<model::SidechainTap>(99)};
+    const model::SidechainSource badTap{model::BusKind::Send, 5, static_cast<model::SidechainTap>(99)};
     CHECK(badTap.clamped().index == static_cast<std::uint8_t>(base::kSendBuses - 1));
     CHECK(badTap.clamped().tap == model::SidechainTap::PostFader);
 }
@@ -334,10 +333,10 @@ TEST_CASE("multirack model: forEachPluginState visits every Multi-Rack instrumen
     std::vector<std::string> found;
     model::forEachPluginState(*p, [&](const std::string& id) { found.push_back(id); });
 
-    const std::vector<std::string> expected {
-        "sha256:track-inst",    "sha256:insert-0",      "sha256:insert-1",     "sha256:extra-insert-0",
-        "sha256:rack-bus-1",    "sha256:send-a-0",      "sha256:send-a-extra", "sha256:send-b-0",
-        "sha256:send-b-extra",  "sha256:master-0",      "sha256:master-extra",
+    const std::vector<std::string> expected{
+        "sha256:track-inst",   "sha256:insert-0", "sha256:insert-1",     "sha256:extra-insert-0",
+        "sha256:rack-bus-1",   "sha256:send-a-0", "sha256:send-a-extra", "sha256:send-b-0",
+        "sha256:send-b-extra", "sha256:master-0", "sha256:master-extra",
     };
     CHECK(found.size() == expected.size());
     for (const auto& id : expected)

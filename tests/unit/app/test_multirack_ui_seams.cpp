@@ -1,5 +1,6 @@
 // Forensic regression tests for PR-MR-05 App/UI seams:
-//   - P1-1: 64-track FX chain cap toast + UiState::notice in Effects.cpp; DspBudgetGovernor >= 85% notice in UiSync.cpp.
+//   - P1-1: 64-track FX chain cap toast + UiState::notice in Effects.cpp; DspBudgetGovernor >= 85% notice in
+//   UiSync.cpp.
 //   - P1-3: Effects.cpp fx.meter on non-focused Rack (c.b > 0) & openDeviceSlot on [SCN], Send A, Send B, Master.
 //   - T4.4a: FrameArea "rack.muteOthers" UiRouter command & undo/redo.
 #include "app/EngineHost.h"
@@ -39,13 +40,13 @@ namespace
 {
 struct TestScreenHost final : gui::ScreenHost
 {
-    gui::ScreenSpec page {};
-    gui::UiState ui {};
-    gui::EngineFeeds feeds_ {};
+    gui::ScreenSpec page{};
+    gui::UiState ui{};
+    gui::EngineFeeds feeds_{};
     gui::ParamSource* source = nullptr;
     std::string lastOpened;
     std::string lastToast;
-    gui::UiCommand lastCmd {};
+    gui::UiCommand lastCmd{};
     int cmdCalls = 0;
 
     bool open(std::string_view id) override
@@ -74,19 +75,20 @@ struct TestScreenHost final : gui::ScreenHost
 };
 } // namespace
 
-TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Effects.cpp and DspBudgetGovernor >= 85% notice in UiSync",
+TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Effects.cpp and DspBudgetGovernor >= 85% "
+          "notice in UiSync",
           "[app][ui][multirack][p1-1][wf-mr-11]")
 {
     edit::CommandBus bus;
-    for (int r = 0; r < 4; ++r)
+    for (int r = 0; r < 8; ++r)
         for (int t = 0; t < base::kTracks; ++t)
-            REQUIRE(domain::selectChainFxType(
-                bus, r, {domain::ChainTarget::Track, static_cast<std::uint8_t>(t), 0}, model::EffectType::Chorus));
+            REQUIRE(domain::selectChainFxType(bus, r, {domain::ChainTarget::Track, static_cast<std::uint8_t>(t), 0},
+                                              model::EffectType::Chorus));
     REQUIRE(domain::activeTrackFxChainCount(bus.project()) == base::kMaxActiveTrackChains);
 
     TestScreenHost host;
-    host.ui.scene = 5; // Rack 4 (0-based)
-    host.ui.focusedScene = 4;
+    host.ui.scene = 9; // Rack 8 (0-based)
+    host.ui.focusedScene = 8;
     host.ui.selectedTrack = 1; // Track 0 (0-based)
 
     app::AppContext ctx;
@@ -96,8 +98,8 @@ TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Eff
     host.source = &router.values();
     app::registerTrackArea(router, ctx);
 
-    // 1. fx.select on 65th chain (scene 4, track 0) -> rejected, toast + UiState::notice populated!
-    const int packedScope = (4 << 4) | 0;
+    // 1. fx.select on 129th chain (scene 8, track 0) -> rejected, toast + UiState::notice populated!
+    const int packedScope = (8 << 4) | 0;
     CHECK_FALSE(router.command({"fx.select", 0, packedScope, 1}));
     CHECK_FALSE(host.lastToast.empty());
     CHECK(host.ui.notice.view() == host.lastToast);
@@ -116,9 +118,9 @@ TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Eff
     CHECK(host.ui.notice.view() == host.lastToast);
 
     // 3. DspBudgetGovernor >= 80% notice trigger & hysteresis clear in UiSync::fillUiState().
-    gui::UiState ui {};
-    engine::UiFeed feed {};
-    app::UiSyncCache cache {};
+    gui::UiState ui{};
+    engine::UiFeed feed{};
+    app::UiSyncCache cache{};
     feed.dspLoad = 0.80f;
     feed.dspHigh = true;
     app::fillUiState(ui, bus.project(), &feed, nullptr, &cache, 1);
@@ -142,7 +144,7 @@ TEST_CASE("P1-1 (WF-MR-11): 64-chain cap triggers toast + UiState::notice in Eff
 TEST_CASE("P1-3: Effects.cpp fx.meter reads non-focused Rack meter and openDeviceSlot opens [SCN]/SendA/SendB/Master",
           "[app][fx][multirack][p1-3]")
 {
-    app::EngineHost engineHost {2, 0, 44100.0};
+    app::EngineHost engineHost{2, 0, 44100.0};
     edit::CommandBus bus;
     TestScreenHost host;
     host.ui.scene = 1; // Rack 0
@@ -171,12 +173,12 @@ TEST_CASE("P1-3: Effects.cpp fx.meter reads non-focused Rack meter and openDevic
     REQUIRE(engineHost.bridge().install(engine::bridge::InstallKind::Scene, 3, 0, std::move(img3)));
 
     // Render audio on Rack 3 Track 2 via Engine::process with non-zero line input.
-    std::array<float, base::kBlockFrames> inL {}, inR {};
+    std::array<float, base::kBlockFrames> inL{}, inR{};
     inL.fill(0.4f);
     inR.fill(0.4f);
-    std::array<const float*, 2> ins {inL.data(), inR.data()};
+    std::array<const float*, 2> ins{inL.data(), inR.data()};
     std::vector<std::vector<float>> outs(engine::Engine::kOutputs, std::vector<float>(base::kBlockFrames, 0.0f));
-    std::array<float*, engine::Engine::kOutputs> outPtrs {};
+    std::array<float*, engine::Engine::kOutputs> outPtrs{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         outPtrs[static_cast<std::size_t>(c)] = outs[static_cast<std::size_t>(c)].data();
     engine::AudioIO io;
@@ -229,17 +231,17 @@ TEST_CASE("P1-3: Effects.cpp fx.meter reads non-focused Rack meter and openDevic
         CHECK(dv->globalSlot == rackBusSlot);
     }
 
-    // Send A unit 0 (160) -> mixer.busFx (busPage 0); Send A unit 2 (162) -> device.fx
+    // Send A unit 0 -> mixer.busFx (busPage 0); Send A unit 1 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendASlot(0), 0, 0}));
     CHECK(host.lastOpened == "mixer.busFx");
     CHECK(host.lastCmd.id == "mixer.busPage");
     CHECK(host.lastCmd.a == 0);
-    REQUIRE(router.command({"device.openSlot", engine::fxbank::sendASlot(2), 0, 0}));
+    REQUIRE(router.command({"device.openSlot", engine::fxbank::sendASlot(1), 0, 0}));
     CHECK(host.lastOpened == "device.fx");
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
-          engine::fxbank::sendASlot(2));
+          engine::fxbank::sendASlot(1));
 
-    // Send B unit 0 (164) -> mixer.busFx (busPage 2); Send B unit 1 (165) -> device.fx
+    // Send B unit 0 -> mixer.busFx (busPage 2); Send B unit 1 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(0), 0, 0}));
     CHECK(host.lastOpened == "mixer.busFx");
     CHECK(host.lastCmd.id == "mixer.busPage");
@@ -249,15 +251,15 @@ TEST_CASE("P1-3: Effects.cpp fx.meter reads non-focused Rack meter and openDevic
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
           engine::fxbank::sendBSlot(1));
 
-    // Master unit 0 (168) -> mixer.busFx (busPage 1); Master unit 4 (172) -> device.fx
+    // Master unit 0 -> mixer.busFx (busPage 1); Master unit 2 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::masterSlot(0), 0, 0}));
     CHECK(host.lastOpened == "mixer.busFx");
     CHECK(host.lastCmd.id == "mixer.busPage");
     CHECK(host.lastCmd.a == 1);
-    REQUIRE(router.command({"device.openSlot", engine::fxbank::masterSlot(4), 0, 0}));
+    REQUIRE(router.command({"device.openSlot", engine::fxbank::masterSlot(base::kMasterChainMax - 1), 0, 0}));
     CHECK(host.lastOpened == "device.fx");
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
-          engine::fxbank::masterSlot(4));
+          engine::fxbank::masterSlot(base::kMasterChainMax - 1));
 }
 
 TEST_CASE("T4.4a: FrameArea rack.muteOthers mutes all other racks and toggles unmuteAll with 1-step undo/redo",
@@ -296,7 +298,7 @@ TEST_CASE("T4.4a: FrameArea rack.muteOthers mutes all other racks and toggles un
 TEST_CASE("WF-MR-13: FrameArea rack.sendB / rack.setSendB, send.amountB, project.sendBVolume & UiSync state sync",
           "[app][ui][multirack][sendb]")
 {
-    app::EngineHost engineHost {2, 0, 44100.0};
+    app::EngineHost engineHost{2, 0, 44100.0};
     edit::CommandBus bus;
     domain::EngineSync sync(engineHost.bridge(), engineHost.engine().fx());
     bus.setApplyHook([&](const edit::ChangeSet& cs, const model::Project& p) { sync.apply(cs, p); });
@@ -338,8 +340,8 @@ TEST_CASE("WF-MR-13: FrameArea rack.sendB / rack.setSendB, send.amountB, project
     CHECK(bus.project().scenes[5].bus.sendB == 127);
     REQUIRE(router.command({"rack.setSendB", 5, 79}));
 
-    gui::UiState ui {};
-    app::UiSyncCache cache {};
+    gui::UiState ui{};
+    app::UiSyncCache cache{};
     app::fillUiState(ui, bus.project(), nullptr, nullptr, &cache, 1);
     CHECK(ui.racks[5].sendB == 79);
 
@@ -356,13 +358,13 @@ TEST_CASE("WF-MR-13: FrameArea rack.sendB / rack.setSendB, send.amountB, project
     CHECK(values.get("project.sendBVolume", 0) == Catch::Approx(84.0f));
 
     // Pump audio block to verify EngineSync forwarded project.sendBVolume cleanly.
-    std::array<float, base::kBlockFrames> inL {}, inR {};
-    std::array<const float*, 2> ins {inL.data(), inR.data()};
+    std::array<float, base::kBlockFrames> inL{}, inR{};
+    std::array<const float*, 2> ins{inL.data(), inR.data()};
     std::vector<std::vector<float>> outs(engine::Engine::kOutputs, std::vector<float>(base::kBlockFrames, 0.0f));
-    std::array<float*, engine::Engine::kOutputs> outPtrs {};
+    std::array<float*, engine::Engine::kOutputs> outPtrs{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         outPtrs[static_cast<std::size_t>(c)] = outs[static_cast<std::size_t>(c)].data();
-    engine::AudioIO io {ins.data(), 2, outPtrs.data(), engine::Engine::kOutputs, base::kBlockFrames};
+    engine::AudioIO io{ins.data(), 2, outPtrs.data(), engine::Engine::kOutputs, base::kBlockFrames};
     engineHost.engine().process(io);
     engineHost.collect();
     CHECK(sync.stats().failed == 0);
@@ -371,14 +373,14 @@ TEST_CASE("WF-MR-13: FrameArea rack.sendB / rack.setSendB, send.amountB, project
 TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreens (SEND B FX slots 164..167)",
           "[app][ui][multirack][sendb]")
 {
-    app::EngineHost engineHost {2, 0, 44100.0};
+    app::EngineHost engineHost{2, 0, 44100.0};
     edit::CommandBus bus;
     domain::EngineSync sync(engineHost.bridge(), engineHost.engine().fx());
     bus.setApplyHook([&](const edit::ChangeSet& cs, const model::Project& p) { sync.apply(cs, p); });
 
     REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Send, 0, 0}, model::EffectType::SendDelay));
     REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Send, 1, 0}, model::EffectType::Chorus));
-    REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Send, 1, 2}, model::EffectType::Reverb));
+    REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Send, 1, 1}, model::EffectType::Reverb));
     REQUIRE(domain::selectChainFxType(bus, 0, {domain::ChainTarget::Master, 0, 0}, model::EffectType::Distortion));
 
     app::AppContext ctx;
@@ -400,7 +402,8 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
-    cfg.commands = [&](const gui::UiCommand& c) {
+    cfg.commands = [&](const gui::UiCommand& c)
+    {
         emittedCmds.push_back(c);
         return router.command(c);
     };
@@ -414,24 +417,25 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     values.set("send.amountB", gui::UiState::packTrackScope(0, 0), 64.0f);
     values.set("project.sendBVolume", 0, 84.0f);
 
-    app::UiSyncCache cache {};
+    app::UiSyncCache cache{};
     app::fillUiState(shell->state(), bus.project(), nullptr, nullptr, &cache, 1);
     CHECK(shell->state().racks[0].sendB == 96);
 
-    const auto drawTexts = [](const gui::DrawList& dl) {
+    const auto drawTexts = [](const gui::DrawList& dl)
+    {
         std::vector<std::string> out;
         for (const auto& cmd : dl.commands())
             if (cmd.op == gui::DrawCmd::Op::Text)
                 out.emplace_back(dl.textOf(cmd));
         return out;
     };
-    const auto hasText = [](const std::vector<std::string>& texts, std::string_view target) {
-        return std::find(texts.begin(), texts.end(), target) != texts.end();
-    };
+    const auto hasText = [](const std::vector<std::string>& texts, std::string_view target)
+    { return std::find(texts.begin(), texts.end(), target) != texts.end(); };
 
     gui::DrawList dl;
     double nowMs = 1000.0;
-    const auto renderFrames = [&](int count = 2) {
+    const auto renderFrames = [&](int count = 2)
+    {
         for (int i = 0; i < count; ++i)
         {
             nowMs += 100.0;
@@ -451,9 +455,10 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     CHECK(hasText(mixerTexts, "BUS FX (4)"));
     CHECK_FALSE(hasText(mixerTexts, "FX B"));
 
-    // 2. Tap BUS FX header button ({1000, 128, 128, 40} -> center 1064, 148) -> opens device.matrix on Global Buses tab (2).
+    // 2. Tap BUS FX header button ({1000, 128, 128, 40} -> center 1064, 148) -> opens device.matrix on Global Buses tab
+    // (2).
     emittedCmds.clear();
-    hal::ControlEvent tap {};
+    hal::ControlEvent tap{};
     tap.kind = hal::ControlEvent::Kind::Touch;
     tap.control = hal::Control::Screen;
     tap.x = static_cast<std::int16_t>(std::lround(1064.0f / gui::touch::kToCanvas));
@@ -474,7 +479,8 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     CHECK(mv->sendBFx == "CHORUS");
     CHECK(mv->sendBDevices == 2);
 
-    // 3. Open legacy mixer.busFx on busPage=2 -> EffectScreens::busSendB() draws SEND B FX & SEND B segment, meters slot 164.
+    // 3. Open legacy mixer.busFx on busPage=2 -> EffectScreens::busSendB() draws SEND B FX & SEND B segment, meters
+    // slot 164.
     REQUIRE(router.command({"mixer.busPage", 2, 0, 0}));
     REQUIRE(shell->open("mixer.busFx"));
     const auto* mvAfter = static_cast<const gui::screens::MixerView*>(router.view("mixer"));
@@ -486,9 +492,12 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     CHECK(hasText(busFxTexts, "MASTER"));
     CHECK(hasText(busFxTexts, "CHORUS"));
 
-    const bool meteredSendB0 = std::any_of(emittedCmds.begin(), emittedCmds.end(), [](const gui::UiCommand& c) {
-        return c.id == "fx.meter" && c.a == engine::fxbank::sendBSlot(0); // slot 164
-    });
+    const bool meteredSendB0 =
+        std::any_of(emittedCmds.begin(), emittedCmds.end(),
+                    [](const gui::UiCommand& c)
+                    {
+                        return c.id == "fx.meter" && c.a == engine::fxbank::sendBSlot(0); // slot 164
+                    });
     CHECK(meteredSendB0);
 
     // device.openSlot on Send B unit 0 (164) syncs FxSlotsView::busPage == 2 and opens mixer.busFx on Send B.
@@ -498,15 +507,15 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     CHECK(fv->busPage == 2);
     CHECK(fv->sendB.effect == "chorus");
 
-    // 4. Open device.fx across Send B slots 164..167 (specifically unit 2 = slot 166 Reverb).
-    REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(2), 0, 0}));
+    // 4. Open device.fx on Send B unit 1 (Reverb, max valid slot for kSendChainMax == 2).
+    REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(1), 0, 0}));
     CHECK(shell->current().id == "device.fx");
     const auto devTexts = renderFrames();
-    CHECK(hasText(devTexts, "SEND B 3"));
+    CHECK(hasText(devTexts, "SEND B 2"));
     CHECK(hasText(devTexts, "REVERB"));
 
     const auto* dv = static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"));
     REQUIRE(dv != nullptr);
     CHECK(dv->scope == static_cast<int>(gui::screens::DeviceScope::SendB));
-    CHECK(dv->globalSlot == engine::fxbank::sendBSlot(2));
+    CHECK(dv->globalSlot == engine::fxbank::sendBSlot(1));
 }

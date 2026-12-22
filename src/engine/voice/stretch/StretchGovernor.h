@@ -32,18 +32,18 @@ struct GovernorInput
 
 struct GovernorConfig
 {
-    int lowQualityScore = 33;                 // FX-864
-    double deadlineCycles = 700000.0;         // the engine's whole 64-frame block at 44.1 kHz
-    double baseCycles = 120000.0;             // 16 plain voices, mixer, sequencer, meters
-    double insertCycles = 14000.0;            // the dearest insert (Distortion, FX-051)
-    double reverbCycles = 19000.0;            // the FDN Reverb ≈ 1.35 × the Distortion (tests/bench/bench_fx.cpp)
+    int lowQualityScore = 33;                   // FX-864
+    double deadlineCycles = 1445442.0;          // 64 frames @ 44.1 kHz on 996 MHz Cortex-A9 (64 / 44100 * 996e6)
+    double baseCycles = 120000.0;               // 16 plain voices, mixer, sequencer, meters
+    double insertCycles = 14000.0;              // the dearest insert (Distortion, FX-051)
+    double reverbCycles = 19000.0;              // the FDN Reverb ≈ 1.35 × the Distortion (tests/bench/bench_fx.cpp)
     double voiceCycles[2] = {16000.0, 12000.0}; // per MASTER TEMPO stereo voice: tier 0, tier 1 (target)
 
     // Calibrated Cortex-A9 hardware profile (budgets from tests/bench/bench_engine.cpp &
     // tests/bench/bench_fx.cpp; there is no bench_stretch binary).
     static constexpr GovernorConfig cortexA9Calibrated() noexcept
     {
-        return {33, 700000.0, 120000.0, 14000.0, 19000.0, {15200.0, 11400.0}};
+        return {33, 1445442.0, 120000.0, 14000.0, 19000.0, {15200.0, 11400.0}};
     }
 
     // Post-PR-E1C/E1D FX weights (informational; the default ctor stays the spec reference and existing
@@ -54,7 +54,7 @@ struct GovernorConfig
     static constexpr double kPostE1DReverbCycles = 19000.0;
     static constexpr GovernorConfig postE1DCalibrated() noexcept
     {
-        return {33, 700000.0, 120000.0, kPostE1DInsertCycles, kPostE1DReverbCycles, {15200.0, 11400.0}};
+        return {33, 1445442.0, 120000.0, kPostE1DInsertCycles, kPostE1DReverbCycles, {15200.0, 11400.0}};
     }
 };
 
@@ -62,7 +62,7 @@ struct GovernorDecision
 {
     int score = 0;
     int tier = 0;
-    bool holdNew = false;     // new MASTER TEMPO notes play as RESAMPLE
+    bool holdNew = false; // new MASTER TEMPO notes play as RESAMPLE
     double predictedCycles = 0.0;
 };
 

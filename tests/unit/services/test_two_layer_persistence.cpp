@@ -61,7 +61,7 @@ struct ScopedScratch
     }
 
     ScopedScratch(const ScopedScratch&) = delete;
-    ScopedScratch& operator= (const ScopedScratch&) = delete;
+    ScopedScratch& operator=(const ScopedScratch&) = delete;
 };
 
 struct BundleSnapshot
@@ -69,7 +69,7 @@ struct BundleSnapshot
     std::map<std::string, std::vector<std::byte>> files;
     std::map<std::string, std::uint32_t> crcs;
 
-    friend bool operator== (const BundleSnapshot&, const BundleSnapshot&) = default;
+    friend bool operator==(const BundleSnapshot&, const BundleSnapshot&) = default;
 };
 
 BundleSnapshot captureSnapshot(const fs::path& bundle)
@@ -199,17 +199,17 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     fs::create_directories(bundle);
 
     // Build a minimal v1/legacy CBOR project (no tag 16 patternScope) and scenes (no tags 10/11/12, no Track tag 28).
-    cbor::Value projSettings(cbor::Map {});
+    cbor::Value projSettings(cbor::Map{});
     projSettings.set(9, 114.0); // tempo
     projSettings.set(14, 1);    // currentScene
     projSettings.set(15, 6);    // currentPattern
-    cbor::Value projMap(cbor::Map {});
+    cbor::Value projMap(cbor::Map{});
     projMap.set(1, projSettings);
     const auto projBytes = cbor::encode(projMap);
 
     cbor::Array manifestChunks;
     REQUIRE(base::os::writeFileSynced((bundle / "project.cbor").string(), projBytes).ok());
-    cbor::Value projEntry(cbor::Map {});
+    cbor::Value projEntry(cbor::Map{});
     projEntry.set(1, "project.cbor");
     projEntry.set(2, 2); // legacy v4 project schema
     projEntry.set(3, static_cast<unsigned long long>(projBytes.size()));
@@ -218,13 +218,13 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
 
     for (int s = 0; s < base::kScenes; ++s)
     {
-        cbor::Value sceneMap(cbor::Map {});
+        cbor::Value sceneMap(cbor::Map{});
         if (s == 1)
         {
             sceneMap.set(1, "Legacy Scene");
-            cbor::Value track0(cbor::Map {});
+            cbor::Value track0(cbor::Map{});
             track0.set(4, 88); // volume only; omits tag 28 rackBus
-            cbor::Value tracks(cbor::Map {});
+            cbor::Value tracks(cbor::Map{});
             tracks.set(0, std::move(track0));
             sceneMap.set(4, std::move(tracks));
         }
@@ -232,7 +232,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
         const auto chunkName = services::store::sceneChunkName(s);
         REQUIRE(base::os::writeFileSynced((bundle / chunkName).string(), sceneBytes).ok());
 
-        cbor::Value sceneEntry(cbor::Map {});
+        cbor::Value sceneEntry(cbor::Map{});
         sceneEntry.set(1, chunkName);
         sceneEntry.set(2, 1); // legacy v4 scene schema
         sceneEntry.set(3, static_cast<unsigned long long>(sceneBytes.size()));
@@ -240,7 +240,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
         manifestChunks.push_back(std::move(sceneEntry));
     }
 
-    cbor::Value manifest(cbor::Map {});
+    cbor::Value manifest(cbor::Map{});
     manifest.set(1, services::store::kBundleFormat);
     manifest.set(2, services::store::kBundleSchema);
     manifest.set(3, "2");
@@ -262,7 +262,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     CHECK(p.scenes[1].name == "Legacy Scene");
     CHECK(p.scenes[1].tracks[0].volume == 88);
 
-    model::RackBus expectedDefaultBus {};
+    model::RackBus expectedDefaultBus{};
     expectedDefaultBus.launchMode = model::LaunchMode::Exclusive;
     for (int s = 0; s < base::kScenes; ++s)
     {
@@ -275,13 +275,13 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     }
 
     // Malformed CBOR values on Rack/pattern tags emit warnings and retain defaults safely.
-    cbor::Value badScene(cbor::Map {});
-    badScene.set(15, cbor::Array {1, 2, 3});  // bus: expects map, got array
-    badScene.set(11, "bad");                  // scenePattern: expects uint8, got text
-    badScene.set(12, cbor::Map {{0, 1}});     // trackPatterns: expects array, got map
-    cbor::Value badTrack(cbor::Map {});
-    badTrack.set(3, "not-an-int");            // chokeGroup: expects int, got text
-    badScene.set(4, cbor::Map {{0, std::move(badTrack)}});
+    cbor::Value badScene(cbor::Map{});
+    badScene.set(15, cbor::Array{1, 2, 3}); // bus: expects map, got array
+    badScene.set(11, "bad");                // scenePattern: expects uint8, got text
+    badScene.set(12, cbor::Map{{0, 1}});    // trackPatterns: expects array, got map
+    cbor::Value badTrack(cbor::Map{});
+    badTrack.set(3, "not-an-int"); // chokeGroup: expects int, got text
+    badScene.set(4, cbor::Map{{0, std::move(badTrack)}});
 
     DecodeReport dmgReport;
     model::Scene dmgScene;
@@ -289,7 +289,7 @@ TEST_CASE("two-layer persistence: legacy CBOR bundle omitting two-layer fields d
     CHECK(dmgReport.warnings.size() == 4);
     CHECK(dmgScene.scenePattern == 0);
     CHECK(dmgScene.tracks[0].chokeGroup == 0);
-    CHECK(dmgScene.bus == model::RackBus {});
+    CHECK(dmgScene.bus == model::RackBus{});
 }
 
 TEST_CASE("two-layer persistence: stock .prj import initializes Global scope, empty RackBuses and pattern mirroring",
@@ -308,7 +308,7 @@ TEST_CASE("two-layer persistence: stock .prj import initializes Global scope, em
         if (std::string_view(name) == "full")
             CHECK(expectedPat == 5);
 
-        model::RackBus expectedBus {};
+        model::RackBus expectedBus{};
         expectedBus.launchMode = model::LaunchMode::Exclusive;
         for (int s = 0; s < base::kScenes; ++s)
         {
@@ -338,8 +338,7 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
 
     SECTION("AtomicWriter Fault::Fail at Seal, MoveOld and Install leaves v1 byte-identical with zero .tmp residuals")
     {
-        for (const auto step :
-             {AtomicWriter::Step::Seal, AtomicWriter::Step::MoveOld, AtomicWriter::Step::Install})
+        for (const auto step : {AtomicWriter::Step::Seal, AtomicWriter::Step::MoveOld, AtomicWriter::Step::Install})
         {
             INFO("fault step " << static_cast<int>(step));
             AtomicWriter w(bundle, AtomicWriter::Mode::Posix);
@@ -363,8 +362,9 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         {
             AtomicWriter w(bundle, AtomicWriter::Mode::Posix);
             REQUIRE(w.writeFile("project.cbor", "partial-crash").ok());
-            w.setFaultHook([](AtomicWriter::Step s)
-                           { return s == AtomicWriter::Step::Seal ? AtomicWriter::Fault::Crash : AtomicWriter::Fault::None; });
+            w.setFaultHook(
+                [](AtomicWriter::Step s)
+                { return s == AtomicWriter::Step::Seal ? AtomicWriter::Fault::Crash : AtomicWriter::Fault::None; });
             CHECK_FALSE(w.commit().ok());
         }
         AtomicWriter::recoverLeftovers(scratch.dir);
@@ -381,8 +381,9 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
 
             AtomicWriter w(fatBundle, AtomicWriter::Mode::Fat);
             REQUIRE(w.writeFile("project.cbor", "torn-project").ok());
-            w.setFaultHook([](AtomicWriter::Step s)
-                           { return s == AtomicWriter::Step::Seal ? AtomicWriter::Fault::Crash : AtomicWriter::Fault::None; });
+            w.setFaultHook(
+                [](AtomicWriter::Step s)
+                { return s == AtomicWriter::Step::Seal ? AtomicWriter::Fault::Crash : AtomicWriter::Fault::None; });
             CHECK_FALSE(w.commit().ok());
             AtomicWriter::recoverLeftovers(fatDir);
             CHECK(countTempResiduals(fatDir) == 0);
@@ -395,7 +396,8 @@ TEST_CASE("two-layer persistence: H-1 atomic failure & read-only directory keep 
         if (::geteuid() == 0)
             SKIP("running as root bypasses 0555 directory write restrictions");
 
-        // Run under system temp (/tmp on WSL/Linux) so POSIX 0555 directory write restrictions are enforced by ext4/tmpfs.
+        // Run under system temp (/tmp on WSL/Linux) so POSIX 0555 directory write restrictions are enforced by
+        // ext4/tmpfs.
         const auto roRoot = fs::temp_directory_path() / ("livesp16_twl_ro_" + std::to_string(base::os::processId()));
         std::error_code prepEc;
         fs::remove_all(roRoot, prepEc);
@@ -443,28 +445,31 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     auto p = model::newProject();
     auto& sc = p->scenes[1];
 
-    // Extra Track inserts (units 2..5 -> extraInsertFx[0..3]) with SidechainSource
+    // Extra Track inserts (unit 2 -> extraInsertFx[0]) with SidechainSource
     sc.tracks[0].extraInsertFx[0].type = model::EffectType::Compressor;
     sc.tracks[0].extraInsertFx[0].params = {0.2, 0.4, 0.6, 0.8, 0.1, 0.9};
     sc.tracks[0].extraInsertFx[0].sidechain = {model::BusKind::Track, 3, model::SidechainTap::PostFader};
-    sc.tracks[0].extraInsertFx[3].type = model::EffectType::MultiModeFilter;
-    sc.tracks[0].extraInsertFx[3].bypass = true;
-    sc.tracks[0].extraInsertFx[3].sidechain = {model::BusKind::Rack, 2, model::SidechainTap::PostInsert};
+    constexpr std::size_t kLastExtraInsert = static_cast<std::size_t>(base::kExtraInsertsPerTrack - 1);
+    sc.tracks[1].extraInsertFx[kLastExtraInsert].type = model::EffectType::MultiModeFilter;
+    sc.tracks[1].extraInsertFx[kLastExtraInsert].bypass = true;
+    sc.tracks[1].extraInsertFx[kLastExtraInsert].sidechain = {model::BusKind::Rack, 2, model::SidechainTap::PostInsert};
 
-    // RackBus::deviceChain[0..3]
+    // RackBus::deviceChain[0..kRackChainMax-1]
+    constexpr std::size_t kLastRackSlot = static_cast<std::size_t>(base::kRackChainMax - 1);
     sc.bus.deviceChain[0].type = model::EffectType::ParametricEq2;
     sc.bus.deviceChain[0].sidechain = {model::BusKind::Track, 5, model::SidechainTap::PreFader};
-    sc.bus.deviceChain[3].type = model::EffectType::Chorus;
-    sc.bus.deviceChain[3].params[5] = 0.55;
+    sc.bus.deviceChain[kLastRackSlot].type = model::EffectType::Chorus;
+    sc.bus.deviceChain[kLastRackSlot].params[5] = 0.55;
 
-    // Project::extraSendFx[0..2] and Project::extraMasterFx[0..4]
-    p->extraSendFx[0].type = model::EffectType::SendDelay;
-    p->extraSendFx[2].type = model::EffectType::Reverb;
-    p->extraSendFx[2].sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
+    // Project::extraSendFx[0..kExtraSendSlots-1] and Project::extraMasterFx[0..kExtraMasterSlots-1]
+    constexpr std::size_t kLastExtraSend = static_cast<std::size_t>(base::kExtraSendSlots - 1);
+    constexpr std::size_t kLastExtraMaster = static_cast<std::size_t>(base::kExtraMasterSlots - 1);
+    p->extraSendFx[kLastExtraSend].type = model::EffectType::Reverb;
+    p->extraSendFx[kLastExtraSend].sidechain = {model::BusKind::Track, 1, model::SidechainTap::PostFader};
     p->extraMasterFx[0].type = model::EffectType::Compressor;
     p->extraMasterFx[0].sidechain = {model::BusKind::Rack, 4, model::SidechainTap::PostFader};
-    p->extraMasterFx[4].type = model::EffectType::Distortion;
-    p->extraMasterFx[4].bypass = true;
+    p->extraMasterFx[kLastExtraMaster].type = model::EffectType::Distortion;
+    p->extraMasterFx[kLastExtraMaster].bypass = true;
 
     REQUIRE(saveBundle(*p, bundle).ok());
     const auto opened = openBundle(bundle);
@@ -474,31 +479,31 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     const auto& back = *opened.value().project;
     CHECK(back == *p);
     CHECK(back.scenes[1].tracks[0].extraInsertFx[0].sidechain ==
-          model::SidechainSource {model::BusKind::Track, 3, model::SidechainTap::PostFader});
-    CHECK(back.scenes[1].tracks[0].extraInsertFx[3].sidechain ==
-          model::SidechainSource {model::BusKind::Rack, 2, model::SidechainTap::PostInsert});
+          model::SidechainSource{model::BusKind::Track, 3, model::SidechainTap::PostFader});
+    CHECK(back.scenes[1].tracks[1].extraInsertFx[kLastExtraInsert].sidechain ==
+          model::SidechainSource{model::BusKind::Rack, 2, model::SidechainTap::PostInsert});
     CHECK(back.scenes[1].bus.deviceChain[0].sidechain ==
-          model::SidechainSource {model::BusKind::Track, 5, model::SidechainTap::PreFader});
-    CHECK(back.extraSendFx[2].type == model::EffectType::Reverb);
-    CHECK(back.extraMasterFx[4].type == model::EffectType::Distortion);
+          model::SidechainSource{model::BusKind::Track, 5, model::SidechainTap::PreFader});
+    CHECK(back.extraSendFx[kLastExtraSend].type == model::EffectType::Reverb);
+    CHECK(back.extraMasterFx[kLastExtraMaster].type == model::EffectType::Distortion);
 
     // Legacy CBOR omitting Track tag 29 (extraInsertFx), RackBus tag 11 (deviceChain),
     // and EffectSlot tag 11 (sidechain).
-    cbor::Value legacySlot(cbor::Map {});
+    cbor::Value legacySlot(cbor::Map{});
     legacySlot.set(1, static_cast<int>(model::EffectType::Chorus));
     legacySlot.set(7, true); // bypass
 
-    cbor::Value legacyTrack(cbor::Map {});
+    cbor::Value legacyTrack(cbor::Map{});
     legacyTrack.set(4, 91); // volume
-    legacyTrack.set(22, cbor::Map {{0, std::move(legacySlot)}});
+    legacyTrack.set(22, cbor::Map{{0, std::move(legacySlot)}});
 
-    cbor::Value legacyRack(cbor::Map {});
+    cbor::Value legacyRack(cbor::Map{});
     legacyRack.set(1, "LegacyRack");
     legacyRack.set(3, 80);
 
-    cbor::Value legacyScene(cbor::Map {});
+    cbor::Value legacyScene(cbor::Map{});
     legacyScene.set(1, "Legacy170");
-    legacyScene.set(4, cbor::Map {{2, std::move(legacyTrack)}});
+    legacyScene.set(4, cbor::Map{{2, std::move(legacyTrack)}});
     legacyScene.set(15, std::move(legacyRack));
 
     DecodeReport report;
@@ -509,7 +514,7 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     CHECK(decodedScene->name == "Legacy170");
     CHECK(decodedScene->tracks[2].volume == 91);
     CHECK(decodedScene->tracks[2].insertFx[0].type == model::EffectType::Chorus);
-    CHECK(decodedScene->tracks[2].insertFx[0].sidechain == model::SidechainSource {});
+    CHECK(decodedScene->tracks[2].insertFx[0].sidechain == model::SidechainSource{});
     for (int u = 0; u < base::kExtraInsertsPerTrack; ++u)
         CHECK(decodedScene->tracks[2].extraInsertFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
     for (int u = 0; u < base::kRackChainMax; ++u)
@@ -524,12 +529,12 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     for (int u = 0; u < base::kExtraSendSlots; ++u)
     {
         CHECK(imported.extraSendFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-        CHECK(imported.extraSendFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+        CHECK(imported.extraSendFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource{});
     }
     for (int u = 0; u < base::kExtraMasterSlots; ++u)
     {
         CHECK(imported.extraMasterFx[static_cast<std::size_t>(u)].type == model::EffectType::Off);
-        CHECK(imported.extraMasterFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource {});
+        CHECK(imported.extraMasterFx[static_cast<std::size_t>(u)].sidechain == model::SidechainSource{});
     }
     for (int s = 0; s < base::kScenes; ++s)
     {
@@ -543,8 +548,9 @@ TEST_CASE("two-layer persistence: 170-slot DeviceChain, SidechainSource and lega
     }
 }
 
-TEST_CASE("SPEC-D2-16 & SPEC-D2-17: CBOR omitted/unknown tags decode safely without corrupting project settings or disk",
-          "[services][prd2][spec-d2-16][spec-d2-17]")
+TEST_CASE(
+    "SPEC-D2-16 & SPEC-D2-17: CBOR omitted/unknown tags decode safely without corrupting project settings or disk",
+    "[services][prd2][spec-d2-16][spec-d2-17]")
 {
     ScopedScratch scratch("prd2-cbor-boundary");
     const auto bundle = scratch.dir / "Boundary.sixteen";
@@ -561,10 +567,10 @@ TEST_CASE("SPEC-D2-16 & SPEC-D2-17: CBOR omitted/unknown tags decode safely with
     CHECK(countTempResiduals(scratch.dir) == 0);
 
     // Unknown future CBOR tags inside project.cbor are ignored cleanly (forward compat, zero crash).
-    cbor::Value settings(cbor::Map {});
-    settings.set(9, 124.0);   // tempo
-    settings.set(999, true);  // unknown future field
-    cbor::Value root(cbor::Map {});
+    cbor::Value settings(cbor::Map{});
+    settings.set(9, 124.0);  // tempo
+    settings.set(999, true); // unknown future field
+    cbor::Value root(cbor::Map{});
     root.set(1, std::move(settings));
     DecodeReport rep;
     auto decoded = model::newProject();

@@ -111,11 +111,11 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 
 | Scope Tab | Target | Max Slots per Chain | Notes |
 | :--- | :--- | :---: | :--- |
-| **`TRK`** | Selected Track (`T01..T16`) | **6** | Up to **64 active Track FX chains** project-wide across 256 tracks |
-| **`RCK`** | Focused Rack Bus (`R01..R16`) | **4** | Processes the summed stereo bus of that Rack (`16 × 4 = 64` slots) |
-| **`SND A`** | Global Send A Bus | **4** | Shared Send A return processing |
-| **`SND B`** | Global Send B Bus | **4** | Shared Send B return processing |
-| **`MST`** | Global Master Bus | **6** | Final stereo bus before hardware outputs |
+| **`TRK`** | Selected Track (`T01..T16`) | **3** | Up to **128 active Track FX chains** project-wide across 256 tracks |
+| **`RCK`** | Focused Rack Bus (`R01..R16`) | **3** | Processes the summed stereo bus of that Rack (`16 × 3 = 48` slots) |
+| **`SND A`** | Global Send A Bus | **2** | Shared Send A return processing |
+| **`SND B`** | Global Send B Bus | **2** | Shared Send B return processing |
+| **`MST`** | Global Master Bus | **3** | Final stereo bus before hardware outputs |
 
 ### DeviceView Controls
 
@@ -124,7 +124,7 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 - **`SC` (Sidechain):** Pick an external sidechain key (`TRACK 1–16`, `RACK 1–16`, `SEND A`, `SEND B`, `MASTER`) for `Studio Comp` or `Auto Filter`. Cyclic routings (`A → B → A`) are automatically rejected to protect audio stability.
 - **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope.
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
-- **DSP Budget Governor:** Monitors engine load; warns at **80%** DSP and guards against heavy additions above **85%** to prevent audio dropouts (`0 XRUNs`).
+- **DSP Budget Governor:** Monitors engine load on a real wall-time budget; engages at **85%** DSP and releases at **75%**, guarding heavy additions above the engage threshold to prevent audio dropouts (`0 XRUNs`).
 
 ### Built-in Studio DSP Devices
 

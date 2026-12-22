@@ -25,7 +25,8 @@ TEST_CASE("stretch bank: prepare builds the default backend", "[stretch][bank]")
     CHECK(bank.scratch(15, 1) != nullptr);
 }
 
-TEST_CASE("stretch bank: select queues a set, the audio thread installs it, collect frees the old one", "[stretch][bank]")
+TEST_CASE("stretch bank: select queues a set, the audio thread installs it, collect frees the old one",
+          "[stretch][bank]")
 {
     StretcherBank bank;
     bank.prepare(44100.0, 64);
@@ -87,6 +88,14 @@ TEST_CASE("stretch bank: the governor sees last block's players", "[stretch][ban
         bank.countPlayer();
     bank.beginBlock({1, 33, 0});
     CHECK(bank.decision().score == 8 + 33 + 16);
+    CHECK_FALSE(bank.holdNew()); // 697,000 <= 1,445,442-cycle deadline
+    // With 86 active inserts (1,343,000 fixed cycles), 0 players fits; 8 counted players crosses the 1,445,442 limit.
+    bank.beginBlock({1, 86, 0});
+    CHECK_FALSE(bank.holdNew());
+    for (int i = 0; i < 8; ++i)
+        bank.countPlayer();
+    bank.beginBlock({1, 86, 0});
+    CHECK(bank.decision().score == 8 + 86 + 16);
     CHECK(bank.holdNew());
     CHECK(bank.holding());
     bank.beginBlock({});
@@ -152,7 +161,7 @@ TEST_CASE("stretch bank: setExternalHold blocks new MasterTempo lane leases whil
     CHECK(bank.acquireLane() == -1);
 
     // Existing leased lane remains leased and continues rendering without dropouts or glitches.
-    CHECK((bank.leasedLanesMask() & (std::uint32_t {1} << activeLane)) != 0u);
+    CHECK((bank.leasedLanesMask() & (std::uint32_t{1} << activeLane)) != 0u);
     const auto duringHold = stretchtest::run(*stretcher, in, in, 8192);
     CHECK_FALSE(duringHold.allocated);
     CHECK(stretchtest::finite(duringHold.l));

@@ -70,8 +70,8 @@ void fillDc(float* l, float* r, float v)
 struct XyRig
 {
     std::unique_ptr<engine::fxbank::XyFx> xy = std::make_unique<engine::fxbank::XyFx>();
-    fx::ProcessContext ctx {};
-    engine::BlockContext blk {};
+    fx::ProcessContext ctx{};
+    engine::BlockContext blk{};
     std::unique_ptr<engine::fxbank::XyHistoryRing> heldRing;
     std::unique_ptr<engine::fxbank::XyEchoTank> heldTank;
 
@@ -127,8 +127,8 @@ struct XyRig
 
     void processSilent()
     {
-        alignas(16) float l[kN] {};
-        alignas(16) float r[kN] {};
+        alignas(16) float l[kN]{};
+        alignas(16) float r[kN]{};
         process(l, r);
     }
 };
@@ -157,10 +157,10 @@ TEST_CASE("pr3.xy.limiter.transparent.below.ceiling.clamps.peaks", "[pr3][xy][li
     CHECK(dsp::xy_limiter::targetFor(kCeil) == Catch::Approx(1.0f).margin(1e-6f));
     CHECK(dsp::xy_limiter::targetFor(1.5f) == Catch::Approx(kCeil / 1.5f).margin(1e-7f));
 
-    alignas(16) float l[kN] {};
-    alignas(16) float r[kN] {};
-    alignas(16) float lRef[kN] {};
-    alignas(16) float rRef[kN] {};
+    alignas(16) float l[kN]{};
+    alignas(16) float r[kN]{};
+    alignas(16) float lRef[kN]{};
+    alignas(16) float rRef[kN]{};
     fillSine(l, r, 3, 0.5f);
     std::memcpy(lRef, l, sizeof(l));
     std::memcpy(rRef, r, sizeof(r));
@@ -169,8 +169,8 @@ TEST_CASE("pr3.xy.limiter.transparent.below.ceiling.clamps.peaks", "[pr3][xy][li
     CHECK(std::memcmp(r, rRef, sizeof(r)) == 0);
     CHECK(peakOf(l, kN) <= kCeil);
 
-    alignas(16) float vl[kN] {};
-    alignas(16) float vr[kN] {};
+    alignas(16) float vl[kN]{};
+    alignas(16) float vr[kN]{};
     std::memcpy(vl, lRef, sizeof(vl));
     std::memcpy(vr, rRef, sizeof(vr));
     dsp::xy_limiter::vec::applyRamp(vl, vr, kN, 1.0f, 0.0f);
@@ -209,10 +209,10 @@ TEST_CASE("pr3.xy.limiter.release.smooth.and.vec.scalar.parity", "[pr3][xy][limi
         g = dsp::xy_limiter::releaseBlock(g, rel);
     CHECK(g == Catch::Approx(1.0f).margin(1e-4f));
 
-    alignas(16) float a[kN] {};
-    alignas(16) float b[kN] {};
-    alignas(16) float c[kN] {};
-    alignas(16) float d[kN] {};
+    alignas(16) float a[kN]{};
+    alignas(16) float b[kN]{};
+    alignas(16) float c[kN]{};
+    alignas(16) float d[kN]{};
     fillSine(a, b, 5, 0.4f);
     std::memcpy(c, a, sizeof(a));
     std::memcpy(d, b, sizeof(b));
@@ -259,8 +259,8 @@ TEST_CASE("pr3.xy.hybrid.stateless.zero.ring.zero.writes.master.sleeps", "[pr3][
         [[maybe_unused]] const std::size_t before = base::rt::violationCount();
         for (int blk = 0; blk < 8; ++blk)
         {
-            alignas(16) float l[kN] {};
-            alignas(16) float r[kN] {};
+            alignas(16) float l[kN]{};
+            alignas(16) float r[kN]{};
             fillSine(l, r, 2, 0.4f);
             rig.blk.blockIndex++;
             rig.xy->onField(engine::fxbank::XyField::Touch, 1.0f, 0);
@@ -290,7 +290,7 @@ TEST_CASE("pr3.xy.hybrid.stateless.zero.ring.zero.writes.master.sleeps", "[pr3][
     engine::mix::Mixer mixer;
     mixer.prepare(44100.0, kN);
     auto b = std::make_unique<engine::BlockBuffers>();
-    engine::mix::Hooks hooks {};
+    engine::mix::Hooks hooks{};
     hooks.xyFx = nullptr;
     {
         base::rt::ScopedRealtimeThread rt;
@@ -343,8 +343,8 @@ TEST_CASE("pr3.xy.hybrid.history.on.demand.install.retire.pause.on.sleep", "[pr3
     const std::uint64_t w0 = rig.xy->historyWritesTotal();
     for (int blk = 0; blk < 5; ++blk)
     {
-        alignas(16) float l[kN] {};
-        alignas(16) float r[kN] {};
+        alignas(16) float l[kN]{};
+        alignas(16) float r[kN]{};
         fillSine(l, r, 4, 0.4f);
         rig.process(l, r);
     }
@@ -364,7 +364,7 @@ TEST_CASE("pr3.xy.hybrid.history.on.demand.install.retire.pause.on.sleep", "[pr3
     CHECK((rig.xy->retiredPending() == 0u || rig.xy->historyRingBytes() == 0u));
     CHECK(rig.xy->historyRingBytes() == 0u);
     const std::size_t freed0 = rig.xy->collectRetired(rig.blk.blockIndex);
-    (void) freed0;
+    (void)freed0;
     CHECK(rig.xy->retiredPending() == 1u);
     const std::size_t freed1 = rig.xy->collectRetired(rig.blk.blockIndex + 2);
     CHECK(freed1 == 1u);
@@ -408,7 +408,7 @@ TEST_CASE("pr3.xy.echo.tank.on.demand.only.for.echo.modes", "[pr3][xy][hybrid]")
     rig.select("FILTER");
     CHECK(rig.xy->echoTankBytes() == 0u);
     CHECK(rig.xy->onDemandBytes() == 0u);
-    (void) rig.xy->collectRetired(rig.blk.blockIndex);
+    (void)rig.xy->collectRetired(rig.blk.blockIndex);
     CHECK(rig.xy->retiredPending() == 1u);
     CHECK(rig.xy->collectRetired(rig.blk.blockIndex + 2) == 1u);
 }
@@ -430,8 +430,8 @@ TEST_CASE("pr3.xy.lifecycle.five.state.wake.ramps.tail", "[pr3][xy][lifecycle]")
     CHECK(rig.xy->engaged());
     CHECK(rig.xy->dspLifecycleState() == dsp::DspLifecycleState::Active);
 
-    alignas(16) float l[kN] {};
-    alignas(16) float r[kN] {};
+    alignas(16) float l[kN]{};
+    alignas(16) float r[kN]{};
     fillSine(l, r, 3, 0.4f);
     l[0] = 0.5f;
     r[0] = 0.5f;
@@ -441,8 +441,8 @@ TEST_CASE("pr3.xy.lifecycle.five.state.wake.ramps.tail", "[pr3][xy][lifecycle]")
     CHECK(l[0] != 0.0f);
     CHECK(r[0] != 0.0f);
 
-    alignas(16) float l63[kN] {};
-    alignas(16) float r63[kN] {};
+    alignas(16) float l63[kN]{};
+    alignas(16) float r63[kN]{};
     for (int blk = 0; blk < 4; ++blk)
         rig.processSilent();
     rig.touch(false);
@@ -464,8 +464,8 @@ TEST_CASE("pr3.xy.lifecycle.five.state.wake.ramps.tail", "[pr3][xy][lifecycle]")
     trail.reserve(static_cast<std::size_t>(16 * kN));
     for (int blk = 0; blk < 10; ++blk)
     {
-        alignas(16) float bl[kN] {};
-        alignas(16) float br[kN] {};
+        alignas(16) float bl[kN]{};
+        alignas(16) float br[kN]{};
         fillSine(bl, br, 2, 0.4f);
         rig.process(bl, br);
         trail.insert(trail.end(), bl, bl + kN);
@@ -480,8 +480,8 @@ TEST_CASE("pr3.xy.lifecycle.five.state.wake.ramps.tail", "[pr3][xy][lifecycle]")
     rig.touch(false);
     const float gainBefore = rig.xy->wetGain();
     CHECK(gainBefore > 0.9f);
-    alignas(16) float rl[kN] {};
-    alignas(16) float rr[kN] {};
+    alignas(16) float rl[kN]{};
+    alignas(16) float rr[kN]{};
     fillSine(rl, rr, 2, 0.4f);
     rig.process(rl, rr);
     CHECK(rig.xy->wetGain() < gainBefore);
@@ -532,7 +532,7 @@ TEST_CASE("pr3.xy.mixer.ordering.pre.masterRamp.silences.wet", "[pr3][xy][mixer]
     mixer.prepare(44100.0, kN);
     auto b = std::make_unique<engine::BlockBuffers>();
     LoudHook loud;
-    engine::mix::Hooks hooks {};
+    engine::mix::Hooks hooks{};
     hooks.xyFx = &loud;
 
     b->mainBus.clear();
@@ -561,7 +561,7 @@ TEST_CASE("pr3.xy.mixer.ordering.pre.masterRamp.silences.wet", "[pr3][xy][mixer]
     rig.buildPrepare();
     rig.select("GATE");
     rig.touch(true);
-    engine::mix::Hooks xyHooks {};
+    engine::mix::Hooks xyHooks{};
     xyHooks.xyFx = rig.xy.get();
     mixer.setGlobal(engine::mix::GlobalParam::MasterVolume, 100.0f, 0);
     for (int blk = 0; blk < 8; ++blk)
@@ -608,8 +608,7 @@ TEST_CASE("pr3.xy.afs.click.free.and.fast.idle.coherence", "[pr3][xy][mixer][afs
 
     {
         base::rt::ScopedRealtimeThread rt;
-        e->xyFx().onField(engine::fxbank::XyField::Effect,
-                          static_cast<float>(engine::fxbank::xyIndexOf("FILTER")), 0);
+        e->xyFx().onField(engine::fxbank::XyField::Effect, static_cast<float>(engine::fxbank::xyIndexOf("FILTER")), 0);
         e->xyFx().onField(engine::fxbank::XyField::Touch, 1.0f, 0);
     }
     std::vector<float> out;
@@ -648,14 +647,14 @@ TEST_CASE("pr3.xy.budget.governor.xy.cycles.and.on.demand.bytes", "[pr3][xy][gov
     cfg.releaseAlpha = 1.0f;
     engine::DspBudgetGovernor gov(cfg);
 
-    engine::BudgetSample idle {};
+    engine::BudgetSample idle{};
     idle.onDemandBytes = 0u;
     gov.update(idle);
     CHECK_FALSE(gov.dspHigh());
     CHECK(gov.onDemandBytes() == 0u);
     CHECK_FALSE(gov.onDemandOverBudget());
 
-    engine::BudgetSample xy {};
+    engine::BudgetSample xy{};
     xy.xyFxActive = true;
     xy.xyFxPair = false;
     xy.onDemandBytes = static_cast<std::size_t>(705600);
@@ -671,7 +670,7 @@ TEST_CASE("pr3.xy.budget.governor.xy.cycles.and.on.demand.bytes", "[pr3][xy][gov
 
     gov.setOnDemandBytes(static_cast<std::size_t>(705600));
     CHECK(gov.onDemandBytes() == static_cast<std::size_t>(705600));
-    CHECK(gov.onDemandByteCap() == static_cast<std::size_t>(4u * 1024u * 1024u));
+    CHECK(gov.onDemandByteCap() == static_cast<std::size_t>(64u * 1024u * 1024u));
     gov.setOnDemandBytes(gov.onDemandByteCap() + 1u);
     CHECK(gov.onDemandOverBudget());
 
@@ -685,7 +684,7 @@ TEST_CASE("pr3.xy.budget.governor.xy.cycles.and.on.demand.bytes", "[pr3][xy][gov
         base::rt::ScopedRealtimeThread rt;
         rig.xy->installHistoryRing(rawBudgetRing, 0u);
     }
-    engine::BudgetSample withRing {};
+    engine::BudgetSample withRing{};
     withRing.xyFxActive = true;
     withRing.xyFxPair = rig.xy->pairActive();
     withRing.onDemandBytes = rig.xy->onDemandBytes();
@@ -735,8 +734,8 @@ TEST_CASE("pr3.xy.bypass.suppresses.wet.output.cleanly", "[pr3][xy][bypass]")
     rig.select("FILTER");
     rig.touch(true);
 
-    alignas(16) float l[kN] {};
-    alignas(16) float r[kN] {};
+    alignas(16) float l[kN]{};
+    alignas(16) float r[kN]{};
     fillSine(l, r, 3, 0.4f);
     rig.process(l, r);
     REQUIRE(rig.xy->running());
@@ -753,11 +752,11 @@ TEST_CASE("pr3.xy.bypass.suppresses.wet.output.cleanly", "[pr3][xy][bypass]")
     // The wet gain ramps to zero; from then on the block passes the dry signal bit-exactly.
     for (int blk = 0; blk < 16; ++blk)
     {
-        alignas(16) float inL[kN] {};
-        alignas(16) float inR[kN] {};
+        alignas(16) float inL[kN]{};
+        alignas(16) float inR[kN]{};
         fillSine(inL, inR, 3, 0.4f);
-        alignas(16) float outL[kN] {};
-        alignas(16) float outR[kN] {};
+        alignas(16) float outL[kN]{};
+        alignas(16) float outR[kN]{};
         std::memcpy(outL, inL, sizeof outL);
         std::memcpy(outR, inR, sizeof outR);
         rig.process(outL, outR);
@@ -778,8 +777,8 @@ TEST_CASE("pr3.xy.bypass.suppresses.wet.output.cleanly", "[pr3][xy][bypass]")
     CHECK_FALSE(rig.xy->bypassed());
     for (int blk = 0; blk < 12; ++blk)
     {
-        alignas(16) float wl[kN] {};
-        alignas(16) float wr[kN] {};
+        alignas(16) float wl[kN]{};
+        alignas(16) float wr[kN]{};
         fillSine(wl, wr, 3, 0.4f);
         rig.process(wl, wr);
     }

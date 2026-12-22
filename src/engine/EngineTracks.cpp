@@ -68,7 +68,7 @@ void Engine::stepTracks() noexcept
         if (audibilityChanged)
         {
             mixerSettleBlocks_ = 3;
-            std::array<std::uint16_t, base::kRacks> mutedTracks {};
+            std::array<std::uint16_t, base::kRacks> mutedTracks{};
             for (int r = 0; r < base::kRacks; ++r)
                 mutedTracks[static_cast<std::size_t>(r)] =
                     static_cast<std::uint16_t>(~lastAudibleTracksMask_[static_cast<std::size_t>(r)]);
@@ -188,7 +188,7 @@ void Engine::stepTracks() noexcept
     voicePool_.prepareBlock(ctx_.bpm, stretch_, focused, scratchMode, scratchPos, scratchContact, scratchHold,
                             scratchDirect, scratchTargets);
 
-    std::array<std::uint16_t, kScenes> triggeredMasks {};
+    std::array<std::uint16_t, kScenes> triggeredMasks{};
     std::uint16_t triggeredRacks = 0;
     for (const auto& ev : router_.blockEvents())
     {
@@ -204,7 +204,7 @@ void Engine::stepTracks() noexcept
     }
 
     std::uint16_t fxTrackRacks = 0;
-    if (fx_.allocatedChainsMask() != 0)
+    if (fx_.hasAllocatedChains())
     {
         const auto& sm = fx_.sparseActiveSlotsMask();
         std::uint64_t trackWords = 0;
@@ -228,17 +228,17 @@ void Engine::stepTracks() noexcept
     const std::uint16_t pluginRacks = sources_.pluginRacksMask();
     const std::uint16_t thruRacks = sources_.thruRacksMask();
     const std::uint16_t ghostRacks = sidechainGraph_->ghostKeyRacksMask();
-    const std::uint16_t candidateRacks = static_cast<std::uint16_t>(
-        awakeRacks | poolRacks | pluginRacks | thruRacks | keepAliveRacks | ghostRacks | triggeredRacks |
-        fxTrackRacks | mixer_.unsettledRacksMask());
+    const std::uint16_t candidateRacks =
+        static_cast<std::uint16_t>(awakeRacks | poolRacks | pluginRacks | thruRacks | keepAliveRacks | ghostRacks |
+                                   triggeredRacks | fxTrackRacks | mixer_.unsettledRacksMask());
 
     const bool hasFj = slots_.forkJoin() != nullptr;
-    std::array<std::uint16_t, kScenes> awakeMasks {};
-    std::array<std::uint16_t, kScenes> keepAliveMasks {};
-    std::array<std::uint16_t, kScenes> ghostMasks {};
-    std::array<std::uint16_t, kScenes> preFxTrackMasks {};
-    std::array<std::array<std::uint16_t, kTracks>, kScenes> trackCosts {};
-    std::array<std::uint16_t, kRackBuses> rackCosts {};
+    std::array<std::uint16_t, kScenes> awakeMasks{};
+    std::array<std::uint16_t, kScenes> keepAliveMasks{};
+    std::array<std::uint16_t, kScenes> ghostMasks{};
+    std::array<std::uint16_t, kScenes> preFxTrackMasks{};
+    std::array<std::array<std::uint16_t, kTracks>, kScenes> trackCosts{};
+    std::array<std::uint16_t, kRackBuses> rackCosts{};
     std::uint16_t workRacksMask = 0;
 
     for (std::uint16_t rm = candidateRacks; rm != 0;
@@ -262,9 +262,8 @@ void Engine::stepTracks() noexcept
         const bool hasKeep = ((keepAliveRacks >> r) & 1u) != 0;
         const bool hasGhost = ((ghostRacks >> r) & 1u) != 0;
         const bool hasRamps = ((mixer_.unsettledRacksMask() >> r) & 1u) != 0;
-        const bool rackMutedSettled =
-            mixer_.rackMuteSettledClosed(r) && ! hasKeep && ! hasGhost && ! hasRamps && ! mixer_.rackRampsBusy(r) &&
-            ! sidechainGraph_->hasSubscribedRackTap(r);
+        const bool rackMutedSettled = mixer_.rackMuteSettledClosed(r) && ! hasKeep && ! hasGhost && ! hasRamps &&
+                                      ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
 
         if (! hasTrig && ! hasPool && ! checkThru && ! checkPlugin && ! checkFx && ! hasKeep && ! hasGhost &&
             ! hasRamps && sleepingTracks_[ri] == 0xFFFFu)
@@ -280,8 +279,7 @@ void Engine::stepTracks() noexcept
             const bool hasTrigger = ((triggeredMasks[ri] >> t) & 1u) != 0;
             const bool poolSounding = ((poolTrackMask >> t) & 1u) != 0;
             auto* inst = checkPlugin ? sources_.instrument(r, t) : nullptr;
-            const bool pluginActive =
-                inst != nullptr && (type == notes::TrackType::Plugin || inst->sounding());
+            const bool pluginActive = inst != nullptr && (type == notes::TrackType::Plugin || inst->sounding());
             const bool fadingInst = checkPlugin && sources_.fadingInstruments(r, t) > 0;
             const bool thruActive = checkThru && type == notes::TrackType::Thru && sources_.thru(r, t).active();
             const bool fxActive = checkFx && ! rackMutedSettled && ! fx_.insertSleeping(r, t);
@@ -293,10 +291,9 @@ void Engine::stepTracks() noexcept
             // Safe vol == 0 track culling (PR-E1C-1 T1.3): skip DSP when fader is settled at 0.0f with no active
             // pre-fader send, sidechain tap/ghost key, AFS route/keep-alive, active insert FX, or fading plugin.
             const bool scSub = sidechainGraph_->hasSubscribedTrackTap(r, t);
-            const bool afsTrackRoute =
-                afs_.dipActive() ||
-                ((afs_.active() || afs_.crossfading()) && afs_.targetKind() == model::AfsTargetKind::Track &&
-                 afs_.targetRack() == r && afs_.targetTrack() == t);
+            const bool afsTrackRoute = afs_.dipActive() || ((afs_.active() || afs_.crossfading()) &&
+                                                            afs_.targetKind() == model::AfsTargetKind::Track &&
+                                                            afs_.targetRack() == r && afs_.targetTrack() == t);
             const bool volZeroCulled = ! ghostBit && ! scSub && ! keepAliveBit && ! afsTrackRoute && ! fxActive &&
                                        ! fadingInst && mixer_.trackVolumeSettledZeroNoSend(r, t);
             if (volZeroCulled)
@@ -418,9 +415,8 @@ void Engine::stepTracks() noexcept
         if (hooks_.rackFx[ri] == nullptr)
             continue;
         const bool rackAfsRoute =
-            ((keepAliveRacks >> r) & 1u) != 0 ||
-            (afs_.targetKind() == model::AfsTargetKind::Rack && (afs_.active() || afs_.crossfading()) &&
-             afs_.targetRack() == r);
+            ((keepAliveRacks >> r) & 1u) != 0 || (afs_.targetKind() == model::AfsTargetKind::Rack &&
+                                                  (afs_.active() || afs_.crossfading()) && afs_.targetRack() == r);
         const bool hasRackAudio = ((b.activeRacksMask >> r) & 1u) != 0;
         if (! hasRackAudio && ! rackAfsRoute && (mixer_.rackMuteSettledClosed(r) || fx_.rackSleeping(r)))
         {
@@ -456,15 +452,15 @@ void Engine::stepTracks() noexcept
         const auto ri = static_cast<std::size_t>(r);
         const std::uint16_t awakeM = awakeMasks[ri];
         const std::uint16_t poolM = voicePool_.activeTracksMask(r);
-        const bool rackMutedSettled =
-            mixer_.rackMuteSettledClosed(r) && ((keepAliveRacks >> r) & 1u) == 0 &&
-            ((ghostRacks >> r) & 1u) == 0 && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
-            ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
+        const bool rackMutedSettled = mixer_.rackMuteSettledClosed(r) && ((keepAliveRacks >> r) & 1u) == 0 &&
+                                      ((ghostRacks >> r) & 1u) == 0 && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
+                                      ! mixer_.rackRampsBusy(r) && ! sidechainGraph_->hasSubscribedRackTap(r);
         for (int t = 0; t < kTracks; ++t)
         {
             const auto ti = static_cast<std::size_t>(t);
             const bool rendered = ((awakeM >> t) & 1u) != 0;
-            const bool fxActive = ! rackMutedSettled &&
+            const bool fxActive =
+                ! rackMutedSettled &&
                 ((((preFxTrackMasks[ri] | keepAliveMasks[ri]) >> t) & 1u) != 0 || ! fx_.insertSleeping(r, t));
             const bool triggered = ((triggeredMasks[ri] >> t) & 1u) != 0;
             const bool poolOn = ((poolM >> t) & 1u) != 0;
@@ -499,11 +495,10 @@ void Engine::stepTracks() noexcept
         b.activeTracksMask[ri] = static_cast<std::uint16_t>(awakeRendered | poolM);
 
         const bool rackFxAsleep = rackMutedSettled || (fx_.rackSleeping(r) && fx_.rackTracksSleeping(r));
-        const bool rackReadySleep =
-            sleepingTracks_[ri] == 0xFFFFu && rackFxAsleep &&
-            ! mixer_.rackRampsBusy(r) && ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
-            ((keepAliveRacks >> r) & 1u) == 0 && ((ghostRacks >> r) & 1u) == 0 &&
-            ((postPoolRacks >> r) & 1u) == 0 && ((pluginRacks >> r) & 1u) == 0;
+        const bool rackReadySleep = sleepingTracks_[ri] == 0xFFFFu && rackFxAsleep && ! mixer_.rackRampsBusy(r) &&
+                                    ((mixer_.unsettledRacksMask() >> r) & 1u) == 0 &&
+                                    ((keepAliveRacks >> r) & 1u) == 0 && ((ghostRacks >> r) & 1u) == 0 &&
+                                    ((postPoolRacks >> r) & 1u) == 0 && ((pluginRacks >> r) & 1u) == 0;
         if (rackReadySleep)
             sleepingRacks_ = static_cast<std::uint16_t>(sleepingRacks_ | (1u << r));
         else

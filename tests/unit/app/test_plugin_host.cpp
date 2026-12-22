@@ -65,7 +65,7 @@ struct Rig
     fs::path dir = fs::path(base::os::tempDirectory()) / ("plugin-host-" + std::to_string(base::os::processId()));
     fs::path clapDir = dir / "clap", bundle = dir / "Song.sixteen";
     plugin::clap::DsoRegistry libraries; // outlives the engine (its queues may still hold plug-ins)
-    app::EngineHost engine {2, 0, 44100.0};
+    app::EngineHost engine{2, 0, 44100.0};
     edit::CommandBus bus;
     Rig()
     {
@@ -89,8 +89,8 @@ struct Rig
     }
     std::unique_ptr<app::PluginHost> host(bool background = false)
     {
-        return std::make_unique<app::PluginHost>(libraries, engine.bridge(), 44100.0, bus, [this] { return bundle; },
-                                                 options(background));
+        return std::make_unique<app::PluginHost>(
+            libraries, engine.bridge(), 44100.0, bus, [this] { return bundle; }, options(background));
     }
     const model::PluginInstrument& slot(int scene, int track) const
     {
@@ -162,7 +162,7 @@ TEST_CASE("PluginHost: PLUGIN tracks are mounted from the project; states autosa
     rig.engine.bridge().collect();
 
     // Reopened: the saved state comes back from the bundle.
-    rig.bus.replaceProject(withPlugin(model::Project {}, 0, kTrack, "test.synth.clap", saved));
+    rig.bus.replaceProject(withPlugin(model::Project{}, 0, kTrack, "test.synth.clap", saved));
     auto host = rig.host();
     host->frame(0, 0, -1);
     REQUIRE(host->tracks().mounted(0, kTrack));
@@ -199,11 +199,12 @@ TEST_CASE("PluginHost: SELECT PLUGIN lists the scanned instruments; a choice mou
     CHECK_FALSE(host->scanned());
     const auto* view = static_cast<const gui::popups::PluginSelectView*>(router.view("plugin.select"));
     REQUIRE(view != nullptr);
-    REQUIRE(host->scanned()); // asking for the list started the scan
+    REQUIRE(host->scanned());           // asking for the list started the scan
     REQUIRE(view->plugins.size() >= 2); // the fixture's instruments, A→Z
     for (std::size_t i = 1; i < view->plugins.size(); ++i)
     {
-        auto lower = [](std::string_view v) {
+        auto lower = [](std::string_view v)
+        {
             std::string t(v);
             for (auto& c : t)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -689,7 +690,8 @@ TEST_CASE("PluginHost: a plug-in that leaves its track or FX slot keeps the turn
     CHECK(host->fx().node(0, 0)->instance().value(42) == 70.0);
 }
 
-TEST_CASE("PluginHost: snapshotTrackStates and snapshotSceneStates preserve unsaved live CLAP states across copy without disk save",
+TEST_CASE("PluginHost: snapshotTrackStates and snapshotSceneStates preserve unsaved live CLAP states across copy "
+          "without disk save",
           "[app][plugin][snapshot]")
 {
     FxRig rig;
@@ -800,7 +802,7 @@ TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Sen
 {
     FxRig rig;
     auto p = model::newProject();
-    const std::array<int, 4> racks {0, 1, 2, 5};
+    const std::array<int, 4> racks{0, 1, 2, 5};
     for (int r : racks)
     {
         p = withPlugin(*p, r, 0, "test.synth.clap");
@@ -843,8 +845,8 @@ TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Sen
     // All 4 Racks' CLAP instruments and Track FX are live simultaneously, plus 3 global FX slots.
     CHECK(host->tracks().liveCount() == 4);
     CHECK(host->fx().liveCount() == 7); // 4 per-rack Track FX + Send A + Send B + Master (no global duplicates!)
-    std::array<void*, 4> instNodes {};
-    std::array<void*, 4> fxNodes {};
+    std::array<void*, 4> instNodes{};
+    std::array<void*, 4> fxNodes{};
     for (std::size_t i = 0; i < racks.size(); ++i)
     {
         const int r = racks[i];
@@ -864,7 +866,7 @@ TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Sen
     for (int targetScene : {1, 2, 3, 5, 0})
     {
         REQUIRE(rig.engine.bridge().post(
-            engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(targetScene), 0}));
+            engine::bridge::SwitchMsg{engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(targetScene), 0}));
         pump(targetScene, -1);
         REQUIRE(rig.engine.engine().currentScene() == targetScene);
         CHECK_FALSE(host->tracks().busy());
@@ -908,7 +910,8 @@ TEST_CASE("P0-3 (M-MR-12): Multi-Rack CLAP lifecycle across 4 Racks + shared Sen
     CHECK(host->tracks().live(5, 0));
 }
 
-TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter states across device.insert, device.move, and device.remove",
+TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter states across device.insert, "
+          "device.move, and device.remove",
           "[app][plugin][snapshot][bug-13]")
 {
     FxRig rig;
@@ -916,7 +919,7 @@ TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter 
     rig.bus.setApplyHook([&rig](const edit::ChangeSet& c, const model::Project& p) { rig.engine.sync().apply(c, p); });
 
     auto p = withFxPlugin(rig.bus.project(), 0, 0, 0, "test.stereo"); // (S0, T0) unit 0
-    p = withFxPlugin(*p, 1, 0, 0, "test.mono");                        // (S0, T0) unit 1
+    p = withFxPlugin(*p, 1, 0, 0, "test.mono");                       // (S0, T0) unit 1
     {
         auto& rackSlot0 = p->scenes[0].bus.chainSlot(0);
         rackSlot0.type = model::EffectType::Plugin;
@@ -949,7 +952,6 @@ TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter 
     const int u0 = engine::fxbank::insertSlot(0, 0);
     const int u1 = engine::fxbank::insertSlot(0, 1);
     const int u2 = engine::fxbank::insertSlot(0, 2);
-    const int u3 = engine::fxbank::insertSlot(0, 3);
     const int r0 = engine::fxbank::rackSlot(0, 0);
     const int r2 = engine::fxbank::rackSlot(0, 2);
 
@@ -986,27 +988,28 @@ TEST_CASE("PluginHost: BUG-13 snapshotChainStates preserves live CLAP parameter 
     CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(67.0));
     CHECK(host->fx().node(0, u2)->instance().value(42) == Catch::Approx(33.0));
 
-    // 2. Edit unit 1 live to 81.0 without disk save, then device.move unit 1 -> unit 3 (unit 2 -> unit 1, unit 1 -> unit 3).
+    // 2. Edit unit 1 live to 81.0 without disk save, then device.move unit 1 -> unit 2 (unit 2 -> unit 1, unit 1 ->
+    // unit 2).
     REQUIRE(host->fx().node(0, u1)->instance().setValue(42, 81.0));
     pump(4, 16);
-    REQUIRE(router.command({"device.move", static_cast<int>(gui::screens::DeviceScope::Track), 1, 3}));
+    REQUIRE(router.command({"device.move", static_cast<int>(gui::screens::DeviceScope::Track), 1, 2}));
     CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(1).plugin.id == "test.mono");
-    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(3).plugin.id == "test.stereo");
-    pump(16, 50);
-    REQUIRE(host->fx().live(0, u1));
-    REQUIRE(host->fx().live(0, u3));
-    CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(33.0));
-    CHECK(host->fx().node(0, u3)->instance().value(42) == Catch::Approx(81.0));
-
-    // 3. device.remove unit 0 (Chorus) -> shifts unit 1 (33.0) -> unit 0 and unit 3 (81.0) -> unit 2.
-    REQUIRE(router.command({"device.remove", static_cast<int>(gui::screens::DeviceScope::Track), 0, 0}));
-    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(0).plugin.id == "test.mono");
     CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(2).plugin.id == "test.stereo");
     pump(16, 50);
-    REQUIRE(host->fx().live(0, u0));
+    REQUIRE(host->fx().live(0, u1));
     REQUIRE(host->fx().live(0, u2));
-    CHECK(host->fx().node(0, u0)->instance().value(42) == Catch::Approx(33.0));
+    CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(33.0));
     CHECK(host->fx().node(0, u2)->instance().value(42) == Catch::Approx(81.0));
+
+    // 3. device.remove unit 0 (Chorus) -> shifts unit 1 (33.0) -> unit 0 and unit 2 (81.0) -> unit 1.
+    REQUIRE(router.command({"device.remove", static_cast<int>(gui::screens::DeviceScope::Track), 0, 0}));
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(0).plugin.id == "test.mono");
+    CHECK(rig.bus.project().scenes[0].tracks[0].chainSlot(1).plugin.id == "test.stereo");
+    pump(16, 50);
+    REQUIRE(host->fx().live(0, u0));
+    REQUIRE(host->fx().live(0, u1));
+    CHECK(host->fx().node(0, u0)->instance().value(42) == Catch::Approx(33.0));
+    CHECK(host->fx().node(0, u1)->instance().value(42) == Catch::Approx(81.0));
 
     // 4. Direct PluginHost::snapshotChainStates() on ChainTarget::Rack + OOB safety.
     host->snapshotChainStates(-1, domain::ChainTarget::Rack, 0);
@@ -1030,8 +1033,8 @@ TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Trac
 
     auto opts = rig.options();
     opts.presetsFolder = (rig.dir / "presets").string();
-    auto host = std::make_unique<app::PluginHost>(rig.libraries, rig.engine.bridge(), 44100.0, rig.bus,
-                                                  [&rig] { return rig.bundle; }, opts);
+    auto host = std::make_unique<app::PluginHost>(
+        rig.libraries, rig.engine.bridge(), 44100.0, rig.bus, [&rig] { return rig.bundle; }, opts);
     PageHost page;
     page.page.id = "device.fx";
     app::AppContext ctx;
@@ -1081,14 +1084,34 @@ TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Trac
         bool hasScreen;
     };
     const std::array<ChainCase, 4> cases = {{
-        {static_cast<int>(gui::screens::DeviceScope::Track), {domain::ChainTarget::Track, 0, 2}, "trk2", monoIdx,
-         "test.mono", "Mono gain", true},
-        {static_cast<int>(gui::screens::DeviceScope::Scene), {domain::ChainTarget::Rack, 0, 1}, "rack1", stereoIdx,
-         "test.stereo", "Stereo gain", false},
-        {static_cast<int>(gui::screens::DeviceScope::SendB), {domain::ChainTarget::Send, 1, 0}, "sendb0", monoIdx,
-         "test.mono", "Mono gain", true},
-        {static_cast<int>(gui::screens::DeviceScope::Master), {domain::ChainTarget::Master, 0, 1}, "mst1", stereoIdx,
-         "test.stereo", "Stereo gain", false},
+        {static_cast<int>(gui::screens::DeviceScope::Track),
+         {domain::ChainTarget::Track, 0, 2},
+         "trk2",
+         monoIdx,
+         "test.mono",
+         "Mono gain",
+         true},
+        {static_cast<int>(gui::screens::DeviceScope::Scene),
+         {domain::ChainTarget::Rack, 0, 1},
+         "rack1",
+         stereoIdx,
+         "test.stereo",
+         "Stereo gain",
+         false},
+        {static_cast<int>(gui::screens::DeviceScope::SendB),
+         {domain::ChainTarget::Send, 1, 0},
+         "sendb0",
+         monoIdx,
+         "test.mono",
+         "Mono gain",
+         true},
+        {static_cast<int>(gui::screens::DeviceScope::Master),
+         {domain::ChainTarget::Master, 0, 1},
+         "mst1",
+         stereoIdx,
+         "test.stereo",
+         "Stereo gain",
+         false},
     }};
 
     for (const auto& tc : cases)
@@ -1140,11 +1163,10 @@ TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Trac
         // chainView reflects the same plugin columns.
         const auto* dc = static_cast<const gui::screens::DeviceChainView*>(router.view("device.chain"));
         REQUIRE(dc != nullptr);
-        const gui::screens::DeviceChainScopeView* scv =
-            tc.addr.target == domain::ChainTarget::Master  ? &dc->scopes[0]
-            : tc.addr.target == domain::ChainTarget::Rack  ? &dc->scopes[1]
-            : tc.addr.target == domain::ChainTarget::Track ? &dc->scopes[2]
-                                                           : &dc->sendB;
+        const gui::screens::DeviceChainScopeView* scv = tc.addr.target == domain::ChainTarget::Master  ? &dc->scopes[0]
+                                                        : tc.addr.target == domain::ChainTarget::Rack  ? &dc->scopes[1]
+                                                        : tc.addr.target == domain::ChainTarget::Track ? &dc->scopes[2]
+                                                                                                       : &dc->sendB;
         CHECK(scv->slots[tc.addr.unitIndex].effect == "plugin");
         CHECK(scv->slots[tc.addr.unitIndex].name == tc.pluginName);
         CHECK(scv->slots[tc.addr.unitIndex].page1[0] == std::string(tc.prefix) + ".plugin.c1");
@@ -1179,7 +1201,8 @@ TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Trac
         // device.plugin.page succeeds on the active chain engineSlot.
         CHECK(router.command({"device.plugin.page", gSlot, 0, 1}));
 
-        // device.plugin.editor opens screen (when available), switches knob 6 to .c6, renders pixels, and closes cleanly.
+        // device.plugin.editor opens screen (when available), switches knob 6 to .c6, renders pixels, and closes
+        // cleanly.
         if (tc.hasScreen)
         {
             const int opensBefore = probe->screenOpens;
@@ -1229,7 +1252,7 @@ TEST_CASE("PluginHost: BUG-11 CLAP plugins in non-legacy DeviceView chains (Trac
     }
 
     // Also test direct domain::selectChainFxPlugin mounts via PluginHost.
-    const domain::ChainAddress rackU1 {domain::ChainTarget::Rack, 2, 1};
+    const domain::ChainAddress rackU1{domain::ChainTarget::Rack, 2, 1};
     REQUIRE(domain::selectChainFxPlugin(rig.bus, 2, rackU1, "test.mono", "Mono gain",
                                         (rig.clapDir / "effects.clap").string()));
     pump(6);
@@ -1240,7 +1263,7 @@ TEST_CASE("PluginHost: the session store adopts the states a project names from 
           "[app][plugin][session][d1.1]")
 {
     Rig rig;
-    const auto bytes = [](unsigned char c) { return std::vector<std::byte>(8, std::byte {c}); };
+    const auto bytes = [](unsigned char c) { return std::vector<std::byte>(8, std::byte{c}); };
     const plugin::clap::StateStore bundleStore((rig.bundle / "plugins").string());
     const plugin::clap::StateStore session((rig.dir / "session").string());
     const auto inBundle = bundleStore.put(bytes(1)).value();
@@ -1260,7 +1283,7 @@ TEST_CASE("PluginHost: the session store adopts the states a project names from 
     CHECK(files.files[0].second == fs::path(session.pathOf(inBundle)));
 
     // OPEN of another project: the session follows it and drops unreferenced states.
-    rig.bus.replaceProject(withPlugin(model::Project {}, 0, kTrack, "no.such.plugin"));
+    rig.bus.replaceProject(withPlugin(model::Project{}, 0, kTrack, "no.such.plugin"));
     host->frame(16, 0, -1);
     CHECK(session.ids().empty());
 }

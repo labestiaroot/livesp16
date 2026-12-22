@@ -30,8 +30,8 @@ inline constexpr RectF kBypass{896, 160, 144, 56};
 inline constexpr RectF kBusPage{640, 160, 240, 56};
 inline constexpr RectF kMixHint{400, 172, 224, 32};
 inline constexpr RectF kPresets{312, 160, 144, 56};
-inline constexpr RectF kEditorMode{470, 160, 152, 56}; // PLUGIN
-inline constexpr RectF kEditor{16, 236, 1248, 372};    // the plug-in's screen's zone
+inline constexpr RectF kEditorMode{470, 160, 152, 56};    // PLUGIN
+inline constexpr RectF kEditor{16, 236, 1248, 372};       // the plug-in's screen's zone
 inline constexpr RectF kDeviceEditor{16, 336, 1248, 312}; // DeviceView plug-in screen zone (D-05)
 
 // PR-D2 D-05 / D-18 DeviceView geometry: FolderTabs scope header + rigid action bar + expanded 308 lpx visual zone
@@ -48,7 +48,8 @@ inline constexpr RectF kDevAdd{796.0f, kDevActionY, 100.0f, kDevActionH};
 inline constexpr RectF kDevDel{904.0f, kDevActionY, 72.0f, kDevActionH};
 inline constexpr RectF kDevSc{984.0f, kDevActionY, 164.0f, kDevActionH};
 inline constexpr RectF kDevAfs{1156.0f, kDevActionY, 108.0f, kDevActionH};
-inline constexpr RectF kDevVisualZone{32.0f, 340.0f, 1216.0f, 308.0f}; // 308 lpx height (within 296..320 lpx D-05 target)
+inline constexpr RectF kDevVisualZone{32.0f, 340.0f, 1216.0f,
+                                      308.0f}; // 308 lpx height (within 296..320 lpx D-05 target)
 inline constexpr float kDevDividerY = 232.0f;
 
 constexpr RectF devCardRect(int capacity, int slot) noexcept
@@ -86,9 +87,8 @@ constexpr bool checkDeviceViewD2Layout() noexcept
            layout::onGrid(devOptionCellRect(5)) && layout::onGrid(kDevVisualZone) && layout::onGrid(kDeviceEditor) &&
            layout::onGrid(kDeviceBanner) && layout::onGrid(kDeviceBannerButton) &&
            layout::insideTemplate(BodyTemplate::Full, kDevVisualZone) &&
-           layout::insideTemplate(BodyTemplate::Full, kDevAfs) &&
-           kDevVisualZone.h >= 296.0f && kDevVisualZone.h <= 320.0f &&
-           (kPanel.x + kDevTabStripW) < kDevMoveLeft.x;
+           layout::insideTemplate(BodyTemplate::Full, kDevAfs) && kDevVisualZone.h >= 296.0f &&
+           kDevVisualZone.h <= 320.0f && (kPanel.x + kDevTabStripW) < kDevMoveLeft.x;
 }
 static_assert(checkDeviceViewD2Layout(),
               "PR-D2 D-05 DeviceView geometry must lie on 4 lpx grid with 296-320 lpx visual");
@@ -123,7 +123,8 @@ inline constexpr std::array<DeviceScopeTab, 5> kDeviceScopeTabs{{
 inline constexpr int kDeviceScopeCount = static_cast<int>(kDeviceScopeTabs.size());
 inline constexpr int kDeviceActionCount = 6;
 inline constexpr int kDeviceHeaderFixed = kDeviceScopeCount + kDeviceActionCount;
-inline constexpr int kSendBSlotBase = 164;
+inline constexpr int kSendBSlotBase =
+    base::kTracks * base::kTrackChainMax + base::kRackBuses * base::kRackChainMax + base::kSendChainMax;
 
 constexpr bool sameRect(const RectF& a, const RectF& b) noexcept
 {

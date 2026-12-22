@@ -1081,10 +1081,10 @@ TEST_CASE("COV4: EffectPanel device mode paint & input (chain, plugin, editor, b
     REQUIRE(grid != nullptr);
     rig.press(hal::Control::Back);
 
-    // Chain card taps: populated bypass, empty slot opens grid, populated select.
-    rig.tap(24.0f + 208.0f * 1.0f + 166.0f, 202.0f); // bypass slot 1
+    // Chain card taps (capacity <= 4 -> 312 lpx pitch, 296 lpx width): populated bypass, empty slot opens grid.
+    rig.tap(24.0f + 312.0f * 1.0f + 270.0f, 202.0f); // bypass slot 1 (card x=336, bypass x=584..628)
     CHECK(hasCmdArgs(rig.cmds, "device.toggleBypass", dv.scope, 1, 1));
-    rig.tap(24.0f + 208.0f * 2.0f + 60.0f, 202.0f); // empty slot 2
+    rig.tap(24.0f + 312.0f * 2.0f + 60.0f, 202.0f); // empty slot 2 (card x=648..944)
     CHECK(hasCmdArgs(rig.cmds, "device.selectUnit", dv.scope, 2, 1));
     rig.press(hal::Control::Back);
 

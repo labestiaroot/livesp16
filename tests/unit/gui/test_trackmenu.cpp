@@ -49,7 +49,8 @@ private:
 };
 } // namespace
 
-TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4+4+4), all 5 track types & Rename 8 quick-chips",
+TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4+4+4), all 5 track types & Rename 8 "
+          "quick-chips",
           "[gui][prd2][spec-d2-24]")
 {
     gui::ScreenRegistry screens;
@@ -68,12 +69,14 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
 
     gui::DrawList dl;
     double now = 5000.0;
-    auto frame = [&] {
+    auto frame = [&]
+    {
         now += 500.0;
         dl.clear();
         shell.frame(dl, now);
     };
-    auto hasText = [&](std::string_view t) {
+    auto hasText = [&](std::string_view t)
+    {
         for (const auto& c : dl.commands())
             if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == t)
                 return true;
@@ -90,10 +93,11 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
     CHECK(hasText("PLAYBACK"));
     CHECK(hasText("AMP ENV"));
     CHECK(hasText("LFO"));
-    CHECK(hasText("DEVICE CHAIN  (0/6)"));
+    CHECK(hasText("DEVICE CHAIN  (0/3)"));
     CHECK(hasText("MOTION"));
 
-    // Verify exactly 16 square step LEDs at y=596, w=44, h=40 grouped 4+4+4+4 (208 lpx group pitch, 48 lpx intra-group).
+    // Verify exactly 16 square step LEDs at y=596, w=44, h=40 grouped 4+4+4+4 (208 lpx group pitch, 48 lpx
+    // intra-group).
     std::vector<float> ledXs;
     for (const auto& c : dl.commands())
         if (c.op == gui::DrawCmd::Op::Fill && c.rect.y == 596.0f && c.rect.w == 44.0f && c.rect.h == 40.0f)
@@ -101,8 +105,8 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
     std::sort(ledXs.begin(), ledXs.end());
     ledXs.erase(std::unique(ledXs.begin(), ledXs.end()), ledXs.end());
     REQUIRE(ledXs.size() == 16u);
-    CHECK(ledXs[1] - ledXs[0] == 48.0f);  // within group 1
-    CHECK(ledXs[4] - ledXs[3] == 64.0f);  // group gap between 4 and 5 (4+4+4+4 grouping)
+    CHECK(ledXs[1] - ledXs[0] == 48.0f); // within group 1
+    CHECK(ledXs[4] - ledXs[3] == 64.0f); // group gap between 4 and 5 (4+4+4+4 grouping)
 
     // 2. MIDI mode (catalogue track.type = 2 -> MIDI): wide 4-card layout (MIDI NOTE, CC 1, CC 2, LFO).
     values.set("track.type", shell.state().trackScope(), 2.0f);
@@ -116,7 +120,7 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
     values.set("track.type", shell.state().trackScope(), 1.0f);
     frame();
     CHECK(hasText("THRU SOURCE"));
-    CHECK(hasText("DEVICE CHAIN  (0/6)"));
+    CHECK(hasText("DEVICE CHAIN  (0/3)"));
 
     // 4. AS-1 mode (track.type = 3): MIDI NOTE + CC 1 + CC 2 + LFO.
     values.set("track.type", shell.state().trackScope(), 3.0f);
@@ -128,14 +132,15 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
     values.set("track.type", shell.state().trackScope(), 4.0f);
     frame();
     CHECK(hasText("PLUGIN INSTRUMENT"));
-    CHECK(hasText("DEVICE CHAIN  (0/6)"));
+    CHECK(hasText("DEVICE CHAIN  (0/3)"));
 
     // 6. Rename Dialog 8 quick-name chips (KICK, SNARE, HAT, BASS, LEAD, PAD, VOX, FX): 1-tap injects chip text.
     std::string committed;
     gui::DialogRequest req;
     req.title = "RENAME TRACK";
     req.text = "Track 01";
-    req.onResult = [&](int btn, std::string_view text) {
+    req.onResult = [&](int btn, std::string_view text)
+    {
         if (btn == req.primary)
             committed = std::string(text);
     };
@@ -146,17 +151,26 @@ TEST_CASE("SPEC-D2-24: TrackMenu renders 3 proportional bands, 16 step LEDs (4+4
     CHECK(dlg->quickNames()[7] == "FX");
 
     gui::FocusState focus;
-    gui::UiContext ctx {gui::theme::palette(), {}, 6000.0, focus};
+    gui::UiContext ctx{gui::theme::palette(), {}, 6000.0, focus};
     // Tap chip 0 (KICK) then confirm button (dialogButton(1)).
     const auto chip0 = L::dialogQuickChip(0);
-    hal::ControlEvent tapChip {Kind::Touch, hal::Control::Screen, gui::touch::kDown, 0, 0,
-                               static_cast<std::int16_t>(std::lround((chip0.x + chip0.w * 0.5f) / gui::touch::kToCanvas)),
-                               static_cast<std::int16_t>(std::lround((chip0.y + chip0.h * 0.5f) / gui::touch::kToCanvas))};
+    hal::ControlEvent tapChip{
+        Kind::Touch,
+        hal::Control::Screen,
+        gui::touch::kDown,
+        0,
+        0,
+        static_cast<std::int16_t>(std::lround((chip0.x + chip0.w * 0.5f) / gui::touch::kToCanvas)),
+        static_cast<std::int16_t>(std::lround((chip0.y + chip0.h * 0.5f) / gui::touch::kToCanvas))};
     CHECK(dlg->handle(tapChip, ctx));
     const auto okBtn = L::dialogButton(1);
-    hal::ControlEvent tapOk {Kind::Touch, hal::Control::Screen, gui::touch::kDown, 0, 0,
-                             static_cast<std::int16_t>(std::lround((okBtn.x + okBtn.w * 0.5f) / gui::touch::kToCanvas)),
-                             static_cast<std::int16_t>(std::lround((okBtn.y + okBtn.h * 0.5f) / gui::touch::kToCanvas))};
+    hal::ControlEvent tapOk{Kind::Touch,
+                            hal::Control::Screen,
+                            gui::touch::kDown,
+                            0,
+                            0,
+                            static_cast<std::int16_t>(std::lround((okBtn.x + okBtn.w * 0.5f) / gui::touch::kToCanvas)),
+                            static_cast<std::int16_t>(std::lround((okBtn.y + okBtn.h * 0.5f) / gui::touch::kToCanvas))};
     CHECK(dlg->handle(tapOk, ctx));
     CHECK(committed == "KICK");
 }

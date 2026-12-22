@@ -24,9 +24,9 @@ using engine::kBlockFrames;
 using engine::voice::GlobalVoicePool;
 using engine::voice::PreviewVoice;
 using engine::voice::TrackVoice;
-using voicetest::TestBuffer;
 using voicetest::kRate;
 using voicetest::playback;
+using voicetest::TestBuffer;
 
 namespace
 {
@@ -58,10 +58,10 @@ TEST_CASE("c2.releaseRack.clickFree2ms: releaseRack fades 88 frames then frees t
     bool tailAfterRelease = false;
     bool occupiedAfterRelease = false;
     int countAfterRelease = -1;
-    std::array<float, kBlockFrames> steadyL {};
-    std::array<float, kBlockFrames> steadyR {};
-    std::array<std::array<float, kBlockFrames>, 3> fadeL {};
-    std::array<std::array<float, kBlockFrames>, 3> fadeR {};
+    std::array<float, kBlockFrames> steadyL{};
+    std::array<float, kBlockFrames> steadyR{};
+    std::array<std::array<float, kBlockFrames>, 3> fadeL{};
+    std::array<std::array<float, kBlockFrames>, 3> fadeR{};
     int countAfterFade = -1;
     {
         base::rt::ScopedRealtimeThread rt;
@@ -77,8 +77,8 @@ TEST_CASE("c2.releaseRack.clickFree2ms: releaseRack fades 88 frames then frees t
         {
             fadeL[static_cast<std::size_t>(b)].fill(0.0f);
             fadeR[static_cast<std::size_t>(b)].fill(0.0f);
-            static_cast<void>(
-                pool->renderTrack(1, 0, fadeL[static_cast<std::size_t>(b)].data(), fadeR[static_cast<std::size_t>(b)].data()));
+            static_cast<void>(pool->renderTrack(1, 0, fadeL[static_cast<std::size_t>(b)].data(),
+                                                fadeR[static_cast<std::size_t>(b)].data()));
         }
         countAfterFade = pool->activeCount();
     }
@@ -107,7 +107,8 @@ TEST_CASE("c2.releaseRack.clickFree2ms: releaseRack fades 88 frames then frees t
     CHECK(pool->activeTracksMask(1) == 0);
 }
 
-TEST_CASE("c2.stretch.masterToOff: MASTER_TEMPO -> OFF releases the lane and clears the mask", "[c2][engine][voice][pool]")
+TEST_CASE("c2.stretch.masterToOff: MASTER_TEMPO -> OFF releases the lane and clears the mask",
+          "[c2][engine][voice][pool]")
 {
     TestBuffer dc(std::vector<float>(4096, 1.0f));
     auto pool = std::make_unique<GlobalVoicePool>();
@@ -126,8 +127,8 @@ TEST_CASE("c2.stretch.masterToOff: MASTER_TEMPO -> OFF releases the lane and cle
     std::uint32_t leasedAfterMaster = 0;
     std::uint64_t maskAfterOff = 0;
     std::uint32_t leasedAfterOff = 0;
-    std::array<float, kBlockFrames> outL {};
-    std::array<float, kBlockFrames> outR {};
+    std::array<float, kBlockFrames> outL{};
+    std::array<float, kBlockFrames> outR{};
     bool renderOk = false;
     {
         base::rt::ScopedRealtimeThread rt;
@@ -147,7 +148,7 @@ TEST_CASE("c2.stretch.masterToOff: MASTER_TEMPO -> OFF releases the lane and cle
 #endif
 
     REQUIRE(slot >= 0);
-    const std::uint64_t bit = std::uint64_t {1} << static_cast<unsigned>(slot);
+    const std::uint64_t bit = std::uint64_t{1} << static_cast<unsigned>(slot);
     CHECK((maskAfterMaster & bit) != 0u);
     CHECK(std::popcount(leasedAfterMaster) == 1u);
     CHECK((maskAfterOff & bit) == 0u);
@@ -160,7 +161,7 @@ TEST_CASE("c2.stretch.masterToOff: MASTER_TEMPO -> OFF releases the lane and cle
     }
 }
 
-TEST_CASE("c2.stretch.laneExhaustion: 25th MASTER_TEMPO voice falls back without setting the mask",
+TEST_CASE("c2.stretch.laneExhaustion: 33rd MASTER_TEMPO voice falls back without setting the mask",
           "[c2][engine][voice][pool]")
 {
     TestBuffer dc(std::vector<float>(4096, 0.5f));
@@ -173,14 +174,16 @@ TEST_CASE("c2.stretch.laneExhaustion: 25th MASTER_TEMPO voice falls back without
     auto masterParams = playback(0, engine::voice::kWholeSample, true);
     masterParams.stretch = engine::voice::StretchMode::MasterTempo;
 
-    std::array<int, 25> slots {};
+    constexpr int kLanes = engine::voice::stretch::StretcherBank::kLanes;
+    constexpr int kRequested = kLanes + 1;
+    std::array<int, kRequested> slots{};
     slots.fill(-1);
     std::uint64_t maskAfter = 0;
     std::uint32_t leasedAfter = 0;
     std::uint64_t fallbacksAfter = 0;
     {
         base::rt::ScopedRealtimeThread rt;
-        for (int i = 0; i < 25; ++i)
+        for (int i = 0; i < kRequested; ++i)
         {
             const int rack = i / base::kTracks;
             const int track = i % base::kTracks;
@@ -196,25 +199,25 @@ TEST_CASE("c2.stretch.laneExhaustion: 25th MASTER_TEMPO voice falls back without
     CHECK(base::rt::violationCount() == 0);
 #endif
 
-    for (int i = 0; i < 25; ++i)
+    for (int i = 0; i < kRequested; ++i)
     {
         INFO("voice " << i);
         CHECK(slots[static_cast<std::size_t>(i)] >= 0);
         CHECK(slots[static_cast<std::size_t>(i)] < base::kGlobalVoices);
     }
-    CHECK(std::popcount(leasedAfter) == 24u);
-    CHECK(std::popcount(maskAfter) == 24u);
+    CHECK(std::popcount(leasedAfter) == static_cast<unsigned>(kLanes));
+    CHECK(std::popcount(maskAfter) == static_cast<unsigned>(kLanes));
     CHECK(fallbacksAfter == 1u);
-    const int lastSlot = slots[24];
+    const int lastSlot = slots[kRequested - 1];
     CHECK(((maskAfter >> static_cast<unsigned>(lastSlot)) & 1u) == 0u);
 
     // The fallback voice still renders finite audio cleanly on its own track.
-    std::array<float, kBlockFrames> l {};
-    std::array<float, kBlockFrames> r {};
+    std::array<float, kBlockFrames> l{};
+    std::array<float, kBlockFrames> r{};
     l.fill(0.0f);
     r.fill(0.0f);
-    const int lastRack = 24 / base::kTracks;
-    const int lastTrack = 24 % base::kTracks;
+    const int lastRack = (kRequested - 1) / base::kTracks;
+    const int lastTrack = (kRequested - 1) % base::kTracks;
     CHECK(pool->renderTrack(lastRack, lastTrack, l.data(), r.data()));
     for (int f = 0; f < kBlockFrames; ++f)
     {
@@ -231,10 +234,10 @@ TEST_CASE("c2.trackvoice.queueDrop: saturating kMaxEventsPerBlock increments dro
     v.setSample(dc.get());
 
     std::uint64_t dropped = 0;
-    std::array<float, kBlockFrames> mainL {};
-    std::array<float, kBlockFrames> mainR {};
-    std::array<float, kBlockFrames> tailL {};
-    std::array<float, kBlockFrames> tailR {};
+    std::array<float, kBlockFrames> mainL{};
+    std::array<float, kBlockFrames> mainR{};
+    std::array<float, kBlockFrames> tailL{};
+    std::array<float, kBlockFrames> tailR{};
     {
         base::rt::ScopedRealtimeThread rt;
         for (int k = 0; k < TrackVoice::kMaxEventsPerBlock; ++k)
@@ -268,10 +271,11 @@ TEST_CASE("c2.trackvoice.queueDrop: saturating kMaxEventsPerBlock increments dro
     std::uint64_t poolDropped = 0;
     {
         base::rt::ScopedRealtimeThread rt;
-        poolSlot = pool->trigger(0, 0, 0, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
+        poolSlot =
+            pool->trigger(0, 0, 0, dc.get(), playback(0, engine::voice::kWholeSample, true), 0.0f, 0, 1.0f, 1.0f);
         TrackVoice* sv = pool->slotVoice(poolSlot);
-        std::array<float, kBlockFrames> pl {};
-        std::array<float, kBlockFrames> pr {};
+        std::array<float, kBlockFrames> pl{};
+        std::array<float, kBlockFrames> pr{};
         pl.fill(0.0f);
         pr.fill(0.0f);
         static_cast<void>(pool->renderTrack(0, 0, pl.data(), pr.data()));
@@ -306,10 +310,10 @@ TEST_CASE("c2.trackvoice.stopProtection: Stop is never overwritten by redundant 
         v.stop(7);
         v.start(playback(), 0.0f, 0, 1.0f);
         dropped = v.droppedEvents();
-        std::array<float, kBlockFrames> mL {};
-        std::array<float, kBlockFrames> mR {};
-        std::array<float, kBlockFrames> tL {};
-        std::array<float, kBlockFrames> tR {};
+        std::array<float, kBlockFrames> mL{};
+        std::array<float, kBlockFrames> mR{};
+        std::array<float, kBlockFrames> tL{};
+        std::array<float, kBlockFrames> tR{};
         for (int b = 0; b < 4; ++b)
         {
             mL.fill(0.0f);
@@ -360,8 +364,8 @@ TEST_CASE("c2.preview.forcedSteals: 4 rapid swaps are free, 5th forces a steal w
 
     std::uint64_t forcedAfterFour = 0;
     std::uint64_t forcedAfterFive = 0;
-    std::array<float, kBlockFrames> auxL {};
-    std::array<float, kBlockFrames> auxR {};
+    std::array<float, kBlockFrames> auxL{};
+    std::array<float, kBlockFrames> auxR{};
     bool finiteAudio = true;
     float peak = 0.0f;
     {

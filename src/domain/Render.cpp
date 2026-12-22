@@ -29,21 +29,28 @@ namespace
 using engine::Engine;
 namespace eb = engine::bridge;
 
-std::size_t at(int i) noexcept { return static_cast<std::size_t>(i); }
+std::size_t at(int i) noexcept
+{
+    return static_cast<std::size_t>(i);
+}
 
 engine::OutPort toOutPort(OutputBus bus) noexcept
 {
     switch (bus)
     {
-    case OutputBus::Main: return engine::OutPort::Main;
-    case OutputBus::Out34: return engine::OutPort::Out34;
-    case OutputBus::Out56: return engine::OutPort::Out56;
-    case OutputBus::Out78: return engine::OutPort::Out78;
+    case OutputBus::Main:
+        return engine::OutPort::Main;
+    case OutputBus::Out34:
+        return engine::OutPort::Out34;
+    case OutputBus::Out56:
+        return engine::OutPort::Out56;
+    case OutputBus::Out78:
+        return engine::OutPort::Out78;
     }
     return engine::OutPort::Main;
 }
 
-constexpr float kSilence = 3.1622776e-5f; // −90 dBFS
+constexpr float kSilence = 3.1622776e-5f;               // −90 dBFS
 constexpr double kNormalizeTarget = 0.8912509381337456; // −1 dBFS (REN-011)
 constexpr int kSettleBlocks = 16; // the project's messages (≤ 512 a block) and sample swaps are in before PLAY
 
@@ -220,8 +227,8 @@ struct OfflineRender::Rig
     std::unique_ptr<plugin::host::OfflinePlugins> plugins; // the job's CLAP instances (null = none hosted)
     std::unique_ptr<model::Project> project;
     std::vector<std::vector<float>> bufs;
-    std::array<float*, Engine::kOutputs> out {};
-    std::array<const float*, Engine::kInputs> in {};
+    std::array<float*, Engine::kOutputs> out{};
+    std::array<const float*, Engine::kInputs> in{};
     std::vector<float> silence;
     std::uint64_t blocks = 0;
     std::size_t setupDrains = 0;
@@ -278,8 +285,10 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     engine::EngineConfig cfg;
     cfg.topology.outputs = engine::bit(engine::OutPort::Main) | engine::bit(engine::OutPort::Out34) |
                            engine::bit(engine::OutPort::Out56) | engine::bit(engine::OutPort::Out78);
-    // EngineSync::installProject prefetches used FX and kSettleBlocks drains collect() before Play, avoiding >110 MiB unused AllTypes slots.
+    // EngineSync::installProject prefetches used FX and kSettleBlocks drains collect() before Play, avoiding >110 MiB
+    // unused AllTypes slots.
     cfg.fxInstances = ::fx::Instances::OnDemand;
+    cfg.measureBlockCycles = false; // deterministic offline render: never feed host wall-clock timing to DSP governor
     r.engine->prepare(cfg);
     r.bridge = std::make_unique<eb::EngineBridge>(*r.engine);
     r.sync = std::make_unique<EngineSync>(*r.bridge, r.engine->fx());
@@ -290,7 +299,8 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     for (auto& i : r.in)
         i = r.silence.data();
     if (samples)
-        r.sync->setSampleHook([&r, samples](const model::Project&, int s, int t) { r.bridge->installSample(s, t, samples(s, t)); });
+        r.sync->setSampleHook([&r, samples](const model::Project&, int s, int t)
+                              { r.bridge->installSample(s, t, samples(s, t)); });
     r.sync->installProject(*r.project, [&r] { r.drainSetup(); });
     hostPlugins(plugins);
     r.drainSetup();
@@ -316,7 +326,8 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
         m.pattern = static_cast<std::uint8_t>(job.pattern & (base::kPatterns - 1));
         r.bridge->post(m);
         const auto& pat = p.scenes[at(m.scene)].patterns[at(m.pattern)];
-        out_.sixteenths = static_cast<double>(std::max(job.repeats, 1)) * std::clamp(pat.length, 1, base::kStepsPerPattern);
+        out_.sixteenths =
+            static_cast<double>(std::max(job.repeats, 1)) * std::clamp(pat.length, 1, base::kStepsPerPattern);
         nominal_ = framesOf(out_.sixteenths, p.settings.tempo, out_.sampleRate);
     }
 }
@@ -331,7 +342,8 @@ void OfflineRender::hostPlugins(const Plugins& with)
         r.plugins = std::make_unique<plugin::host::OfflinePlugins>(*with.registry, *r.bridge, r.engine->sampleRate());
     const int keep = job_.source == Source::Track ? (job_.track & (base::kTracks - 1)) : -1; // a stem: its track only
     // A slot's state: a state that cannot be read leaves the plug-in its defaults, as the live host does.
-    const auto stateOf = [&](const plugin::host::PluginRef& ref, const std::string& where) {
+    const auto stateOf = [&](const plugin::host::PluginRef& ref, const std::string& where)
+    {
         std::vector<std::byte> bytes;
         if (ref.stateFile.empty())
             return bytes;
@@ -345,7 +357,8 @@ void OfflineRender::hostPlugins(const Plugins& with)
         return bytes;
     };
     // One slot: its binary, its state, then `add`; one that cannot be hosted is reported.
-    const auto host = [&](const plugin::host::PluginRef& ref, const std::string& where, const auto& add) {
+    const auto host = [&](const plugin::host::PluginRef& ref, const std::string& where, const auto& add)
+    {
         base::Result<void> added = base::Result<void>::failure("Plug-ins are not available here");
         if (r.plugins != nullptr)
         {
@@ -360,7 +373,8 @@ void OfflineRender::hostPlugins(const Plugins& with)
         out_.missing.push_back(where + " " + ref.pluginId + ": " + added.error().message);
         APP_LOG_WARN("render", "%s: rendered as missing", out_.missing.back().c_str());
     };
-    const auto hostFxSlot = [&](int s, int e, const ChainAddress& addr) {
+    const auto hostFxSlot = [&](int s, int e, const ChainAddress& addr)
+    {
         const auto& fx = chainSlotOf(p, s, addr);
         if (fx.type != model::EffectType::Plugin || fx.plugin.id.empty())
             return;
@@ -369,9 +383,8 @@ void OfflineRender::hostPlugins(const Plugins& with)
         ref.pathHint = fx.plugin.path;
         ref.stateFile = fx.plugin.state;
         ref.presetRef = fx.plugin.preset;
-        host(ref, placeOf(s, addr), [&](const std::string& path, const std::vector<std::byte>& state) {
-            return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef);
-        });
+        host(ref, placeOf(s, addr), [&](const std::string& path, const std::vector<std::byte>& state)
+             { return r.plugins->addEffect(s, e, path, ref.pluginId, state, ref.presetRef); });
     };
     const std::uint32_t scenes = scenesOf(p, job_);
     for (int s = 0; s < base::kScenes; ++s)
@@ -388,9 +401,8 @@ void OfflineRender::hostPlugins(const Plugins& with)
             ref.stateFile = tr.plugin.state;
             ref.presetRef = tr.plugin.preset;
             ref.bypass = tr.plugin.bypass;
-            host(ref, placeOf(s, t, -1), [&](const std::string& path, const std::vector<std::byte>& state) {
-                return r.plugins->addInstrument(s, t, path, ref.pluginId, state, ref.bypass, ref.presetRef);
-            });
+            host(ref, placeOf(s, t, -1), [&](const std::string& path, const std::vector<std::byte>& state)
+                 { return r.plugins->addInstrument(s, t, path, ref.pluginId, state, ref.bypass, ref.presetRef); });
         }
         // Per-scene Track inserts only (RackBus, Send A/B, and Master are shared across scenes and hosted once below).
         for (int t = 0; t < base::kTracks; ++t)
@@ -416,10 +428,9 @@ void OfflineRender::hostPlugins(const Plugins& with)
                 hostFxSlot(rb, e, fromGlobalFxSlot(e));
             }
         }
-        const int globalScene =
-            ((scenes & (1u << p.settings.currentScene)) != 0)
-                ? p.settings.currentScene
-                : (scenes != 0 ? static_cast<int>(std::countr_zero(scenes)) : 0);
+        const int globalScene = ((scenes & (1u << p.settings.currentScene)) != 0)
+                                    ? p.settings.currentScene
+                                    : (scenes != 0 ? static_cast<int>(std::countr_zero(scenes)) : 0);
         for (int e = engine::fxbank::kSendASlotBase; e < engine::fxbank::kFxSlots; ++e)
             hostFxSlot(globalScene, e, fromGlobalFxSlot(e));
     }
@@ -570,7 +581,7 @@ std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize
     const double written = static_cast<double>(peak) * gain;
     peakDb = written > 0 ? 20.0 * std::log10(written) : -120.0;
 
-    const bool isFloat = bitDepth >= 32; // lint-ok: bit depths
+    const bool isFloat = bitDepth >= 32;                    // lint-ok: bit depths
     const int bytes = isFloat ? 4 : bitDepth == 16 ? 2 : 3; // lint-ok: bytes per sample of the bit depths
     const auto dataBytes = static_cast<std::uint32_t>(n * 2 * static_cast<std::size_t>(bytes));
     std::vector<std::byte> b;
@@ -579,9 +590,9 @@ std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize
     put32(b, 36 + dataBytes); // lint-ok: header bytes after the RIFF size
     tag(b, "WAVE");
     tag(b, "fmt ");
-    put32(b, 16);                  // lint-ok: the fmt chunk's size
-    put16(b, isFloat ? 3u : 1u);   // IEEE float / PCM
-    put16(b, 2);                   // stereo
+    put32(b, 16);                // lint-ok: the fmt chunk's size
+    put16(b, isFloat ? 3u : 1u); // IEEE float / PCM
+    put16(b, 2);                 // stereo
     const auto rate = static_cast<std::uint32_t>(std::lround(r.sampleRate));
     put32(b, rate);
     put32(b, rate * 2 * static_cast<std::uint32_t>(bytes));
@@ -589,7 +600,8 @@ std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize
     put16(b, static_cast<std::uint32_t>(isFloat ? 32 : bitDepth)); // lint-ok: bits per sample
     tag(b, "data");
     put32(b, dataBytes);
-    const auto sample = [&](float v) {
+    const auto sample = [&](float v)
+    {
         const double x = static_cast<double>(v) * gain;
         if (isFloat)
         {
@@ -615,7 +627,8 @@ std::vector<std::byte> encodeWav(const Rendered& r, int bitDepth, bool normalize
     return b;
 }
 
-base::Result<void> writeWav(const std::filesystem::path& file, const Rendered& r, int bitDepth, bool normalize, double& peakDb)
+base::Result<void> writeWav(const std::filesystem::path& file, const Rendered& r, int bitDepth, bool normalize,
+                            double& peakDb)
 {
     if (! validBitDepth(bitDepth))
     {
@@ -643,10 +656,17 @@ std::filesystem::path fileFor(const std::filesystem::path& dir, std::string_view
     {
         switch (job.outputBus)
         {
-        case OutputBus::Main: break;
-        case OutputBus::Out34: stem += "_OUT34"; break;
-        case OutputBus::Out56: stem += "_OUT56"; break;
-        case OutputBus::Out78: stem += "_OUT78"; break;
+        case OutputBus::Main:
+            break;
+        case OutputBus::Out34:
+            stem += "_OUT34";
+            break;
+        case OutputBus::Out56:
+            stem += "_OUT56";
+            break;
+        case OutputBus::Out78:
+            stem += "_OUT78";
+            break;
         }
     }
     std::error_code ec;
@@ -674,7 +694,7 @@ public:
     }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        c.add(edit::StructuralChange {edit::Structure::Sample, base::Scope::project(), {}});
+        c.add(edit::StructuralChange{edit::Structure::Sample, base::Scope::project(), {}});
     }
     std::size_t sizeBytes() const override
     {
@@ -703,7 +723,8 @@ std::vector<int> freeTracks(const model::Project& p, int scene)
     return out;
 }
 
-std::unique_ptr<edit::Command> placeOnTracks(const model::Project& p, int scene, const std::vector<model::SampleRef>& refs)
+std::unique_ptr<edit::Command> placeOnTracks(const model::Project& p, int scene,
+                                             const std::vector<model::SampleRef>& refs)
 {
     const auto free = freeTracks(p, scene);
     if (refs.empty() || free.size() < refs.size())
@@ -711,7 +732,8 @@ std::unique_ptr<edit::Command> placeOnTracks(const model::Project& p, int scene,
     auto g = std::make_unique<edit::CommandGroup>("RENDER TO TRACK");
     auto pool = p.samples;
     for (const auto& r : refs)
-        if (p.sample(r.id) == nullptr && std::none_of(pool.begin(), pool.end(), [&](const auto& x) { return x.id == r.id; }))
+        if (p.sample(r.id) == nullptr &&
+            std::none_of(pool.begin(), pool.end(), [&](const auto& x) { return x.id == r.id; }))
             pool.push_back(r);
     if (pool != p.samples)
         g->add(std::make_unique<SetPool>(std::move(pool)));
@@ -720,7 +742,7 @@ std::unique_ptr<edit::Command> placeOnTracks(const model::Project& p, int scene,
         const int t = free[i];
         auto next = std::make_unique<model::Track>(p.scenes[at(scene)].tracks[at(t)]);
         next->playback.sample = refs[i].id;
-        g->add(edit::makeExchange("RENDER TO TRACK", edit::trackSlot(base::SceneIndex {scene}, base::TrackIndex {t}),
+        g->add(edit::makeExchange("RENDER TO TRACK", edit::trackSlot(base::SceneIndex{scene}, base::TrackIndex{t}),
                                   std::move(next)));
     }
     return g;

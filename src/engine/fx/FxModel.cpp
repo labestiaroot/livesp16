@@ -43,30 +43,52 @@ std::string_view effectIdOf(EffectType t) noexcept
 {
     switch (t)
     {
-        case EffectType::Chorus: return "chorus";
-        case EffectType::Flanger: return "flanger";
-        case EffectType::Phaser: return "phaser";
-        case EffectType::ParametricEq2: return "eq2";
-        case EffectType::MultiModeFilter: return "filter";
-        case EffectType::InsertDelay: return "delay";
-        case EffectType::SendDelay: return "delayBus";
-        case EffectType::Reverb: return "reverb";
-        case EffectType::LoFi: return "lofi";
-        case EffectType::Distortion: return "distortion";
-        case EffectType::Compressor: return "compressor";
-        case EffectType::Ducker: return "ducker";
-        case EffectType::VintagePitch: return "vpitch";
-        case EffectType::Plugin:
-            return "plugin";
-        case EffectType::Utility: return "utility";
-        case EffectType::StudioEq: return "studioEq";
-        case EffectType::StudioComp: return "studioComp";
-        case EffectType::AutoFilter: return "autoFilter";
-        case EffectType::Saturator: return "saturator";
-        case EffectType::MasterLimiter: return "masterLimiter";
-        case EffectType::MultiDelay: return "multiDelay";
-        case EffectType::MultiReverb: return "multiReverb";
-        case EffectType::Off: break;
+    case EffectType::Chorus:
+        return "chorus";
+    case EffectType::Flanger:
+        return "flanger";
+    case EffectType::Phaser:
+        return "phaser";
+    case EffectType::ParametricEq2:
+        return "eq2";
+    case EffectType::MultiModeFilter:
+        return "filter";
+    case EffectType::InsertDelay:
+        return "delay";
+    case EffectType::SendDelay:
+        return "delayBus";
+    case EffectType::Reverb:
+        return "reverb";
+    case EffectType::LoFi:
+        return "lofi";
+    case EffectType::Distortion:
+        return "distortion";
+    case EffectType::Compressor:
+        return "compressor";
+    case EffectType::Ducker:
+        return "ducker";
+    case EffectType::VintagePitch:
+        return "vpitch";
+    case EffectType::Plugin:
+        return "plugin";
+    case EffectType::Utility:
+        return "utility";
+    case EffectType::StudioEq:
+        return "studioEq";
+    case EffectType::StudioComp:
+        return "studioComp";
+    case EffectType::AutoFilter:
+        return "autoFilter";
+    case EffectType::Saturator:
+        return "saturator";
+    case EffectType::MasterLimiter:
+        return "masterLimiter";
+    case EffectType::MultiDelay:
+        return "multiDelay";
+    case EffectType::MultiReverb:
+        return "multiReverb";
+    case EffectType::Off:
+        break;
     }
     return {};
 }
@@ -171,13 +193,12 @@ bool trackHasActiveEffects(const model::Track& track) noexcept
     return false;
 }
 
-bool buildSparseFxMap(const model::Project& p,
-                      std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& outMap,
-                      std::uint64_t& outMask) noexcept
+bool buildSparseFxMap(const model::Project& p, std::array<std::array<std::int8_t, base::kTracks>, base::kRacks>& outMap,
+                      std::array<std::uint64_t, kTrackChainMaskWords>& outMask) noexcept
 {
     for (auto& row : outMap)
         row.fill(-1);
-    outMask = 0;
+    outMask.fill(0);
     int nextChain = 0;
     bool fits = true;
     for (int r = 0; r < base::kRacks; ++r)
@@ -193,7 +214,8 @@ bool buildSparseFxMap(const model::Project& p,
                 continue;
             }
             outMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = static_cast<std::int8_t>(nextChain);
-            outMask |= (std::uint64_t {1} << nextChain);
+            outMask[static_cast<std::size_t>(nextChain >> 6)] |=
+                (std::uint64_t{1} << static_cast<unsigned>(nextChain & 63));
             ++nextChain;
         }
     }

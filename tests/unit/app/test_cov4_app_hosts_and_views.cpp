@@ -842,8 +842,12 @@ TEST_CASE("cov4 FxKeys: multi-chain slots, sync .div keys, options, p-locks and 
     CHECK(keys.optionKey({domain::ChainTarget::Track, 0, 0}, "bad").empty());
 
     const domain::ChainAddress addrs[] = {
-        {domain::ChainTarget::Track, 0, 0}, {domain::ChainTarget::Track, 0, 4}, {domain::ChainTarget::Rack, 0, 0},
-        {domain::ChainTarget::Send, 0, 0},  {domain::ChainTarget::Send, 1, 2},  {domain::ChainTarget::Master, 0, 1},
+        {domain::ChainTarget::Track, 0, 0},
+        {domain::ChainTarget::Track, 0, base::kTrackChainMax - 1},
+        {domain::ChainTarget::Rack, 0, 0},
+        {domain::ChainTarget::Send, 0, 0},
+        {domain::ChainTarget::Send, 1, base::kSendChainMax - 1},
+        {domain::ChainTarget::Master, 0, 1},
     };
     for (const auto& addr : addrs)
     {

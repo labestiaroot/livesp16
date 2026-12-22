@@ -1,7 +1,8 @@
 // Sidechain topological DAG compiler and double-buffered N / N-1 sparse key ring (ADR-TWL-03 / ADR-TWL-05).
 //
-// Physical sparse tap ring: 64 Track FX keys (0..63) + 16 Rack buses (64..79) + Send A (80) + Send B (81) + Master (82) = 83 buses
-// x 3 taps (PostFader, PreFader, PostInsert) = 249 double-buffered stereo taps (64 frames each, 0 RT allocations).
+// Physical sparse tap ring: 128 Track FX keys (0..127) + 16 Rack buses (128..143) + Send A (144) + Send B (145) +
+// Master (146) = 147 buses x 3 taps (PostFader, PreFader, PostInsert) = 441 double-buffered stereo taps (64 frames
+// each, 0 RT allocations).
 //
 // Execution tiers per block:
 //   Tier A: Tracks (sorted into acyclic intra-tier topological waves)
@@ -27,11 +28,12 @@ namespace engine::fxbank
 class SidechainGraph
 {
 public:
-    static constexpr int kTapCount = 3; // PostFader(0), PreFader(1), PostInsert(2)
-    static constexpr int kTrackKeys = kMaxTrackChains;                         // 64
-    static constexpr int kBusCount = kTrackKeys + base::kRacks + base::kSendBuses + 1; // 64 + 16 + 2 + 1 = 83 buses
-    static constexpr int kTotalTaps = kBusCount * kTapCount;                   // 249 stereo taps
-    static constexpr int kLogicalNodes = base::kRacks * base::kTracks + base::kRacks + base::kSendBuses + 1; // 275 endpoints
+    static constexpr int kTapCount = 3;                // PostFader(0), PreFader(1), PostInsert(2)
+    static constexpr int kTrackKeys = kMaxTrackChains; // 128
+    static constexpr int kBusCount = kTrackKeys + base::kRacks + base::kSendBuses + 1; // 128 + 16 + 2 + 1 = 147 buses
+    static constexpr int kTotalTaps = kBusCount * kTapCount;                           // 441 stereo taps
+    static constexpr int kLogicalNodes =
+        base::kRacks * base::kTracks + base::kRacks + base::kSendBuses + 1; // 275 endpoints
 
     struct RouteEndpoint
     {
@@ -41,12 +43,12 @@ public:
         model::SidechainTap tap = model::SidechainTap::PostFader;
 
         constexpr bool isActive() const noexcept { return kind != model::BusKind::None; }
-        friend constexpr bool operator== (const RouteEndpoint&, const RouteEndpoint&) = default;
+        friend constexpr bool operator==(const RouteEndpoint&, const RouteEndpoint&) = default;
     };
 
     SidechainGraph() noexcept = default;
 
-    // Sparse key index helpers (0..63 track keys, 64..79 racks, 80 send A, 81 send B, 82 master).
+    // Sparse key index helpers (0..127 track keys, 128..143 racks, 144 send A, 145 send B, 146 master).
     static constexpr int trackKey(int chainIdx) noexcept
     {
         return (chainIdx >= 0 && chainIdx < kTrackKeys) ? chainIdx : -1;
@@ -126,7 +128,7 @@ public:
     }
     void publishMasterTap(model::SidechainTap tap, const float* l, const float* r) noexcept;
 
-    // Audio thread key lookup: logical slot (0..173) and physical sparse slot (0..461).
+    // Audio thread key lookup: logical slot (0..102) and physical sparse slot (0..438).
     void resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept;
     void resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept;
 
@@ -148,10 +150,7 @@ public:
     bool hasActiveEdges() const noexcept { return active().hasActiveEdges; }
     bool isSparseCompiled() const noexcept { return active().sparseMode; }
     std::uint64_t compileCount() const noexcept { return compileCount_.load(std::memory_order_acquire); }
-    bool hasSubscribedTrackTap(int track) const noexcept
-    {
-        return hasSubscribedTrackTap(focusedRack_, track);
-    }
+    bool hasSubscribedTrackTap(int track) const noexcept { return hasSubscribedTrackTap(focusedRack_, track); }
     bool hasSubscribedTrackTap(int rack, int track) const noexcept
     {
         return rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks &&
@@ -197,7 +196,7 @@ public:
     }
     const model::SidechainSource& slotSource(int fxSlot) const noexcept
     {
-        static const model::SidechainSource kNone {};
+        static const model::SidechainSource kNone{};
         return (fxSlot >= 0 && fxSlot < kFxSlots) ? active().sources[static_cast<std::size_t>(fxSlot)] : kNone;
     }
 
@@ -206,40 +205,37 @@ private:
     // Tap ring buffers (ring_, ~248.5 KiB) and mute masks stay outside so setMutedMask() never recompiles.
     struct alignas(64) Compiled
     {
-        std::array<model::SidechainSource, kFxSlots> sources {};
-        std::array<bool, kFxSlots> usePrevBlock {};
+        std::array<model::SidechainSource, kFxSlots> sources{};
+        std::array<bool, kFxSlots> usePrevBlock{};
 
-        std::array<RouteEndpoint, kSparseFxSlots> sparseConsumers {};
-        std::array<RouteEndpoint, kSparseFxSlots> sparseSources {};
-        std::array<bool, kSparseFxSlots> sparseUsePrevBlock {};
-        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey {};
-        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy {};
+        std::array<RouteEndpoint, kSparseFxSlots> sparseConsumers{};
+        std::array<RouteEndpoint, kSparseFxSlots> sparseSources{};
+        std::array<bool, kSparseFxSlots> sparseUsePrevBlock{};
+        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey{};
+        std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy{};
 
-        std::array<std::uint16_t, base::kTracks> trackWaves {0xFFFFu};
+        std::array<std::uint16_t, base::kTracks> trackWaves{0xFFFFu};
         int trackWaveCount = 1;
-        std::array<std::uint16_t, base::kRackBuses> rackWaves {0xFFFFu};
+        std::array<std::uint16_t, base::kRackBuses> rackWaves{0xFFFFu};
         int rackWaveCount = 1;
 
-        std::array<std::uint16_t, base::kRacks> subscribedTrackMask {};
+        std::array<std::uint16_t, base::kRacks> subscribedTrackMask{};
         std::uint16_t subscribedRackMask = 0;
-        std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps {};
-        std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps {};
-        std::array<std::uint8_t, base::kSendBuses> subscribedSendTaps {};
+        std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> subscribedTrackTaps{};
+        std::array<std::uint8_t, base::kRackBuses> subscribedRackTaps{};
+        std::array<std::uint8_t, base::kSendBuses> subscribedSendTaps{};
         std::uint8_t subscribedMasterTaps = 0;
-        std::array<bool, base::kSendBuses> subscribedSend {};
+        std::array<bool, base::kSendBuses> subscribedSend{};
         bool subscribedMaster = false;
         bool hasActiveEdges = false;
         bool sparseMode = false;
 
-        std::array<std::uint16_t, base::kRacks> ghostKeyMask {};
+        std::array<std::uint16_t, base::kRacks> ghostKeyMask{};
         std::uint16_t ghostKeyRacksMask = 0;
     };
     static_assert(sizeof(Compiled) <= 16384, "SidechainGraph::Compiled must stay <= 16 KiB for double-buffering");
 
-    const Compiled& active() const noexcept
-    {
-        return compiled_[activeIdx_.load(std::memory_order_acquire) & 1u];
-    }
+    const Compiled& active() const noexcept { return compiled_[activeIdx_.load(std::memory_order_acquire) & 1u]; }
 
     static int busKeyTapIndex(int busKey, model::SidechainTap tap) noexcept
     {
@@ -255,20 +251,20 @@ private:
                          const float*& outR) const noexcept;
     void rebuildSparseDerived(Compiled& dst) const noexcept;
 
-    std::array<Compiled, 2> compiled_ {};
-    std::atomic<std::uint8_t> activeIdx_ {0};
-    std::atomic<std::uint64_t> compileCount_ {0};
+    std::array<Compiled, 2> compiled_{};
+    std::atomic<std::uint8_t> activeIdx_{0};
+    std::atomic<std::uint64_t> compileCount_{0};
     int focusedRack_ = 0;
 
     std::uint16_t mutedRacksMask_ = 0;
-    std::array<std::uint16_t, base::kRacks> mutedTracksMask_ {};
+    std::array<std::uint16_t, base::kRacks> mutedTracksMask_{};
 
     // Double-buffered 64-frame stereo key ring (bank 0 / bank 1).
     int curBank_ = 0;
-    std::array<std::array<StereoBlock, kTotalTaps>, 2> ring_ {};
-    std::array<bool, kTotalTaps> curValid_ {};
-    std::array<bool, kTotalTaps> prevValid_ {};
+    std::array<std::array<StereoBlock, kTotalTaps>, 2> ring_{};
+    std::array<bool, kTotalTaps> curValid_{};
+    std::array<bool, kTotalTaps> prevValid_{};
     bool prevBlockHadEdges_ = false;
-    alignas(16) std::array<float, base::kBlockFrames> silence_ {};
+    alignas(16) std::array<float, base::kBlockFrames> silence_{};
 };
 } // namespace engine::fxbank

@@ -1,4 +1,5 @@
-// DspBudgetGovernor (80% engage / 70% x 16 release hysteresis) + Engine UiFeed::dspHigh & GlobalVoicePool::softVoiceCap.
+// DspBudgetGovernor (85% engage / 75% x 16 release hysteresis on the 1,445,442-cycle deadline) + Engine UiFeed::dspHigh
+// & GlobalVoicePool::softVoiceCap.
 #include "engine/DspBudgetGovernor.h"
 
 #include "base/Limits.h"
@@ -18,46 +19,54 @@
 #include "dsp/SampleBuffer.h"
 #include "unit/engine/VoiceHarness.h"
 
-TEST_CASE("engine.DspBudgetGovernor: engages at >= 80% load and releases only after 16 consecutive blocks <= 70%",
+TEST_CASE("engine.DspBudgetGovernor: engages at >= 85% load and releases only after 16 consecutive blocks <= 75%",
           "[engine][governor]")
 {
     engine::BudgetGovernorConfig cfg;
-    cfg.attackAlpha = 1.0f;  // instant step response for deterministic boundary assertions
+    cfg.attackAlpha = 1.0f; // instant step response for deterministic boundary assertions
     cfg.releaseAlpha = 1.0f;
     engine::DspBudgetGovernor gov(cfg);
 
     CHECK_FALSE(gov.dspHigh());
-    CHECK(gov.softVoiceCap() == base::kGlobalVoices); // 48
+    CHECK(gov.softVoiceCap() == base::kGlobalVoices); // 64
     CHECK_FALSE(gov.holdNewStretch());
 
-    // Below 80% stays disengaged.
-    gov.observeCycles(559999.0); // ~0.799998 < 0.80
+    // Below 85% stays disengaged.
+    gov.observeLoad(0.84f);
     CHECK_FALSE(gov.dspHigh());
     CHECK(gov.softVoiceCap() == base::kGlobalVoices);
 
-    // Reaching >= 80% (560,000 cycles) engages immediately.
-    gov.observeCycles(560000.0); // exactly 0.80
+    // Reaching >= 85% engages immediately, measured either as a ratio or in cycles of the calibrated deadline.
+    gov.observeLoad(0.85f); // exactly the engage threshold
     CHECK(gov.dspHigh());
-    CHECK(gov.softVoiceCap() == base::kSoftVoiceCap); // 32
+    CHECK(gov.softVoiceCap() == base::kSoftVoiceCap); // 48
     CHECK(gov.holdNewStretch());
 
-    // Dropping into the hysteresis band (0.70 < load < 0.80) keeps governor engaged.
+    // Re-engaging through observeCycles uses the 1,445,442-cycle deadline (release first for a clean slate).
+    for (int b = 0; b < 16; ++b)
+        gov.observeLoad(0.70f);
+    CHECK_FALSE(gov.dspHigh());
+    gov.observeCycles(0.86 * cfg.deadlineCycles);
+    CHECK(gov.dspHigh());
+    CHECK(gov.holdNewStretch());
+
+    // Dropping into the hysteresis band (0.75 < load < 0.85) keeps governor engaged.
     for (int k = 0; k < 32; ++k)
     {
-        gov.observeLoad(0.75f);
+        gov.observeLoad(0.80f);
         CHECK(gov.dspHigh());
         CHECK(gov.softVoiceCap() == base::kSoftVoiceCap);
     }
 
-    // Dropping <= 0.70 must hold for 16 consecutive blocks before releasing.
+    // Dropping <= 0.75 must hold for 16 consecutive blocks before releasing.
     for (int b = 1; b <= 15; ++b)
     {
-        gov.observeLoad(0.65f);
+        gov.observeLoad(0.70f);
         CHECK(gov.dspHigh());
         CHECK(gov.softVoiceCap() == base::kSoftVoiceCap);
     }
-    // A transient spike > 0.70 resets the 16-block hold counter.
-    gov.observeLoad(0.72f);
+    // A transient spike > 0.75 resets the 16-block hold counter.
+    gov.observeLoad(0.76f);
     CHECK(gov.dspHigh());
 
     for (int b = 1; b <= 15; ++b)
@@ -66,7 +75,7 @@ TEST_CASE("engine.DspBudgetGovernor: engages at >= 80% load and releases only af
         CHECK(gov.dspHigh());
         CHECK(gov.softVoiceCap() == base::kSoftVoiceCap);
     }
-    // 16th consecutive block <= 0.70 releases the governor cleanly.
+    // 16th consecutive block <= 0.75 releases the governor cleanly.
     gov.observeLoad(0.70f);
     CHECK_FALSE(gov.dspHigh());
     CHECK(gov.softVoiceCap() == base::kGlobalVoices);
@@ -77,7 +86,7 @@ TEST_CASE("engine.DspBudgetGovernor: Engine propagates dspHigh to UiFeed and Glo
           "[engine][governor]")
 {
     auto e = std::make_unique<engine::Engine>();
-    e->prepare(engine::EngineConfig {});
+    e->prepare(engine::EngineConfig{});
 
     // Configure instant EMA so exact load steps can be driven via BudgetSample / Engine process().
     auto cfg = e->dspGovernor().config();
@@ -86,7 +95,7 @@ TEST_CASE("engine.DspBudgetGovernor: Engine propagates dspHigh to UiFeed and Glo
     e->dspGovernor().setConfig(cfg);
 
     std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(base::kBlockFrames));
-    std::array<float*, engine::Engine::kOutputs> out {};
+    std::array<float*, engine::Engine::kOutputs> out{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
 
@@ -100,23 +109,23 @@ TEST_CASE("engine.DspBudgetGovernor: Engine propagates dspHigh to UiFeed and Glo
         e->process(io);
     };
 
-    // Baseline: not high, softVoiceCap == 48, UiFeed::dspHigh == false.
+    // Baseline: not high, softVoiceCap == 64, UiFeed::dspHigh == false.
     runEngineBlock();
     CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
     CHECK_FALSE(e->uiFeed().dspHigh);
 
-    // Push governor above 80% and run a process() block: Engine updates voicePool + UiFeed.
-    e->dspGovernor().observeLoad(0.85f);
+    // Push governor above 85% and run a process() block: Engine updates voicePool + UiFeed.
+    e->dspGovernor().observeLoad(0.86f);
     REQUIRE(e->dspGovernor().dspHigh());
-    // Keep load in hysteresis band (0.75f) via an active cycle observation then run Engine (which steps idle -> 0.0f)
-    // First verify direct Engine publish with load >= 0.80 on block start:
+    // Keep load in the hysteresis band (0.75 < load < 0.85) via an active observation then run Engine (which steps
+    // idle -> 0.0f). First verify direct Engine publish with load >= 0.85 on block start:
     e->dspGovernor().observeLoad(0.90f);
-    runEngineBlock(); // idle block drives governor_.update(0) -> 0.0f (block 1 of <=0.70 hold!), still dspHigh == true!
+    runEngineBlock(); // idle block drives governor_.update -> 0.0f (block 1 of <= 0.75 hold!), still dspHigh == true!
     CHECK(e->dspGovernor().dspHigh());
     CHECK(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
     CHECK(e->uiFeed().dspHigh);
 
-    // Run 14 more idle blocks (total 15 <= 0.70 blocks): still engaged.
+    // Run 14 more idle blocks (total 15 <= 0.75 blocks): still engaged.
     for (int b = 2; b <= 15; ++b)
     {
         runEngineBlock();
@@ -125,7 +134,7 @@ TEST_CASE("engine.DspBudgetGovernor: Engine propagates dspHigh to UiFeed and Glo
         CHECK(e->uiFeed().dspHigh);
     }
 
-    // 16th consecutive idle block releases governor, restoring softVoiceCap == 48 and UiFeed::dspHigh == false.
+    // 16th consecutive idle block releases governor, restoring softVoiceCap == 64 and UiFeed::dspHigh == false.
     runEngineBlock();
     CHECK_FALSE(e->dspGovernor().dspHigh());
     CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
@@ -154,14 +163,14 @@ TEST_CASE("engine.DspBudgetGovernor: idle update guards negative/NaN measuredCyc
     CHECK_FALSE(gov.dspHigh());
 
     // Real measured cycles always drive load, even when workloads are idle.
-    gov.update({{}, 0, 0, 600000.0});
-    CHECK(gov.load() == Catch::Approx(600000.0 / 700000.0).margin(1e-4));
+    gov.update({{}, 0, 0, 0.90 * cfg.deadlineCycles});
+    CHECK(gov.load() == Catch::Approx(0.90).margin(1e-4));
     CHECK(gov.dspHigh());
 
-    // Active workloads with high real measuredCycles (>= 80% of 700,000 deadline) engage dspHigh & holdNewStretch.
-    engine::BudgetSample activeSample {};
+    // Active workloads with high real measuredCycles (>= 85% of the 1,445,442-cycle deadline) engage dspHigh & holdNew.
+    engine::BudgetSample activeSample{};
     activeSample.stretch.activeInserts = 1;
-    activeSample.measuredCycles = 600000.0;
+    activeSample.measuredCycles = 0.90 * cfg.deadlineCycles;
     gov.update(activeSample);
     CHECK(gov.dspHigh());
     CHECK(gov.holdNewStretch());
@@ -172,7 +181,7 @@ TEST_CASE("engine.DspBudgetGovernor: Engine real block cycle measurement drives 
           "[engine][governor]")
 {
     auto e = std::make_unique<engine::Engine>();
-    engine::EngineConfig ecfg {};
+    engine::EngineConfig ecfg{};
     ecfg.measureBlockCycles = false;
     e->prepare(ecfg);
 
@@ -195,7 +204,8 @@ TEST_CASE("engine.DspBudgetGovernor: Engine real block cycle measurement drives 
     CHECK(std::isfinite(e->lastMeasuredBlockCycles()));
     CHECK(e->lastMeasuredBlockCycles() >= 0.0);
 
-    // Large positive scale amplifies real monotonicNs() delta past deadline -> engages dspHigh + softVoiceCap + holdNew.
+    // Large positive scale amplifies real monotonicNs() delta past deadline -> engages dspHigh + softVoiceCap +
+    // holdNew.
     e->setMeasureBlockCycles(true, 1.0e9);
     bool measuredPositive = false;
     for (int i = 0; i < 64 && ! measuredPositive; ++i)
@@ -213,6 +223,73 @@ TEST_CASE("engine.DspBudgetGovernor: Engine real block cycle measurement drives 
     for (int b = 0; b < 16; ++b)
         e->processBlock();
     CHECK(e->lastMeasuredBlockCycles() == 0.0);
+    CHECK(e->lastMeasuredWallRatio() < 0.0);
+    CHECK_FALSE(e->dspGovernor().dspHigh());
+    CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
+    CHECK_FALSE(e->stretchBank().holdNew());
+}
+
+TEST_CASE("engine.DspBudgetGovernor: live wall-time telemetry vs offline deterministic unmeasured blocks",
+          "[engine][governor]")
+{
+    auto e = std::make_unique<engine::Engine>();
+    engine::EngineConfig ecfg{};
+    ecfg.measureBlockCycles = false; // the offline deterministic render default: no host wall-clock telemetry
+    e->prepare(ecfg);
+    CHECK_FALSE(e->measureBlockCycles());
+
+    auto cfg = e->dspGovernor().config();
+    cfg.attackAlpha = 1.0f;
+    cfg.releaseAlpha = 1.0f;
+    e->dspGovernor().setConfig(cfg);
+
+    // Offline: every block is unmeasured — cycles 0 and wall ratio -1 keep the render deterministic.
+    for (int b = 0; b < 4; ++b)
+        e->processBlock();
+    CHECK(e->lastMeasuredBlockCycles() == 0.0);
+    CHECK(e->lastMeasuredWallRatio() < 0.0);
+    CHECK_FALSE(e->dspGovernor().dspHigh());
+    CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
+
+    // Live: monotonicNs() publishes both the elapsed-cycle count and the wall ratio of the block.
+    e->flightRecorder().reset();
+    e->setMeasureBlockCycles(true, 1.0e9);
+    CHECK(e->measureBlockCycles());
+    bool sawWallRatio = false;
+    for (int i = 0; i < 8 && ! sawWallRatio; ++i)
+    {
+        e->processBlock();
+        sawWallRatio = e->lastMeasuredWallRatio() >= 0.0;
+    }
+    REQUIRE(sawWallRatio);
+    CHECK(e->lastMeasuredBlockCycles() > 0.0);
+    // The 1e9 scale dwarfs the 1.45 ms deadline: the wall ratio (not the cycle estimate) is the governor's SSOT.
+    REQUIRE(e->lastMeasuredWallRatio() > 1.0);
+    CHECK(e->dspGovernor().dspHigh());
+    CHECK(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
+    CHECK(e->stretchBank().holdNew());
+    CHECK(e->dspGovernor().load() == Catch::Approx(static_cast<float>(e->lastMeasuredWallRatio())).margin(1e-3f));
+    {
+        std::array<engine::RtFlightEvent, 16> evs{};
+        const std::size_t n = e->flightRecorder().snapshot(evs);
+        bool sawXrun = false;
+        for (std::size_t i = 0; i < n; ++i)
+            sawXrun = sawXrun || (evs[i].kind == engine::RtFlightEventKind::Xrun);
+        CHECK(sawXrun);
+    }
+
+    // Live default scale (1.0) also publishes a finite non-negative wall ratio.
+    e->setMeasureBlockCycles(true, 1.0);
+    e->processBlock();
+    CHECK(std::isfinite(e->lastMeasuredWallRatio()));
+    CHECK(e->lastMeasuredWallRatio() >= 0.0);
+
+    // Back offline: the unmeasured state returns and the 16-block hold releases the governor cleanly.
+    e->setMeasureBlockCycles(false);
+    for (int b = 0; b < 16; ++b)
+        e->processBlock();
+    CHECK(e->lastMeasuredBlockCycles() == 0.0);
+    CHECK(e->lastMeasuredWallRatio() < 0.0);
     CHECK_FALSE(e->dspGovernor().dspHigh());
     CHECK(e->voicePool().softVoiceCap() == base::kGlobalVoices);
     CHECK_FALSE(e->stretchBank().holdNew());
@@ -223,7 +300,7 @@ TEST_CASE("engine.RtFlightRecorder: wrap-around, snapshot/drain ordering and 0 R
 {
     engine::RtFlightRecorder rec;
 
-    std::array<engine::RtFlightEvent, 8> small {};
+    std::array<engine::RtFlightEvent, 8> small{};
     CHECK(rec.snapshot(std::span<engine::RtFlightEvent>(small)) == 0u);
     CHECK(rec.drain(std::span<engine::RtFlightEvent>(small)) == 0u);
     CHECK(rec.totalRecorded() == 0u);
@@ -235,7 +312,7 @@ TEST_CASE("engine.RtFlightRecorder: wrap-around, snapshot/drain ordering and 0 R
         base::rt::ScopedRealtimeThread rt;
         for (std::uint32_t i = 0; i < 300u; ++i)
         {
-            engine::RtFlightEvent ev {};
+            engine::RtFlightEvent ev{};
             ev.blockIndex = static_cast<std::uint64_t>(i);
             ev.cycles = i * 10u;
             ev.activeVoices = static_cast<std::uint16_t>(i % 48u);
@@ -243,14 +320,14 @@ TEST_CASE("engine.RtFlightRecorder: wrap-around, snapshot/drain ordering and 0 R
             ev.detail = static_cast<std::uint16_t>(i);
             ev.rack = static_cast<std::int8_t>(i % 16u);
             ev.track = static_cast<std::int8_t>(i % 16u);
-            ev.kind = (i % 2u == 0u) ? engine::RtFlightEventKind::DspHighEnter
-                                     : engine::RtFlightEventKind::CrossTrackSteal;
+            ev.kind =
+                (i % 2u == 0u) ? engine::RtFlightEventKind::DspHighEnter : engine::RtFlightEventKind::CrossTrackSteal;
             rec.record(ev);
         }
     }
     CHECK(rec.totalRecorded() == 300u);
 
-    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> full {};
+    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> full{};
     const std::size_t n = rec.snapshot(std::span<engine::RtFlightEvent>(full));
     CHECK(n == engine::RtFlightRecorder::kCapacity);
     CHECK(full[0].blockIndex == 44u);
@@ -262,13 +339,13 @@ TEST_CASE("engine.RtFlightRecorder: wrap-around, snapshot/drain ordering and 0 R
         CHECK(full[i].blockIndex == full[i - 1u].blockIndex + 1u);
     }
 
-    std::array<engine::RtFlightEvent, 10> tail {};
+    std::array<engine::RtFlightEvent, 10> tail{};
     const std::size_t tn = rec.snapshot(std::span<engine::RtFlightEvent>(tail));
     CHECK(tn == 10u);
     CHECK(tail[0].blockIndex == 290u);
     CHECK(tail[9].blockIndex == 299u);
 
-    std::array<engine::RtFlightEvent, 300> drained {};
+    std::array<engine::RtFlightEvent, 300> drained{};
     const std::size_t dn = rec.drain(std::span<engine::RtFlightEvent>(drained));
     CHECK(dn == engine::RtFlightRecorder::kCapacity);
     CHECK(drained[0].blockIndex == 44u);
@@ -283,7 +360,7 @@ TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoice
           "[engine][governor][flightrecorder]")
 {
     auto e = std::make_unique<engine::Engine>();
-    engine::EngineConfig ecfg {};
+    engine::EngineConfig ecfg{};
     ecfg.measureBlockCycles = false;
     e->prepare(ecfg);
 
@@ -319,14 +396,14 @@ TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoice
     CHECK(e->dspGovernor().dspHigh());
     CHECK(e->voicePool().softVoiceCap() == base::kSoftVoiceCap);
 
-    // Phase 1: fill to soft cap (32 voices on racks 0-1) and render so victims are truly active
+    // Phase 1: fill 32 voices on racks 0-1 and render so victims are truly active
     // (TrackVoice::active() only after render, so steal tails require prior blocks).
     int pushed1 = 0;
     for (int r = 0; r < 2; ++r)
     {
         for (int t = 0; t < 16; ++t)
         {
-            engine::notes::NoteEvent ev {};
+            engine::notes::NoteEvent ev{};
             ev.rack = static_cast<std::uint8_t>(r);
             ev.track = static_cast<std::uint8_t>(t);
             ev.velocity = 100;
@@ -345,14 +422,14 @@ TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoice
     }
     REQUIRE(e->voicePool().activeCount() == 32);
 
-    // Phase 2: cross-track steal storm on distinct racks/tracks (racks 2-3) over softVoiceCap=32.
-    // preActiveVoices(32) + newTrackStarts(32) > cap(32) and active victims -> CrossTrackSteal.
+    // Phase 2: cross-track steal storm on distinct racks/tracks (racks 2-3) over softVoiceCap=48:
+    // the first 16 notes take the remaining free slots, the last 16 must steal active victims -> CrossTrackSteal.
     int pushed = 0;
     for (int r = 2; r < 4; ++r)
     {
         for (int t = 0; t < 16; ++t)
         {
-            engine::notes::NoteEvent ev {};
+            engine::notes::NoteEvent ev{};
             ev.rack = static_cast<std::uint8_t>(r);
             ev.track = static_cast<std::uint8_t>(t);
             ev.velocity = 100;
@@ -376,7 +453,7 @@ TEST_CASE("engine.RtFlightRecorder: Engine publishes DspHighEnter/Exit/SoftVoice
         e->processBlock();
     }
 
-    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> snap {};
+    std::array<engine::RtFlightEvent, engine::RtFlightRecorder::kCapacity> snap{};
     const std::size_t count = e->snapshotFlightRecorder(std::span<engine::RtFlightEvent>(snap));
     CHECK(count > 0u);
     bool sawEnter = false;
@@ -418,11 +495,11 @@ TEST_CASE("engine.DspBudgetGovernor: prefers real measuredCycles over pessimisti
     cfg.releaseAlpha = 1.0f;
     engine::DspBudgetGovernor gov(cfg);
 
-    // Pessimistic estimate (100 pool voices) would exceed 80%, but real measured load is 40%.
-    engine::BudgetSample sample {};
+    // Pessimistic estimate (100 pool voices) would exceed 85%, but real measured load is 40%.
+    engine::BudgetSample sample{};
     sample.stretch.activeInserts = 1;
     sample.poolVoices = 100;
-    sample.measuredCycles = 0.4 * 700000.0; // 280000 cycles = 40%
+    sample.measuredCycles = 0.4 * cfg.deadlineCycles; // 40% of the calibrated deadline
     gov.update(sample);
 
     CHECK_FALSE(gov.dspHigh());
@@ -442,7 +519,7 @@ TEST_CASE("engine.DspBudgetGovernor: workloadsIdle takes observeLoad(0.0f) when 
     gov.observeLoad(0.90f);
     REQUIRE(gov.dspHigh());
 
-    engine::BudgetSample idleSample {};
+    engine::BudgetSample idleSample{};
     idleSample.stretch.activeInserts = 0;
     idleSample.stretch.reverb = 0;
     idleSample.stretch.masterTempoVoices = 0;
@@ -455,17 +532,17 @@ TEST_CASE("engine.DspBudgetGovernor: workloadsIdle takes observeLoad(0.0f) when 
     CHECK(gov.load() == 0.0f);
 
     // When measuredCycles > 0.0 it drives load even on the idle path.
-    idleSample.measuredCycles = 600000.0;
+    idleSample.measuredCycles = 0.60 * cfg.deadlineCycles;
     gov.update(idleSample);
 
-    CHECK(gov.load() == Catch::Approx(600000.0 / 700000.0).margin(1e-4));
+    CHECK(gov.load() == Catch::Approx(0.60).margin(1e-4));
 }
 
 TEST_CASE("engine.DspBudgetGovernor: ControlId::ResetDspGovernor resets state via EngineBridge (HF1)",
           "[engine][governor][hf1]")
 {
     auto e = std::make_unique<engine::Engine>();
-    e->prepare(engine::EngineConfig {});
+    e->prepare(engine::EngineConfig{});
     auto cfg = e->dspGovernor().config();
     cfg.attackAlpha = 1.0f;
     cfg.releaseAlpha = 1.0f;
@@ -479,10 +556,10 @@ TEST_CASE("engine.DspBudgetGovernor: ControlId::ResetDspGovernor resets state vi
     // Drain the posted control message.
     std::vector<float> l(engine::kBlockFrames), r(engine::kBlockFrames);
     std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
-    std::array<float*, engine::Engine::kOutputs> out {};
+    std::array<float*, engine::Engine::kOutputs> out{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
-    std::array<const float*, 2> in {l.data(), r.data()};
+    std::array<const float*, 2> in{l.data(), r.data()};
     for (int k = 0; k < 4; ++k)
     {
         engine::AudioIO io;

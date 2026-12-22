@@ -1431,21 +1431,21 @@ TEST_CASE("cov2.sidechain.compile_and_sparse: FxSlotState cycles, rack=-1, >64 t
         REQUIRE(keyL != nullptr);
     }
 
-    // 3. >64 track keys: saturate all 64 keys in fxMap, subscribe 65th track (Rack 4, Track 0) plus intra-rack cycle,
-    // Rack cycle, Send/Master upstream edges, and invalid source endpoint.
+    // 3. >128 track keys: saturate all 128 keys in fxMap, subscribe 129th track (Rack 8, Track 0) plus intra-rack
+    // cycle, Rack cycle, Send/Master upstream edges, and invalid source endpoint.
     {
         SidechainGraph g;
         g.clear();
         FxMap fullMap = emptyFxMap();
         std::int8_t nextChain = 0;
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < 8; ++r)
             for (int t = 0; t < base::kTracks; ++t)
                 fullMap[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = nextChain++;
-        REQUIRE(nextChain == kMaxTrackChains);
+        REQUIRE(static_cast<int>(static_cast<std::uint8_t>(nextChain)) == kMaxTrackChains);
 
         std::array<SidechainGraph::RouteEndpoint, kSparseFxSlots> routes{};
-        const int slot65 = sparseRackSlot(4, 0);
-        routes[static_cast<std::size_t>(slot65)] = {model::BusKind::Track, 4, 0, model::SidechainTap::PostFader};
+        const int slot129 = sparseRackSlot(10, 0);
+        routes[static_cast<std::size_t>(slot129)] = {model::BusKind::Track, 8, 0, model::SidechainTap::PostFader};
         routes[static_cast<std::size_t>(sparseInsertSlot(0, 0))] = {model::BusKind::Track, 0, 0,
                                                                     model::SidechainTap::PostFader};
         routes[static_cast<std::size_t>(sparseInsertSlot(1, 0))] = {model::BusKind::Track, 0, 2,
@@ -1470,8 +1470,8 @@ TEST_CASE("cov2.sidechain.compile_and_sparse: FxSlotState cycles, rack=-1, >64 t
                                                                   model::SidechainTap::PostFader};
 
         g.compileSparse(routes, fullMap, 0);
-        CHECK(g.hasSubscribedTrackTap(4, 0));
-        CHECK(g.trackKeyFor(4, 0) == -1);
+        CHECK(g.hasSubscribedTrackTap(8, 0));
+        CHECK(g.trackKeyFor(8, 0) == -1);
         CHECK(g.usesPrevBlockSparse(sparseInsertSlot(0, 0)));
         CHECK(g.usesPrevBlockSparse(sparseInsertSlot(1, 0)));
         CHECK_FALSE(g.usesPrevBlockSparse(sparseInsertSlot(2, 0)));
@@ -1490,8 +1490,8 @@ TEST_CASE("cov2.sidechain.compile_and_sparse: FxSlotState cycles, rack=-1, >64 t
         {
             base::rt::ScopedRealtimeThread rt;
             g.beginBlock();
-            g.publishTrackTap(4, 0, model::SidechainTap::PostFader, buf.data(), buf.data());
-            g.resolveKeySparse(slot65, keyL, keyR);
+            g.publishTrackTap(8, 0, model::SidechainTap::PostFader, buf.data(), buf.data());
+            g.resolveKeySparse(slot129, keyL, keyR);
             g.endBlock();
         }
         REQUIRE(keyL != nullptr);

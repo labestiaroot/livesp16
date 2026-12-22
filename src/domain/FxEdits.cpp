@@ -133,7 +133,10 @@ private:
 
 // Project-global Prophet-6 (AFS) uses edit::SetProjectAfs directly (single-owner across Master / Rack / Track).
 
-bool validScene(int scene) noexcept { return scene >= 0 && scene < base::kScenes; }
+bool validScene(int scene) noexcept
+{
+    return scene >= 0 && scene < base::kScenes;
+}
 
 bool typeAllowedForBit(std::uint8_t bit, model::EffectType t) noexcept
 {
@@ -144,7 +147,7 @@ bool typeAllowedForBit(std::uint8_t bit, model::EffectType t) noexcept
 }
 
 model::EffectSlot withFxTypeForBit(const model::EffectSlot& now, model::EffectType type, std::uint8_t bit,
-                                    int trackOrBus)
+                                   int trackOrBus)
 {
     model::EffectSlot s = now;
     if (s.type == type || ! typeAllowedForBit(bit, type))
@@ -244,14 +247,13 @@ constexpr int kSendNodesBase = kRackNodesBase + base::kRacks;
 constexpr int kMasterNode = kSendNodesBase + base::kSendBuses;
 constexpr int kGraphNodes = kMasterNode + 1;
 constexpr int kMaxFxSlotsTotal = base::kRacks * base::kTracks * base::kTrackChainMax +
-                                  base::kRacks * base::kRackChainMax + base::kSendBuses * base::kSendChainMax +
-                                  base::kMasterChainMax;
+                                 base::kRacks * base::kRackChainMax + base::kSendBuses * base::kSendChainMax +
+                                 base::kMasterChainMax;
 
 constexpr int trackGraphNode(int rack, int track) noexcept
 {
-    return (rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks)
-               ? (rack * base::kTracks + track)
-               : -1;
+    return (rack >= 0 && rack < base::kRacks && track >= 0 && track < base::kTracks) ? (rack * base::kTracks + track)
+                                                                                     : -1;
 }
 
 constexpr int rackGraphNode(int rack) noexcept
@@ -377,8 +379,7 @@ model::EffectSlot withFxType(const model::EffectSlot& now, model::EffectType typ
     return withFxTypeForBit(now, type, fxSlotBit(slot), track);
 }
 
-bool selectFxType(edit::CommandBus& bus, int slot, int scene, int track, model::EffectType type,
-                  std::string* errorOut)
+bool selectFxType(edit::CommandBus& bus, int slot, int scene, int track, model::EffectType type, std::string* errorOut)
 {
     clearError(errorOut);
     if (! fxTypeAllowed(slot, type))
@@ -387,7 +388,8 @@ bool selectFxType(edit::CommandBus& bus, int slot, int scene, int track, model::
     const int t = track & (base::kTracks - 1);
     if ((slot & 3) < 2 && type != model::EffectType::Off && ! canActivateTrackFxChain(bus.project(), s, t))
     {
-        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        const std::string capStr = std::to_string(base::kMaxActiveTrackChains);
+        setError(errorOut, capStr + "-track FX chain limit reached (" + capStr + "/" + capStr + " active)");
         return false;
     }
     return commit(bus, slot, scene, track, withFxType(fxSlotOf(bus.project(), slot, scene, track), type, slot, track),
@@ -465,7 +467,8 @@ bool selectFxPlugin(edit::CommandBus& bus, int slot, int scene, int track, const
     const int t = track & (base::kTracks - 1);
     if ((slot & 3) < 2 && ! canActivateTrackFxChain(bus.project(), s, t))
     {
-        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        const std::string capStr = std::to_string(base::kMaxActiveTrackChains);
+        setError(errorOut, capStr + "-track FX chain limit reached (" + capStr + "/" + capStr + " active)");
         return false;
     }
     auto next = withFxType(now, model::EffectType::Plugin, slot, track);
@@ -553,9 +556,12 @@ std::uint8_t chainSlotBit(ChainTarget target) noexcept
     switch (target)
     {
     case ChainTarget::Track:
-    case ChainTarget::Rack: return fx::kSlotInsert;
-    case ChainTarget::Send: return fx::kSlotSend;
-    case ChainTarget::Master: return fx::kSlotMaster;
+    case ChainTarget::Rack:
+        return fx::kSlotInsert;
+    case ChainTarget::Send:
+        return fx::kSlotSend;
+    case ChainTarget::Master:
+        return fx::kSlotMaster;
     }
     return fx::kSlotInsert;
 }
@@ -585,7 +591,8 @@ bool selectChainFxType(edit::CommandBus& bus, int scene, const ChainAddress& add
     if (addr.target == ChainTarget::Track && type != model::EffectType::Off &&
         ! canActivateTrackFxChain(bus.project(), scene, static_cast<int>(addr.busIndex)))
     {
-        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        const std::string capStr = std::to_string(base::kMaxActiveTrackChains);
+        setError(errorOut, capStr + "-track FX chain limit reached (" + capStr + "/" + capStr + " active)");
         return false;
     }
     const auto& now = chainSlotOf(bus.project(), scene, addr);
@@ -609,7 +616,8 @@ bool selectChainFxPlugin(edit::CommandBus& bus, int scene, const ChainAddress& a
     if (addr.target == ChainTarget::Track &&
         ! canActivateTrackFxChain(bus.project(), scene, static_cast<int>(addr.busIndex)))
     {
-        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        const std::string capStr = std::to_string(base::kMaxActiveTrackChains);
+        setError(errorOut, capStr + "-track FX chain limit reached (" + capStr + "/" + capStr + " active)");
         return false;
     }
     auto next =
@@ -714,10 +722,13 @@ bool setChainFxPluginMark(edit::CommandBus& bus, int scene, const ChainAddress& 
 }
 
 using ChainArray = std::array<model::EffectSlot, base::kTrackChainMax>;
+static_assert(base::kTrackChainMax >= base::kRackChainMax && base::kTrackChainMax >= base::kSendChainMax &&
+                  base::kTrackChainMax >= base::kMasterChainMax,
+              "ChainArray sized by kTrackChainMax must cover all chain targets");
 
 ChainArray readChainSlots(const model::Project& p, int scene, ChainTarget target, int busIndex, int cap) noexcept
 {
-    ChainArray slots {};
+    ChainArray slots{};
     for (int i = 0; i < cap; ++i)
         slots[static_cast<std::size_t>(i)] =
             chainSlotOf(p, scene, {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(i)});
@@ -733,7 +744,7 @@ bool commitChainDiffs(edit::CommandBus& bus, int scene, ChainTarget target, int 
         const auto idx = static_cast<std::size_t>(i);
         if (next[idx] != cur[idx])
         {
-            const ChainAddress dst {target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(i)};
+            const ChainAddress dst{target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(i)};
             g->add(std::make_unique<SetEffectSlot>(label, chainEffectValue(dst, scene), std::move(next[idx]),
                                                    edit::Coalesce::No, true));
         }
@@ -753,7 +764,8 @@ bool insertDevice(edit::CommandBus& bus, int scene, const ChainAddress& addr, mo
     if (addr.target == ChainTarget::Track &&
         ! canActivateTrackFxChain(bus.project(), scene, static_cast<int>(addr.busIndex)))
     {
-        setError(errorOut, "64-track FX chain limit reached (64/64 active)");
+        const std::string capStr = std::to_string(base::kMaxActiveTrackChains);
+        setError(errorOut, capStr + "-track FX chain limit reached (" + capStr + "/" + capStr + " active)");
         return false;
     }
     const int cap = chainCapacity(addr.target);
@@ -766,7 +778,7 @@ bool insertDevice(edit::CommandBus& bus, int scene, const ChainAddress& addr, mo
     for (int i = cap - 1; i > unit; --i)
         next[static_cast<std::size_t>(i)] = std::move(next[static_cast<std::size_t>(i - 1)]);
     next[static_cast<std::size_t>(unit)] =
-        withFxTypeForBit(model::EffectSlot {}, type, chainSlotBit(addr.target), busIdx);
+        withFxTypeForBit(model::EffectSlot{}, type, chainSlotBit(addr.target), busIdx);
     return commitChainDiffs(bus, scene, addr.target, busIdx, unit, cap - 1, cur, next, "INSERT DEVICE");
 }
 
@@ -781,7 +793,7 @@ bool removeDevice(edit::CommandBus& bus, int scene, const ChainAddress& addr)
     ChainArray next = cur;
     for (int i = unit; i + 1 < cap; ++i)
         next[static_cast<std::size_t>(i)] = std::move(next[static_cast<std::size_t>(i + 1)]);
-    next[static_cast<std::size_t>(cap - 1)] = model::EffectSlot {};
+    next[static_cast<std::size_t>(cap - 1)] = model::EffectSlot{};
     return commitChainDiffs(bus, scene, addr.target, busIdx, unit, cap - 1, cur, next, "REMOVE DEVICE");
 }
 
@@ -820,7 +832,7 @@ bool wouldCreateSidechainCycle(const model::Project& p, int scene, const ChainAd
         std::uint16_t src = 0;
         std::uint16_t dst = 0;
     };
-    std::array<Edge, kMaxFxSlotsTotal> edges {};
+    std::array<Edge, kMaxFxSlotsTotal> edges{};
     int edgeCount = 0;
     const auto addSlotEdge = [&](int cRack, const ChainAddress& cAddr, const model::EffectSlot& sl) noexcept
     {
@@ -858,8 +870,8 @@ bool wouldCreateSidechainCycle(const model::Project& p, int scene, const ChainAd
     for (int u = 0; u < base::kMasterChainMax; ++u)
         addSlotEdge(0, {ChainTarget::Master, 0, static_cast<std::uint8_t>(u)}, p.masterChainSlot(u));
 
-    std::array<bool, kGraphNodes> visited {};
-    std::array<int, kGraphNodes> stack {};
+    std::array<bool, kGraphNodes> visited{};
+    std::array<int, kGraphNodes> stack{};
     int top = 0;
     const auto pushIfNew = [&](int node) noexcept -> bool
     {
@@ -954,15 +966,15 @@ std::optional<ChainAddress> prophet6Owner(const model::Project& p, int scene) no
     if (! afs.enabled || afs.routeMode == model::AfsRouteMode::Off)
         return std::nullopt;
     if (afs.targetKind == model::AfsTargetKind::Master || afs.routeMode == model::AfsRouteMode::Master)
-        return ChainAddress {ChainTarget::Master, 0, 0};
+        return ChainAddress{ChainTarget::Master, 0, 0};
     if (afs.targetKind == model::AfsTargetKind::Rack)
     {
         if (afs.targetRack >= 0 && afs.targetRack < base::kRacks)
-            return ChainAddress {ChainTarget::Rack, static_cast<std::uint8_t>(afs.targetRack), 0};
+            return ChainAddress{ChainTarget::Rack, static_cast<std::uint8_t>(afs.targetRack), 0};
         return std::nullopt;
     }
     if (afs.targetRack == scene && afs.sendTrack >= 0 && afs.sendTrack < base::kTracks)
-        return ChainAddress {ChainTarget::Track, static_cast<std::uint8_t>(afs.sendTrack), 0};
+        return ChainAddress{ChainTarget::Track, static_cast<std::uint8_t>(afs.sendTrack), 0};
     return std::nullopt;
 }
 

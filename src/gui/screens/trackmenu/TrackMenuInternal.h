@@ -20,7 +20,7 @@ namespace gui::screens::trackmenu_detail
 namespace tk = ::gui::tokens;
 namespace L = layout;
 
-inline constexpr int kMaxSlots = base::kTrackChainMax; // 6 FX slots (2x3)
+inline constexpr int kMaxSlots = base::kTrackChainMax; // 3 FX slots
 inline constexpr int kModes = 5;                       // Sample 0, Midi 1, Thru 2, AS-1 3, Plugin 4
 inline constexpr int kPluginMode = 4;
 
@@ -99,7 +99,7 @@ constexpr RectF trackShiftActionRect(int slot) noexcept
 
 static_assert(L::onGrid(kOuter));
 static_assert(L::onGrid(kChipRect) && L::onGrid(kRenameBtn) && L::onGrid(kMuteBtn));
-static_assert(L::onGrid(kDeviceChainBox) && L::onGrid(fxSlotRect(0)) && L::onGrid(fxSlotRect(5)));
+static_assert(L::onGrid(kDeviceChainBox) && L::onGrid(fxSlotRect(0)) && L::onGrid(fxSlotRect(kMaxSlots - 1)));
 static_assert(L::onGrid(kSeqBlock) && L::onGrid(kMotionBlock) && L::onGrid(seqStepRect(0)) &&
               L::onGrid(seqStepRect(15)));
 static_assert(L::onGrid(kTrackShiftBar) && L::insideTemplate(BodyTemplate::Full, kTrackShiftBar));
@@ -108,9 +108,8 @@ static_assert(L::onGrid(kTrackShiftBar) && L::insideTemplate(BodyTemplate::Full,
 inline constexpr StripSpec kPlaybackStrip{"PLAYBACK",
                                           {"playback.pitch", "playback.start", "playback.loopStart", "playback.length",
                                            "playback.loop", "track.triggerMode"}};
-inline constexpr StripSpec kAmpStrip{"AMP ENVELOPE",
-                                     {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode",
-                                      ""}};
+inline constexpr StripSpec kAmpStrip{
+    "AMP ENVELOPE", {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode", ""}};
 inline constexpr StripSpec kLfoStrip{"LFO", {"lfo.speed", "lfo.depth", "lfo.phase", "", "", ""}};
 inline constexpr StripSpec kSeqStrip{"SEQUENCE", {}};
 inline constexpr StripSpec kNoteStrip{"NOTE", {}};
@@ -205,8 +204,7 @@ inline constexpr ModeLayout kLayouts[kModes] = {
     {3,
      {ActionDef{AK::Button, "BROWSE", "track.browse", {}, &kBrowseStrip},
       ActionDef{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip},
-      ActionDef{AK::Button, "LIVE SAMPLING", "sampling.live", {}, &kLiveStrip},
-      ActionDef{}},
+      ActionDef{AK::Button, "LIVE SAMPLING", "sampling.live", {}, &kLiveStrip}, ActionDef{}},
      3,
      {kCardPlayback, kCardAmp, kCardLfo, {}},
      true,
@@ -227,8 +225,7 @@ inline constexpr ModeLayout kLayouts[kModes] = {
     {3,
      {ActionDef{AK::Value, "SOURCE", popups::kSourcePopup, "track.input", &kSourceStrip},
       ActionDef{AK::Toggle, "SOFT LIMITER", {}, "project.softLimiter", &kLimiterStrip},
-      ActionDef{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip},
-      ActionDef{}},
+      ActionDef{AK::Button, "SAMPLING/EDIT", "sampling.edit", {}, &kEditStrip}, ActionDef{}},
      2,
      {kCardThru, kCardLfo, {}, {}},
      true,
@@ -249,8 +246,7 @@ inline constexpr ModeLayout kLayouts[kModes] = {
     {3,
      {ActionDef{AK::Button, "PRESETS", "plugin.presets", {}, &kPresetsStrip},
       ActionDef{AK::Button, "SELECT PLUGIN", "plugin.select", {}, &kSelectPluginStrip},
-      ActionDef{AK::Button, "OPEN UI", "track.plugin", {}, &kPluginStrip},
-      ActionDef{}},
+      ActionDef{AK::Button, "OPEN UI", "track.plugin", {}, &kPluginStrip}, ActionDef{}},
      2,
      {kCardPlugin, kCardLfo, {}, {}},
      true,

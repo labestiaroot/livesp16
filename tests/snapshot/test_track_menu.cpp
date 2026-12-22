@@ -33,12 +33,14 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent](const gui::UiCommand& c) {
+    cfg.commands = [&sent](const gui::UiCommand& c)
+    {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                        std::to_string(c.c));
         return true;
     };
-    cfg.views = [&views](std::string_view n) -> const void* {
+    cfg.views = [&views](std::string_view n) -> const void*
+    {
         const auto it = views.find(n);
         return it == views.end() ? nullptr : it->second;
     };
@@ -47,7 +49,8 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     snapshot::homeTracks(shell.state());
     double now = 10000.0;
     gui::DrawList dl;
-    const auto settle = [&] {
+    const auto settle = [&]
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -60,7 +63,8 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     REQUIRE(shell.open("track.menu"));
     settle();
 
-    const auto collectTexts = [&] {
+    const auto collectTexts = [&]
+    {
         std::vector<std::string> out;
         for (const auto& c : dl.commands())
             if (c.op == gui::DrawCmd::Op::Text)
@@ -68,15 +72,14 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
         return out;
     };
     const auto textsEmpty = collectTexts();
-    const auto hasEmpty = [&](std::string_view t) {
-        return std::find(textsEmpty.begin(), textsEmpty.end(), t) != textsEmpty.end();
-    };
+    const auto hasEmpty = [&](std::string_view t)
+    { return std::find(textsEmpty.begin(), textsEmpty.end(), t) != textsEmpty.end(); };
     CHECK(hasEmpty("TRACK TYPE"));
     CHECK(hasEmpty("BYPASS"));
     CHECK(hasEmpty("PLAYBACK"));
     CHECK(hasEmpty("AMP ENV"));
     CHECK(hasEmpty("LFO"));
-    CHECK(hasEmpty("DEVICE CHAIN  (0/6)"));
+    CHECK(hasEmpty("DEVICE CHAIN  (0/3)"));
     CHECK(hasEmpty("+ ADD FX"));
     CHECK(hasEmpty("SEQUENCE \xC2\xB7 P01"));
     CHECK(hasEmpty("MOTION"));
@@ -96,10 +99,9 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     settle();
 
     const auto textsFull = collectTexts();
-    const auto hasFull = [&](std::string_view t) {
-        return std::find(textsFull.begin(), textsFull.end(), t) != textsFull.end();
-    };
-    CHECK(hasFull("DEVICE CHAIN  (1/6)"));
+    const auto hasFull = [&](std::string_view t)
+    { return std::find(textsFull.begin(), textsFull.end(), t) != textsFull.end(); };
+    CHECK(hasFull("DEVICE CHAIN  (1/3)"));
     CHECK(hasFull("DELAY"));
     CHECK(hasFull("REVERB"));
     const auto imgPopulated1280 = snapshot::render(dl, 1280, 768);
@@ -107,7 +109,8 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
 
     // PR-D2 TrackMenu 2x3 Device Chain:
     // fxSlotRect(0) = {652, 268, 192, 120}, fxBypassRect(0) = {796, 276, 40, 28} -> center (816, 290).
-    const auto tap = [&](float cx, float cy) {
+    const auto tap = [&](float cx, float cy)
+    {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;
@@ -124,7 +127,8 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     REQUIRE(sent.size() == 1);
     CHECK(sent[0] == "device.matrix.toggleBypass 2 0 0");
 
-    // Tap on slot 1 body (fxSlotRect(1) = {848, 268, 192, 120} -> center 910, 340) dispatches device.matrix.open for slot 1.
+    // Tap on slot 1 body (fxSlotRect(1) = {848, 268, 192, 120} -> center 910, 340) dispatches device.matrix.open for
+    // slot 1.
     tap(910.0f, 340.0f);
     REQUIRE(sent.size() == 2);
     CHECK(sent[1] == "device.matrix.open 2 0 1");
@@ -151,7 +155,8 @@ TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO T
     snapshot::homeTracks(shell.state());
     double now = 10000.0;
     gui::DrawList dl;
-    const auto settle = [&] {
+    const auto settle = [&]
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -159,13 +164,15 @@ TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO T
             shell.frame(dl, now);
         }
     };
-    const auto has = [&](std::string_view t) {
+    const auto has = [&](std::string_view t)
+    {
         for (const auto& c : dl.commands())
             if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == t)
                 return true;
         return false;
     };
-    const auto tap = [&](float cx, float cy) {
+    const auto tap = [&](float cx, float cy)
+    {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;

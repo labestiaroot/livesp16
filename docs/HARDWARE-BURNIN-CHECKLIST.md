@@ -24,7 +24,7 @@ clean_room_policy: "INV-FW-03"
 | **Phase 0** | `00:00 – 05:00` | Pre-Boot Binary & ABI Verification (Host PC) | `<= GLIBC_2.13`, `softfp`, `0` forbidden `DT_NEEDED`, `.note.appinfo` |
 | **Phase 1** | `05:00 – 08:00` | First Boot & Hardware Safety Invariants Audit | `H-05`, `INV-MS-BL`, `INV-MS-WDG`, `DSI-DEADLOCK`, `0` eMMC writes |
 | **Phase 2** | `08:00 – 17:00` | Live Status Telemetry, Prophet-6 `PING LOOP` & Surface Controls | `0` XRUNs, `DSP < 80%`, `PING LOOP` `RED-01`, `16` Pads + Strip + Touch |
-| **Phase 3** | `17:00 – 28:00` | Stage Stress (`16×16` Racks, `48` Voices, Studio DSP, CLAP, `XyFx`, Sampler) | `0` XRUNs, `80%/85%` Governor, `-90/-120 dBFS` Idle-Sleep, `H-1`/`H-9` FAT32 |
+| **Phase 3** | `17:00 – 28:00` | Stage Stress (`16×16` Racks, `64` Voices, Studio DSP, CLAP, `XyFx`, Sampler) | `0` XRUNs, `85%/75%` Governor, `-90/-120 dBFS` Idle-Sleep, `H-1`/`H-9` FAT32 |
 | **Phase 4** | `28:00 – 30:00` | Clean Power-Button Standby (`bootmenu 1.3.0+` `rc=76`) & Resume | Instant HardMute, `RED-09`, `fb0(0,0)`, `log.closeFiles()`, clean resume |
 
 ---
@@ -119,8 +119,8 @@ Power on the SP-16 with `MAIN` and `PHONES` levels turned down to ~25%. Insert t
 Monitor **`StatusRow` (`BOTH`)** and `/tmp/livesp16/telemetry.json` between scenarios to confirm **`XRUNs = 0`**, **`DSP < 80%`**, and flat **`RSS`**.
 
 ### 3.1 `16×16` Multi-Rack Concurrency + `GlobalVoicePool(48)` + 2D Idle-Sleep (`-90/-120 dBFS`)
-- [ ] Populate `4+` concurrent Racks (`R01..R04`) with drums, sliced loops, polyphonic instruments, and `WSOLA` time-stretch (`StretcherBank` 24 lanes).
-- [ ] Trigger dense patterns and live pad fills up to `48` voices (`GlobalVoicePool` 4-tier steal + `DspBudgetGovernor` `80%`/`70%` hysteresis dropping `softVoiceCap_` `48 -> 32` under load).
+- [ ] Populate `4+` concurrent Racks (`R01..R04`) with drums, sliced loops, polyphonic instruments, and `WSOLA` time-stretch (`StretcherBank` 32 lanes).
+- [ ] Trigger dense patterns and live pad fills up to `64` voices (`GlobalVoicePool` 4-tier steal + `DspBudgetGovernor` `85%`/`75%` hysteresis dropping `softVoiceCap_` `64 -> 48` under load).
 - [ ] Toggle Rack `MUTE` / `SOLO` (`MUTE + Pad` / `Hold MUTE + Pad`) and verify muted Racks drop to zero DSP cost (**`-90 dBFS`** Main / **`-120 dBFS`** Phones idle sleep) and unmute sample-accurately on the beat.
 - [ ] Press **`STOP`** once (`StopAction::Loops`: `2 ms` loop fade, tails ring) and twice (`StopAction::All`: clean full silence).
 

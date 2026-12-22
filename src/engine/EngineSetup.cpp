@@ -11,14 +11,13 @@
 namespace engine
 {
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
-    : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()), // rt-ok: constructor
-      fxScenes_(*fxScenesStore_),
-      sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
-      flightRecorder_(std::make_unique<RtFlightRecorder>())        // rt-ok: constructor
+    : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),            // rt-ok: constructor
+      fxScenes_(*fxScenesStore_), sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
+      flightRecorder_(std::make_unique<RtFlightRecorder>())                                    // rt-ok: constructor
 {
-    b_ = std::make_unique<BlockBuffers>();                    // rt-ok: constructor
+    b_ = std::make_unique<BlockBuffers>();                      // rt-ok: constructor
     inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
-    inputTap_->allocate(kInputTapFrames);                       // rt-ok: constructor (no memory: no tap, never a reading)
+    inputTap_->allocate(kInputTapFrames); // rt-ok: constructor (no memory: no tap, never a reading)
     inCollect_ = std::make_unique<std::array<Block, kInputs>>(); // rt-ok: constructor
     inReady_ = std::make_unique<std::array<Block, kInputs>>();   // rt-ok: constructor
     outBlock_ = std::make_unique<std::array<Block, kOutputs>>(); // rt-ok: constructor
@@ -85,9 +84,11 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     governor_.reset();
     flightRecorder_->reset();
     measureBlockCycles_ = config.measureBlockCycles;
-    measuredCyclesScale_ =
-        (std::isfinite(config.measuredCyclesScale) && config.measuredCyclesScale > 0.0) ? config.measuredCyclesScale : 1.0;
+    measuredCyclesScale_ = (std::isfinite(config.measuredCyclesScale) && config.measuredCyclesScale > 0.0)
+                               ? config.measuredCyclesScale
+                               : 1.0;
     lastMeasuredBlockCycles_ = 0.0;
+    lastMeasuredWallRatio_ = -1.0;
     blockGovIn_ = {};
     blockFastIdle_ = false;
     blockBusFxActive_ = false;
@@ -152,7 +153,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
 void Engine::installScene(const scene::SceneImage& im) noexcept
 {
     const int s = im.scene & (kScenes - 1);
-    const base::Scope sceneScope = base::Scope::ofScene(base::SceneIndex {s});
+    const base::Scope sceneScope = base::Scope::ofScene(base::SceneIndex{s});
     for (int t = 0; t < kTracks; ++t)
     {
         const auto& tr = im.tracks[static_cast<std::size_t>(t)];
@@ -175,7 +176,7 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         perf_.setRetrig(s, t, tr.retrig.count, tr.retrig.speedIndex);
         sequencer_.setGateSteps(s, t, tr.gateSteps);
         sequencer_.setTrackOffset(s, t, tr.offset24);
-        const base::Scope ts = base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {t});
+        const base::Scope ts = base::Scope::ofTrack(base::SceneIndex{s}, base::TrackIndex{t});
         outputs_.set(mix::RoutingParam::OutAssign, ts, tr.outAssign);
         outputs_.set(mix::RoutingParam::ThruBypass, ts, tr.thruBypass ? 1.0f : 0.0f);
         playback_.at(s, t) = tr.playback;
@@ -410,46 +411,50 @@ void Engine::setMeasureBlockCycles(bool on, double scale) noexcept
     measuredCyclesScale_ = (std::isfinite(scale) && scale > 0.0) ? scale : 1.0;
 }
 
-void Engine::updateDspGovernor(double measuredCycles) noexcept
+void Engine::updateDspGovernor(double measuredCycles, double measuredWallRatio) noexcept
 {
-    const auto toCyclesU32 = [](double c) noexcept -> std::uint32_t {
+    const auto toCyclesU32 = [](double c) noexcept -> std::uint32_t
+    {
         if (! std::isfinite(c) || c <= 0.0)
             return 0u;
         constexpr double kMaxU32 = 4294967295.0;
-        return c >= kMaxU32 ? ~std::uint32_t {0} : static_cast<std::uint32_t>(c);
+        return c >= kMaxU32 ? ~std::uint32_t{0} : static_cast<std::uint32_t>(c);
     };
     const bool wasHigh = governor_.dspHigh();
     const int prevCap = governor_.softVoiceCap();
-    const double deadline = governor_.config().deadlineCycles > 0.0 ? governor_.config().deadlineCycles : 700000.0;
+    const double deadline = governor_.config().deadlineCycles > 0.0 ? governor_.config().deadlineCycles : 1445442.0;
+    const bool hasWallRatio = std::isfinite(measuredWallRatio) && measuredWallRatio >= 0.0;
     const int activeVoices = voicePool_.activeCount();
     const auto voices = static_cast<std::uint16_t>(activeVoices);
 
-    if (measuredCycles > deadline) [[unlikely]]
+    if ((hasWallRatio && measuredWallRatio > 1.0) || (! hasWallRatio && measuredCycles > deadline)) [[unlikely]]
     {
-        flightRecorder_->record(RtFlightEventKind::Xrun, ctx_.blockIndex, toCyclesU32(measuredCycles), voices,
+        const double recOverrunCycles = hasWallRatio ? (measuredWallRatio * deadline) : measuredCycles;
+        flightRecorder_->record(RtFlightEventKind::Xrun, ctx_.blockIndex, toCyclesU32(recOverrunCycles), voices,
                                 static_cast<std::uint16_t>(prevCap));
     }
 
     const bool xyActive = xyFx_.running() || xyFx_.engaged();
     const bool xyPair = xyFx_.pairActive();
     // SSOT-02: the true shared on-demand footprint — the FX slot bank's live OnDemand instances (slot-held +
-    // pool-resident) plus the XY FX hybrid ring/tank bytes — one number for the governor's 4 MiB cap and telemetry.
+    // pool-resident) plus the XY FX hybrid ring/tank bytes — one number for the governor's 64 MiB cap and telemetry.
     const std::size_t onDemandBytes = xyFx_.onDemandBytes() + fx_.onDemandBytes();
     if (blockFastIdle_)
     {
         const double pred = blockBusFxActive_ ? stretch_.decision().predictedCycles : 0.0;
         const double cycles = std::max(pred, measuredCycles);
         governor_.setOnDemandBytes(onDemandBytes);
-        if (! (blockBusFxActive_ || xyActive || governor_.load() > 0.0f || wasHigh || cycles > 0.0)) [[likely]]
+        if (! (blockBusFxActive_ || xyActive || governor_.load() > 0.0f || wasHigh || cycles > 0.0 || hasWallRatio))
+            [[likely]]
             return;
-        governor_.update({blockGovIn_, 0, 0, cycles, xyActive, xyPair, onDemandBytes});
+        governor_.update({blockGovIn_, 0, 0, cycles, xyActive, xyPair, onDemandBytes, measuredWallRatio});
         voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
         stretch_.setExternalHold(governor_.holdNewStretch());
     }
     else
     {
-        governor_.update(
-            {blockGovIn_, activeVoices, std::popcount(b_->activeRacksMask), measuredCycles, xyActive, xyPair, onDemandBytes});
+        governor_.update({blockGovIn_, activeVoices, std::popcount(b_->activeRacksMask), measuredCycles, xyActive,
+                          xyPair, onDemandBytes, measuredWallRatio});
         voicePool_.setSoftVoiceCap(governor_.softVoiceCap());
         stretch_.setExternalHold(governor_.holdNewStretch());
     }
