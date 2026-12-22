@@ -89,10 +89,12 @@ TEST_CASE("clap: an instrument gets silent inputs and its mono output on both si
     CHECK(inst->noteDialect() == NoteDialect::Clap); // no note-ports extension: CLAP notes, as PR #16 sent
     Block out;
     const auto ctx = context();
-    audio.run([&] {
-        inst->pushNote(plugintest::note(NK::On, 0, 60, 127, 1));
-        out.wrote = inst->process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
-    });
+    audio.run(
+        [&]
+        {
+            inst->pushNote(plugintest::note(NK::On, 0, 60, 127, 1));
+            out.wrote = inst->process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
+        });
     REQUIRE(out.wrote);
     CHECK(out.l.front() == 0.25f);
     CHECK(out.r == out.l);
@@ -114,10 +116,12 @@ TEST_CASE("clap: lifecycle on the right threads, and a wrong-thread call is coun
 
     Block out;
     const auto ctx = context();
-    audio.run([&] {
-        inst.pushNote(plugintest::note(NK::On, 10, 64, 127, 7));
-        out.wrote = inst.process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
-    });
+    audio.run(
+        [&]
+        {
+            inst.pushNote(plugintest::note(NK::On, 10, 64, 127, 7));
+            out.wrote = inst.process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
+        });
     REQUIRE(out.wrote);
     CHECK(inst.lifecycle() == Lifecycle::Processing);
     CHECK(fx.starts == 1);
@@ -143,7 +147,7 @@ TEST_CASE("clap: lifecycle on the right threads, and a wrong-thread call is coun
 
     // A main-thread call from another thread is a host error, a main-thread callback from the audio thread a
     // plug-in error: both counted.
-    std::thread([&] { (void) inst.setOfflineRender(true); }).join();
+    std::thread([&] { (void)inst.setOfflineRender(true); }).join();
     CHECK(inst.hostThreadViolations() == 1);
     const auto* hostParams =
         static_cast<const clap_host_params_t*>(inst.host()->get_extension(inst.host(), CLAP_EXT_PARAMS));
@@ -157,12 +161,15 @@ TEST_CASE("clap: notes in the plug-in's dialect (note-ports)", "[plugin][clap][n
     AudioThread audio;
     const auto ctx = context();
     Block out;
-    const auto play = [&](Instance& inst, std::initializer_list<engine::notes::NoteEvent> events) {
-        audio.run([&] {
-            for (const auto& e : events)
-                inst.pushNote(e);
-            out.wrote = inst.process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
-        });
+    const auto play = [&](Instance& inst, std::initializer_list<engine::notes::NoteEvent> events)
+    {
+        audio.run(
+            [&]
+            {
+                for (const auto& e : events)
+                    inst.pushNote(e);
+                out.wrote = inst.process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
+            });
     };
     auto bend = plugintest::note(NK::Bend, 3, 60, 0, 0);
     bend.value = 1.0f;
@@ -267,10 +274,12 @@ TEST_CASE("clap: host edits as gestures, the plug-in's output events update the 
     CHECK(inst->editsPending());
     Block out;
     const auto ctx = context();
-    audio.run([&] {
-        inst->pushNote(plugintest::note(NK::On, 0, 60, 127, 1));
-        out.wrote = inst->process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
-    });
+    audio.run(
+        [&]
+        {
+            inst->pushNote(plugintest::note(NK::On, 0, 60, 127, 1));
+            out.wrote = inst->process(ctx, nullptr, nullptr, out.l.data(), out.r.data());
+        });
     CHECK_FALSE(inst->editsPending());
     CHECK(fx.gestures == 4);
     CHECK(fx.paramValues == 2);
@@ -320,11 +329,13 @@ TEST_CASE("clap: engine automation (PARAM_VALUE, into the cache) and modulation 
     fx.reset();
     plugintest::Block out;
     // A sleeping plug-in wakes for them; frames are kept (sample-accurate automation).
-    h.audio.run([&] {
-        REQUIRE(h.inst->automate(1, 1.5, 12));
-        REQUIRE(h.inst->modulate(1, -0.25, 40));
-        h.inst->process(h.ctx, nullptr, nullptr, out.l.data(), out.r.data());
-    });
+    h.audio.run(
+        [&]
+        {
+            REQUIRE(h.inst->automate(1, 1.5, 12));
+            REQUIRE(h.inst->modulate(1, -0.25, 40));
+            h.inst->process(h.ctx, nullptr, nullptr, out.l.data(), out.r.data());
+        });
     CHECK(fx.paramValues == 1);
     CHECK(fx.paramMods == 1);
     CHECK(fx.lastModAmount == -0.25);
@@ -361,17 +372,19 @@ TEST_CASE("clap: setValue delivers the param cookie to the plug-in in process (B
     CHECK(fx.lastParamCookie.load() == p->cookie);
 }
 
-TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expressions (BL-03)", "[plugin][clap][events]")
+TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expressions (BL-03)",
+          "[plugin][clap][events]")
 {
+    using engine::notes::NoteEvent;
+    using engine::notes::NoteKind;
     using plugin::clap::InputEvents;
     using plugin::clap::NoteDialect;
     using plugin::clap::pushNote;
-    using engine::notes::NoteEvent;
-    using engine::notes::NoteKind;
 
-    const auto midiOff = [&](std::uint8_t velocity) {
+    const auto midiOff = [&](std::uint8_t velocity)
+    {
         InputEvents out;
-        NoteEvent e {};
+        NoteEvent e{};
         e.kind = NoteKind::Off;
         e.velocity = velocity;
         e.key = 60;
@@ -400,11 +413,39 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
         CHECK(v0.data[2] == 0);
     }
 
+    SECTION("MIDI note-on velocity is clamped to 1..127 (a 0 velocity stays a NoteOn)")
+    {
+        const auto midiOn = [&](std::uint8_t velocity)
+        {
+            InputEvents out;
+            NoteEvent e{};
+            e.kind = NoteKind::On;
+            e.velocity = velocity;
+            e.key = 60;
+            e.semitones = 0;
+            e.frame = 0;
+            REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
+            REQUIRE(out.size() == 1);
+            const auto* hdr = out.at(0);
+            REQUIRE(hdr != nullptr);
+            REQUIRE(hdr->type == CLAP_EVENT_MIDI);
+            return *reinterpret_cast<const clap_event_midi_t*>(hdr);
+        };
+
+        CHECK(midiOn(0).data[2] == 1);
+        CHECK(midiOn(1).data[2] == 1);
+        CHECK(midiOn(127).data[2] == 127);
+        CHECK(midiOn(200).data[2] == 127);
+        CHECK(midiOn(255).data[2] == 127);
+        CHECK(midiOn(0).data[0] == 0x90);
+    }
+
     SECTION("CLAP note velocity is normalized and clamped to <= 1.0")
     {
-        const auto clapVel = [&](NoteKind kind, std::uint8_t velocity) {
+        const auto clapVel = [&](NoteKind kind, std::uint8_t velocity)
+        {
             InputEvents out;
-            NoteEvent e {};
+            NoteEvent e{};
             e.kind = kind;
             e.velocity = velocity;
             e.semitones = 0;
@@ -415,7 +456,7 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
             const auto* hdr = out.at(0);
             REQUIRE(hdr != nullptr);
             REQUIRE((hdr->type == CLAP_EVENT_NOTE_ON || hdr->type == CLAP_EVENT_NOTE_OFF));
-            clap_event_note_t note {};
+            clap_event_note_t note{};
             std::memcpy(&note, hdr, sizeof(note));
             return note.velocity;
         };
@@ -431,16 +472,16 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
 
     SECTION("Bend/Pressure/Cc reject NaN and Inf with bounded finite values")
     {
-        const auto nonFinite = std::array<double, 3> {std::numeric_limits<double>::quiet_NaN(),
-                                                      std::numeric_limits<double>::infinity(),
-                                                      -std::numeric_limits<double>::infinity()};
+        const auto nonFinite =
+            std::array<double, 3>{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+                                  -std::numeric_limits<double>::infinity()};
 
         for (const double v : nonFinite)
         {
             // MIDI bend -> 14-bit 0..16383
             {
                 InputEvents out;
-                NoteEvent e {};
+                NoteEvent e{};
                 e.kind = NoteKind::Bend;
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
@@ -454,7 +495,7 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
             // MIDI pressure -> 0..127
             {
                 InputEvents out;
-                NoteEvent e {};
+                NoteEvent e{};
                 e.kind = NoteKind::Pressure;
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Midi, 0, e, 64));
@@ -466,7 +507,7 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
             // MIDI CC -> 0..127
             {
                 InputEvents out;
-                NoteEvent e {};
+                NoteEvent e{};
                 e.kind = NoteKind::Cc;
                 e.key = 7;
                 e.value = static_cast<float>(v);
@@ -479,24 +520,24 @@ TEST_CASE("clap: pushNote clamps MIDI/CLAP velocities and bounds non-finite expr
             // CLAP bend/pressure expressions -> finite and bounded
             {
                 InputEvents out;
-                NoteEvent e {};
+                NoteEvent e{};
                 e.kind = NoteKind::Bend;
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
                 REQUIRE(out.size() == 1);
-                clap_event_note_expression_t x {};
+                clap_event_note_expression_t x{};
                 std::memcpy(&x, out.at(0), sizeof(x));
                 CHECK(std::isfinite(x.value));
             }
 
             {
                 InputEvents out;
-                NoteEvent e {};
+                NoteEvent e{};
                 e.kind = NoteKind::Pressure;
                 e.value = static_cast<float>(v);
                 REQUIRE(pushNote(out, NoteDialect::Clap, 0, e, 64));
                 REQUIRE(out.size() == 1);
-                clap_event_note_expression_t x {};
+                clap_event_note_expression_t x{};
                 std::memcpy(&x, out.at(0), sizeof(x));
                 CHECK(std::isfinite(x.value));
                 CHECK(x.value >= 0.0);

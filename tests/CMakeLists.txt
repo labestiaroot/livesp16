@@ -44,7 +44,7 @@ app_unit_tests(base_os DEPS app::base)
 app_unit_tests(hal DEPS app::hal)
 app_unit_tests(model DEPS app::model)
 app_unit_tests(params DEPS app::params)
-app_unit_tests(edit DEPS app::edit)
+app_unit_tests(edit DEPS app::edit app::domain)
 app_unit_tests(dsp DEPS app::dsp)
 app_unit_tests(presets DEPS app::presets)
 app_unit_tests(fx DEPS app::fx)
@@ -149,6 +149,20 @@ if(TARGET tests_plugin)
     set(SP16PLUGINS_CONFORMANCE_CLAP "" CACHE FILEPATH "sp16plugins-conformance.clap for the host conformance test")
     target_include_directories(tests_plugin SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/sp16plugins/include)
     target_compile_definitions(tests_plugin PRIVATE SP16PLUGINS_CONFORMANCE_CLAP="${SP16PLUGINS_CONFORMANCE_CLAP}")
+endif()
+
+# Integration tests (tests/integration): end-to-end interop and store/schema migration, one CTest label.
+file(GLOB APP_INTEGRATION_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/integration/*.cpp)
+if(APP_INTEGRATION_SOURCES)
+    add_executable(tests_integration ${APP_INTEGRATION_SOURCES})
+    target_link_libraries(tests_integration PRIVATE app::services Catch2::Catch2WithMain)
+    target_include_directories(tests_integration PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}
+                                                          ${CMAKE_CURRENT_SOURCE_DIR}/unit/services)
+    target_compile_definitions(tests_integration PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+                                                             APP_ARTIFACT_DIR="${APP_TEST_ARTIFACTS}")
+    app_target_defaults(tests_integration)
+    catch_discover_tests(tests_integration TEST_PREFIX "integration: " DISCOVERY_MODE ${APP_DISCOVERY_MODE}
+                         PROPERTIES LABELS "integration")
 endif()
 
 # GUI snapshots (tests/snapshot): v2's frames against v1's (tests/snapshot/v1/*.dl), pixel for pixel.
