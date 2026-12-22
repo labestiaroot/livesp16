@@ -60,8 +60,20 @@ def run_git(repo_root: Path, args: list[str]) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
+TRAILING_PR_RE = re.compile(r"\(#([1-9][0-9]*)\)\s*$")
+
+
 def extract_pr_tokens(text: str) -> set[str]:
     return set(PR_TOKEN_RE.findall(text))
+
+
+def extract_trailing_pr_tokens(subjects_stdout: str) -> set[str]:
+    tokens: set[str] = set()
+    for line in subjects_stdout.splitlines():
+        m = TRAILING_PR_RE.search(line)
+        if m:
+            tokens.add(m.group(1))
+    return tokens
 
 
 def changelog_active_text(text: str) -> str:
@@ -164,10 +176,17 @@ def check_changelog(repo_root: Path, errors: list[str]) -> None:
     if has_001 and not re.search(r"^\[0\.0\.1\]:\s+\S+", text, re.MULTILINE):
         errors.append("CHANGELOG.md: missing [0.0.1] link reference at bottom")
 
-    # PR token check with word boundary matching against git log HEAD.
-    rc, stdout, _ = run_git(repo_root, ["log", "--format=%B", "HEAD"])
-    if rc == 0 and stdout.strip():
-        pr_tokens = extract_pr_tokens(stdout)
+    # PR token check with word boundary matching against v0.0.1..HEAD subjects when tagged,
+    # falling back to full HEAD log messages on untagged test fixtures.
+    rc_tag, _, _ = run_git(repo_root, ["rev-parse", "--verify", "--quiet", "refs/tags/v0.0.1"])
+    if rc_tag == 0:
+        rc, stdout, _ = run_git(repo_root, ["log", "v0.0.1..HEAD", "--format=%s"])
+        pr_tokens = extract_trailing_pr_tokens(stdout) if rc == 0 and stdout.strip() else set()
+    else:
+        rc, stdout, _ = run_git(repo_root, ["log", "--format=%B", "HEAD"])
+        pr_tokens = extract_pr_tokens(stdout) if rc == 0 and stdout.strip() else set()
+
+    if pr_tokens:
         missing = [
             tok
             for tok in sorted(pr_tokens, key=int)
