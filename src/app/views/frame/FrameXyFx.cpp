@@ -117,7 +117,7 @@ public:
     std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
     void collectChanges(edit::ChangeSet& changes) const override
     {
-        changes.add(edit::StructuralChange{edit::Structure::Project});
+        changes.add(edit::StructuralChange{edit::Structure::Ribbon, base::Scope::project(), {}});
     }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 

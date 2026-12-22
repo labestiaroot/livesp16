@@ -334,7 +334,7 @@ inline edit::ExchangeSlot<model::Lfo> lfoValue(int scene, int track) noexcept
 inline edit::ExchangeSlot<model::XyFxState> xyFxValue() noexcept
 {
     return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::XyFxState& { return p.xyFx; },
-            {edit::Structure::Effect, base::Scope::project(), {}}};
+            {edit::Structure::Effect, base::Scope::project(), base::PatternIndex{0}}};
 }
 
 inline edit::ExchangeSlot<model::SliceSettings> sliceValue(int scene, int track) noexcept

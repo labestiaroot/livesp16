@@ -556,17 +556,17 @@ void registerLfo(UiRouter& r, Shared& sh)
         [part](const gui::UiCommand& c)
         {
             const int scene = part->sh.scene(), track = c.a & (base::kTracks - 1);
-            if (c.b < 0)
-                return domain::clearLfoTarget(part->sh.bus(), scene, track, 0);
             if (c.b >= params::kParamCount)
                 return false;
-            const auto& spec = params::spec(static_cast<params::ParamId>(c.b));
             const auto& cur =
                 part->sh.project().scenes[static_cast<std::size_t>(scene)].tracks[static_cast<std::size_t>(track)].lfo;
-            int u = 0, k = 0;
-            const int fxUnit = fxKnobOf(c.b, u, k) ? u : 0;
             const int depth = cur.targets[0].destination.empty() ? std::clamp(cur.depth, -100, 100)
                                                                  : static_cast<int>(cur.targets[0].depth);
+            if (c.b < 0)
+                return domain::setLfoTarget(part->sh.bus(), scene, track, 0, {}, depth, 0, 0);
+            const auto& spec = params::spec(static_cast<params::ParamId>(c.b));
+            int u = 0, k = 0;
+            const int fxUnit = fxKnobOf(c.b, u, k) ? u : 0;
             return domain::setLfoTarget(part->sh.bus(), scene, track, 0, std::string(spec.key), depth, fxUnit, 0);
         });
     r.addCommand(gui::cmd::kLfoSetTarget,

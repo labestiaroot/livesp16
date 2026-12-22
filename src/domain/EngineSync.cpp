@@ -379,7 +379,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
         case Structure::Effect:
             if (s < 0)
             {
-                scenes = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
+                if (! c.pattern.valid())
+                    scenes = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
                 syncXyTarget = true;
             }
             else
