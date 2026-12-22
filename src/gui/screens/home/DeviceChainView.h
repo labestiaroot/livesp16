@@ -26,6 +26,8 @@ struct DeviceSlotSummary
     int pageCount = 1;
     std::array<std::string_view, base::kKnobs> page1{};
     std::array<std::string_view, base::kKnobs> page2{};
+    std::string_view icon{};
+    bool sidechain = false;
 };
 
 struct DeviceChainScopeView

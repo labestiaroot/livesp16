@@ -45,6 +45,7 @@ const gui::screens::DeviceSlotView* EffectsPart::fillDeviceSlot()
     deviceSlot.sidechainKind = static_cast<int>(m.sidechain.kind);
     deviceSlot.sidechainIndex = static_cast<int>(m.sidechain.index);
     deviceSlot.sidechainRack = static_cast<int>(m.sidechain.rack);
+    deviceSlot.sidechainTap = static_cast<std::uint8_t>(m.sidechain.tap);
     deviceSlot.afsActive = sh.project().settings.afs.enabled;
     std::uint32_t h = 2166136261u;
     h = (h ^ static_cast<std::uint32_t>(deviceSlot.globalSlot << 8 | rack)) * 16777619u;
@@ -52,8 +53,9 @@ const gui::screens::DeviceSlotView* EffectsPart::fillDeviceSlot()
     h = (h ^ static_cast<std::uint32_t>(std::lround(m.params[5] * 1000.0))) * 16777619u;
     if (m.type == model::EffectType::Plugin)
         h = (h ^ plugins.chainChanges(addr, rack)) * 16777619u;
-    h = (h ^ static_cast<std::uint32_t>(deviceSlot.sidechainKind << 12 | deviceSlot.sidechainIndex << 4 |
-                                        (deviceSlot.sidechainRack + 1))) *
+    h = (h ^
+         static_cast<std::uint32_t>(deviceSlot.sidechainKind << 11 | static_cast<int>(deviceSlot.sidechainTap) << 9 |
+                                    deviceSlot.sidechainIndex << 5 | (deviceSlot.sidechainRack + 1))) *
         16777619u;
     h = (h ^ static_cast<std::uint32_t>(deviceSlot.mode)) * 16777619u;
     h = (h ^ (deviceSlot.afsActive ? 1u : 0u)) * 16777619u;

@@ -63,19 +63,16 @@ inline constexpr RectF kMidiCards[4] = {
     {752.0f, kCardY, 240.0f, kCardH},
     {1016.0f, kCardY, 232.0f, kCardH},
 };
-// Device Chain 2x3 container (right side of Band 2 for Sample / Thru / Plugin)
+// Device Chain 3 large vertical cards (right side of Band 2 for Sample / Thru / Plugin)
 inline constexpr RectF kDeviceChainBox{640.0f, kCardY, 608.0f, kCardH};
-inline constexpr RectF kMatrixLinkBtn{1108.0f, kCardY + 4.0f, 132.0f, 32.0f};
 constexpr RectF fxSlotRect(int slot) noexcept
 {
-    const int row = slot / 3;
-    const int col = slot % 3;
-    return {652.0f + 196.0f * static_cast<float>(col), 268.0f + 128.0f * static_cast<float>(row), 192.0f, 120.0f};
+    return {656.0f + 196.0f * static_cast<float>(slot), 264.0f, 184.0f, 252.0f};
 }
 constexpr RectF fxBypassRect(int slot) noexcept
 {
     const auto r = fxSlotRect(slot);
-    return {r.x + r.w - 48.0f, r.y + 8.0f, 40.0f, 28.0f};
+    return {r.x + r.w - 56.0f, r.y + 8.0f, 48.0f, 28.0f};
 }
 
 // Band 3: y = 552..648 (h = 96, 2 balanced blocks)
@@ -99,7 +96,9 @@ constexpr RectF trackShiftActionRect(int slot) noexcept
 
 static_assert(L::onGrid(kOuter));
 static_assert(L::onGrid(kChipRect) && L::onGrid(kRenameBtn) && L::onGrid(kMuteBtn));
-static_assert(L::onGrid(kDeviceChainBox) && L::onGrid(fxSlotRect(0)) && L::onGrid(fxSlotRect(kMaxSlots - 1)));
+static_assert(L::onGrid(kDeviceChainBox) && L::onGrid(fxSlotRect(0)) && L::onGrid(fxSlotRect(1)) &&
+              L::onGrid(fxSlotRect(2)) && L::onGrid(fxBypassRect(0)) && L::onGrid(fxBypassRect(1)) &&
+              L::onGrid(fxBypassRect(2)));
 static_assert(L::onGrid(kSeqBlock) && L::onGrid(kMotionBlock) && L::onGrid(seqStepRect(0)) &&
               L::onGrid(seqStepRect(15)));
 static_assert(L::onGrid(kTrackShiftBar) && L::insideTemplate(BodyTemplate::Full, kTrackShiftBar));
@@ -276,6 +275,9 @@ private:
         bool occupied = false;
         bool bypass = false;
         bool available = true;
+        bool sidechain = false;
+        std::string_view effect{};
+        std::string_view icon{};
         std::string_view name{};
     };
 
@@ -326,6 +328,8 @@ private:
     mutable const StripSpec* boundPlugin_ = nullptr;
     mutable const StripSpec* boundStrip_ = nullptr;
     mutable std::uint32_t pluginChanges_ = 0;
+    mutable std::uint32_t paintedChainChanges_ = 0;
+    mutable float paintedMeterDb_ = -120.0f;
     mutable std::array<StripSpec, 2> fxStrips_{};
     mutable int fxStripIndex_ = 0;
 

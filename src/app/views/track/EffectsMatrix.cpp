@@ -6,6 +6,7 @@
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "fx/effects/Plugin.h"
+#include "gui/widgets/EffectIcon.h"
 #include "params/Params.h"
 
 #include <algorithm>
@@ -35,18 +36,24 @@ void EffectsPart::fillDeviceScopeView(gui::screens::DeviceChainScopeView& scopeV
         const domain::ChainAddress addr{target, static_cast<std::uint8_t>(busIndex), static_cast<std::uint8_t>(u)};
         const auto& s = domain::chainSlotOf(sh.project(), scene, addr);
         dst.bypass = s.bypass;
-        h = (h ^ (static_cast<std::uint32_t>(s.type) << 2 | (s.bypass ? 2u : 0u) | (s.sync ? 1u : 0u))) * 16777619u;
+        dst.sidechain = s.sidechain.isActive();
+        h = (h ^ (static_cast<std::uint32_t>(s.type) << 3 | (s.bypass ? 4u : 0u) | (s.sync ? 2u : 0u) |
+                  (dst.sidechain ? 1u : 0u))) *
+            16777619u;
         const auto* d = descriptorOf(s);
         if (d == nullptr || s.type == model::EffectType::Off)
         {
             dst = {};
             dst.available = true;
             dst.bypass = s.bypass;
+            dst.sidechain = false;
             dst.pageCount = 1;
             pageCache = {};
             continue;
         }
         dst.effect = d->id;
+        dst.icon = gui::iconIdFor(d->id);
+        h = (h ^ static_cast<std::uint32_t>(dst.icon.size())) * 16777619u;
         if (s.type == model::EffectType::Plugin && ! s.plugin.name.empty())
         {
             auto& nameCache = devicePluginNames[cacheIdx][ui];
@@ -95,7 +102,10 @@ void EffectsPart::fillMatrixSlot(gui::screens::DeviceMatrixSlot& dst, const mode
     dst.available = true;
     dst.bypass = s.bypass;
     dst.isPlugin = (s.type == model::EffectType::Plugin);
-    h = (h ^ (static_cast<std::uint32_t>(s.type) << 2 | (s.bypass ? 2u : 0u) | (s.sync ? 1u : 0u))) * 16777619u;
+    dst.sidechain = s.sidechain.isActive();
+    h = (h ^ (static_cast<std::uint32_t>(s.type) << 3 | (s.bypass ? 4u : 0u) | (s.sync ? 2u : 0u) |
+              (dst.sidechain ? 1u : 0u))) *
+        16777619u;
     const auto* d = descriptorOf(s);
     if (d == nullptr || s.type == model::EffectType::Off)
     {

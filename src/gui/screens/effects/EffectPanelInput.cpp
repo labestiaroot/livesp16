@@ -78,6 +78,8 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
         }
         if (contains(hitArea(kDevSc), x, y))
             return openDeviceSidechainPicker(), true;
+        if (contains(hitArea(kDevScTap), x, y))
+            return cycleDeviceSidechainTap(), true;
         if (contains(hitArea(kDevAfs), x, y))
         {
             host_->open("mixer.afs");
@@ -97,9 +99,9 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
                 continue;
             if (! contains(devCardRect(cap, slotIdx), x, y))
                 continue;
-            const bool populated =
-                sum != nullptr ? ! fxIsNone(sum->effect)
-                               : (dv != nullptr && slotIdx == dv->unit && ! fxIsNone(dv->slot.effect));
+            const bool populated = sum != nullptr
+                                       ? ! fxIsNone(sum->effect)
+                                       : (dv != nullptr && slotIdx == dv->unit && ! fxIsNone(dv->slot.effect));
             if (dv != nullptr)
             {
                 if (populated && contains(devCardBypassRect(cap, slotIdx), x, y))
@@ -160,7 +162,8 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
             return activate(index, x), true;
         ++index;
     }
-    // Legacy screens only: drag on a knob glyph turns its strip column (PR-D2 D-05 removes circular knobs in DeviceView).
+    // Legacy screens only: drag on a knob glyph turns its strip column (PR-D2 D-05 removes circular knobs in
+    // DeviceView).
     if (! deviceMode_)
     {
         for (int n = 0; n < kKnobs; ++n)
@@ -236,36 +239,103 @@ void EffectPanel::openDeviceSidechainPicker()
     const auto* dv = deviceView();
     if (dv == nullptr || host_ == nullptr)
         return;
+
+    static constexpr std::array<std::string_view, base::kTracks> kTrackLabels{
+        "TRACK T01", "TRACK T02", "TRACK T03", "TRACK T04", "TRACK T05", "TRACK T06", "TRACK T07", "TRACK T08",
+        "TRACK T09", "TRACK T10", "TRACK T11", "TRACK T12", "TRACK T13", "TRACK T14", "TRACK T15", "TRACK T16"};
+    static constexpr std::array<std::string_view, base::kRacks> kRackBusLabels{
+        "RACK 01", "RACK 02", "RACK 03", "RACK 04", "RACK 05", "RACK 06", "RACK 07", "RACK 08",
+        "RACK 09", "RACK 10", "RACK 11", "RACK 12", "RACK 13", "RACK 14", "RACK 15", "RACK 16"};
+    static constexpr std::array<std::string_view, base::kRacks> kRackPickLabels{
+        "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16"};
+    static constexpr std::array<std::string_view, base::kRacks> kCrossRackTitles{
+        "R01 TRACK", "R02 TRACK", "R03 TRACK", "R04 TRACK", "R05 TRACK", "R06 TRACK", "R07 TRACK", "R08 TRACK",
+        "R09 TRACK", "R10 TRACK", "R11 TRACK", "R12 TRACK", "R13 TRACK", "R14 TRACK", "R15 TRACK", "R16 TRACK"};
+    static constexpr std::array<std::string_view, base::kTracks> kCrossTrackLabels{
+        "T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08", "T09", "T10", "T11", "T12", "T13", "T14", "T15", "T16"};
+    constexpr int kOtherRackSentinel = -1;
+
+    const int activeTap = static_cast<int>(dv->sidechainTap) & 0x3;
+    const int curScRack = dv->sidechainRack;
+    const int curScIndex = dv->sidechainIndex;
+    const int curScKind = dv->sidechainKind;
+
     ListRequest req;
     req.title = "SIDECHAIN SOURCE";
-    const auto packSidechain = [](int kind, int index, int rackPlusOne) noexcept
-    { return kind + (index * base::kTracks) + (rackPlusOne * 4096); };
-    auto labels = std::make_shared<std::array<std::string, base::kTracks + base::kRacks>>();
-    req.items.push_back({"NONE", {}, {}, 0});
-    const int curRack = dv->rack & (base::kRacks - 1);
+    req.items.reserve(1 + base::kTracks + 1 + base::kRacks + 3);
+    req.items.push_back({"OFF", {}, {}, 0});
     for (int t = 0; t < base::kTracks; ++t)
-    {
-        const int packed = packSidechain(1, t, curRack + 1);
-        auto& s = (*labels)[static_cast<std::size_t>(t)];
-        s = "TRACK " + std::to_string(t + 1);
-        req.items.push_back({s, {}, {}, packed});
-    }
+        req.items.push_back(
+            {kTrackLabels[static_cast<std::size_t>(t)], {}, {}, packSidechainPayload(1, t, activeTap, 0)});
+    req.items.push_back({"OTHER RACK TRACK...", {}, {}, kOtherRackSentinel});
     for (int r = 0; r < base::kRacks; ++r)
-    {
-        const int packed = packSidechain(2, r, 0);
-        auto& s = (*labels)[static_cast<std::size_t>(base::kTracks + r)];
-        s = "RACK " + std::to_string(r + 1);
-        req.items.push_back({s, {}, {}, packed});
-    }
-    req.items.push_back({"SEND A", {}, {}, packSidechain(3, 0, 0)});
-    req.items.push_back({"SEND B", {}, {}, packSidechain(3, 1, 0)});
-    req.items.push_back({"MASTER", {}, {}, packSidechain(4, 0, 0)});
+        req.items.push_back(
+            {kRackBusLabels[static_cast<std::size_t>(r)], {}, {}, packSidechainPayload(2, r, activeTap, 0)});
+    req.items.push_back({"SEND A", {}, {}, packSidechainPayload(3, 0, activeTap, 0)});
+    req.items.push_back({"SEND B", {}, {}, packSidechainPayload(3, 1, activeTap, 0)});
+    req.items.push_back({"MASTER", {}, {}, packSidechainPayload(4, 0, activeTap, 0)});
+
+    if (curScKind == 0)
+        req.current = 0;
+    else if (curScKind == 1 && curScRack < 0)
+        req.current = 1 + std::clamp(curScIndex, 0, base::kTracks - 1);
+    else if (curScKind == 1 && curScRack >= 0)
+        req.current = 1 + base::kTracks;
+    else if (curScKind == 2)
+        req.current = 1 + base::kTracks + 1 + std::clamp(curScIndex, 0, base::kRacks - 1);
+    else if (curScKind == 3)
+        req.current = 1 + base::kTracks + 1 + base::kRacks + (curScIndex == 1 ? 1 : 0);
+    else if (curScKind == 4)
+        req.current = 1 + base::kTracks + 1 + base::kRacks + 2;
+
     ScreenHost* h = host_;
     const int scope = dv->scope;
     const int unit = dv->unit;
-    req.onChoose = [h, scope, unit, labels](int, const ListItem& it)
-    { h->command({"device.setSidechain", scope, unit, it.value}); };
+    req.onChoose = [h, scope, unit, activeTap, curScKind, curScRack, curScIndex](int, const ListItem& it)
+    {
+        if (it.value != kOtherRackSentinel)
+        {
+            h->command({"device.setSidechain", scope, unit, it.value});
+            return;
+        }
+        ListRequest rackReq;
+        rackReq.title = "SIDECHAIN RACK";
+        rackReq.items.reserve(base::kRacks);
+        for (int r = 0; r < base::kRacks; ++r)
+            rackReq.items.push_back({kRackPickLabels[static_cast<std::size_t>(r)], {}, {}, r});
+        if (curScKind == 1 && curScRack >= 0 && curScRack < base::kRacks)
+            rackReq.current = curScRack;
+        rackReq.onChoose = [h, scope, unit, activeTap, curScKind, curScRack, curScIndex](int, const ListItem& rackIt)
+        {
+            const int chosenRack = std::clamp(rackIt.value, 0, base::kRacks - 1);
+            ListRequest trackReq;
+            trackReq.title = kCrossRackTitles[static_cast<std::size_t>(chosenRack)];
+            trackReq.items.reserve(base::kTracks);
+            for (int t = 0; t < base::kTracks; ++t)
+                trackReq.items.push_back({kCrossTrackLabels[static_cast<std::size_t>(t)],
+                                          {},
+                                          {},
+                                          packSidechainPayload(1, t, activeTap, chosenRack + 1)});
+            if (curScKind == 1 && curScRack == chosenRack)
+                trackReq.current = std::clamp(curScIndex, 0, base::kTracks - 1);
+            trackReq.onChoose = [h, scope, unit](int, const ListItem& trkIt)
+            { h->command({"device.setSidechain", scope, unit, trkIt.value}); };
+            h->showList(std::move(trackReq));
+        };
+        h->showList(std::move(rackReq));
+    };
     host_->showList(std::move(req));
+}
+
+void EffectPanel::cycleDeviceSidechainTap()
+{
+    const auto* dv = deviceView();
+    if (dv == nullptr || host_ == nullptr || dv->sidechainKind == 0)
+        return;
+    const int nextTap = (static_cast<int>(dv->sidechainTap) + 1) % 3;
+    const int rackPlusOne = dv->sidechainRack >= 0 ? (dv->sidechainRack + 1) : 0;
+    const int payload = packSidechainPayload(dv->sidechainKind, dv->sidechainIndex, nextTap, rackPlusOne);
+    host_->command({"device.setSidechain", dv->scope, dv->unit, payload});
 }
 
 void EffectPanel::activateOption(int oi, float x)
@@ -361,6 +431,9 @@ void EffectPanel::activate(int index, float x)
     case Target::Sidechain:
         openDeviceSidechainPicker();
         return;
+    case Target::SidechainTap:
+        cycleDeviceSidechainTap();
+        return;
     case Target::Afs:
         host_->open("mixer.afs");
         return;
@@ -369,10 +442,9 @@ void EffectPanel::activate(int index, float x)
         {
             const auto* chain = deviceChainView();
             const auto* scopeView = chainScopeFor(chain, dv->scope);
-            const DeviceSlotSummary* sum =
-                (scopeView != nullptr && sub >= 0 && sub < base::kTrackChainMax)
-                    ? &scopeView->slots[static_cast<std::size_t>(sub)]
-                    : nullptr;
+            const DeviceSlotSummary* sum = (scopeView != nullptr && sub >= 0 && sub < base::kTrackChainMax)
+                                               ? &scopeView->slots[static_cast<std::size_t>(sub)]
+                                               : nullptr;
             if (sum != nullptr && ! sum->available)
                 return;
             const bool populated =
@@ -404,8 +476,7 @@ void EffectPanel::activate(int index, float x)
                 host_->command({"device.plugin.editor", dv->globalSlot, dv->rack, editing() ? 0 : 1});
             return;
         }
-        host_->command(
-            {"fx.plugin.editor", static_cast<int>(slot_), host_->state().trackScope(), editing() ? 0 : 1});
+        host_->command({"fx.plugin.editor", static_cast<int>(slot_), host_->state().trackScope(), editing() ? 0 : 1});
         return;
     case Target::PluginPage:
         if (deviceMode_)

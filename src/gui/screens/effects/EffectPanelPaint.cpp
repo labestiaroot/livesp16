@@ -24,9 +24,9 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
     const int scope = dv != nullptr ? dv->scope : static_cast<int>(DeviceScope::Track);
     const auto* chain = deviceChainView();
     const auto* scopeView = chainScopeFor(chain, scope);
-    const int cap = std::clamp(scopeView != nullptr ? scopeView->capacity
-                                                    : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
-                               1, base::kTrackChainMax);
+    const int cap =
+        std::clamp(scopeView != nullptr ? scopeView->capacity : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
+                   1, base::kTrackChainMax);
     const int activeUnit = dv != nullptr ? dv->unit : 0;
     int focusSub = -1;
     const bool cardFocused = focus_ >= 0 && focusTargetAt(focus_, focusSub) == Target::ChainCard;
@@ -36,8 +36,8 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
         if (slotIdx + 1 < cap)
         {
             const RectF next = devCardRect(cap, slotIdx + 1);
-            dl.text((card.right() + next.x) * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre,
-                    TextStyleId::Caption, p.text3, ">");
+            dl.text((card.right() + next.x) * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
+                    p.text3, ">");
         }
         const DeviceSlotSummary* sum =
             scopeView != nullptr ? &scopeView->slots[static_cast<std::size_t>(slotIdx)] : nullptr;
@@ -45,8 +45,8 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
         if (! available)
         {
             dl.fill(card, p.surface1, rad);
-            dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
-                    p.text3, "\xE2\x80\x94");
+            dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, p.text3,
+                    "\xE2\x80\x94");
             continue;
         }
         const bool active = slotIdx == activeUnit;
@@ -69,8 +69,8 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
         if (! populated)
         {
             dl.fill(card, active ? p.surface2 : p.surface1, rad);
-            dl.stroke({card.x + 0.8f, card.y + 0.8f, card.w - 1.6f, card.h - 1.6f},
-                      active ? p.accent : p.border, active ? ctx.style.focusOutlineWidth : 1.0f, rad);
+            dl.stroke({card.x + 0.8f, card.y + 0.8f, card.w - 1.6f, card.h - 1.6f}, active ? p.accent : p.border,
+                      active ? ctx.style.focusOutlineWidth : 1.0f, rad);
             dl.text(card.x + card.w * 0.5f, card.y + card.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                     active ? p.text1 : p.text3, "+ EMPTY");
             if (cardFocused && focusSub == slotIdx)
@@ -88,8 +88,8 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
         const float nameX = card.x + 10.0f;
         const float maxNameW = std::max(24.0f, (byp.x - 6.0f) - nameX);
         std::array<char, 64> nameBuf{};
-        auto shown = TrackTile::middleTruncate(dispName, maxNameW, TextStyleId::Label, ctx.measure,
-                                               nameBuf.data(), nameBuf.size());
+        auto shown = TrackTile::middleTruncate(dispName, maxNameW, TextStyleId::Label, ctx.measure, nameBuf.data(),
+                                               nameBuf.size());
         if (! ctx.measure)
         {
             const std::size_t maxChars =
@@ -106,12 +106,11 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
                 shown = {nameBuf.data(), keep + 3};
             }
         }
-        dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
-                bypassed ? p.text2 : p.text1, shown);
+        dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label, bypassed ? p.text2 : p.text1,
+                shown);
 
         dl.fill(byp, bypassed ? p.surface1 : (active ? p.surface2 : p.surface3), rad);
-        dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, bypassed ? p.warn : p.accent, 1.2f,
-                  rad);
+        dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, bypassed ? p.warn : p.accent, 1.2f, rad);
         dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
                 bypassed ? p.warn : p.accent, bypassed ? "BYP" : "ON");
         if (cardFocused && focusSub == slotIdx)
@@ -165,6 +164,14 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
         scBtn.focused = focus_ >= 0 && target == Target::Sidechain;
         Button::draw(dl, ctx, kDevSc, scBtn);
 
+        const bool scActive = dv != nullptr && dv->sidechainKind != 0;
+        ButtonModel scTapBtn;
+        scTapBtn.label = sidechainTapLabel(dv != nullptr ? dv->sidechainTap : 0);
+        scTapBtn.style = scActive ? ButtonStyle::Primary : ButtonStyle::Plain;
+        scTapBtn.disabled = ! scActive;
+        scTapBtn.focused = focus_ >= 0 && target == Target::SidechainTap;
+        Button::draw(dl, ctx, kDevScTap, scTapBtn);
+
         ButtonModel afsBtn;
         afsBtn.label = afsOn ? "AFS ON" : "AFS";
         afsBtn.style = afsOn ? ButtonStyle::Primary : ButtonStyle::Plain;
@@ -191,8 +198,8 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
                 }
             }
             EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 308, 24, p.text1);
-            dl.text(64, 320, Align::Left, TextStyleId::Caption,
-                    (isPlugin() && ! plugin().loaded) ? p.warn : p.text2, caption_.view());
+            dl.text(64, 320, Align::Left, TextStyleId::Caption, (isPlugin() && ! plugin().loaded) ? p.warn : p.text2,
+                    caption_.view());
             const float capW = ctx.measure ? ctx.measure(TextStyleId::Caption, caption_.view())
                                            : 7.0f * static_cast<float>(caption_.view().size());
             const float titleX = 64.0f + capW + 12.0f;
@@ -246,7 +253,7 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
     {
         SegmentedModel seg;
         seg.items = (sendB_ && slot_ == FxSlot::Send) ? std::span<const std::string_view>(kBusItemsSendB)
-                                                       : std::span<const std::string_view>(kBusItems);
+                                                      : std::span<const std::string_view>(kBusItems);
         seg.selected = slot_ == FxSlot::Send ? 1 : 0;
         seg.focused = focus_ >= 0 && target == Target::BusPage;
         Segmented::draw(dl, ctx, kBusPage, seg);
@@ -279,8 +286,7 @@ void EffectPanel::paintOptions(DrawList& dl, const UiContext& ctx) const
 {
     const auto& p = ctx.palette;
     const auto& sv = slot();
-    const bool inactiveBus =
-        deviceMode_ ? ! deviceActiveInMode() : (! fxIsInsert(slot_) && ! fxActive(slot_, mode()));
+    const bool inactiveBus = deviceMode_ ? ! deviceActiveInMode() : (! fxIsInsert(slot_) && ! fxActive(slot_, mode()));
     if (inactiveBus)
     {
         // The slot is silent in this FX mode (UI-267, UID-839): a caution banner across cells 1–6 with a fix.
@@ -289,9 +295,9 @@ void EffectPanel::paintOptions(DrawList& dl, const UiContext& ctx) const
         const float banRad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
         dl.fill(banR, p.surface2, banRad);
         glyph::draw(dl, glyph::Kind::Caution, 44, banR.y + (banR.h - 24.0f) * 0.5f, 24, p.warn);
-        const auto tab = deviceMode_ ? tabBufs_[stripIndex_].view()
-                                     : ((sendB_ && slot_ == FxSlot::Send) ? std::string_view("SEND B FX")
-                                                                          : fxTab(slot_));
+        const auto tab = deviceMode_
+                             ? tabBufs_[stripIndex_].view()
+                             : ((sendB_ && slot_ == FxSlot::Send) ? std::string_view("SEND B FX") : fxTab(slot_));
         bannerText_.format("%.*s is inactive in FX mode %.*s", static_cast<int>(tab.size()), tab.data(),
                            static_cast<int>(fxModeName(mode()).size()), fxModeName(mode()).data());
         dl.text(84, banR.y + banR.h * 0.5f, Align::Left, TextStyleId::Body, p.text1, bannerText_.view());
@@ -360,7 +366,8 @@ void EffectPanel::paintOptions(DrawList& dl, const UiContext& ctx) const
         }
         }
     }
-    // UID-828: bracket from bound option to its knobs (legacy mode only; DeviceView removes circular knobs for 308 lpx visual).
+    // UID-828: bracket from bound option to its knobs (legacy mode only; DeviceView removes circular knobs for 308 lpx
+    // visual).
     if (! deviceMode_ && sv.bracketOption >= 0 && sv.bracketKnobs != 0 && sv.bracketOption < kKnobs &&
         optionSpecs_[static_cast<std::size_t>(sv.bracketOption)] != nullptr)
     {

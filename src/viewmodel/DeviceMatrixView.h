@@ -27,6 +27,7 @@ struct DeviceMatrixSlot
     bool bypass = false;
     bool available = true;
     bool isPlugin = false;
+    bool sidechain = false;
 };
 
 struct DeviceMatrixAfs

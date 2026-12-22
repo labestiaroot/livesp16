@@ -31,9 +31,21 @@ void DeviceMatrixBody::drawSlotCell(DrawList& dl, const UiContext& ctx, const Re
     dl.stroke(cell, targeted ? p.accent : p.borderStrong, targeted ? ctx.style.focusOutlineWidth : 1.0f, rad);
 
     const RectF byp = slotBypassRect(cell, badgeW);
+    float rightEdge = byp.x - 4.0f;
+    if (slot.sidechain)
+    {
+        const float scW = compact ? 24.0f : 28.0f;
+        const RectF scR{byp.x - scW - 4.0f, byp.y, scW, byp.h};
+        dl.fill(scR, p.surface3, rad);
+        dl.stroke(scR, slot.bypass ? p.text3 : p.accent, 1.0f, rad);
+        dl.text(scR.x + scR.w * 0.5f, scR.y + scR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
+                slot.bypass ? p.text3 : p.accent, "SC");
+        rightEdge = scR.x - 4.0f;
+    }
+
     const std::string_view raw = slot.name.view().empty() ? slot.effect.view() : slot.name.view();
     const float nameX = cell.x + 8.0f;
-    const float maxW = std::max(24.0f, (byp.x - 4.0f) - nameX);
+    const float maxW = std::max(24.0f, rightEdge - nameX);
     char buf[32];
     const TextStyleId styleId = compact ? TextStyleId::Caption : TextStyleId::Label;
     const auto shown = TrackTile::middleTruncate(raw, maxW, styleId, ctx.measure, buf, sizeof buf);

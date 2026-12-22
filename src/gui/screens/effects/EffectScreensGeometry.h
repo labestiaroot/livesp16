@@ -42,12 +42,13 @@ inline constexpr float kDevTabGap = 4.0f;
 inline constexpr float kDevTabStripW = kDevTabW * 5.0f + kDevTabGap * 4.0f; // 556 lpx
 inline constexpr float kDevActionY = layout::contentTop;
 inline constexpr float kDevActionH = 36.0f;
-inline constexpr RectF kDevMoveLeft{688.0f, kDevActionY, 48.0f, kDevActionH};
-inline constexpr RectF kDevMoveRight{740.0f, kDevActionY, 48.0f, kDevActionH};
-inline constexpr RectF kDevAdd{796.0f, kDevActionY, 100.0f, kDevActionH};
-inline constexpr RectF kDevDel{904.0f, kDevActionY, 72.0f, kDevActionH};
-inline constexpr RectF kDevSc{984.0f, kDevActionY, 164.0f, kDevActionH};
-inline constexpr RectF kDevAfs{1156.0f, kDevActionY, 108.0f, kDevActionH};
+inline constexpr RectF kDevMoveLeft{584.0f, kDevActionY, 44.0f, kDevActionH};
+inline constexpr RectF kDevMoveRight{632.0f, kDevActionY, 44.0f, kDevActionH};
+inline constexpr RectF kDevAdd{684.0f, kDevActionY, 88.0f, kDevActionH};
+inline constexpr RectF kDevDel{780.0f, kDevActionY, 64.0f, kDevActionH};
+inline constexpr RectF kDevSc{852.0f, kDevActionY, 212.0f, kDevActionH};
+inline constexpr RectF kDevScTap{1068.0f, kDevActionY, 84.0f, kDevActionH};
+inline constexpr RectF kDevAfs{1160.0f, kDevActionY, 104.0f, kDevActionH};
 inline constexpr RectF kDevVisualZone{32.0f, 340.0f, 1216.0f,
                                       308.0f}; // 308 lpx height (within 296..320 lpx D-05 target)
 inline constexpr float kDevDividerY = 232.0f;
@@ -81,14 +82,15 @@ inline constexpr std::array<FolderTabItem, 5> kDevFolderTabs{{
 constexpr bool checkDeviceViewD2Layout() noexcept
 {
     return layout::onGrid(kPanel) && layout::onGrid(kDevMoveLeft) && layout::onGrid(kDevMoveRight) &&
-           layout::onGrid(kDevAdd) && layout::onGrid(kDevDel) && layout::onGrid(kDevSc) && layout::onGrid(kDevAfs) &&
-           layout::onGrid(devCardRect(4, 3)) && layout::onGrid(devCardRect(6, 5)) &&
+           layout::onGrid(kDevAdd) && layout::onGrid(kDevDel) && layout::onGrid(kDevSc) && layout::onGrid(kDevScTap) &&
+           layout::onGrid(kDevAfs) && layout::onGrid(devCardRect(4, 3)) && layout::onGrid(devCardRect(6, 5)) &&
            layout::onGrid(devCardBypassRect(6, 5)) && layout::onGrid(devOptionCellRect(0)) &&
            layout::onGrid(devOptionCellRect(5)) && layout::onGrid(kDevVisualZone) && layout::onGrid(kDeviceEditor) &&
            layout::onGrid(kDeviceBanner) && layout::onGrid(kDeviceBannerButton) &&
            layout::insideTemplate(BodyTemplate::Full, kDevVisualZone) &&
            layout::insideTemplate(BodyTemplate::Full, kDevAfs) && kDevVisualZone.h >= 296.0f &&
-           kDevVisualZone.h <= 320.0f && (kPanel.x + kDevTabStripW) < kDevMoveLeft.x;
+           kDevVisualZone.h <= 320.0f && (kPanel.x + kDevTabStripW) < kDevMoveLeft.x &&
+           (kDevSc.x + kDevSc.w) < kDevScTap.x && (kDevScTap.x + kDevScTap.w) < kDevAfs.x;
 }
 static_assert(checkDeviceViewD2Layout(),
               "PR-D2 D-05 DeviceView geometry must lie on 4 lpx grid with 296-320 lpx visual");
@@ -121,8 +123,26 @@ inline constexpr std::array<DeviceScopeTab, 5> kDeviceScopeTabs{{
     {"MST", DeviceScope::Master},
 }};
 inline constexpr int kDeviceScopeCount = static_cast<int>(kDeviceScopeTabs.size());
-inline constexpr int kDeviceActionCount = 6;
+inline constexpr int kDeviceActionCount = 7;
 inline constexpr int kDeviceHeaderFixed = kDeviceScopeCount + kDeviceActionCount;
+
+constexpr std::string_view sidechainTapLabel(std::uint8_t tap) noexcept
+{
+    switch (tap)
+    {
+    case 1:
+        return "PRE";
+    case 2:
+        return "POST-FX";
+    default:
+        return "POST";
+    }
+}
+
+constexpr int packSidechainPayload(int kind, int index, int tap, int rackPlusOne) noexcept
+{
+    return (kind & 0x7) + ((index & (base::kTracks - 1)) * 16) + ((tap & 0x3) * 256) + ((rackPlusOne & 0x1F) * 4096);
+}
 inline constexpr int kSendBSlotBase =
     base::kTracks * base::kTrackChainMax + base::kRackBuses * base::kRackChainMax + base::kSendChainMax;
 

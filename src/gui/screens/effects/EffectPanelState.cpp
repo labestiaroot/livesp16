@@ -66,8 +66,7 @@ bool EffectPanel::dirty(double nowMs) const
     const auto* pv = pluginView();
     const auto* dc = deviceChainView();
     const auto* live = host_->viewAs<FxLiveView>("fx.live");
-    if ((v != nullptr ? v->changes : 0) != key_.changes ||
-        (dv != nullptr ? dv->changes : 0) != key_.deviceChanges ||
+    if ((v != nullptr ? v->changes : 0) != key_.changes || (dv != nullptr ? dv->changes : 0) != key_.deviceChanges ||
         (pv != nullptr ? pv->changes : 0) != key_.pluginChanges ||
         (dc != nullptr ? dc->changes : 0) != key_.chainChanges)
         return true;
@@ -195,8 +194,7 @@ bool EffectPanel::isAfsActive() const noexcept
     const auto* live = host_->viewAs<FxLiveView>("fx.live");
     if (live != nullptr && live->afsActive)
         return true;
-    return host_->values().spec("afs.active") != nullptr &&
-           host_->values().get("afs.active", activeScope()) >= 0.5f;
+    return host_->values().spec("afs.active") != nullptr && host_->values().get("afs.active", activeScope()) >= 0.5f;
 }
 
 std::uint16_t EffectPanel::activeScope() const noexcept
@@ -331,25 +329,29 @@ void EffectPanel::rebind(const Key& k) const
             }
         }
         unitText_.format("UNIT %d/%d", dv->unit + 1, dv->capacity);
+        const auto tapLbl = sidechainTapLabel(dv->sidechainTap);
         switch (dv->sidechainKind)
         {
         case 1:
             if (dv->sidechainRack >= 0)
-                scText_.format("SC R%02d>T%02d", dv->sidechainRack + 1, dv->sidechainIndex + 1);
+                scText_.format("SC R%02d>T%02d [%.*s]", dv->sidechainRack + 1, dv->sidechainIndex + 1,
+                               static_cast<int>(tapLbl.size()), tapLbl.data());
             else
-                scText_.format("SC T%02d", dv->sidechainIndex + 1);
+                scText_.format("SC T%02d [%.*s]", dv->sidechainIndex + 1, static_cast<int>(tapLbl.size()),
+                               tapLbl.data());
             break;
         case 2:
-            scText_.format("SC R%02d", dv->sidechainIndex + 1);
+            scText_.format("SC R%02d [%.*s]", dv->sidechainIndex + 1, static_cast<int>(tapLbl.size()), tapLbl.data());
             break;
         case 3:
-            scText_.format(dv->sidechainIndex == 1 ? "SC SND B" : "SC SND A");
+            scText_.format("SC SEND %s [%.*s]", dv->sidechainIndex == 1 ? "B" : "A", static_cast<int>(tapLbl.size()),
+                           tapLbl.data());
             break;
         case 4:
-            scText_.format("SC MST");
+            scText_.format("SC MASTER [%.*s]", static_cast<int>(tapLbl.size()), tapLbl.data());
             break;
         default:
-            scText_.format("SC NONE");
+            scText_.format("SC OFF");
             break;
         }
     }
@@ -400,7 +402,8 @@ EffectPanel::Target EffectPanel::focusTargetAt(int index, int& sub) const noexce
             return Target::ScopeTab;
         }
         static constexpr Target kActionTargets[] = {Target::MoveLeft, Target::MoveRight, Target::SelectFx,
-                                                    Target::DeleteFx, Target::Sidechain, Target::Afs};
+                                                    Target::DeleteFx, Target::Sidechain, Target::SidechainTap,
+                                                    Target::Afs};
         static_assert(std::size(kActionTargets) == kDeviceActionCount);
         if (index < kDeviceHeaderFixed)
             return kActionTargets[static_cast<std::size_t>(index - kDeviceScopeCount)];
