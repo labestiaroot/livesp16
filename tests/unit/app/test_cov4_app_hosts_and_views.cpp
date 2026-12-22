@@ -1028,7 +1028,14 @@ TEST_CASE("cov4 EffectsMatrix: chain/matrix views, fallback labels, bounds check
     dm = static_cast<const gui::screens::DeviceMatrixView*>(router.view(params::RouteId::DeviceMatrix));
     CHECK(dm->selectedRack == 0);
 
-    CHECK_FALSE(router.command({"device.matrix.setOutput", 2, 0, 0}));
+    CHECK_FALSE(router.command({"device.matrix.setOutput", -1, 0, 0}));
+    CHECK_FALSE(router.command({"device.matrix.setOutput", 3, 0, 0}));
+    CHECK_FALSE(router.command({"device.matrix.setOutput", 2, 2, 0}));
+    CHECK_FALSE(router.command({"device.matrix.setOutput", 2, 0, static_cast<int>(model::OutputAssign::Mono1)}));
+    CHECK(router.command({"device.matrix.setOutput", 2, 0, static_cast<int>(model::OutputAssign::Out34)}));
+    CHECK(bus.project().settings.sendAOutput == model::OutputAssign::Out34);
+    CHECK(router.command({"device.matrix.setOutput", 2, 1, static_cast<int>(model::OutputAssign::Out56)}));
+    CHECK(bus.project().settings.sendBOutput == model::OutputAssign::Out56);
     CHECK_FALSE(router.command({"device.matrix.setOutput", 0, 0, 99}));
     CHECK_FALSE(router.command({"device.matrix.setOutput", 0, -1, 0}));
     CHECK_FALSE(router.command({"device.matrix.setOutput", 0, base::kRacks, 0}));

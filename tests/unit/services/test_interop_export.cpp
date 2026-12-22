@@ -14,9 +14,9 @@
 #include <set>
 
 using namespace services::interop::sp16;
-using model::LockSlot;
 using interop_test::firstDiff;
 using interop_test::sameProject;
+using model::LockSlot;
 
 namespace
 {
@@ -106,7 +106,7 @@ TEST_CASE("export: edits survive; unknown properties, nodes and lock slots of th
     auto& pat = sc.patterns[0];
     pat.cells[0][9].trig = model::Trig::Half;
     pat.setLock({9, 0, LockSlot::Pitch, -5.0, model::LockChange::Revert});
-    pat.setLock({9, 0, LockSlot::Start, 3'000'000.0, model::LockChange::Revert}); // a high part
+    pat.setLock({9, 0, LockSlot::Start, 3'000'000.0, model::LockChange::Revert});            // a high part
     pat.setLock({9, 0, LockSlot::Fx1P2, 1048576.0 / kValueFull, model::LockChange::Revert}); // a 22-bit step
     pat.cells[4][0].trig = model::Trig::Full;
     pat.setLock({0, 4, LockSlot::MidiVelocity, 0.0, model::LockChange::Revert}); // OFF, not 1 or the track's
@@ -188,6 +188,7 @@ TEST_CASE("export: a project made in freesp16 gives a complete observed-schema t
     pat.setLock({4, 0, LockSlot::Release, 128.0, model::LockChange::Revert});
     p->settings.patternQuantize = model::QuantizeUnit::Bar;
     p->midi.output.channels[0] = 10;
+    p->midi.output.rackTrackChannels[0][0] = 10;
     p->ribbon.user[0][2].top = 0.5;
 
     const auto e = exportOf(*p, nullptr);
@@ -258,11 +259,10 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     const auto e = exportOf(*p, nullptr);
     const auto text = e.report.toText();
     INFO(text);
-    for (const char* rule :
-         {"no stock counterpart", "the stock has no track names", "freesp16's own effect", "a hosted CLAP effect",
-          "the stock has 127 steps", "no stock destination id", "sample not on the stock disk",
-          "no stock slot for this parameter", "value-change field", "per-step velocity", "freesp16's own step settings",
-          "MIDI learn"})
+    for (const char* rule : {"no stock counterpart", "the stock has no track names", "freesp16's own effect",
+                             "a hosted CLAP effect", "the stock has 127 steps", "no stock destination id",
+                             "sample not on the stock disk", "no stock slot for this parameter", "value-change field",
+                             "per-step velocity", "freesp16's own step settings", "MIDI learn"})
     {
         INFO(rule);
         CHECK(text.find(rule) != std::string::npos);
@@ -289,7 +289,8 @@ TEST_CASE("export: what the stock cannot hold is reported", "[services][interop]
     CHECK_FALSE(again.report.exported);
 }
 
-TEST_CASE("export: a version 1 original is written as version 3 (reported), its content the same", "[services][interop]")
+TEST_CASE("export: a version 1 original is written as version 3 (reported), its content the same",
+          "[services][interop]")
 {
     INTEROP_FIXTURE(g, "midi");
     auto tree = treeOf(g);
@@ -398,9 +399,9 @@ TEST_CASE("export: all 8 SP16:LIVE Studio DSP effects degrade to Off with clean 
     REQUIRE(t1 != nullptr);
     REQUIRE(t2 != nullptr);
 
-    for (const Node* fxNode : {child(*t0, "InsertFx0"), child(*t0, "InsertFx1"), child(*t1, "InsertFx0"),
-                               child(*t1, "InsertFx1"), child(*t2, "InsertFx0"), child(*t2, "InsertFx1"),
-                               child(*scene0, "SendFx"), child(*scene0, "MasterFx")})
+    for (const Node* fxNode :
+         {child(*t0, "InsertFx0"), child(*t0, "InsertFx1"), child(*t1, "InsertFx0"), child(*t1, "InsertFx1"),
+          child(*t2, "InsertFx0"), child(*t2, "InsertFx1"), child(*scene0, "SendFx"), child(*scene0, "MasterFx")})
     {
         REQUIRE(fxNode != nullptr);
         REQUIRE(fxNode->prop("effectType") != nullptr);
@@ -417,8 +418,8 @@ TEST_CASE("export: all 8 SP16:LIVE Studio DSP effects degrade to Off with clean 
             seen.insert(item.stockValue);
         }
     }
-    const std::set<std::string> expected{"UTILITY",     "STUDIO EQ", "STUDIO COMP",    "AUTO FILTER",
-                                         "SATURATOR",   "MASTER LIMITER", "MULTI DELAY", "MULTI REVERB"};
+    const std::set<std::string> expected{"UTILITY",   "STUDIO EQ",      "STUDIO COMP", "AUTO FILTER",
+                                         "SATURATOR", "MASTER LIMITER", "MULTI DELAY", "MULTI REVERB"};
     CHECK(seen == expected);
     // 6 per-track insert slots + project-global SendFx & MasterFx replicated into kScenes stock SceneData nodes:
     CHECK(e.report.count(Severity::Lost) == 6 + 2 * base::kScenes);

@@ -56,7 +56,7 @@ struct MatrixRig
     gui::BodyRegistry bodies;
     gui::PopupRegistry popups;
     MatrixParamSource values;
-    gui::screens::DeviceMatrixView view {};
+    gui::screens::DeviceMatrixView view{};
     std::vector<gui::UiCommand> cmds;
     std::unique_ptr<gui::Shell> shell;
     gui::DrawList dl;
@@ -87,10 +87,10 @@ struct MatrixRig
         cfg.bodies = &bodies;
         cfg.popups = &popups;
         cfg.values = &values;
-        cfg.views = [this](std::string_view n) -> const void* {
-            return n == "device.matrix" ? static_cast<const void*>(&view) : nullptr;
-        };
-        cfg.commands = [this](const gui::UiCommand& c) {
+        cfg.views = [this](std::string_view n) -> const void*
+        { return n == "device.matrix" ? static_cast<const void*>(&view) : nullptr; };
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
             cmds.push_back(c);
             return true;
         };
@@ -125,7 +125,8 @@ struct MatrixRig
         hal::ControlEvent e;
         e.kind = Kind::Touch;
         e.control = hal::Control::Screen;
-        auto setPt = [&](float cx, float cy) {
+        auto setPt = [&](float cx, float cy)
+        {
             e.x = static_cast<std::int16_t>(std::lround(cx / gui::touch::kToCanvas));
             e.y = static_cast<std::int16_t>(std::lround(cy / gui::touch::kToCanvas));
         };
@@ -204,14 +205,18 @@ TEST_CASE("SPEC-D2-11: DeviceMatrixView is POD FixedText<24>, 4 tabs + O1 Output
     CHECK(rig.shell->state().deviceMatrixTab == 3);
     CHECK(rig.hasText("MST"));
     CHECK(rig.hasText("3-4"));
-    CHECK(rig.hasText("M8"));
+    CHECK(rig.hasText("5-6"));
+    CHECK(rig.hasText("7-8"));
+    CHECK_FALSE(rig.hasText("M8"));
+    CHECK_FALSE(rig.hasText("U1-2"));
 
-    // Tap O1 cell (Row 0 = Rack 1, Col 1 = 3-4 -> x=224+96*1+46=366, y=260+12=272) -> emits device.matrix.setOutput.
+    // Tap O1 analog cell (Row 0 = Rack 1, Col 1 = 3-4 -> x=424+208*1+100=732, y=260+12=272) -> emits
+    // device.matrix.setOutput.
     rig.cmds.clear();
-    rig.tap(366.0f, 272.0f);
-    const bool sawSetOut = std::any_of(rig.cmds.begin(), rig.cmds.end(), [](const gui::UiCommand& c) {
-        return c.id == "device.matrix.setOutput" && c.a == 0 && c.b == 0 && c.c == 2;
-    });
+    rig.tap(732.0f, 272.0f);
+    const bool sawSetOut =
+        std::any_of(rig.cmds.begin(), rig.cmds.end(), [](const gui::UiCommand& c)
+                    { return c.id == "device.matrix.setOutput" && c.a == 0 && c.b == 0 && c.c == 2; });
     CHECK(sawSetOut);
 }
 
@@ -219,8 +224,8 @@ TEST_CASE("SPEC-D2-12: Zero dev/debug subtitles or legacy T1-8/T9-16 bank text a
           "[gui][prd2][spec-d2-12]")
 {
     MatrixRig rig;
-    const std::array<std::string_view, 6> forbidden = {
-        "TOUCH SCROLL", "1-TAP PATCHBAY", "16 RACKS \xC3\x97 4", "16 RACKS x 4", "T1-8", "T9-16"};
+    const std::array<std::string_view, 6> forbidden = {"TOUCH SCROLL", "1-TAP PATCHBAY", "16 RACKS \xC3\x97 4",
+                                                       "16 RACKS x 4", "T1-8",           "T9-16"};
 
     for (int tab = 0; tab < 4; ++tab)
     {

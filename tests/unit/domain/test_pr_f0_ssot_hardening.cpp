@@ -3,8 +3,8 @@
 #include "domain/Performer.h"
 #include "edit/CommandBus.h"
 #include "engine/Engine.h"
-#include "engine/mix/Mixer.h"
 #include "engine/midi_rt/ClockFollower.h"
+#include "engine/mix/Mixer.h"
 #include "hal/Controls.h"
 #include "model/Project.h"
 #include "surface/InputRouter.h"
@@ -52,9 +52,9 @@ struct Shell final : surface::ShellPort
 struct Rig
 {
     edit::CommandBus bus;
-    domain::Performer perf {bus, nullptr};
+    domain::Performer perf{bus, nullptr};
     Shell shell;
-    surface::InputRouter router {perf, shell};
+    surface::InputRouter router{perf, shell};
 
     void tap(hal::Control c)
     {
@@ -73,8 +73,7 @@ struct Rig
 struct TempPrefsFile
 {
     std::filesystem::path path;
-    explicit TempPrefsFile(std::string_view name)
-        : path(std::filesystem::temp_directory_path() / name)
+    explicit TempPrefsFile(std::string_view name) : path(std::filesystem::temp_directory_path() / name)
     {
         std::error_code ec;
         std::filesystem::remove(path, ec);
@@ -93,13 +92,13 @@ TEST_CASE("Thresholds: shared CPU/DSP alert constants are consistent (PR-F0)", "
 {
     STATIC_CHECK(base::kCpuHighDspPercent == 80);
     STATIC_CHECK(base::kCpuHighCpuPercent == 85);
-    STATIC_CHECK(base::kDspBudgetWarnThreshold == 0.80f);
-    CHECK(base::kDspBudgetWarnThreshold == static_cast<float>(base::kCpuHighDspPercent) / 100.0f);
+    STATIC_CHECK(base::kDspBudgetWarnThreshold == 0.85f);
+    CHECK(base::kDspBudgetWarnThreshold == static_cast<float>(base::kCpuHighCpuPercent) / 100.0f);
 }
 
 TEST_CASE("MachinePrefsStore: setClamped same value is a no-op, new value updates (PR-F0)", "[domain][prefs][pr_f0]")
 {
-    TempPrefsFile tmp {"livesp16_pr_f0_prefs.txt"};
+    TempPrefsFile tmp{"livesp16_pr_f0_prefs.txt"};
     app::MachinePrefsStore store(tmp.path, true);
     REQUIRE(store.dirty() == false);
     REQUIRE(store.revision() == 0);
@@ -124,16 +123,17 @@ TEST_CASE("MachinePrefsStore: setClamped same value is a no-op, new value update
     CHECK(store.dirty() == true);
 }
 
-TEST_CASE("RackCursorView: scene.selectGlobal keeps preview rack target in global view (PR-F0)", "[domain][viewmodel][pr_f0]")
+TEST_CASE("RackCursorView: scene.selectGlobal keeps preview rack target in global view (PR-F0)",
+          "[domain][viewmodel][pr_f0]")
 {
     const int playingIdx = 5;
     const int target = 12;
-    const viewmodel::RackCursorView cursor {-1, target, playingIdx};
+    const viewmodel::RackCursorView cursor{-1, target, playingIdx};
     CHECK_FALSE(cursor.isFocused());
     CHECK(cursor.effectiveRack() == target);
 
     // Focused scene still wins over preview/playing.
-    const viewmodel::RackCursorView focused {3, target, playingIdx};
+    const viewmodel::RackCursorView focused{3, target, playingIdx};
     CHECK(focused.isFocused());
     CHECK(focused.effectiveRack() == 3);
 }
@@ -187,13 +187,14 @@ TEST_CASE("LampModel: Slice/Scale step flash uses Play track-pad mapping (PR-F0)
     proj->scenes[0].tracks[3].playback.sample = "sha256:test";
     proj->scenes[0].patterns[0].cells[3][0].trig = model::Trig::Full;
     edit::CommandBus bus(std::move(proj));
-    domain::Performer perf {bus, nullptr};
+    domain::Performer perf{bus, nullptr};
     Shell shell;
-    surface::InputRouter router {perf, shell};
+    surface::InputRouter router{perf, shell};
     shell.inScene = true;
     shell.focusSceneIdx = 0; // focused scene view (not global rack view) so paintTrackPads is used
 
-    const auto tap = [&](hal::Control c) {
+    const auto tap = [&](hal::Control c)
+    {
         hal::ControlEvent e;
         e.control = c;
         e.value = 100;
@@ -205,9 +206,10 @@ TEST_CASE("LampModel: Slice/Scale step flash uses Play track-pad mapping (PR-F0)
         router.handle(r, 0.0);
     };
 
-    REQUIRE(perf.track(0,3).hasContent);
-    REQUIRE(perf.stepPad(0,0,3,0, domain::PadMode::Play) == 3);
-    const auto checkFlash = [&](hal::Control modeControl, domain::PadMode expectedMode) {
+    REQUIRE(perf.track(0, 3).hasContent);
+    REQUIRE(perf.stepPad(0, 0, 3, 0, domain::PadMode::Play) == 3);
+    const auto checkFlash = [&](hal::Control modeControl, domain::PadMode expectedMode)
+    {
         tap(modeControl);
         REQUIRE(router.pads().mode() == expectedMode);
 
@@ -264,7 +266,7 @@ TEST_CASE("ClockFollower: >500ms tick gap clears lock and re-adopts cleanly (PR-
     REQUIRE(clk.lost(static_cast<std::int64_t>(resumeT)));
 
     clk.onTick(resumeT);
-    CHECK_FALSE(clk.locked()); // fresh run: only 1 tick seen since gap
+    CHECK_FALSE(clk.locked());                                 // fresh run: only 1 tick seen since gap
     CHECK_FALSE(clk.lost(static_cast<std::int64_t>(resumeT))); // tick just arrived
 
     // Ticks resume cleanly and re-lock without wedging.
@@ -280,7 +282,8 @@ TEST_CASE("ClockFollower: >500ms tick gap clears lock and re-adopts cleanly (PR-
 }
 
 #ifdef CLAP_FIXTURE_DIR
-TEST_CASE("CLAP Instance: dropped counters are atomic and consistent under concurrent reads (PR-F0)", "[plugin][clap][pr_f0]")
+TEST_CASE("CLAP Instance: dropped counters are atomic and consistent under concurrent reads (PR-F0)",
+          "[plugin][clap][pr_f0]")
 {
     plugin::clap::DsoRegistry reg;
     auto r = plugin::clap::Instance::create(reg, plugintest::behaviourFixture(), "test.synth.clap",
@@ -293,21 +296,25 @@ TEST_CASE("CLAP Instance: dropped counters are atomic and consistent under concu
     CHECK(inst->droppedOutputEvents() == 0);
 
     // Concurrent reads must observe a consistent snapshot (atomic loads, no torn reads).
-    std::atomic<bool> go {false};
-    std::atomic<bool> bad {false};
+    std::atomic<bool> go{false};
+    std::atomic<bool> bad{false};
     std::vector<std::thread> readers;
     for (int i = 0; i < 4; ++i)
     {
-        readers.emplace_back([&] {
-            while (! go.load(std::memory_order_acquire)) {}
-            for (int n = 0; n < 2000; ++n)
+        readers.emplace_back(
+            [&]
             {
-                const auto total = inst->droppedEvents();
-                const auto out = inst->droppedOutputEvents();
-                if (out > total)
-                    bad.store(true, std::memory_order_relaxed);
-            }
-        });
+                while (! go.load(std::memory_order_acquire))
+                {
+                }
+                for (int n = 0; n < 2000; ++n)
+                {
+                    const auto total = inst->droppedEvents();
+                    const auto out = inst->droppedOutputEvents();
+                    if (out > total)
+                        bad.store(true, std::memory_order_relaxed);
+                }
+            });
     }
     go.store(true, std::memory_order_release);
     for (auto& th : readers)
