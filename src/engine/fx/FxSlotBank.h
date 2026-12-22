@@ -130,6 +130,7 @@ public:
     void applyScene(const FxSlotState& scene) noexcept;          // FX-004/045, at the switch block
     void applyStepLocks(int track, const FxStepLocks&) noexcept; // FX-079: locked or stored value, every k
     void setModulation(int track, int unit, int type, int k, float amount) noexcept; // FX-084
+    void setSlotModulation(int logicalSlot, int type, int k, float amount) noexcept; // logical 0..kFxSlots-1
     void setFxMode(::fx::FxMode) noexcept;                                           // FX-008/009
     void setQuirkProfile(std::uint32_t mask) noexcept;                               // FX-052/053
     void setRestartLfosOnPlay(bool on) noexcept { restartLfos_ = on; }               // preference, default on (FX-089)

@@ -145,11 +145,19 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
     rackOut_ = 0;
     clearRackMeters();
     std::uint16_t fxHookMask = 0;
+    rackIdleForXyMask_ = 0xFFFFu;
     for (int r = 0; r < kRackBuses; ++r)
     {
-        if (h.rackFx[static_cast<std::size_t>(r)] == nullptr)
+        const auto ri = static_cast<std::size_t>(r);
+        const bool mutedClosed = rackMuteSettledClosed(r) && ! rackRampsBusy(r);
+        const bool hasRackFx = h.rackFx[ri] != nullptr;
+        const bool hasRackXy = (h.xyFx != nullptr && h.xyFxAwake && h.xyFxTargetRack == r);
+        const bool hasTrackAudio = ((b.activeRacksMask >> r) & 1u) != 0;
+        if (! mutedClosed && (hasTrackAudio || hasRackFx || rackRampsBusy(r)))
+            rackIdleForXyMask_ = static_cast<std::uint16_t>(rackIdleForXyMask_ & ~(1u << r));
+        if (! hasRackFx && ! hasRackXy)
             continue;
-        if (rackMuteSettledClosed(r) && ! rackRampsBusy(r))
+        if (mutedClosed)
         {
             if (sidechain_ != nullptr && sidechain_->hasSubscribedRackTap(r))
             {
@@ -179,7 +187,9 @@ void Mixer::processRacks(BlockBuffers& b, const Hooks& h, parallel::ForkJoin* fj
         if (((b.activeRacksMask >> r) & 1u) != 0)
         {
             const auto& rp = rackParams_[static_cast<std::size_t>(r)];
-            const std::uint16_t fxCost = h.rackFx[static_cast<std::size_t>(r)] != nullptr ? 2u : 0u;
+            const bool hasRackXy = (h.xyFx != nullptr && h.xyFxAwake && h.xyFxTargetRack == r);
+            const std::uint16_t fxCost = static_cast<std::uint16_t>(
+                (h.rackFx[static_cast<std::size_t>(r)] != nullptr ? 2u : 0u) + (hasRackXy ? 2u : 0u));
             costs[static_cast<std::size_t>(r)] =
                 static_cast<std::uint16_t>(1u + ((rp.send > 0 || rp.sendB > 0) ? 1u : 0u) + fxCost);
         }
@@ -420,7 +430,8 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
     const bool hasMasterInput = stripOut_ != 0 || rackOut_ != 0 || sendAToMain || sendBToMain;
     const bool hasPostMasterAudio = (monitorL_ != nullptr && monitorR_ != nullptr) || b.auxActive || b.masterAuxActive;
     const bool masterFxAwake = h.masterFx != nullptr && (hasMasterInput || ! masterFxSleeping_);
-    const bool xyFxAwake = h.xyFx != nullptr && h.xyFxAwake; // SSOT-06: the engine's XY awake verdict
+    const bool xyOnMaster = (h.xyFx != nullptr && h.xyFxTargetRack < 0);
+    const bool xyFxAwake = xyOnMaster && h.xyFxAwake; // SSOT-06: the engine's XY awake verdict
     const bool masterRampsIdle = masterRamp_.idle() && trimRamp_.idle();
     // SSOT-06: what the XY FX is fed this block — the master slept, or the XY hook was the only reason it stayed
     // awake (a draining master FX is the XY FX's input, so it keeps the bus not-idle until it sleeps). The engine
@@ -512,7 +523,7 @@ void Mixer::processMaster(BlockBuffers& b, const Hooks& h) noexcept
         dsp::add(m.l, monitorL_, kN);
         dsp::add(m.r, monitorR_, kN);
     }
-    if (h.xyFx != nullptr) // XY FX strictly BEFORE masterRamp_ & AFS (ADR-DSP-LIFECYCLE §6.1)
+    if (xyOnMaster) // XY FX strictly BEFORE masterRamp_ & AFS (ADR-DSP-LIFECYCLE §6.1)
         h.xyFx->process(m.l, m.r);
     applyGain(masterRamp_, busGain_, m.l, m.r, m.l, m.r);
     if (b.auxActive) // post-master additions (preview, metronome)

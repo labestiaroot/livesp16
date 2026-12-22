@@ -76,8 +76,7 @@ TrackImage trackImageOf(const model::Track& t) noexcept
     s.preFader = t.send.preFader;
     s.preFaderB = t.send.preFaderB;
 
-    const params::ParamSpec* dest = t.lfo.destination.empty() ? nullptr : params::find(t.lfo.destination);
-    im.lfo = mod::LfoParams::fromModel(t.lfo, dest != nullptr ? dest->id : mod::kNoDest);
+    im.lfo = mod::LfoParams::fromModel(t.lfo);
 
     im.retrig.count = clampTo<std::uint8_t>(t.seq.retriggerCount, 1, seq::kMaxRetrigCount);
     im.retrig.speedIndex = clampTo<std::uint8_t>(t.seq.retriggerSpeed, 0, seq::kRetrigSpeeds - 1);

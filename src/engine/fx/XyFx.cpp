@@ -78,9 +78,8 @@ struct StereoRing
             const float u = 1.0f - f, v = 0.5f * f * u;
             const float w0 = -u * v, w3 = -f * v;
             const float w1 = (u + w3) - 2.0f * w0, w2 = (f + w0) - 2.0f * w3;
-            const auto interpolate = [&](const float* x) {
-                return (x[prev] * w0 + x[a] * w1) + (x[b] * w2 + x[next] * w3);
-            };
+            const auto interpolate = [&](const float* x)
+            { return (x[prev] * w0 + x[a] * w1) + (x[b] * w2 + x[next] * w3); };
             left = interpolate(l);
             right = interpolate(r);
         }
@@ -127,8 +126,9 @@ XyFx::~XyFx()
 void XyFx::build(const ::fx::EffectRegistry& registry, ::fx::Instances instances)
 {
     const auto all = ::fx::engineTypes(registry, ::fx::SlotKind::Master); // rt-ok: message thread, build()
-    std::vector<const ::fx::EffectDescriptor*> types[2];                 // rt-ok: message thread, build()
-    const auto add = [&](int kind, std::string_view id) {
+    std::vector<const ::fx::EffectDescriptor*> types[2];                  // rt-ok: message thread, build()
+    const auto add = [&](int kind, std::string_view id)
+    {
         if (const int t = ::fx::typeIndexOf(all, id); t >= 0 && ::fx::typeIndexOf(types[kind], id) < 0)
             types[kind].push_back(all[static_cast<std::size_t>(t)]); // rt-ok: message thread, build()
     };
@@ -141,7 +141,8 @@ void XyFx::build(const ::fx::EffectRegistry& registry, ::fx::Instances instances
         }
     for (int kind = 0; kind < 2; ++kind)
         procs_[kind].build(::fx::SlotKind::Master, types[kind], instances);
-    const auto defaults = [&](int kind, std::string_view id, Defaults& d, int base, int optBase) {
+    const auto defaults = [&](int kind, std::string_view id, Defaults& d, int base, int optBase)
+    {
         const int t = ::fx::typeIndexOf(types[kind], id);
         const auto* set = ::fx::effectParams(id, ::fx::kSlotMaster);
         if (set == nullptr || t < 0)
@@ -301,7 +302,7 @@ void XyFx::installHistoryRing(XyHistoryRing* ring, std::uint64_t blockIndex) noe
     historyStart_ = frame_;
     ringPlace_.reset();
     if (old != nullptr)
-        (void) retireQueue_.retireObject(old, blockIndex);
+        (void)retireQueue_.retireObject(old, blockIndex);
 }
 
 void XyFx::installEchoTank(XyEchoTank* tank, std::uint64_t blockIndex) noexcept
@@ -313,7 +314,7 @@ void XyFx::installEchoTank(XyEchoTank* tank, std::uint64_t blockIndex) noexcept
     own_.setEchoTank(tank);
     echoTankInstalled_.store(own_.echoTank() != nullptr, std::memory_order_release);
     if (old != nullptr)
-        (void) retireQueue_.retireObject(old, blockIndex);
+        (void)retireQueue_.retireObject(old, blockIndex);
 }
 
 void XyFx::setBusSleeping(bool sleeping) noexcept
@@ -346,8 +347,14 @@ dsp::DspLifecycleState XyFx::dspLifecycleState() const noexcept
     return dsp::DspLifecycleState::Active;
 }
 
-int XyFx::knobX() const noexcept { return xParam_ == -1 ? kXyFxEffects[effect_].kx : xParam_; }
-int XyFx::knobY() const noexcept { return yParam_ == -1 ? kXyFxEffects[effect_].ky : yParam_; }
+int XyFx::knobX() const noexcept
+{
+    return xParam_ == -1 ? kXyFxEffects[effect_].kx : xParam_;
+}
+int XyFx::knobY() const noexcept
+{
+    return yParam_ == -1 ? kXyFxEffects[effect_].ky : yParam_;
+}
 
 void XyFx::setKnob(int k, float v) noexcept
 {
@@ -359,7 +366,8 @@ void XyFx::setKnob(int k, float v) noexcept
 
 void XyFx::setDisabled(bool off) noexcept
 {
-    const auto disable = [](::fx::FxProcessor& p, bool disabled) noexcept {
+    const auto disable = [](::fx::FxProcessor& p, bool disabled) noexcept
+    {
         if (! disabled && p.disabled())
         {
             if (auto* shell = p.shell(p.current()); shell != nullptr && shell->running())
@@ -504,6 +512,11 @@ void XyFx::pushXY() noexcept
     appliedKy_ = ky;
 }
 
+void XyFx::setTargetRack(int rack) noexcept
+{
+    targetRack_ = rack < 0 ? -1 : std::min(rack, base::kRacks - 1);
+}
+
 void XyFx::onField(XyField field, float value, int b) noexcept
 {
     const bool on = value >= 0.5f;
@@ -533,7 +546,9 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         if (! on && ! latch_)
             latched_ = false;
         break;
-    case XyField::Mix: mix_ = clamp01(value / 100.0f); break;
+    case XyField::Mix:
+        mix_ = clamp01(value / 100.0f);
+        break;
     case XyField::XParam:
     case XyField::YParam:
         (field == XyField::XParam ? xParam_ : yParam_) = std::clamp(roundInt(value), kXyAxisOff, kXyKnobs - 1);
@@ -554,8 +569,8 @@ void XyFx::onField(XyField field, float value, int b) noexcept
         break;
     case XyField::Release:
         releaseMs_ = std::clamp(std::isfinite(value) ? value : 0.0f, 0.0f, kXyReleaseMaxMs);
-        releaseStep_ = std::min(
-            gainStep_, static_cast<float>(1000.0 / (static_cast<double>(releaseMs_) * sampleRate_ + 1.0)));
+        releaseStep_ =
+            std::min(gainStep_, static_cast<float>(1000.0 / (static_cast<double>(releaseMs_) * sampleRate_ + 1.0)));
         break;
     case XyField::Option:
     {
@@ -573,9 +588,15 @@ void XyFx::onField(XyField field, float value, int b) noexcept
             procs_[1].setOption(type2(), which - kOptions / 2, d.options[which]);
         break;
     }
-    case XyField::Reverse: reverse_ = value >= 0.5f; break;
-    case XyField::Output: output_ = std::clamp(roundInt(value), 0, mix::kOutAssigns - 1); break;
-    case XyField::Tracks: tracks_ = std::clamp(roundInt(value), base::xy::kGroupB, base::xy::kAllTracks); break;
+    case XyField::Reverse:
+        reverse_ = value >= 0.5f;
+        break;
+    case XyField::Output:
+        output_ = std::clamp(roundInt(value), 0, mix::kOutAssigns - 1);
+        break;
+    case XyField::Tracks:
+        tracks_ = std::clamp(roundInt(value), base::xy::kGroupB, base::xy::kAllTracks);
+        break;
     case XyField::Limiter:
         limiter_ = on;
         if (! on)
@@ -595,7 +616,11 @@ void XyFx::onField(XyField field, float value, int b) noexcept
                 latched_ = false;
         }
         break;
-    case XyField::Count: break;
+    case XyField::TargetRack:
+        setTargetRack(roundInt(value));
+        break;
+    case XyField::Count:
+        break;
     }
 }
 
@@ -627,7 +652,9 @@ void XyFx::startOwn() noexcept
 {
     switch (own())
     {
-    case XyOwn::Repeat: startLoop(); break;
+    case XyOwn::Repeat:
+        startLoop();
+        break;
     case XyOwn::TapeStop:
         anchor_ = frame_;
         head_ = 0.0;
@@ -658,9 +685,8 @@ void XyFx::tapeBlock(float* l, float* r) noexcept
         return;
     }
     const double span = std::clamp(total - elapsed, 1.0, static_cast<double>(kBlockFrames));
-    const auto speed = [total, power](double t) noexcept {
-        return t >= total ? 0.0 : std::pow(1.0 - t / total, power);
-    };
+    const auto speed = [total, power](double t) noexcept
+    { return t >= total ? 0.0 : std::pow(1.0 - t / total, power); };
     double rate = speed(elapsed);
     const double mid = speed(elapsed + 0.5 * span), end = speed(elapsed + span);
     const double bend = 2.0 * (rate + end - 2.0 * mid);
@@ -670,8 +696,8 @@ void XyFx::tapeBlock(float* l, float* r) noexcept
     const float step = static_cast<float>(1.0 / fade);
     const bool taper = tapeGain_ < 1.0f || elapsed + kBlockFrames >= total - fade;
     const auto size = static_cast<std::int64_t>(ring_->frames);
-    const StereoRing ring {ring_->l.data(), ring_->r.data(), ring_->frames,
-                           base::toDouble(ringPlace_.wrap(anchor_, size))};
+    const StereoRing ring{ring_->l.data(), ring_->r.data(), ring_->frames,
+                          base::toDouble(ringPlace_.wrap(anchor_, size))};
     for (int n = 0; n < kBlockFrames; ++n, ++elapsed)
     {
         ring.read(ring.start + head_, head_ >= 1.0 && head_ + 2.0 <= elapsed, l[n], r[n]);
@@ -706,8 +732,8 @@ void XyFx::startLoop() noexcept
     head_ = 0.0;
     repeatGain_ = 1.0f;
     loopLen_ = 0;
-    if (ring_ != nullptr && ring_->frames > static_cast<std::size_t>(kWrapFrames + kBlockFrames) &&
-        block_ != nullptr && block_->playing && block_->ppqEnd > block_->ppqStart)
+    if (ring_ != nullptr && ring_->frames > static_cast<std::size_t>(kWrapFrames + kBlockFrames) && block_ != nullptr &&
+        block_->playing && block_->ppqEnd > block_->ppqStart)
     {
         const double ppqPerFrame = (block_->ppqEnd - block_->ppqStart) / kBlockFrames;
         const double nearest = std::round(block_->ppqStart);
@@ -730,8 +756,8 @@ bool XyFx::loopBlock(float* l, float* r, int length, float speed, float decay) n
     const int pre = std::min(preRoll_, loopLen_ / 4);
     const int fade = pre > 0 ? pre : std::min(kBlockFrames, loopLen_ / 4);
     const float nextGain = 1.0f - 0.5f * decay;
-    const StereoRing ring {ring_->l.data(), ring_->r.data(), ring_->frames,
-                           base::toDouble(ringPlace_.wrap(anchor_, size))};
+    const StereoRing ring{ring_->l.data(), ring_->r.data(), ring_->frames,
+                          base::toDouble(ringPlace_.wrap(anchor_, size))};
     const double elapsed = base::toDouble(frame_ - anchor_);
     if (head_ >= len)
     {

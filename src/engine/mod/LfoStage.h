@@ -26,6 +26,7 @@
 #include "engine/BlockContext.h"
 #include "engine/mod/Lfo.h"
 #include "engine/mod/ModMatrix.h"
+#include "engine/mod/StripPluginMod.h"
 #include "engine/notes/NoteEvent.h"
 #include "model/LfoLaw.h"
 #include "model/Track.h"
@@ -45,6 +46,25 @@ class SourceBank;
 
 namespace engine::mod
 {
+enum class LfoTargetKind : std::uint8_t
+{
+    Catalogue = 0,
+    ClapFx = 1,
+    ClapTrack = 2
+};
+
+struct LfoTargetSlot
+{
+    params::ParamId dest = kNoDest;
+    std::int8_t depth = 63; // bipolar -100..+100 -> depth / 100.0f in [-1.0f, +1.0f]
+    LfoTargetKind kind = LfoTargetKind::Catalogue;
+    std::uint8_t fxUnit = 0; // 0..base::kTrackChainMax - 1
+    std::uint32_t clapParamId = 0;
+
+    constexpr bool isActive() const noexcept { return kind == LfoTargetKind::Catalogue ? (dest < kNoDest) : true; }
+    friend bool operator==(const LfoTargetSlot&, const LfoTargetSlot&) = default;
+};
+
 struct LfoParams // [scene][track]; the catalogue's defaults
 {
     float speed = 21.0f; // knob 0–127
@@ -55,24 +75,33 @@ struct LfoParams // [scene][track]; the catalogue's defaults
     bool sync = false, bypass = false;
     model::lfo::SyncTable syncTable = model::lfo::SyncTable::Steps;
     params::ParamId destination = kNoDest;
+    std::array<LfoTargetSlot, model::kLfoTargets> targets{};
 
     // The model's values; `dest` = its destination key resolved by the caller (message thread).
     static LfoParams fromModel(const model::Lfo& l, params::ParamId dest) noexcept;
-    friend bool operator== (const LfoParams&, const LfoParams&) = default;
+    // Resolves all 4 targets (catalogue + "clap.fx:<unit>:<id>" + "clap.inst:<id>"), with legacy fallback to
+    // l.destination.
+    static LfoParams fromModel(const model::Lfo& l) noexcept;
+    friend bool operator==(const LfoParams&, const LfoParams&) = default;
 };
 
 class LfoStage
 {
 public:
+    using TrackPlugModPush = void (*)(void* user, int rack, int track, const StripPlugMod& ev) noexcept;
+    using FxPlugModPush = void (*)(void* user, int fxSlot, const StripPlugMod& ev) noexcept;
+
     void prepare(double sampleRate) noexcept;
 
     // ---- audio thread ----
     void setParams(int scene, int track, const LfoParams& p) noexcept; // takes effect at this block's process()
-    void setSyncTable(model::lfo::SyncTable t) noexcept;              // STEPS (default) or MUSICAL divisions
+    void setSyncTable(model::lfo::SyncTable t) noexcept;               // STEPS (default) or MUSICAL divisions
     void setConcurrentRacks(bool on) noexcept { concurrentRacks_ = on; }
     bool concurrentRacks() const noexcept { return concurrentRacks_; }
-    // Restarts, locks, one value per LFO → the matrix (see the file comment).
-    void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix) noexcept;
+    // Restarts, locks, one value per LFO → the matrix (and optional CLAP strip-mod callbacks).
+    void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix,
+                 TrackPlugModPush pushTrack = nullptr, FxPlugModPush pushFx = nullptr,
+                 void* plugUser = nullptr) noexcept;
 
     // ---- inspection (audio thread / tests) ----
     const Lfo& lfo(int track) const noexcept { return lfo_[ti(track)]; }
@@ -82,6 +111,16 @@ public:
     }
     params::ParamId appliedDestination(int track) const noexcept { return applied_[ti(track)]; }
     float amount(int track) const noexcept { return amount_[ti(track)]; } // 0 = not applied
+    params::ParamId appliedTarget(int track, int slot) const noexcept
+    {
+        return (slot >= 0 && slot < model::kLfoTargets) ? appliedTarget_[ti(track)][static_cast<std::size_t>(slot)]
+                                                        : kNoDest;
+    }
+    float targetAmount(int track, int slot) const noexcept
+    {
+        return (slot >= 0 && slot < model::kLfoTargets) ? targetAmount_[ti(track)][static_cast<std::size_t>(slot)]
+                                                        : 0.0f;
+    }
     model::lfo::SyncTable syncTable() const noexcept { return table_; }
     std::uint16_t activeLfosMask() const noexcept { return activeLfosMask_; }
 
@@ -90,7 +129,16 @@ private:
     struct Locks
     {
         std::uint8_t mask = 0, hold = 0; // bit 0 speed, 1 depth, 2 phase
-        float value[3] {};
+        float value[3]{};
+    };
+    struct ActiveClapSlot
+    {
+        LfoTargetKind kind = LfoTargetKind::Catalogue;
+        std::uint8_t rack = 0;
+        std::uint8_t fxUnit = 0;
+        std::uint32_t clapParamId = 0;
+        float lastVal = -1.0f;
+        bool active = false;
     };
     bool isTrackActive(int track, const LfoParams& p) const noexcept;
     void updateActiveBit(int scene, int track) noexcept;
@@ -98,15 +146,18 @@ private:
     void configure(int track, const LfoParams& p) noexcept; // shape, speed, sync, depth, phase, seed, one-shot
     void applyLocks(int track, const notes::LockSet* locks) noexcept;
 
-    std::array<std::array<LfoParams, kTracks>, kScenes> params_ {};
-    std::array<Lfo, kTracks> lfo_ {};
-    std::array<Locks, kTracks> locks_ {};
-    std::array<params::ParamId, kTracks> applied_ {}; // the destination the matrix holds for each LFO
-    std::array<float, kTracks> amount_ {};
-    std::array<float, kTracks> speedSet_ {};          // the speed knob value last converted (exp2 only on change)
-    std::uint16_t dirty_ = 0xFFFF;                     // bit t = reconfigure LFO t at the next process()
-    std::uint16_t activeLfosMask_ = 0;                 // bit t = LFO t has non-bypassed dest & depth > 0
-    std::uint16_t appliedMask_ = 0;                    // bit t = ModMatrix currently holds an LFO entry for t
+    std::array<std::array<LfoParams, kTracks>, kScenes> params_{};
+    std::array<Lfo, kTracks> lfo_{};
+    std::array<Locks, kTracks> locks_{};
+    std::array<params::ParamId, kTracks> applied_{}; // legacy mirror: slot 0 applied catalogue destination
+    std::array<float, kTracks> amount_{};            // legacy mirror: slot 0 applied amount
+    std::array<std::array<params::ParamId, model::kLfoTargets>, kTracks> appliedTarget_{};
+    std::array<std::array<float, model::kLfoTargets>, kTracks> targetAmount_{};
+    std::array<std::array<ActiveClapSlot, model::kLfoTargets>, kTracks> appliedClap_{};
+    std::array<float, kTracks> speedSet_{}; // the speed knob value last converted (exp2 only on change)
+    std::uint16_t dirty_ = 0xFFFF;          // bit t = reconfigure LFO t at the next process()
+    std::uint16_t activeLfosMask_ = 0;      // bit t = LFO t has non-bypassed dest & non-zero depth
+    std::uint16_t appliedMask_ = 0;         // bit t = ModMatrix or CLAP holds an LFO entry for t
     int scene_ = -1;
     bool concurrentRacks_ = false;
     model::lfo::SyncTable table_ = model::lfo::SyncTable::Steps;
@@ -136,5 +187,6 @@ private:
 
     sources::SourceBank* sources_ = nullptr;
     mix::Mixer* mixer_ = nullptr;
+    std::array<std::int8_t, 4> lastRackModRack_{-1, -1, -1, -1};
 };
 } // namespace engine::mod

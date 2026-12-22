@@ -39,7 +39,7 @@ struct XyFxEffect
     std::string_view id, label;
     std::int8_t kx, ky;
     bool fullWet, looper = false;
-    std::string_view second {};
+    std::string_view second{};
     XyOwn own = XyOwn::None;
 };
 inline constexpr int kXyKnobs = 2 * base::kKnobs;
@@ -112,7 +112,10 @@ inline constexpr int looperStep(float x) noexcept
     const int i = static_cast<int>(x * static_cast<float>(kLooperSteps));
     return i < 0 ? 0 : (i >= kLooperSteps ? kLooperSteps - 1 : i);
 }
-inline constexpr bool looperReverse(float v) noexcept { return v >= 0.5f; }
+inline constexpr bool looperReverse(float v) noexcept
+{
+    return v >= 0.5f;
+}
 inline constexpr float looperSpeed(float y) noexcept
 {
     if (y > 0.47f && y < 0.53f)
@@ -141,6 +144,7 @@ enum class XyField : std::uint8_t
     Tracks,
     Latch,
     Bypass,
+    TargetRack,
     Count
 };
 
@@ -162,7 +166,7 @@ public:
     XyFx() = default;
     ~XyFx() override;
     XyFx(const XyFx&) = delete;
-    XyFx& operator= (const XyFx&) = delete;
+    XyFx& operator=(const XyFx&) = delete;
 
     // Message thread.
     void build(const ::fx::EffectRegistry& registry, ::fx::Instances instances = ::fx::Instances::AllTypes);
@@ -187,6 +191,7 @@ public:
     void setContext(const ::fx::ProcessContext* ctx) noexcept { ctx_ = ctx; }
     void setBlock(const BlockContext* block) noexcept { block_ = block; }
     void setReverse(bool on) noexcept { reverse_ = on; }
+    void setTargetRack(int rack) noexcept;
     void skipOutputBlock() noexcept { frame_ += kBlockFrames; }
 
     // mix::BusInsert: one 64-frame block in place.
@@ -225,6 +230,7 @@ public:
     int yParam() const noexcept { return yParam_; }
     int output() const noexcept { return output_; }
     int routedOutput() const noexcept { return routedOutput_; }
+    int targetRack() const noexcept { return targetRack_; }
     bool stripEnabled() const noexcept { return strip_; }
     bool reversed() const noexcept { return reverse_; }
     double loopHead() const noexcept { return head_; }
@@ -245,7 +251,10 @@ public:
     float y() const noexcept { return y_; }
     float knobDefault(int effect, int k) const noexcept { return defaults_[static_cast<std::size_t>(effect)].knobs[k]; }
     bool secondRunning() const noexcept { return running_ && pair() && ! procs_[1].disabled(); }
-    int option(int effect, int which) const noexcept { return defaults_[static_cast<std::size_t>(effect)].options[which]; }
+    int option(int effect, int which) const noexcept
+    {
+        return defaults_[static_cast<std::size_t>(effect)].options[which];
+    }
     int optionCount(int effect) const noexcept
     {
         const int e = effect < 0 ? 0 : (effect >= kXyFxCount ? kXyFxCount - 1 : effect);
@@ -262,8 +271,8 @@ public:
 private:
     struct Defaults
     {
-        float knobs[kXyKnobs] {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f};
-        int options[kOptions] {};
+        float knobs[kXyKnobs]{0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1.0f};
+        int options[kOptions]{};
         int optionCount = 0;
     };
     void select(int effect) noexcept;
@@ -292,13 +301,14 @@ private:
     void writeHistoryBlock(const float* l, const float* r) noexcept;
 
     ::fx::FxProcessor procs_[2];
-    std::array<int, kXyFxCount> type_ {};
-    std::array<int, kXyFxCount> type2_ {};
-    std::array<Defaults, kXyFxCount> defaults_ {};
+    std::array<int, kXyFxCount> type_{};
+    std::array<int, kXyFxCount> type2_{};
+    std::array<Defaults, kXyFxCount> defaults_{};
     const ::fx::ProcessContext* ctx_ = nullptr;
     double sampleRate_ = base::kEngineRate;
     int effect_ = 0, xParam_ = -1, yParam_ = -1;
     int output_ = 0, routedOutput_ = 0;
+    int targetRack_ = -1; // -1 = MASTER, 0..base::kRacks-1 = Rack bus
     int tracks_ = base::xy::kOutput, routedTracks_ = base::xy::kOutput;
     bool changingTracks_ = false;
     int appliedKx_ = -1, appliedKy_ = -1;
@@ -341,7 +351,7 @@ private:
     bool limiter_ = true;
     float limGain_ = 1.0f;
     float limRel_ = 0.9714f;
-    alignas(16) float dryL_[kBlockFrames] {};
-    alignas(16) float dryR_[kBlockFrames] {};
+    alignas(16) float dryL_[kBlockFrames]{};
+    alignas(16) float dryR_[kBlockFrames]{};
 };
 } // namespace engine::fxbank

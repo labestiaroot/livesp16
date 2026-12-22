@@ -180,7 +180,7 @@ APP_PARAM(SendAmount, APP_ON(Track, Send, amount, send.amount),
     .scope = ParamScope::Track, .lockSlot = model::LockSlot::SendAmount)
 APP_PARAM(SendAmountB, APP_ON(Track, Send, amountB, send.amountB),
     .key = "send.amountB", .label = "SEND B", .shortLabel = "SEND B", .group = "MIXER", .type = ParamType::Integer,
-    .minValue = 0, .maxValue = 127, .scope = ParamScope::Track)
+    .minValue = 0, .maxValue = 127, .flags = kLfoTarget | kStripTarget, .scope = ParamScope::Track)
 
 // ---- LFO
 APP_PARAM(LfoSpeed, APP_ON(Track, Lfo, speed, lfo.speed),
@@ -328,10 +328,10 @@ APP_PARAM(ProjectHeadphoneVolume, APP_ON(Project, ProjectSettings, headphoneVolu
     .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
 APP_PARAM(ProjectSendVolume, APP_ON(Project, ProjectSettings, sendTrackVolume, settings.sendTrackVolume),
     .key = "project.sendVolume", .label = "SEND", .shortLabel = "SEND", .group = "MIXER", .type = ParamType::Integer,
-    .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .flags = kStripTarget, .scope = ParamScope::Project)
 APP_PARAM(ProjectSendBVolume, APP_ON(Project, ProjectSettings, sendBReturnVolume, settings.sendBReturnVolume),
     .key = "project.sendBVolume", .label = "SEND B", .shortLabel = "SEND B", .group = "MIXER", .type = ParamType::Integer,
-    .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
+    .minValue = 0, .maxValue = 127, .defaultValue = 100, .flags = kStripTarget, .scope = ParamScope::Project)
 APP_PARAM(ProjectMonitorVolume, APP_ON(Project, ProjectSettings, monitorVolume, settings.monitorVolume),
     .key = "project.monitorVolume", .label = "MONITOR LEVEL", .shortLabel = "MONITOR", .group = "MIXER",
     .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100, .scope = ParamScope::Project)
@@ -396,5 +396,76 @@ APP_PARAM(ProjectSendAOutput, APP_ON(Project, ProjectSettings, sendAOutput, sett
 APP_PARAM(ProjectSendBOutput, APP_ON(Project, ProjectSettings, sendBOutput, settings.sendBOutput),
     .key = "project.sendBOutput", .label = "SEND B OUT", .shortLabel = "SNDBOUT", .group = "ROUTING",
     .type = ParamType::Enum, .minValue = 0, .maxValue = 4, .enumLabels = kSendOutputLabels, .scope = ParamScope::Project)
+// ---- TRACK INSERT FX3 (PR-B3D)
+#define APP_FX3_PARAM(Name, keyText, knob)                                                                             \
+    APP_PARAM(Name, APP_ON(Track, Track, extraInsertFx, extraInsertFx[0].params[knob]),                                \
+        .key = (keyText), .label = "FX3 PARAM", .shortLabel = "FXPARAM", .group = "FX",                                \
+        .type = ParamType::Continuous, .minValue = 0, .maxValue = 1, .coarseStep = 0.01, .fineStep = 0.001,            \
+        .flags = kLfoTarget | kStripTarget, .scope = ParamScope::Track)
+APP_FX3_PARAM(Fx3P1, "fx3.p1", 0) APP_FX3_PARAM(Fx3P2, "fx3.p2", 1) APP_FX3_PARAM(Fx3P3, "fx3.p3", 2)
+APP_FX3_PARAM(Fx3P4, "fx3.p4", 3) APP_FX3_PARAM(Fx3P5, "fx3.p5", 4) APP_FX3_PARAM(Fx3P6, "fx3.p6", 5)
+#undef APP_FX3_PARAM
+// ---- RACK BUS STRIP & TWO-LAYER FX TARGETS (PR-B3D)
+APP_PARAM(RackVolume, APP_ON(Scene, RackBus, volume, bus.volume),
+    .key = "rack.volume", .label = "RACK VOLUME", .shortLabel = "RCKVOL", .group = "RACK",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127, .defaultValue = 100,
+    .flags = kStripTarget, .scope = ParamScope::Scene)
+APP_PARAM(RackPan, APP_ON(Scene, RackBus, pan, bus.pan),
+    .key = "rack.pan", .label = "RACK PAN", .shortLabel = "RCKPAN", .group = "RACK",
+    .type = ParamType::Integer, .minValue = -64, .maxValue = 64,
+    .flags = kStripTarget | kBipolar, .scope = ParamScope::Scene)
+APP_PARAM(RackSendA, APP_ON(Scene, RackBus, sendA, bus.sendA),
+    .key = "rack.send", .label = "RACK SEND A", .shortLabel = "RCKSND", .group = "RACK",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127,
+    .flags = kStripTarget, .scope = ParamScope::Scene)
+APP_PARAM(RackSendB, APP_ON(Scene, RackBus, sendB, bus.sendB),
+    .key = "rack.sendB", .label = "RACK SEND B", .shortLabel = "RCKSNDB", .group = "RACK",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 127,
+    .flags = kStripTarget, .scope = ParamScope::Scene)
+#define APP_RACK_FX_PARAM(Name, keyText, unit, knob)                                                                   \
+    APP_PARAM(Name, APP_ON(Scene, RackBus, deviceChain, bus.deviceChain[unit].params[knob]),                           \
+        .key = (keyText), .label = "RACK FX PARAM", .shortLabel = "RFXPARAM", .group = "RACK FX",                      \
+        .type = ParamType::Continuous, .minValue = 0, .maxValue = 1, .coarseStep = 0.01, .fineStep = 0.001,            \
+        .flags = kStripTarget, .scope = ParamScope::Scene)
+APP_RACK_FX_PARAM(RackFx1P1, "rack.fx1.p1", 0, 0) APP_RACK_FX_PARAM(RackFx1P2, "rack.fx1.p2", 0, 1)
+APP_RACK_FX_PARAM(RackFx1P3, "rack.fx1.p3", 0, 2) APP_RACK_FX_PARAM(RackFx1P4, "rack.fx1.p4", 0, 3)
+APP_RACK_FX_PARAM(RackFx1P5, "rack.fx1.p5", 0, 4) APP_RACK_FX_PARAM(RackFx1P6, "rack.fx1.p6", 0, 5)
+APP_RACK_FX_PARAM(RackFx2P1, "rack.fx2.p1", 1, 0) APP_RACK_FX_PARAM(RackFx2P2, "rack.fx2.p2", 1, 1)
+APP_RACK_FX_PARAM(RackFx2P3, "rack.fx2.p3", 1, 2) APP_RACK_FX_PARAM(RackFx2P4, "rack.fx2.p4", 1, 3)
+APP_RACK_FX_PARAM(RackFx2P5, "rack.fx2.p5", 1, 4) APP_RACK_FX_PARAM(RackFx2P6, "rack.fx2.p6", 1, 5)
+APP_RACK_FX_PARAM(RackFx3P1, "rack.fx3.p1", 2, 0) APP_RACK_FX_PARAM(RackFx3P2, "rack.fx3.p2", 2, 1)
+APP_RACK_FX_PARAM(RackFx3P3, "rack.fx3.p3", 2, 2) APP_RACK_FX_PARAM(RackFx3P4, "rack.fx3.p4", 2, 3)
+APP_RACK_FX_PARAM(RackFx3P5, "rack.fx3.p5", 2, 4) APP_RACK_FX_PARAM(RackFx3P6, "rack.fx3.p6", 2, 5)
+#undef APP_RACK_FX_PARAM
+#define APP_SEND_FX_PARAM(Name, member, path, keyText)                                                                 \
+    APP_PARAM(Name, APP_ON(Project, Project, member, path),                                                            \
+        .key = (keyText), .label = "SEND FX PARAM", .shortLabel = "SFXPARAM", .group = "SEND FX",                      \
+        .type = ParamType::Continuous, .minValue = 0, .maxValue = 1, .coarseStep = 0.01, .fineStep = 0.001,            \
+        .flags = kStripTarget, .scope = ParamScope::Project)
+APP_SEND_FX_PARAM(SendAFx1P1, sendFx, sendFx.params[0], "sendA.fx1.p1")
+APP_SEND_FX_PARAM(SendAFx1P2, sendFx, sendFx.params[1], "sendA.fx1.p2")
+APP_SEND_FX_PARAM(SendAFx1P3, sendFx, sendFx.params[2], "sendA.fx1.p3")
+APP_SEND_FX_PARAM(SendAFx1P4, sendFx, sendFx.params[3], "sendA.fx1.p4")
+APP_SEND_FX_PARAM(SendAFx1P5, sendFx, sendFx.params[4], "sendA.fx1.p5")
+APP_SEND_FX_PARAM(SendAFx1P6, sendFx, sendFx.params[5], "sendA.fx1.p6")
+APP_SEND_FX_PARAM(SendAFx2P1, extraSendFx, extraSendFx[0].params[0], "sendA.fx2.p1")
+APP_SEND_FX_PARAM(SendAFx2P2, extraSendFx, extraSendFx[0].params[1], "sendA.fx2.p2")
+APP_SEND_FX_PARAM(SendAFx2P3, extraSendFx, extraSendFx[0].params[2], "sendA.fx2.p3")
+APP_SEND_FX_PARAM(SendAFx2P4, extraSendFx, extraSendFx[0].params[3], "sendA.fx2.p4")
+APP_SEND_FX_PARAM(SendAFx2P5, extraSendFx, extraSendFx[0].params[4], "sendA.fx2.p5")
+APP_SEND_FX_PARAM(SendAFx2P6, extraSendFx, extraSendFx[0].params[5], "sendA.fx2.p6")
+APP_SEND_FX_PARAM(SendBFx1P1, sendBFx, sendBFx.params[0], "sendB.fx1.p1")
+APP_SEND_FX_PARAM(SendBFx1P2, sendBFx, sendBFx.params[1], "sendB.fx1.p2")
+APP_SEND_FX_PARAM(SendBFx1P3, sendBFx, sendBFx.params[2], "sendB.fx1.p3")
+APP_SEND_FX_PARAM(SendBFx1P4, sendBFx, sendBFx.params[3], "sendB.fx1.p4")
+APP_SEND_FX_PARAM(SendBFx1P5, sendBFx, sendBFx.params[4], "sendB.fx1.p5")
+APP_SEND_FX_PARAM(SendBFx1P6, sendBFx, sendBFx.params[5], "sendB.fx1.p6")
+APP_SEND_FX_PARAM(SendBFx2P1, extraSendBFx, extraSendBFx[0].params[0], "sendB.fx2.p1")
+APP_SEND_FX_PARAM(SendBFx2P2, extraSendBFx, extraSendBFx[0].params[1], "sendB.fx2.p2")
+APP_SEND_FX_PARAM(SendBFx2P3, extraSendBFx, extraSendBFx[0].params[2], "sendB.fx2.p3")
+APP_SEND_FX_PARAM(SendBFx2P4, extraSendBFx, extraSendBFx[0].params[3], "sendB.fx2.p4")
+APP_SEND_FX_PARAM(SendBFx2P5, extraSendBFx, extraSendBFx[0].params[4], "sendB.fx2.p5")
+APP_SEND_FX_PARAM(SendBFx2P6, extraSendBFx, extraSendBFx[0].params[5], "sendB.fx2.p6")
+#undef APP_SEND_FX_PARAM
 
 // clang-format on

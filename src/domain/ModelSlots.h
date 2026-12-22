@@ -27,20 +27,20 @@ inline model::Track& trackOf(model::Project& p, const edit::StructuralChange& w)
 inline edit::StructuralChange trackChange(edit::Structure kind, int scene, int track) noexcept
 {
     return {kind,
-            base::Scope::ofTrack(base::SceneIndex {scene & (base::kScenes - 1)},
-                                 base::TrackIndex {track & (base::kTracks - 1)}),
+            base::Scope::ofTrack(base::SceneIndex{scene & (base::kScenes - 1)},
+                                 base::TrackIndex{track & (base::kTracks - 1)}),
             {}};
 }
 inline edit::StructuralChange sceneChange(edit::Structure kind, int scene) noexcept
 {
-    return {kind, base::Scope::ofScene(base::SceneIndex {scene & (base::kScenes - 1)}), {}};
+    return {kind, base::Scope::ofScene(base::SceneIndex{scene & (base::kScenes - 1)}), {}};
 }
 } // namespace slots
 
 inline edit::ExchangeSlot<model::Pattern> patternValue(int scene, int pattern) noexcept
 {
-    return edit::patternSlot(base::SceneIndex {scene & (base::kScenes - 1)},
-                             base::PatternIndex {pattern & (base::kPatterns - 1)});
+    return edit::patternSlot(base::SceneIndex{scene & (base::kScenes - 1)},
+                             base::PatternIndex{pattern & (base::kPatterns - 1)});
 }
 
 // One effect slot: FX1 / FX2 of a track, or the scene's SEND / MASTER (FxSlot order 0–3).
@@ -84,7 +84,7 @@ struct ChainAddress
     ChainTarget target = ChainTarget::Track;
     std::uint8_t busIndex = 0;
     std::uint8_t unitIndex = 0;
-    friend constexpr bool operator== (const ChainAddress&, const ChainAddress&) = default;
+    friend constexpr bool operator==(const ChainAddress&, const ChainAddress&) = default;
 };
 
 inline constexpr int kTrackChainBase = 0;
@@ -132,10 +132,14 @@ constexpr int chainCapacity(ChainTarget target) noexcept
 {
     switch (target)
     {
-    case ChainTarget::Track: return base::kTrackChainMax;
-    case ChainTarget::Rack: return base::kRackChainMax;
-    case ChainTarget::Send: return base::kSendChainMax;
-    case ChainTarget::Master: return base::kMasterChainMax;
+    case ChainTarget::Track:
+        return base::kTrackChainMax;
+    case ChainTarget::Rack:
+        return base::kRackChainMax;
+    case ChainTarget::Send:
+        return base::kSendChainMax;
+    case ChainTarget::Master:
+        return base::kMasterChainMax;
     }
     return 0;
 }
@@ -144,10 +148,14 @@ constexpr int chainBusCount(ChainTarget target) noexcept
 {
     switch (target)
     {
-    case ChainTarget::Track: return base::kTracks;
-    case ChainTarget::Rack: return base::kRackBuses;
-    case ChainTarget::Send: return base::kSendBuses;
-    case ChainTarget::Master: return 1;
+    case ChainTarget::Track:
+        return base::kTracks;
+    case ChainTarget::Rack:
+        return base::kRackBuses;
+    case ChainTarget::Send:
+        return base::kSendBuses;
+    case ChainTarget::Master:
+        return 1;
     }
     return 0;
 }
@@ -182,7 +190,8 @@ constexpr int toGlobalFxSlot(const ChainAddress& addr) noexcept
 
 constexpr ChainAddress fromGlobalFxSlot(int globalSlot) noexcept
 {
-    const int s = globalSlot < 0 ? 0 : (globalSlot >= base::kTotalFxChainSlots ? base::kTotalFxChainSlots - 1 : globalSlot);
+    const int s =
+        globalSlot < 0 ? 0 : (globalSlot >= base::kTotalFxChainSlots ? base::kTotalFxChainSlots - 1 : globalSlot);
     if (s < kRackChainBase)
         return {ChainTarget::Track, static_cast<std::uint8_t>(s / base::kTrackChainMax),
                 static_cast<std::uint8_t>(s % base::kTrackChainMax)};
@@ -203,8 +212,7 @@ constexpr ChainAddress fromGlobalFxSlot(int globalSlot) noexcept
 
 namespace detail
 {
-template <int Unit>
-model::EffectSlot& trackChainGetter(model::Project& p, const edit::StructuralChange& w) noexcept
+template <int Unit> model::EffectSlot& trackChainGetter(model::Project& p, const edit::StructuralChange& w) noexcept
 {
     return slots::trackOf(p, w).chainSlot(Unit);
 }
@@ -218,8 +226,7 @@ model::EffectSlot& sendChainGetter(model::Project& p, const edit::StructuralChan
 {
     return Bus == 0 ? p.sendChainSlot(Unit) : p.sendBChainSlot(Unit);
 }
-template <int Unit>
-model::EffectSlot& masterChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
+template <int Unit> model::EffectSlot& masterChainGetter(model::Project& p, const edit::StructuralChange&) noexcept
 {
     return p.masterChainSlot(Unit);
 }
@@ -237,10 +244,10 @@ constexpr std::array<SlotGetter, sizeof...(Us)> makeRackRowGetters(std::index_se
     return {&rackChainGetter<Bus, static_cast<int>(Us)>...};
 }
 template <std::size_t... Bs>
-constexpr std::array<std::array<SlotGetter, base::kRackChainMax>, sizeof...(Bs)> makeRackGetters(
-    std::index_sequence<Bs...>) noexcept
+constexpr std::array<std::array<SlotGetter, base::kRackChainMax>, sizeof...(Bs)>
+makeRackGetters(std::index_sequence<Bs...>) noexcept
 {
-    return {makeRackRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kRackChainMax> {})...};
+    return {makeRackRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kRackChainMax>{})...};
 }
 template <int Bus, std::size_t... Us>
 constexpr std::array<SlotGetter, sizeof...(Us)> makeSendRowGetters(std::index_sequence<Us...>) noexcept
@@ -248,10 +255,10 @@ constexpr std::array<SlotGetter, sizeof...(Us)> makeSendRowGetters(std::index_se
     return {&sendChainGetter<Bus, static_cast<int>(Us)>...};
 }
 template <std::size_t... Bs>
-constexpr std::array<std::array<SlotGetter, base::kSendChainMax>, sizeof...(Bs)> makeSendGetters(
-    std::index_sequence<Bs...>) noexcept
+constexpr std::array<std::array<SlotGetter, base::kSendChainMax>, sizeof...(Bs)>
+makeSendGetters(std::index_sequence<Bs...>) noexcept
 {
-    return {makeSendRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kSendChainMax> {})...};
+    return {makeSendRowGetters<static_cast<int>(Bs)>(std::make_index_sequence<base::kSendChainMax>{})...};
 }
 template <std::size_t... Us>
 constexpr std::array<SlotGetter, sizeof...(Us)> makeMasterGetters(std::index_sequence<Us...>) noexcept
@@ -259,10 +266,10 @@ constexpr std::array<SlotGetter, sizeof...(Us)> makeMasterGetters(std::index_seq
     return {&masterChainGetter<static_cast<int>(Us)>...};
 }
 
-inline constexpr auto kTrackGetters = makeTrackGetters(std::make_index_sequence<base::kTrackChainMax> {});
-inline constexpr auto kRackGetters = makeRackGetters(std::make_index_sequence<base::kRackBuses> {});
-inline constexpr auto kSendGetters = makeSendGetters(std::make_index_sequence<base::kSendBuses> {});
-inline constexpr auto kMasterGetters = makeMasterGetters(std::make_index_sequence<base::kMasterChainMax> {});
+inline constexpr auto kTrackGetters = makeTrackGetters(std::make_index_sequence<base::kTrackChainMax>{});
+inline constexpr auto kRackGetters = makeRackGetters(std::make_index_sequence<base::kRackBuses>{});
+inline constexpr auto kSendGetters = makeSendGetters(std::make_index_sequence<base::kSendBuses>{});
+inline constexpr auto kMasterGetters = makeMasterGetters(std::make_index_sequence<base::kMasterChainMax>{});
 } // namespace detail
 
 inline edit::ExchangeSlot<model::EffectSlot> chainEffectValue(const ChainAddress& addr, int scene) noexcept
@@ -320,47 +327,46 @@ inline const model::EffectSlot& fxSlot(const model::Project& p, int scene, int g
 
 inline edit::ExchangeSlot<model::Lfo> lfoValue(int scene, int track) noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::Lfo& {
-                return slots::trackOf(p, w).lfo;
-            },
-            slots::trackChange(edit::Structure::LfoTarget, scene, track)};
+    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::Lfo&
+            { return slots::trackOf(p, w).lfo; }, slots::trackChange(edit::Structure::LfoTarget, scene, track)};
+}
+
+inline edit::ExchangeSlot<model::XyFxState> xyFxValue() noexcept
+{
+    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::XyFxState& { return p.xyFx; },
+            {edit::Structure::Effect, base::Scope::project(), {}}};
 }
 
 inline edit::ExchangeSlot<model::SliceSettings> sliceValue(int scene, int track) noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::SliceSettings& {
-                return slots::trackOf(p, w).slices;
-            },
-            slots::trackChange(edit::Structure::Track, scene, track)};
+    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::SliceSettings&
+            { return slots::trackOf(p, w).slices; }, slots::trackChange(edit::Structure::Track, scene, track)};
 }
 
 // A track's playback block (the sample it plays and the region): a Sample change reloads the slot.
 inline edit::ExchangeSlot<model::Playback> playbackValue(int scene, int track) noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::Playback& {
-                return slots::trackOf(p, w).playback;
-            },
-            slots::trackChange(edit::Structure::Sample, scene, track)};
+    return {[](model::Project& p, const edit::StructuralChange& w) noexcept -> model::Playback&
+            { return slots::trackOf(p, w).playback; }, slots::trackChange(edit::Structure::Sample, scene, track)};
 }
 
 inline edit::ExchangeSlot<std::vector<model::SampleRef>> samplePoolValue() noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> std::vector<model::SampleRef>& {
-                return p.samples;
-            },
+    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> std::vector<model::SampleRef>&
+            { return p.samples; },
             {edit::Structure::Sample, base::Scope::project(), {}}};
 }
 
 inline edit::ExchangeSlot<model::MidiPortSettings> midiOutValue() noexcept
 {
-    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::MidiPortSettings& {
-                return p.midi.output;
-            },
+    return {[](model::Project& p, const edit::StructuralChange&) noexcept -> model::MidiPortSettings&
+            { return p.midi.output; },
             {edit::Structure::MidiSettings, base::Scope::project(), {}}};
 }
 
 inline edit::ExchangeSlot<model::Track> trackValue(int scene, int track) noexcept
 {
-    return edit::trackSlot(base::SceneIndex {scene & (base::kScenes - 1)}, base::TrackIndex {track & (base::kTracks - 1)});
+    return edit::trackSlot(base::SceneIndex{scene & (base::kScenes - 1)},
+                           base::TrackIndex{track & (base::kTracks - 1)});
 }
 } // namespace domain

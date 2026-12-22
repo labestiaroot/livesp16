@@ -17,7 +17,11 @@ class Engine;
 
 namespace engine::bridge
 {
+struct LfoDestMsg;
+
 bool applyParam(Engine& engine, params::ParamId id, base::Scope scope, float value) noexcept;
 // The LFO destination of a track (a ParamId as int, −1 = none).
 bool applyLfoDestination(Engine& engine, base::Scope scope, int dest) noexcept;
+// Multi-target LFO slot update (or legacy single-target when kLfoDestExplicitSlot is clear).
+bool applyLfoTarget(Engine& engine, const LfoDestMsg& msg) noexcept;
 } // namespace engine::bridge

@@ -469,7 +469,7 @@ bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
     }
     if (const auto* p = std::get_if<LfoDestMsg>(&m))
     {
-        applyLfoDestination(e, p->scope, p->dest);
+        applyLfoTarget(e, *p);
         return true;
     }
     if (const auto* c = std::get_if<TransportCmd>(&m))

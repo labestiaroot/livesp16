@@ -8,7 +8,10 @@ namespace engine
 {
 namespace
 {
-bool validFxSlot(int slot) noexcept { return slot >= 0 && slot < fxbank::kFxSlots; }
+bool validFxSlot(int slot) noexcept
+{
+    return slot >= 0 && slot < fxbank::kFxSlots;
+}
 float clamp01(float v) noexcept
 {
     if (! std::isfinite(v))
@@ -22,7 +25,8 @@ void Engine::setFxType(int s, int slot, int type) noexcept
     if (! validFxSlot(slot))
         return;
     s &= kScenes - 1;
-    const auto updateMirror = [&](int sceneIdx) noexcept {
+    const auto updateMirror = [&](int sceneIdx) noexcept
+    {
         auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
         if (st.type != type)
         {
@@ -108,7 +112,8 @@ void Engine::setFxKnob(int s, int slot, int type, int k, float v01) noexcept
         return;
     s &= kScenes - 1;
     const float clamped = clamp01(v01);
-    const auto updateMirror = [&](int sceneIdx) noexcept {
+    const auto updateMirror = [&](int sceneIdx) noexcept
+    {
         auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
         if (st.type == type)
             st.params[k] = clamped;
@@ -139,7 +144,8 @@ void Engine::setFxOption(int s, int slot, int type, int which, int v) noexcept
     if (! validFxSlot(slot) || which < 0 || which >= fxbank::kSlotOptions)
         return;
     s &= kScenes - 1;
-    const auto updateMirror = [&](int sceneIdx) noexcept {
+    const auto updateMirror = [&](int sceneIdx) noexcept
+    {
         auto& st = fxScenes_[static_cast<std::size_t>(sceneIdx)].slot[static_cast<std::size_t>(slot)];
         if (st.type == type)
         {
@@ -197,7 +203,7 @@ void Engine::setFxSidechain(int s, int slot, model::SidechainSource src) noexcep
 
 void Engine::setFxMode(int s, int mode) noexcept
 {
-    (void) s;
+    (void)s;
     const auto m = static_cast<std::uint8_t>(mode);
     for (auto& sc : fxScenes_)
         sc.fxMode = m;
@@ -261,7 +267,7 @@ void Engine::clearFxPlugins() noexcept
 
 ::fx::ProcessContext Engine::fxContext() const noexcept
 {
-    ::fx::ProcessContext pc {};
+    ::fx::ProcessContext pc{};
     pc.sampleRate = config_.sampleRate;
     pc.bpm = ctx_.bpm;
     pc.transportRunning = ctx_.playing;
@@ -281,10 +287,14 @@ void Engine::clearFxPlugins() noexcept
 
 bool Engine::canFastIdleMultiRack(std::uint16_t keepAliveRacks, bool mixerSettling) const noexcept
 {
+    const int xyRack = xyFx_.targetRack();
+    const bool xyRackNeedsProcess =
+        xyRack >= 0 && (! xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged() || xyFx_.needsHistoryWrite()) &&
+        ! mixer_.rackMuteSettledClosed(xyRack);
     return ! mixerSettling && sleepingRacks_ == 0xFFFFu && voicePool_.activeScenesMask() == 0 &&
            sources_.voicePool() != nullptr && sources_.pluginRacksMask() == 0 && sources_.thruRacksMask() == 0 &&
            ! mixer_.hasAnyBusyRampsOrMutes() && ! fx_.anyAwake() && ! xyFx_.running() && ! xyFx_.engaged() &&
-           keepAliveRacks == 0 && sidechainGraph_->ghostKeyRacksMask() == 0 && router_.blockEvents().empty() &&
-           ! ribbon_.scratchActive();
+           ! xyRackNeedsProcess && keepAliveRacks == 0 && sidechainGraph_->ghostKeyRacksMask() == 0 &&
+           router_.blockEvents().empty() && ! ribbon_.scratchActive();
 }
 } // namespace engine

@@ -403,7 +403,16 @@ void Engine::stepProducers() noexcept
 void Engine::stepModulation() noexcept
 {
     auto& b = *b_;
-    lfos_.process(ctx_, b.timing.scene, router_.blockEvents(), matrix_);
+    lfos_.process(
+        ctx_, b.timing.scene, router_.blockEvents(), matrix_,
+        [](void* user, int rack, int track, const mod::StripPlugMod& ev) noexcept
+        {
+            auto* self = static_cast<Engine*>(user);
+            if (auto* inst = self->sources_.instrument(rack, track); inst != nullptr)
+                inst->pushStripMod(ev);
+        },
+        [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
+        { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
     motion_.process(ctx_, b.timing, matrix_);
     ribbon_.publish(matrix_);
     const int focused = ribbon_.focusedRack();
@@ -448,13 +457,17 @@ void Engine::stepMaster() noexcept
     transport_.renderClick(ctx_, b, metronomeMonitor_, outputs_.hasPhones());
     // SSOT-06: the master's idle sleep respects the XY FX's own sleep state, so a sleeping or idle XY FX no
     // longer blocks the master's idle sleep permanently while its hook is installed.
+    const int xyTargetRack = xyFx_.targetRack();
+    hooks_.xyFxTargetRack = xyTargetRack;
     hooks_.xyFxAwake = ! xyFx_.sleeping() || xyFx_.running() || xyFx_.engaged();
     mixer_.processMaster(b, hooks_);
     const bool afsMasterKeepAlive = afs_.keepAliveMaster();
-    // The XY FX's bus-sleep signal is the master's own idle state (SSOT-06), never its XY-induced awakeness:
-    // setBusSleeping(false) resets the XY FX's idle drain, and hasActiveAudio() is true exactly while the XY
-    // FX keeps the master awake, so feeding it back here would wedge both awake on each other.
-    xyFx_.setBusSleeping(mixer_.masterIdleForXy() && ! xyFx_.running() && ! xyFx_.engaged() && ! afsMasterKeepAlive);
+    // The XY FX's bus-sleep signal is its target bus's own idle state (SSOT-06), never its XY-induced awakeness:
+    // setBusSleeping(false) resets the XY FX's idle drain, so feeding XY-induced awakeness back would wedge both.
+    const bool xyBusIdle = xyTargetRack >= 0 ? (blockFastIdle_ || mixer_.rackMuteSettledClosed(xyTargetRack) ||
+                                                mixer_.rackIdleForXy(xyTargetRack))
+                                             : (mixer_.masterIdleForXy() && ! afsMasterKeepAlive);
+    xyFx_.setBusSleeping(xyBusIdle && ! xyFx_.running() && ! xyFx_.engaged());
     const bool afsIdle = ! afs_.needsHook() && ! afsMasterKeepAlive;
     if (mixer_.hasActiveAudio() || ! afsIdle)
         afs_.processMaster(b); // MASTER → ANALOG FILTER → MAIN OUT (and the DRIVE gain on the master with ACTIVE off)
