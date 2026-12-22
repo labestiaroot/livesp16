@@ -16,7 +16,14 @@ int roundi(float v) noexcept
 }
 template <class T> T clampTo(float v, int lo, int hi) noexcept
 {
-    const int i = roundi(v);
+    if (! std::isfinite(v))
+        return static_cast<T>(0 < lo ? lo : (0 > hi ? hi : 0));
+    const double d = static_cast<double>(v);
+    if (d <= static_cast<double>(lo))
+        return static_cast<T>(lo);
+    if (d >= static_cast<double>(hi))
+        return static_cast<T>(hi);
+    const int i = static_cast<int>(d >= 0.0 ? d + 0.5 : d - 0.5);
     return static_cast<T>(i < lo ? lo : (i > hi ? hi : i));
 }
 bool on(float v) noexcept
@@ -137,44 +144,14 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
 {
     const Where t = trackOf(scope);
 
-    // ---- the router's track settings (type, trigger, choke, input, scales, NOTE 1, transpose)
-    if (const auto f = notes::trackFieldOf(id); f != notes::TrackField::Count)
-    {
-        if (! t.ok)
-            return false;
-        e.router().setTrackParam(t.scene, t.track, f, v);
-        if (f == notes::TrackField::ChokeGroup)
-            e.sources().setChokeGroup(t.scene, t.track, roundi(v));
-        else if (f == notes::TrackField::Type)
-            e.sources().setRackType(t.scene, t.track, e.router().settings(t.scene, t.track).type);
-        else if (f == notes::TrackField::Input)
-            e.sources().setRackInput(t.scene, t.track, e.router().settings(t.scene, t.track).input);
-        e.midi().setTrackParam(t.scene, t.track, id, v); // NOTE 1 is also what the MIDI stage sends
-        return true;
-    }
-    // ---- sample playback (the engine's per-scene table)
-    if (const auto f = voice::playbackFieldOf(id); f != voice::PlaybackField::Count)
-    {
-        if (! t.ok)
-            return false;
-        e.setPlaybackField(t.scene, t.track, f, v);
-        return true;
-    }
-    // ---- amp envelope
-    if (const auto f = mod::ampEnvFieldOf(id); f != mod::AmpEnvField::Count)
-    {
-        if (! t.ok)
-            return false;
-        auto p = e.envelope(t.scene, t.track);
-        if (mod::applyParam(p, f, v))
-            e.setEnvelope(t.scene, t.track, p);
-        return true;
-    }
-
     switch (id)
     {
-    // ---- mixer strip
+    // ---- mixer strip (TrackVolume fast-path avoids copying StripParams & recomputing untouched pan/send lanes)
     case ParamId::TrackVolume:
+        if (! t.ok)
+            return false;
+        e.mixer().setTrackVolume(t.scene, t.track, clampTo<std::uint8_t>(v, 0, 127), 0); // lint-ok: the knob range
+        return true;
     case ParamId::TrackPan:
     case ParamId::TrackMute:
     case ParamId::TrackSolo:
@@ -333,9 +310,39 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         e.setRibbonPitch(true, roundi(v));
         return true;
 
-    // ---- no engine effect here: UI-only values, the recorder's own settings and lock-only values (they reach
-    // the engine as step locks). The MIDI track's transmit values go to the MIDI stage (midi_rt/TxTrack).
+    // ---- router track settings, sample playback, amp envelope, or MIDI track transmit values (all disjoint from
+    // above)
     default:
+        if (const auto f = notes::trackFieldOf(id); f != notes::TrackField::Count)
+        {
+            if (! t.ok)
+                return false;
+            e.router().setTrackParam(t.scene, t.track, f, v);
+            if (f == notes::TrackField::ChokeGroup)
+                e.sources().setChokeGroup(t.scene, t.track, roundi(v));
+            else if (f == notes::TrackField::Type)
+                e.sources().setRackType(t.scene, t.track, e.router().settings(t.scene, t.track).type);
+            else if (f == notes::TrackField::Input)
+                e.sources().setRackInput(t.scene, t.track, e.router().settings(t.scene, t.track).input);
+            e.midi().setTrackParam(t.scene, t.track, id, v); // NOTE 1 is also what the MIDI stage sends
+            return true;
+        }
+        if (const auto f = voice::playbackFieldOf(id); f != voice::PlaybackField::Count)
+        {
+            if (! t.ok)
+                return false;
+            e.setPlaybackField(t.scene, t.track, f, v);
+            return true;
+        }
+        if (const auto f = mod::ampEnvFieldOf(id); f != mod::AmpEnvField::Count)
+        {
+            if (! t.ok)
+                return false;
+            auto p = e.envelope(t.scene, t.track);
+            if (mod::applyParam(p, f, v))
+                e.setEnvelope(t.scene, t.track, p);
+            return true;
+        }
         return t.ok && e.midi().setTrackParam(t.scene, t.track, id, v);
     }
 }

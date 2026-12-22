@@ -409,31 +409,42 @@ void EngineBridge::drain(Engine& e) noexcept
         const bool runMsg = canMsg && (! canNote || static_cast<std::int64_t>(pending_.seq - pendingNote_.seq) <= 0);
         if (runMsg)
         {
-            const auto* im = std::get_if<InstallMsg>(&pending_.msg);
-            const bool isSceneInstall = im != nullptr && im->kind == InstallKind::Scene;
-            if (isSceneInstall && e.transport().playing() && sceneInstallsApplied >= 2)
+            if (const auto* p = std::get_if<ParamMsg>(&pending_.msg)) [[likely]]
             {
-                deferred_.fetch_add(1, std::memory_order_relaxed);
-                msgStalled = true;
-            }
-            else if (! apply(e, pending_.msg))
-            {
-                deferred_.fetch_add(1, std::memory_order_relaxed);
-                msgStalled = true;
+                applied_.store(applied_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
+                if (! applyParam(e, p->id, p->scope, p->value))
+                    ignored_.store(ignored_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
+                hasPending_ = false;
+                --budget;
             }
             else
             {
-                if (isSceneInstall)
-                    ++sceneInstallsApplied;
-                hasPending_ = false;
-                --budget;
+                const auto* im = std::get_if<InstallMsg>(&pending_.msg);
+                const bool isSceneInstall = im != nullptr && im->kind == InstallKind::Scene;
+                if (isSceneInstall && e.transport().playing() && sceneInstallsApplied >= 2)
+                {
+                    deferred_.store(deferred_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
+                    msgStalled = true;
+                }
+                else if (! apply(e, pending_.msg))
+                {
+                    deferred_.store(deferred_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
+                    msgStalled = true;
+                }
+                else
+                {
+                    if (isSceneInstall)
+                        ++sceneInstallsApplied;
+                    hasPending_ = false;
+                    --budget;
+                }
             }
         }
         else
         {
             if (! dispatchLiveNote(e, pendingNote_.note))
             {
-                deferred_.fetch_add(1, std::memory_order_relaxed);
+                deferred_.store(deferred_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
                 noteStalled = true;
             }
             else
@@ -448,12 +459,12 @@ void EngineBridge::drain(Engine& e) noexcept
 
 bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
 {
-    applied_.fetch_add(1, std::memory_order_relaxed);
+    applied_.store(applied_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
     static_assert(std::variant_size_v<EngineMsg> == 9);
     if (const auto* p = std::get_if<ParamMsg>(&m))
     {
         if (! applyParam(e, p->id, p->scope, p->value))
-            ignored_.fetch_add(1, std::memory_order_relaxed);
+            ignored_.store(ignored_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
         return true;
     }
     if (const auto* p = std::get_if<LfoDestMsg>(&m))

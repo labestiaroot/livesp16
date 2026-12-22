@@ -78,6 +78,28 @@ void Mixer::hardMute(int rack, int track) noexcept
     updateBusyRackTrackBit(rack);
 }
 
+void Mixer::setTrackVolume(int rack, int track, std::uint8_t volume, int frame) noexcept
+{
+    if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
+        return;
+    const auto ri = static_cast<std::size_t>(rack);
+    const auto ti = static_cast<std::size_t>(track);
+    const std::uint8_t v = volume > 127u ? 127u : volume;
+    params_[ri][ti].volume = v;
+    if (((locks_[ri][ti].mask | overridden_[ri][ti]) & 1u) != 0u || mod_[ri][ti][0] != 0.0f)
+    {
+        retarget(rack, track, frame);
+        return;
+    }
+    auto& fader = ramps_[ri][ti][kernels::Fader];
+    fader.setTarget(detail::faderGain(v), frame);
+    if (! fader.idle())
+    {
+        busyRamps_[ri] = static_cast<std::uint16_t>(busyRamps_[ri] | (1u << track));
+        busyRackTrackMask_ = static_cast<std::uint16_t>(busyRackTrackMask_ | (1u << rack));
+    }
+}
+
 bool Mixer::finishLanes(int rack, int track, const float* acc) noexcept
 {
     auto& r = ramps_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
@@ -100,6 +122,7 @@ void Mixer::beginTracks(BlockBuffers& b) noexcept
     }
     b.activeRacksMask = 0;
     b.rackStripOut.fill(0);
+    b.rackStripOutRacks = 0;
     sendUsed_ = false;  // the Send A bus is cleared by its first tap (or by processSend): most blocks have no send
     sendBUsed_ = false; // the Send B bus is cleared by its first tap (or by processSend)
     stripOut_ = 0;
@@ -222,7 +245,7 @@ void Mixer::stripTrackCellImpl(int rack, int track, StereoBlock& blk, StereoBloc
             sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostFader,
                                         nullptr, nullptr);
         }
-        else if (scSub)
+        else if (scSub && sidechain_ != nullptr)
         {
             sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader,
                                         nullptr, nullptr);
@@ -245,11 +268,11 @@ void Mixer::stripTrackCellImpl(int rack, int track, StereoBlock& blk, StereoBloc
             return;
     }
 
-    if (scSub)
+    if (scSub && sidechain_ != nullptr)
         sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PreFader, blk.l,
                                     blk.r);
     runTrackFxAndAfs();
-    if (scSub)
+    if (scSub && sidechain_ != nullptr)
         sidechain_->publishTrackTap(static_cast<int>(ri), static_cast<int>(ti), model::SidechainTap::PostInsert, blk.l,
                                     blk.r);
 
@@ -318,7 +341,7 @@ void Mixer::stripTrackCellImpl(int rack, int track, StereoBlock& blk, StereoBloc
         else
             res.meter = kernels::strip(a, kN);
     }
-    if (scSub)
+    if (scSub && sidechain_ != nullptr)
     {
         // BOMB #1: gate child tracks' Sidechain PostFader publish when parent rack is muted/inaudible
         // (PreFader / PostInsert Ghost Key taps published above remain intact).
@@ -393,6 +416,7 @@ void Mixer::endTracks(BlockBuffers& b) noexcept
         {
             std::memcpy(&b.rackTrack[si][ti], &blk, sizeof(StereoBlock));
             b.rackStripOut[si] = static_cast<std::uint16_t>(b.rackStripOut[si] | (1u << t));
+            b.rackStripOutRacks = static_cast<std::uint16_t>(b.rackStripOutRacks | (1u << si));
         }
         if (res.send)
         {

@@ -158,7 +158,8 @@ public:
 
     void prepare(double sampleRate, int maxBlock); // message thread: settles every ramp at its current target
     void setStrip(int rack, int track, const StripParams&, int frame) noexcept; // ramps start at `frame`
-    void setTrackRackBus(int scene, int track, int rackBus) noexcept;           // 1D compat (-1 = direct mainBus)
+    void setTrackVolume(int rack, int track, std::uint8_t volume, int frame = 0) noexcept;
+    void setTrackRackBus(int scene, int track, int rackBus) noexcept; // 1D compat (-1 = direct mainBus)
     int trackRackBus(int scene, int track) const noexcept;
     void setRackBus(int scene, int rack, const RackBusParams&,
                     int frame = 0) noexcept; // maps onto flat rackParams_[rack]
@@ -173,9 +174,23 @@ public:
     {
         if (rack < 0 || rack >= kScenes || track < 0 || track >= kTracks)
             return;
-        trackOutAssign_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] =
-            outAssign <= 12u ? outAssign : 0u;
+        const auto ri = static_cast<std::size_t>(rack);
+        const auto ti = static_cast<std::size_t>(track);
+        const std::uint8_t v = outAssign <= 12u ? outAssign : 0u;
+        trackOutAssign_[ri][ti] = v;
+        if (v != 0u)
+        {
+            trackOutMask_[ri] = static_cast<std::uint16_t>(trackOutMask_[ri] | (1u << track));
+            trackOutRacksMask_ = static_cast<std::uint16_t>(trackOutRacksMask_ | (1u << rack));
+        }
+        else
+        {
+            trackOutMask_[ri] = static_cast<std::uint16_t>(trackOutMask_[ri] & ~(1u << track));
+            if (trackOutMask_[ri] == 0u)
+                trackOutRacksMask_ = static_cast<std::uint16_t>(trackOutRacksMask_ & ~(1u << rack));
+        }
     }
+    std::uint16_t trackOutRacksMask() const noexcept { return trackOutRacksMask_; }
     std::uint8_t trackOutput(int rack, int track) const noexcept
     {
         return (rack >= 0 && rack < kScenes && track >= 0 && track < kTracks)
@@ -511,6 +526,8 @@ private:
     // Flat global RackBus strips (16 project Racks; legacy trackRackBus_ retained only for 1D tests).
     std::array<std::array<std::int8_t, kTracks>, kScenes> trackRackBus_{};
     std::array<std::array<std::uint8_t, kTracks>, kScenes> trackOutAssign_{};
+    std::array<std::uint16_t, kScenes> trackOutMask_{};
+    std::uint16_t trackOutRacksMask_ = 0;
     std::array<std::uint8_t, 2> sendOutAssign_{};
     std::uint16_t sceneHasRackBus_ = 0;
     std::array<RackBusParams, kRackBuses> rackParams_{};

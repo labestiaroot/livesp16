@@ -178,9 +178,11 @@ void OutputRouterStage::process(BlockBuffers& b, const Mixer& m) noexcept
     // BOMB #1 + #2: route direct-out tracks from ALL 16 audible racks (without double-summing focused rack tracks
     // already routed through `tracks`), plus Send A / Send B direct bus outputs.
     std::size_t extraCount = 0;
-    for (int r = 0; r < kScenes; ++r)
+    for (std::uint32_t sm = static_cast<std::uint32_t>((b.rackStripOutRacks | m.trackOutRacksMask()) & audibleRacks);
+         sm != 0u; sm &= sm - 1u)
     {
-        if (((audibleRacks >> r) & 1u) == 0u || m.rackMuteSettledClosed(r))
+        const int r = __builtin_ctz(sm);
+        if (m.rackMuteSettledClosed(r))
             continue;
         const auto ri = static_cast<std::size_t>(r);
         std::uint16_t mask = b.rackStripOut[ri];
