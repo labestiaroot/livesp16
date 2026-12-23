@@ -60,6 +60,15 @@ bool Shell::popupHandle(const hal::ControlEvent& e, UiContext& ctx)
             turnEncoder(colIdx, e.value, nowMs_);
         return true;
     }
+    if (hal::isKnob(e.control) && e.kind == Kind::Press && state_.shift && ! top->bindings().empty())
+    {
+        resolveStrip();
+        updateStripModel(nowMs_);
+        const int colIdx = hal::indexOf(e.control) - 1;
+        if (colIdx >= 0 && colIdx < base::kKnobs && bound_[static_cast<std::size_t>(colIdx)] != nullptr)
+            (void)resetEncoder(colIdx, nowMs_);
+        return true;
+    }
     // Allow direct touch drag on the KnobStrip while a bound Modal owns it (without leaking touch to background body).
     if (touch::isTouch(e) && popupStrip_ && ! top->coversStrip() && ! stripCollapsed())
     {

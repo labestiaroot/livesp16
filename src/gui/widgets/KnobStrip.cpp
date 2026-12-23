@@ -31,7 +31,7 @@ void KnobStrip::build(DrawList& dl, const UiContext& ctx) const
 
     // Rigid 20 lpx Pioneer owner bar (PR-D2 D-01 / D-13 / D-18): y = 672..692.
     const bool step = model_.stepHeld > 0;
-    const RectF ownerBar {0, L::stripY, L::tabW, L::tabH};
+    const RectF ownerBar{0, L::stripY, L::tabW, L::tabH};
     dl.fill(ownerBar, step ? p.mod : p.surface2);
     dl.fill({0, L::stripY, 4.0f, L::tabH}, step ? p.onAccent : p.accent);
     draw::hline(dl, 0, L::canvasW, L::columnTop, p.border);
@@ -52,7 +52,17 @@ void KnobStrip::build(DrawList& dl, const UiContext& ctx) const
         if (model_.groupMask & (1u << n))
             draw::vline(dl, L::columnX(n), L::separatorY0, L::separatorY1, p.borderStrong);
     for (int n = 0; n < base::kKnobs; ++n)
-        ParamColumn::draw(dl, ctx, n, model_.columns[static_cast<std::size_t>(n)]);
+    {
+        const auto& col = model_.columns[static_cast<std::size_t>(n)];
+        ParamColumn::draw(dl, ctx, n, col);
+        if (col.spec != nullptr && col.touched && ! col.disabled)
+        {
+            const float x = L::columnX(n);
+            const auto edge = theme::withOpacity(p.accent, 0.35f);
+            dl.fill({x + 1.0f, L::columnTop, 2.0f, L::columnH}, edge);
+            dl.fill({x + L::columnW - 2.0f, L::columnTop, 2.0f, L::columnH}, edge);
+        }
+    }
 }
 
 bool KnobStrip::dirty(double nowMs) const

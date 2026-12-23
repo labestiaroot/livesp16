@@ -95,13 +95,13 @@ int formatSteps(const void*, float v, char* buf, int n) noexcept
 }
 
 // PAD COLOR names (v1 track.cpp colourLabels, model::PaletteColour order).
-constexpr std::string_view kColourNames[] = {"RED",    "VERMILION", "ORANGE", "AMBER",    "GOLD",   "YELLOW",
-                                             "LIME",   "GREEN",     "JADE",   "CYAN",     "SKY BLUE", "PERIWINKLE",
+constexpr std::string_view kColourNames[] = {"RED",    "VERMILION", "ORANGE", "AMBER", "GOLD",     "YELLOW",
+                                             "LIME",   "GREEN",     "JADE",   "CYAN",  "SKY BLUE", "PERIWINKLE",
                                              "VIOLET", "ORCHID",    "PINK",   "ROSE"};
 int formatPadColour(const void*, float v, char* buf, int n) noexcept
 {
-    const auto i = static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(v)), 0,
-                                                       static_cast<int>(std::size(kColourNames)) - 1));
+    const auto i = static_cast<std::size_t>(
+        std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(std::size(kColourNames)) - 1));
     return put(buf, n, "%.*s", static_cast<int>(kColourNames[i].size()), kColourNames[i].data());
 }
 
@@ -121,8 +121,8 @@ struct Override
 {
     std::string_view key;
     int (*format)(const void*, float, char*, int) noexcept; // null: the default
-    bool asEnum = false; // a Bool v1 drew as an enum (the ‹ › track): v1 typed it Enum OFF / ON
-    std::string_view label {}; // v1's caption where the catalogue's differs
+    bool asEnum = false;      // a Bool v1 drew as an enum (the ‹ › track): v1 typed it Enum OFF / ON
+    std::string_view label{}; // v1's caption where the catalogue's differs
 };
 // Keys whose display differs from the defaults (v1 .format functions and v1 parameter types).
 constexpr Override kOverrides[] = {
@@ -186,6 +186,8 @@ ColumnSpec make(const params::ParamSpec& s) noexcept
     c.coarseStep = static_cast<float>(s.coarseStep);
     c.fineStep = static_cast<float>(s.fineStep);
     c.ctx = &s;
+    c.defaultValue = static_cast<float>(s.defaultValue);
+    c.hasDefault = true;
     const bool special = s.specialValue.has_value();
     if (s.type == ParamType::Enum || s.type == ParamType::Bool || s.type == ParamType::Note || special)
         c.format = &formatSpec;
@@ -210,8 +212,8 @@ ColumnSpec make(const params::ParamSpec& s) noexcept
 
 struct Table
 {
-    std::array<ColumnSpec, params::kParamCount> columns {};
-    std::array<std::uint16_t, params::kParamCount> byKey {}; // indices sorted by key
+    std::array<ColumnSpec, params::kParamCount> columns{};
+    std::array<std::uint16_t, params::kParamCount> byKey{}; // indices sorted by key
     Table()
     {
         const auto cat = params::catalogue();

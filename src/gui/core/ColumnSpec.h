@@ -20,12 +20,14 @@ struct ColumnSpec
     std::string_view label;
     Kind kind = Kind::Continuous;
     float minValue = 0.0f, maxValue = 1.0f;
-    bool lockable = false; // the mod dot before the caption (UID-014, UID-165)
-    bool bipolar = false;  // the value track fills from the centre
+    bool lockable = false;                    // the mod dot before the caption (UID-014, UID-165)
+    bool bipolar = false;                     // the value track fills from the centre
     float coarseStep = 1.0f, fineStep = 1.0f; // per encoder detent, without / with SHIFT
     // Writes the value as the screen shows it; returns the length (as snprintf). Null: "%g".
     int (*format)(const void* ctx, float v, char* buf, int size) noexcept = nullptr;
     const void* ctx = nullptr;
+    float defaultValue = 0.0f;
+    bool hasDefault = false;
 
     float clamp(float v) const noexcept { return v < minValue ? minValue : (v > maxValue ? maxValue : v); }
     float normalised(float v) const noexcept

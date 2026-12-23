@@ -51,10 +51,7 @@ public:
     int selectedTrack() const override { return (shell_.state().selectedTrack - 1) & (base::kTracks - 1); }
     void selectTrack(int track0) override { shell_.selectTrack((track0 & (base::kTracks - 1)) + 1); }
     int shownBar() const override { return shell_.state().shownBar; }
-    void showBar(int bar0) override
-    {
-        shell_.state().shownBar = std::clamp(bar0, 0, surface::StepKeys::kBars - 1);
-    }
+    void showBar(int bar0) override { shell_.state().shownBar = std::clamp(bar0, 0, surface::StepKeys::kBars - 1); }
     int stepEntry() const override { return shell_.state().stepEntry; }
     void trackHit(int track0, double nowMs) override
     {
@@ -70,7 +67,7 @@ public:
     void open(Destination d) override
     {
         // The breadcrumb's parent first, so BACK returns there (UI-403).
-        const std::string_view parent = d == Destination::SceneManager ? std::string_view {}
+        const std::string_view parent = d == Destination::SceneManager ? std::string_view{}
                                         : d == Destination::LiveSampling || (d == Destination::SetScale && noteTrack())
                                             ? std::string_view("track.menu")
                                             : std::string_view("track.playback");
@@ -95,7 +92,8 @@ public:
         if (spec == nullptr || ! (spec->coarseStep > 0) || spec->kind == gui::ColumnSpec::Kind::Enum ||
             spec->kind == gui::ColumnSpec::Kind::Bool)
             return 0;
-        return std::llround(static_cast<double>(spec->maxValue - spec->minValue) / static_cast<double>(spec->coarseStep));
+        return std::llround(static_cast<double>(spec->maxValue - spec->minValue) /
+                            static_cast<double>(spec->coarseStep));
     }
     bool knobLockable(int knob0) const override { return shell_.knobLockable(knob0); }
     void safeEject() override
@@ -160,6 +158,14 @@ public:
         return id == "track.menu" || id.starts_with("track.");
     }
     bool inMixer() const override { return shell_.current().id == "mixer"; }
+    bool inGlobalMixerLayer() const override { return inMixer() && shell_.state().mixerLayer == 0; }
+    bool inDeviceMatrixRackLayer() const override
+    {
+        if (shell_.current().id != "device.matrix")
+            return false;
+        const int tab = shell_.state().deviceMatrixTab;
+        return tab == 1 || tab == 3;
+    }
     void openSceneView() override { shell_.home(); }
     void openSceneInMixerOrSceneView(int scene0) override
     {
@@ -242,8 +248,10 @@ private:
             return "home";
         case Destination::SetScale:
             return noteTrack() ? "track.setScaleMidi" : "track.playback.setScale";
-        case Destination::SetSlice: return "track.playback.setSlice";
-        case Destination::LiveSampling: return "sampling.live";
+        case Destination::SetSlice:
+            return "track.playback.setSlice";
+        case Destination::LiveSampling:
+            return "sampling.live";
         }
         return {};
     }
@@ -258,8 +266,7 @@ SurfaceHost::SurfaceHost(gui::Shell& shell, edit::CommandBus& bus, EngineHost* e
                          hal::Platform* platform)
     : shell_(shell), engine_(engine), settings_(settings), platform_(platform),
       perf_(bus, engine != nullptr ? &engine->bridge() : nullptr), recorder_(bus),
-      port_(std::make_unique<Port>(shell, perf_, platform, exitToBootmenu)),
-      router_(perf_, *port_)
+      port_(std::make_unique<Port>(shell, perf_, platform, exitToBootmenu)), router_(perf_, *port_)
 {
     router_.log = [](const std::string& line) { APP_LOG_DEBUG("surface", "%s", line.c_str()); };
     // The ANALOG FILTER section: ACTIVE toggles afs.active, DRIVE and HP CUTOFF set their afs.* values (0–1023; LP
@@ -278,7 +285,7 @@ SurfaceHost::SurfaceHost(gui::Shell& shell, edit::CommandBus& bus, EngineHost* e
             return;
         const std::string_view key = e.control == hal::Control::AfsDrive      ? "afs.drive"
                                      : e.control == hal::Control::AfsHpCutoff ? "afs.hpCutoff"
-                                                                              : std::string_view {};
+                                                                              : std::string_view{};
         if (! key.empty() && values.spec(key) != nullptr)
             values.set(key, 0, static_cast<float>(e.value));
     };
@@ -308,8 +315,8 @@ void SurfaceHost::readSettings()
     const auto get = [this](std::string_view key) { return static_cast<int>(std::lround(settings_->get(key, 0))); };
     surface::SurfaceOptions o = router_.options();
     o.feel.velocityOn = get("pads.velocity") != 0;
-    o.feel.curve = static_cast<domain::VelocityCurve>(std::clamp(get("pads.velocityCurve"), 0,
-                                                                 static_cast<int>(domain::VelocityCurve::Fixed)));
+    o.feel.curve = static_cast<domain::VelocityCurve>(
+        std::clamp(get("pads.velocityCurve"), 0, static_cast<int>(domain::VelocityCurve::Fixed)));
     o.modeHoldMs = get("pads.modeSelectResponse") != 0 ? 1000.0 : 0.0; // OVER 1sec
     o.preCountBars = get("transport.preCount");
     o.stripApplyTo = std::clamp(get("ribbon.applyTo"), 0, 2);
@@ -376,14 +383,12 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
                     const auto& spec = params::spec(id);
                     if (spec.scope == params::ParamScope::Track)
                     {
-                        const auto scope =
-                            base::Scope::ofTrack(base::SceneIndex {ev.step}, base::TrackIndex {ev.track});
+                        const auto scope = base::Scope::ofTrack(base::SceneIndex{ev.step}, base::TrackIndex{ev.track});
                         const double val = spec.clamp(static_cast<double>(ev.amount));
                         const auto cur = params::get(perf_.bus().project(), id, scope);
                         if (! cur || std::fabs(*cur - val) > 1e-6)
                         {
-                            perf_.bus().execute(
-                                std::make_unique<edit::SetParam>(id, scope, val, edit::Coalesce::Yes));
+                            perf_.bus().execute(std::make_unique<edit::SetParam>(id, scope, val, edit::Coalesce::Yes));
                             changed_ = true;
                         }
                     }
@@ -396,18 +401,50 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     recorder_.update(perf_.recArmed(), perf_.transport() != domain::TransportState::Stopped);
     perf_.setXyFxStripActive(shell_.current().id == "xyfx" || perf_.bus().project().xyFx.stripEnabled);
     router_.frame(nowMs);
-    // The status row: REC armed, the pads' MUTE / SOLO badge.
+    // The status row: REC armed, the pads' MUTE / SOLO badge, step-hold state, and hardware surface viewmodel.
     auto& st = shell_.state();
     st.recArmed = perf_.recArmed();
-    st.padMuteView = router_.pads().muteHeld()                     ? gui::UiState::PadMuteView::Solo
+    const bool padsCaptured = (port_->captures() & surface::kCapturePads) != 0;
+    st.padMuteView = padsCaptured                                     ? gui::UiState::PadMuteView::None
+                     : router_.pads().muteHeld()                      ? gui::UiState::PadMuteView::Solo
                      : router_.pads().mode() == domain::PadMode::Mute ? gui::UiState::PadMuteView::Mute
                                                                       : gui::UiState::PadMuteView::None;
-    // Single writer for step-hold state: StepKeys owns it, mirrored here once per frame (Shell::dispatch also
-    // mirrors keys it receives directly, e.g. in tests without a SurfaceHost; control() does not duplicate it).
-    if ((port_->captures() & surface::kCaptureSteps) == 0 || router_.steps().heldMask() != 0)
+    // Single writer for step-hold state: StepKeys owns it, mirrored here once per frame before router_.frame() and
+    // shell_->frame() (Shell::dispatch also mirrors keys it receives directly, e.g. on kCaptureSteps screens or in
+    // tests without a SurfaceHost; control() does not duplicate it).
+    const std::uint16_t surfaceStepMask = router_.steps().heldMask();
+    if ((port_->captures() & surface::kCaptureSteps) == 0 || surfaceStepMask != 0 || hadSurfaceStepHold_)
     {
         st.stepHeld = router_.steps().heldStep();
-        st.stepHeldMask = router_.steps().heldMask();
+        st.stepHeldMask = surfaceStepMask;
+        hadSurfaceStepHold_ = surfaceStepMask != 0;
+    }
+    viewmodel::HardwareSurfaceState nextHardwareState{};
+    nextHardwareState.padMode = static_cast<std::uint8_t>(router_.pads().mode());
+    const bool holdActive = router_.pads().modeHoldActive();
+    nextHardwareState.heldPadMode = holdActive ? static_cast<std::uint8_t>(router_.pads().heldMode()) : std::uint8_t{0};
+    nextHardwareState.modeHoldActive = holdActive ? std::uint8_t{1} : std::uint8_t{0};
+    nextHardwareState.stripMode =
+        static_cast<std::uint8_t>(std::clamp(perf_.stripMode(), 0, static_cast<int>(surface::StripMode::Scratch)));
+    const int stripPos = perf_.stripPosition();
+    nextHardwareState.stripTouched = (perf_.stripTouched() || stripPos >= 0) ? std::uint8_t{1} : std::uint8_t{0};
+    nextHardwareState.padsCaptured = padsCaptured ? std::uint8_t{1} : std::uint8_t{0};
+    nextHardwareState.globalRackPads = surface::isGlobalRackView(*port_) ? std::uint8_t{1} : std::uint8_t{0};
+    nextHardwareState.pad_ = 0;
+    nextHardwareState.stripPosition = static_cast<float>(stripPos);
+    nextHardwareState.modeHoldProgress = router_.pads().modeHoldProgress(nowMs);
+    if (nextHardwareState.padMode != hardwareState_.padMode ||
+        nextHardwareState.heldPadMode != hardwareState_.heldPadMode ||
+        nextHardwareState.modeHoldActive != hardwareState_.modeHoldActive ||
+        nextHardwareState.stripMode != hardwareState_.stripMode ||
+        nextHardwareState.stripTouched != hardwareState_.stripTouched ||
+        nextHardwareState.padsCaptured != hardwareState_.padsCaptured ||
+        nextHardwareState.globalRackPads != hardwareState_.globalRackPads ||
+        nextHardwareState.stripPosition != hardwareState_.stripPosition ||
+        nextHardwareState.modeHoldProgress != hardwareState_.modeHoldProgress)
+    {
+        hardwareState_ = nextHardwareState;
+        changed_ = true;
     }
     paintLamps(nowMs, feed);
     const bool changed = changed_;
@@ -431,8 +468,9 @@ void SurfaceHost::paintLamps(double nowMs, const engine::UiFeed* feed)
         const auto step = static_cast<long long>(std::floor(stepPos));
         lf.playing = true;
         lf.playStep = static_cast<int>((step % length + length) % length);
-        lf.beatPhase = feed->heardPpq - std::floor(feed->heardPpq);
-        const double intoStep = feed->heardPpq * 4.0 - std::floor(feed->heardPpq * 4.0); // 0…1
+        const double effectivePpq = (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0) ? feed->heardPpq : feed->ppq;
+        lf.beatPhase = effectivePpq - std::floor(effectivePpq);
+        const double intoStep = stepPos - std::floor(stepPos); // 0…1
         lf.stepSinceMs = nowMs - intoStep * 15000.0 / std::max(1.0, static_cast<double>(feed->bpm));
     }
     if (feed != nullptr)

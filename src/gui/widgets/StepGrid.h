@@ -48,6 +48,7 @@ struct StepGridModel
     int playStep = 0;           // 1–16 in the shown bar while playing, 0 = none (UID-761)
     float playFraction = 0;     // position inside the playing step 0–1 (the ruler's playhead line)
     int heldStep = 0;           // 1–16 while a step key is held (focus ring), 0 = none
+    std::uint16_t heldMask = 0; // bit n−1: step n is held (multi-step hold)
     std::uint32_t colour = 0;   // track colour
     bool muted = false;
 };

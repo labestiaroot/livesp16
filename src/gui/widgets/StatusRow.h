@@ -12,6 +12,7 @@
 #include "gui/core/Widget.h"
 
 #include <array>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -29,6 +30,16 @@ struct StatusRowModel
     UiState::PadMuteView padMute = UiState::PadMuteView::None;
     std::string_view muteMode{}; // the MUTE badge's detail (the tracks' MUTE MODE), empty = none
     bool idleSleep = false;      // passive DSP idle-sleep badge (hidden when false)
+    bool hasSurfaceState = false;
+    std::uint8_t padMode = 0;     // 0=Play, 1=Track, 2=Mute, 3=Slice, 4=Scale
+    std::uint8_t heldPadMode = 0; // 0..4 when modeHoldActive == true
+    bool modeHoldActive = false;
+    float modeHoldProgress = 0.0f; // [0.0f..1.0f]
+    std::uint8_t stripMode = 0;    // 0=Pitch, 1=Repeat, 2=User1, 3=User2, 4=Scratch
+    bool stripTouched = false;
+    float stripPosition = -1.0f; // -1.0f idle or [0.0f..127.0f]
+    bool padsCaptured = false;
+    bool globalRackPads = false;
 };
 
 class StatusRow final : public Widget

@@ -19,6 +19,7 @@ void DeviceMatrixBody::build(DrawList& dl, const UiContext& ctx) const
 {
     if (host_ == nullptr)
         return;
+    drawnPadMuteView_ = host_->state().padMuteView;
     const auto* mv = matrixView();
     const RectF outer = activeContainer();
     const FolderTabsModel tabs = tabsModel(outer);
@@ -49,6 +50,8 @@ bool DeviceMatrixBody::dirty(double) const
 {
     if (host_ == nullptr)
         return false;
+    if (host_->state().padMuteView != drawnPadMuteView_)
+        return true;
     const auto* mv = matrixView();
     const std::uint32_t ch = mv != nullptr ? mv->changes : 0;
     if (ch != paintedChanges_)

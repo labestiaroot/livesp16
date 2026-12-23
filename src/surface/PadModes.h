@@ -1,5 +1,5 @@
-// The pads and the pad-mode keys (plan §12.3; ported in behaviour from v1 ui/input/pads/PadController, spec PAD-001…007,
-// TRK-041, UI-104):
+// The pads and the pad-mode keys (plan §12.3; ported in behaviour from v1 ui/input/pads/PadController, spec
+// PAD-001…007, TRK-041, UI-104):
 //
 //   mode keys  TRACK / MUTE / SLICE / SCALE are one-hot; the lit key pressed again turns its mode off; none lit = PLAY.
 //              SLICE is refused while the selected track is a MIDI / AS-1 / PLUGIN track (manual p.49), and ends when
@@ -10,7 +10,7 @@
 //   MUTE       pad n toggles track n's mute (the MIXER's track.mute, undoable)
 //   SLICE      the pads play the selected track's slices   SCALE  the selected track at the pad's degree
 //              (the engine's NoteRouter maps them: the surface only posts the pad and its velocity)
-//   MUTE held  the pads toggle SOLO (freesp16); the pads never sound meanwhile; when a pad was used, the release
+//   MUTE held  the pads toggle SOLO (chord); the pads never sound meanwhile; when a pad was used, the release
 //              restores the mode the press found, else the press works as a mode key press
 //
 // The chords (SHIFT + pad, MUTE + SHIFT + pad, PATTERN + pad) are KeyChords rows; InputRouter calls solo / muteOthers /
@@ -42,7 +42,7 @@ public:
     // Chord actions on a pad press.
     void solo(int pad, double nowMs);
     void muteOthers(int pad, double nowMs);
-    void pause(int pad, int velocity, double nowMs); // SHIFT + pad: the engine pauses that track
+    void pause(int pad, int velocity, double nowMs);    // SHIFT + pad: the engine pauses that track
     void audition(int pad, int velocity, double nowMs); // SHIFT + pad in SceneView: select and audition that track
     void usedWhileHeld() noexcept { soloUsed_ = true; } // a chord used a pad while MUTE was held
     // Once per UI frame: the held mode key's hold time; the selection made elsewhere (rotary, HOME) to the engine.
@@ -52,6 +52,12 @@ public:
     void silentSelect(int pad);
 
     domain::PadMode mode() const noexcept { return mode_; }
+    bool modeHoldActive() const noexcept
+    {
+        return heldMode_ != domain::PadMode::Play && heldSinceMs_ >= 0.0 && holdMs_ > 0.0;
+    }
+    domain::PadMode heldMode() const noexcept { return heldMode_; }
+    float modeHoldProgress(double nowMs) const noexcept;
     bool muteHeld() const noexcept { return muteDown_; }
     bool trackHeld() const noexcept { return trackDown_; }
     double muteHeldSinceMs() const noexcept { return muteDown_ ? muteDownMs_ : -1.0; }
@@ -63,8 +69,14 @@ public:
     {
         return ! muteDown_ && (mode_ == domain::PadMode::Slice || mode_ == domain::PadMode::Scale);
     }
-    double lastTrackHitMs(int track) const noexcept { return lastHit_[static_cast<std::size_t>(track & (base::kTracks - 1))]; }
-    double lastPadHitMs(int pad) const noexcept { return lastPadHit_[static_cast<std::size_t>(pad & (base::kPads - 1))]; }
+    double lastTrackHitMs(int track) const noexcept
+    {
+        return lastHit_[static_cast<std::size_t>(track & (base::kTracks - 1))];
+    }
+    double lastPadHitMs(int pad) const noexcept
+    {
+        return lastPadHit_[static_cast<std::size_t>(pad & (base::kPads - 1))];
+    }
 
 private:
     void onModeKey(domain::PadMode m);
@@ -90,7 +102,7 @@ private:
     int selectedSlice_ = 0;
     std::uint16_t heldSliceMask_ = 0;
     int activeSlicePad_ = -1; // most recently pressed held pad (0–15) in SLICE mode, -1 = none
-    std::array<double, base::kTracks> lastHit_ {};
-    std::array<double, base::kPads> lastPadHit_ {};
+    std::array<double, base::kTracks> lastHit_{};
+    std::array<double, base::kPads> lastPadHit_{};
 };
 } // namespace surface

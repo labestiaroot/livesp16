@@ -3,6 +3,7 @@
 #include "app/EngineHost.h"
 #include "app/PowerHost.h"
 #include "app/SampleHost.h"
+#include "app/UiSync.h"
 #include "edit/CommandBus.h"
 #include "gui/core/ScreenHost.h"
 #include "model/Project.h"
@@ -55,15 +56,22 @@ int Shared::playStep(int length, float* fraction) const noexcept
 {
     if (fraction != nullptr)
         *fraction = 0;
-    if (ctx.engine == nullptr || length <= 0)
+    if (length <= 0)
         return 0;
-    const auto feed = ctx.engine->feed();
-    if (! feed.playing || feed.scene != scene() || feed.pattern != pattern())
+    engine::UiFeed liveFeed{};
+    const engine::UiFeed* feed = ctx.frameFeed;
+    if (feed == nullptr)
+    {
+        if (ctx.engine == nullptr)
+            return 0;
+        liveFeed = ctx.engine->feed();
+        feed = &liveFeed;
+    }
+    if (! feed->playing || feed->ppq < 0.0 || feed->scene != scene() || feed->pattern != pattern())
         return 0;
-    constexpr double kStepsPerQuarter = 4; // a step is a 16th note
-    // The step being heard, from the pattern's pass start (a pass that began off the bar, a chain, a RESTART): the
-    // grid the recorder records into.
-    const double steps = (feed.heardPpq - feed.patternStartPpq) * kStepsPerQuarter;
+    // The step being heard, from the pattern's pass start (shared with UiSync and SurfaceHost::paintLamps for 0-frame
+    // lag between SequenceScreen and hardware step LEDs).
+    const double steps = app::heardPatternStep(feed->heardPpq, feed->patternStartPpq, feed->ppq);
     const double whole = std::floor(steps);
     if (fraction != nullptr)
         *fraction = static_cast<float>(steps - whole);

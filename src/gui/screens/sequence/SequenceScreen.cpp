@@ -1,7 +1,8 @@
 // SEQUENCE (07-ui-design/screens/sequence.md; UI-245…249, UI-345, UID-750…761; v1 ui/screens/sequence). Template
 // grid, context bar trackContext, no rail: StepGrid + StepRuler of the selected track's shown bar, then TRIGGER TYPE
-// (the step keys' entry type, UiState::stepEntry), BAR (follows the bar keys; bars past the pattern length disabled), CLEAR TRIGGERS and QUANTIZE;
-// knob strip OFF SET · RETRIGGER CNT · RETRIGGER SPD | SHIFT · SHIFT AREA · TRANSPOSE (separator after column 3).
+// (the step keys' entry type, UiState::stepEntry), BAR (follows the bar keys; bars past the pattern length disabled),
+// CLEAR TRIGGERS and QUANTIZE; knob strip OFF SET · RETRIGGER CNT · RETRIGGER SPD | SHIFT · SHIFT AREA · TRANSPOSE
+// (separator after column 3).
 //   - Step keys toggle target steps (UI-246; cleared on leaving: the targets live in the body). Holding a step key and
 //     turning a lockable column still locks (UID-759, the shell's hold + turn); a release after such a turn does not
 //     toggle the target. A tap on a cell toggles its target; a long-press (≥ 500 ms) holds the step.
@@ -44,10 +45,11 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-// PR-D2 D-14: single compact 64 lpx bottom tool row (TRIGGER TYPE · passive BAR x/y · CLEAR · QUANTIZE), maximizing StepGrid.
+// PR-D2 D-14: single compact 64 lpx bottom tool row (TRIGGER TYPE · passive BAR x/y · CLEAR · QUANTIZE), maximizing
+// StepGrid.
 constexpr float kRowY = L::contentBottom - 64; // y = 592..656
-constexpr RectF kTriggerType {16, kRowY, 480, 64}, kBarReadout {512, kRowY, 224, 64}, kClear {752, kRowY, 248, 64},
-    kQuantize {1016, kRowY, 248, 64};
+constexpr RectF kTriggerType{16, kRowY, 480, 64}, kBarReadout{512, kRowY, 224, 64}, kClear{752, kRowY, 248, 64},
+    kQuantize{1016, kRowY, 248, 64};
 constexpr RectF kRulerLane{StepRuler::kX0, StepRuler::kTop - 16.0f, StepRuler::kW,
                            (StepRuler::kBase + 32.0f) - (StepRuler::kTop - 16.0f)};
 static_assert(L::onGrid(kTriggerType) && L::onGrid(kBarReadout) && L::onGrid(kClear) && L::onGrid(kQuantize));
@@ -68,7 +70,8 @@ int formatShift(const void*, float, char* buf, int n) noexcept // a relative con
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "\xE2\x80\xB9 \xE2\x80\xBA");
 }
 // Column 4: v1's seq.shift (relative; no model value behind it).
-const ColumnSpec kShiftColumn = [] {
+const ColumnSpec kShiftColumn = []
+{
     ColumnSpec c;
     c.label = "SHIFT";
     c.kind = ColumnSpec::Kind::Integer;
@@ -102,16 +105,36 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         const_cast<SequenceBody*>(this)->sync(ctx.nowMs);
+        if (host_ != nullptr)
+        {
+            drawnHeldMask_ = host_->state().effectiveStepHeldMask();
+            drawnHeldStep_ = host_->state().stepHeld;
+            drawnPadMuteView_ = host_->state().padMuteView;
+        }
+        drawnPlayStep_ = view().playStep;
         const auto& m = model(ctx.nowMs);
         StepGrid::draw(dl, ctx, m);
         StepRuler::draw(dl, ctx, m);
 
-        SegmentedModel type {kTypes, triggerType(), 0, "TRIGGER TYPE", 0, focus_ == 0};
+        SegmentedModel type{kTypes, triggerType(), 0, "TRIGGER TYPE", 0, focus_ == 0};
         Segmented::draw(dl, ctx, kTriggerType, type);
 
-        // Passive BAR x/y indicator (PR-D2 D-14: bar switching uses physical Bar1..Bar4 keys; follows playhead when sequenceFollow ON).
+        // Passive BAR x/y indicator (PR-D2 D-14: bar switching uses physical Bar1..Bar4 keys; follows playhead when
+        // sequenceFollow ON).
         const auto& p = ctx.palette;
         const float rad = std::min(ctx.style.cornerRadius, 2.0f);
+        if (host_ != nullptr && host_->state().padMuteView != UiState::PadMuteView::None)
+        {
+            const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+            const auto pmCol = solo ? p.warn : p.accent;
+            dl.fill({StepGrid::kPanel.x, StepGrid::kPanel.y, StepGrid::kPanel.w, 2.0f}, pmCol);
+            const RectF chip{StepGrid::kPanel.right() - 160.0f, StepGrid::kPanel.y + 6.0f, 148.0f, 20.0f};
+            dl.fill(chip, p.surface2, rad);
+            dl.stroke(chip, pmCol, 1.5f, rad);
+            muteChipText_.format(solo ? "SOLO T%02d" : "MUTE T%02d", host_->state().selectedTrack);
+            dl.text(chip.x + chip.w * 0.5f, chip.y + chip.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, pmCol,
+                    muteChipText_.view());
+        }
         const int curBar = bar();
         const int bars = barCount();
         const bool follow = host_ != nullptr && host_->state().sequenceFollow;
@@ -128,7 +151,16 @@ public:
         Button::draw(dl, ctx, kQuantize, {"QUANTIZE", ButtonStyle::Plain, false, pressed_ == 2, focus_ == 2});
     }
 
-    bool dirty(double) const override { return targets_ != 0 || (host_ != nullptr && host_->state().playing); }
+    bool dirty(double) const override
+    {
+        if (targets_ != 0)
+            return true;
+        if (host_ == nullptr)
+            return false;
+        const auto& st = host_->state();
+        return st.playing || st.effectiveStepHeldMask() != drawnHeldMask_ || st.stepHeld != drawnHeldStep_ ||
+               view().playStep != drawnPlayStep_ || st.padMuteView != drawnPadMuteView_;
+    }
 
     bool handle(const hal::ControlEvent& e, UiContext& ctx) override
     {
@@ -227,14 +259,11 @@ public:
 private:
     const SequenceView& view() const noexcept
     {
-        static const SequenceView kEmpty {}; // rt-ok: message-thread constant, the empty pattern
+        static const SequenceView kEmpty{}; // rt-ok: message-thread constant, the empty pattern
         const auto* v = host_ != nullptr ? host_->viewAs<SequenceView>("sequence") : nullptr;
         return v != nullptr ? *v : kEmpty;
     }
-    int barCount() const noexcept
-    {
-        return std::clamp((view().length + kStepsPerBar - 1) / kStepsPerBar, 1, kBarsMax);
-    }
+    int barCount() const noexcept { return std::clamp((view().length + kStepsPerBar - 1) / kStepsPerBar, 1, kBarsMax); }
     // The bar shown: the UI state's, which the BAR keys set too (inside the pattern length).
     int bar() const noexcept { return std::clamp(host_->state().shownBar + 1, 1, barCount()); }
     int firstStep() const noexcept { return (bar() - 1) * kStepsPerBar; }
@@ -263,6 +292,7 @@ private:
         const bool phase = std::fmod(nowMs, 500.0) < 250.0; // target marks flash at 2 Hz (UID-755)
         m.flashing = phase ? m.targets : 0;
         m.heldStep = st.stepHeld;
+        m.heldMask = st.effectiveStepHeldMask();
         m.playStep = 0;
         m.playFraction = 0;
         if (st.playing && v.playStep > 0 && (v.playStep - 1) / kStepsPerBar == bar() - 1)
@@ -289,7 +319,7 @@ private:
     {
         if (n < 1 || n > kStepsPerBar)
             return;
-        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (n - 1));
         const auto s = static_cast<std::size_t>(n - 1);
         if (down)
         {
@@ -314,9 +344,10 @@ private:
     }
     bool lockNow(int k, int n, float& v) const
     {
-        return host_->values().lockOf(kColumnIds[static_cast<std::size_t>(k)], host_->state().trackScope(), firstStep() + n, v);
+        return host_->values().lockOf(kColumnIds[static_cast<std::size_t>(k)], host_->state().trackScope(),
+                                      firstStep() + n, v);
     }
-    void toggleTarget(int n) { targets_ ^= std::uint64_t {1} << (firstStep() + n - 1); }
+    void toggleTarget(int n) { targets_ ^= std::uint64_t{1} << (firstStep() + n - 1); }
     void selectBar(int b)
     {
         if (b >= 1 && b <= barCount())
@@ -356,10 +387,9 @@ private:
         const auto mask = barSteps();
         int triggers = 0;
         for (int n = 0; n < kStepsPerBar; ++n)
-            triggers += (mask >> n & 1u) != 0 &&
-                                v.cells[static_cast<std::size_t>(firstStep() + n)].kind != StepKind::Empty
-                            ? 1
-                            : 0;
+            triggers +=
+                (mask >> n & 1u) != 0 && v.cells[static_cast<std::size_t>(firstStep() + n)].kind != StepKind::Empty ? 1
+                                                                                                                    : 0;
         if (triggers == 0)
         {
             host_->showToast("No triggers to clear");
@@ -389,7 +419,7 @@ private:
     {
         if (n < 1 || n > kStepsPerBar || host_ == nullptr)
             return;
-        const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+        const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (n - 1));
         auto& st = host_->state();
         st.stepHeldMask = static_cast<std::uint16_t>(st.stepHeldMask & ~bit);
         if (st.stepHeldMask == 0)
@@ -473,11 +503,11 @@ private:
                 if (! touchSwiping_)
                 {
                     touchSwiping_ = true;
-                    const auto prevBit = static_cast<std::uint16_t>(std::uint16_t {1} << (touchStep_ - 1));
+                    const auto prevBit = static_cast<std::uint16_t>(std::uint16_t{1} << (touchStep_ - 1));
                     toggleTarget(touchStep_);
                     touchSwipedMask_ = static_cast<std::uint16_t>(touchSwipedMask_ | prevBit);
                 }
-                const auto curBit = static_cast<std::uint16_t>(std::uint16_t {1} << (n - 1));
+                const auto curBit = static_cast<std::uint16_t>(std::uint16_t{1} << (n - 1));
                 if ((touchSwipedMask_ & curBit) == 0)
                 {
                     toggleTarget(n);
@@ -515,6 +545,18 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
+        if (host_->state().padMuteView != UiState::PadMuteView::None)
+        {
+            const RectF kHeaderBand{StepGrid::kPanel.x, StepGrid::kPanel.y, StepGrid::kPanel.w,
+                                    StepGrid::kCellY - StepGrid::kPanel.y - 8.0f};
+            if (contains(kHeaderBand, x, y) || contains(kBarReadout, x, y))
+            {
+                const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+                const int t0 = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
+                host_->command({solo ? "track.toggleSolo" : "track.toggleMute", t0});
+                return true;
+            }
+        }
         if (const int n = StepGrid::stepAt(x, y); n > 0)
         {
             touchStep_ = n;
@@ -584,20 +626,20 @@ private:
         if (touchStep_ > 0 && ! heldByTouch_ && ! touchSwiping_ && nowMs - touchAtMs_ >= kLongPressMs)
         {
             heldByTouch_ = true;
-            const auto bit = static_cast<std::uint16_t>(std::uint16_t {1} << (touchStep_ - 1));
+            const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (touchStep_ - 1));
             st.stepHeldMask = static_cast<std::uint16_t>(st.stepHeldMask | bit);
             st.stepHeld = touchStep_; // a long-press holds the step (sequence.md "Interactions")
         }
     }
 
     ScreenHost* host_;
-    mutable StepGridModel model_ {};
+    mutable StepGridModel model_{};
     std::uint64_t targets_ = 0; // bit s = pattern step s (0-based) is a target
     int focus_ = 0;             // TRIGGER TYPE has the focus on entry (mockup)
     int pressed_ = -1;
     std::uint16_t pressMask_ = 0;
-    std::array<std::array<bool, kTargetColumns>, kStepsPerBar> pressLocked_ {};
-    std::array<std::array<float, kTargetColumns>, kStepsPerBar> pressLock_ {};
+    std::array<std::array<bool, kTargetColumns>, kStepsPerBar> pressLocked_{};
+    std::array<std::array<float, kTargetColumns>, kStepsPerBar> pressLock_{};
     touch::TouchPickup1D rulerPickup_{};
     int rulerStep_ = 0;
     int touchStep_ = 0;
@@ -605,8 +647,13 @@ private:
     bool heldByTouch_ = false;
     bool touchSwiping_ = false;
     std::uint16_t touchSwipedMask_ = 0;
-    mutable std::array<std::array<char, 24>, kTargetColumns> columnText_ {};
-    mutable FixedText<24> barText_ {};
+    mutable std::array<std::array<char, 24>, kTargetColumns> columnText_{};
+    mutable FixedText<24> barText_{};
+    mutable std::uint16_t drawnHeldMask_ = 0;
+    mutable int drawnHeldStep_ = 0;
+    mutable int drawnPlayStep_ = 0;
+    mutable UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
+    mutable FixedText<16> muteChipText_{}; // lint-ok: text buffer size
 };
 
 std::unique_ptr<Widget> makeSequenceBody(const ScreenSpec&, const BodyArgs& a)
@@ -618,16 +665,16 @@ std::unique_ptr<Widget> makeSequenceBody(const ScreenSpec&, const BodyArgs& a)
 void registerSequence(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("StepGrid", &makeSequenceBody);
-    screens.add(ScreenSpec {.id = "track.sequence",
-                            .title = "SEQUENCE",
-                            .parent = "track.menu",
-                            .body = BodyTemplate::Grid,
-                            .contextBar = ContextBarKind::TrackContext,
-                            .rail = {},
-                            .bodyComponent = "StepGrid",
-                            .strip = {"SEQUENCE",
-                                      {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed", "seq.shift",
-                                       "seq.shiftArea", "seq.transpose"},
-                                      1u << 3}}); // separator before column 4 (KnobStrip groupMask)
+    screens.add(ScreenSpec{.id = "track.sequence",
+                           .title = "SEQUENCE",
+                           .parent = "track.menu",
+                           .body = BodyTemplate::Grid,
+                           .contextBar = ContextBarKind::TrackContext,
+                           .rail = {},
+                           .bodyComponent = "StepGrid",
+                           .strip = {"SEQUENCE",
+                                     {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed", "seq.shift",
+                                      "seq.shiftArea", "seq.transpose"},
+                                     1u << 3}}); // separator before column 4 (KnobStrip groupMask)
 }
 } // namespace gui::screens

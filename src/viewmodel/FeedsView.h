@@ -12,6 +12,22 @@ namespace viewmodel
 {
 inline constexpr std::string_view kSystemInfoView = "system.info";
 inline constexpr std::string_view kFxTelemetryView = "fx.telemetry";
+inline constexpr std::string_view kSurfaceStateView = "surface.state";
+
+struct HardwareSurfaceState
+{
+    std::uint8_t padMode = 0;        // 0=Play, 1=Track, 2=Mute, 3=Slice, 4=Scale
+    std::uint8_t heldPadMode = 0;    // 0..4, valid when modeHoldActive == 1
+    std::uint8_t modeHoldActive = 0; // 0/1
+    std::uint8_t stripMode = 0;      // 0=Pitch, 1=Repeat, 2=User1, 3=User2, 4=Scratch
+    std::uint8_t stripTouched = 0;   // 0/1, active while touched or latched under HOLD
+    std::uint8_t padsCaptured = 0;   // 0/1, 1 when active screen has surface::kCapturePads (e.g. sampling.edit)
+    std::uint8_t globalRackPads = 0; // 0/1, 1 when surface::isGlobalRackView(*port_) is true
+    std::uint8_t pad_ = 0;
+    float stripPosition = 0.0f;    // exact value from Performer::stripPosition()
+    float modeHoldProgress = 0.0f; // [0.0f..1.0f], hold progress of pad mode key before latching
+};
+static_assert(std::is_trivially_copyable_v<HardwareSurfaceState>);
 
 struct FxTelemetrySnapshot
 {
@@ -55,15 +71,15 @@ static_assert(std::is_trivially_copyable_v<SystemInfoTelemetry>);
 
 struct MeterSnapshot
 {
-    std::array<std::array<float, 2>, base::kTracks> trackPeak {}; // linear
-    std::array<float, 2> masterPeak {}, sendPeak {}, sendBPeak {}, headphonePeak {};
-    std::array<std::array<float, 2>, base::kRacks> rackPeak {}; // linear
-    std::array<float, base::kRacks> rackGrDb {};
+    std::array<std::array<float, 2>, base::kTracks> trackPeak{}; // linear
+    std::array<float, 2> masterPeak{}, sendPeak{}, sendBPeak{}, headphonePeak{};
+    std::array<std::array<float, 2>, base::kRacks> rackPeak{}; // linear
+    std::array<float, base::kRacks> rackGrDb{};
 };
 
 struct PlayheadSnapshot
 {
-    std::array<float, base::kTracks> trackPosition {}; // 0–1, negative = idle
+    std::array<float, base::kTracks> trackPosition{}; // 0–1, negative = idle
     PlayheadSnapshot() noexcept { trackPosition.fill(-1.0f); }
 };
 } // namespace viewmodel

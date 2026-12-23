@@ -19,11 +19,16 @@ LampPadMode lampMode(domain::PadMode m, bool muteHeld) noexcept
         return LampPadMode::Solo;
     switch (m)
     {
-    case domain::PadMode::Play: return LampPadMode::Play;
-    case domain::PadMode::Track: return LampPadMode::Track;
-    case domain::PadMode::Mute: return LampPadMode::Mute;
-    case domain::PadMode::Slice: return LampPadMode::Slice;
-    case domain::PadMode::Scale: return LampPadMode::Scale;
+    case domain::PadMode::Play:
+        return LampPadMode::Play;
+    case domain::PadMode::Track:
+        return LampPadMode::Track;
+    case domain::PadMode::Mute:
+        return LampPadMode::Mute;
+    case domain::PadMode::Slice:
+        return LampPadMode::Slice;
+    case domain::PadMode::Scale:
+        return LampPadMode::Scale;
     }
     return LampPadMode::Play;
 }
@@ -31,15 +36,20 @@ LampPadMode lampMode(domain::PadMode m, bool muteHeld) noexcept
 
 void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
 {
-    (void) nowMs; // the states carry their own times; resolve() reads the clock
+    (void)nowMs; // the states carry their own times; resolve() reads the clock
     ModeLamps m;
+    const bool padsCaptured = (shell_.captures() & kCapturePads) != 0;
     const bool globalRack = isGlobalRackView(shell_);
     // SSOT-P1-W9A: In Global Rack View, pads address Racks (never SLICE/SCALE), so suppress SLICE/SCALE mode-key LEDs
     // to keep LED state 1:1 with what the pads actually do.
+    // B5 G7/G8: While a screen captures the pads (e.g. sampling.edit), suppress misleading SLICE/SCALE/MUTE mode LEDs.
     const bool suppressGlobalSliceScale =
         globalRack && (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
-    m.padMode = suppressGlobalSliceScale ? LampPadMode::Play : lampMode(pads_.mode(), false);
-    m.muteHeldSinceMs = pads_.muteHeldSinceMs();
+    const bool suppressCapturedModes =
+        padsCaptured && (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale ||
+                         pads_.mode() == domain::PadMode::Mute);
+    m.padMode = (suppressGlobalSliceScale || suppressCapturedModes) ? LampPadMode::Play : lampMode(pads_.mode(), false);
+    m.muteHeldSinceMs = padsCaptured ? -1.0 : pads_.muteHeldSinceMs();
     const auto t = perf_.transport();
     m.recArmed = perf_.recArmed();
     m.recWaiting = t == domain::TransportState::PreCount;
@@ -53,40 +63,52 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     m.afsActive = feed.afsActive;
     m.over = feed.afsOver;
     modeLamps(m, f);
+    if (padsCaptured)
+    {
+        f[hal::Control::PadModeSlice] = {};
+        f[hal::Control::PadModeScale] = {};
+        f[hal::Control::PadModeMute] = {};
+    }
     if (pads_.trackHeld())
-        f[hal::Control::PadModeTrack] = LampState {LampMode::On, lampcolour::white, 0};
+        f[hal::Control::PadModeTrack] = LampState{LampMode::On, lampcolour::white, 0};
     stripLamps(perf_.stripLeds(), f);
 
     const int scene = perf_.currentScene();
     const int selected = shell_.selectedTrack();
-    const auto paintScenePads = [&](int focused) {
+    bool anyRackSolo = false;
+    for (int r = 0; r < base::kPads; ++r)
+        anyRackSolo |= perf_.rackBus(r, r).solo;
+    const auto rackSilenced = [&](int r) noexcept
+    {
+        const auto& rb = perf_.rackBus(r, r);
+        return rb.mute || (anyRackSolo && ! rb.solo);
+    };
+    const auto paintScenePads = [&](int focused)
+    {
         const int cur = perf_.currentScene();
         const int pend = perf_.pendingScene();
-        bool anyRackSolo = false;
-        for (int s = 0; s < base::kPads; ++s)
-            anyRackSolo |= perf_.rackBus(s, s).solo;
         for (int s = 0; s < base::kPads; ++s)
         {
             const auto& rb = perf_.rackBus(s, s);
             const std::uint32_t rgb = ledColour(rb.colour >= 0 ? rb.colour : perf_.sceneColour(s));
             if (s == pend)
             {
-                f[hal::pad(s + 1)] = LampState {LampMode::BlinkSlow, rgb, 0};
+                f[hal::pad(s + 1)] = LampState{LampMode::BlinkSlow, rgb, 0};
                 continue;
             }
             if (rb.mute)
             {
                 if (options_.mutedPadLevel == 0 || anyRackSolo)
-                    f[hal::pad(s + 1)] = LampState {};
+                    f[hal::pad(s + 1)] = LampState{};
                 else if (options_.mutedPadLevel <= kFaintLevel)
-                    f[hal::pad(s + 1)] = LampState {LampMode::Faint, rgb, 0};
+                    f[hal::pad(s + 1)] = LampState{LampMode::Faint, rgb, 0};
                 else
-                    f[hal::pad(s + 1)] = LampState {LampMode::Level, rgb, 0, options_.mutedPadLevel};
+                    f[hal::pad(s + 1)] = LampState{LampMode::Level, rgb, 0, options_.mutedPadLevel};
                 continue;
             }
             if (anyRackSolo && ! rb.solo)
             {
-                f[hal::pad(s + 1)] = LampState {LampMode::Faint, rgb, 0};
+                f[hal::pad(s + 1)] = LampState{LampMode::Faint, rgb, 0};
                 continue;
             }
             const bool active = (((feed.activeRacksMask | feed.playingRacksMask) >> s) & 1u) != 0;
@@ -96,36 +118,38 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             const std::uint8_t pulseLow = selectedOrPlaying ? kPulseSelectedLevel : kDimLevel;
             if (rb.solo)
                 lm = LampMode::Pulse;
-            if (((feed.sceneTriggeredMask >> s) & 1u) != 0)
+            if (! rackSilenced(s) && ((feed.sceneTriggeredMask >> s) & 1u) != 0)
             {
                 f[hal::pad(s + 1)] =
-                    LampState {LampMode::Flash, rgb, nowMs, lm == LampMode::Pulse ? pulseLow : std::uint8_t {255}, lm};
+                    LampState{LampMode::Flash, rgb, nowMs, lm == LampMode::Pulse ? pulseLow : std::uint8_t{255}, lm};
             }
             else if (rb.solo)
-                f[hal::pad(s + 1)] = LampState {LampMode::Pulse, rgb, 0, pulseLow};
+                f[hal::pad(s + 1)] = LampState{LampMode::Pulse, rgb, 0, pulseLow};
             else
-                f[hal::pad(s + 1)] = LampState {lm, rgb, 0};
+                f[hal::pad(s + 1)] = LampState{lm, rgb, 0};
         }
     };
-    const auto paintTrackPads = [&](int targetScene) {
+    const auto paintTrackPads = [&](int targetScene)
+    {
         const bool anyS = perf_.anySolo(targetScene);
         const bool isCurrentScene = targetScene == scene;
+        const bool targetRackMuted = rackSilenced(targetScene);
         const int pat = perf_.currentPattern();
         const auto activePadMode = pads_.mode();
-        const auto activeLampMode =
-            (activePadMode == domain::PadMode::Track || activePadMode == domain::PadMode::Mute)
-                ? lampMode(activePadMode, pads_.muteHeld())
-                : LampPadMode::Play;
+        const auto activeLampMode = (activePadMode == domain::PadMode::Track || activePadMode == domain::PadMode::Mute)
+                                        ? lampMode(activePadMode, pads_.muteHeld())
+                                        : LampPadMode::Play;
         for (int pad = 0; pad < base::kPads; ++pad)
         {
             const auto look = perf_.track(targetScene, pad);
+            const bool silenced = look.muted || look.effectiveMuted || (anyS && ! look.soloed) || targetRackMuted;
             PadLamp p;
             p.hasContent = look.hasContent;
             p.rgb = ledColour(look.colour);
-            p.lastHitMs = isCurrentScene ? pads_.lastTrackHitMs(pad) : -1e12;
+            p.lastHitMs = (isCurrentScene && ! silenced) ? pads_.lastTrackHitMs(pad) : -1e12;
             // PR-F0: paintTrackPads paints the track pads, so the step activity is checked for the track `pad`
             // (PadMode::Play returns the track's own pad), not against a SLICE / SCALE pad of the step.
-            if (isCurrentScene && feed.playing && feed.playStep >= 0 &&
+            if (isCurrentScene && ! silenced && feed.playing && feed.playStep >= 0 &&
                 perf_.stepPad(targetScene, pat, pad, feed.playStep, domain::PadMode::Play) == pad)
                 p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
             p.selected = pad == selected;
@@ -165,8 +189,32 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
                     lm = LampMode::On;
                 if (q == queuedPat)
                     lm = LampMode::BlinkSlow;
-                f[hal::pad(q + 1)] = LampState {lm, rgb, 0};
+                f[hal::pad(q + 1)] = LampState{lm, rgb, 0};
             }
+        }
+    }
+    else if (padsCaptured)
+    {
+        // B5 G7/G8: Screen owns the pads (e.g. sampling.edit): light the active track pad brightly and show any
+        // available slice/preview pads of the active track so pads give clear feedback instead of going dark/frozen.
+        const int edit = editScene(shell_, scene);
+        const auto selLook = perf_.track(edit, selected);
+        const std::uint32_t selRgb = ledColour(selLook.colour);
+        for (int pad = 0; pad < base::kPads; ++pad)
+        {
+            if (pad == selected)
+            {
+                f[hal::pad(pad + 1)] = LampState{LampMode::On, selRgb, 0};
+                continue;
+            }
+            if (const int sl = perf_.sliceForPad(edit, selected, pad); sl >= 0)
+            {
+                f[hal::pad(pad + 1)] = LampState{LampMode::Dim, ledColour(perf_.sliceColour(edit, selected, sl)), 0};
+                continue;
+            }
+            const auto look = perf_.track(edit, pad);
+            f[hal::pad(pad + 1)] =
+                look.hasContent ? LampState{LampMode::Faint, ledColour(look.colour), 0} : LampState{};
         }
     }
     else if (isGlobalRackView(shell_) && ! pads_.trackHeld())
@@ -197,24 +245,27 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             // the pad the action toggles and the lamp that answers stay 1:1.
             const int lampScene = edit;
             const bool anySolo = perf_.anySolo(lampScene);
+            const bool lampRackMuted = rackSilenced(lampScene);
             const bool onSelected = pads_.padsShowSelected();
             const auto lampModeVal = lampMode(pads_.mode(), pads_.muteHeld());
             const auto padMode = onSelected ? pads_.mode() : domain::PadMode::Play;
             const int pattern = perf_.currentPattern();
             const auto stepPad = [&](int track) {
-                return feed.playing && feed.playStep >= 0 ? perf_.stepPad(lampScene, pattern, track, feed.playStep, padMode)
-                                                          : -1;
+                return feed.playing && feed.playStep >= 0
+                           ? perf_.stepPad(lampScene, pattern, track, feed.playStep, padMode)
+                           : -1;
             };
             const int selectedStepPad = onSelected ? stepPad(selected) : -1;
             for (int pad = 0; pad < base::kPads; ++pad)
             {
                 const int track = onSelected ? selected : pad;
                 const auto look = perf_.track(lampScene, track);
+                const bool silenced = look.muted || look.effectiveMuted || (anySolo && ! look.soloed) || lampRackMuted;
                 PadLamp p;
                 p.hasContent = look.hasContent;
                 p.rgb = ledColour(look.colour);
-                p.lastHitMs = onSelected ? pads_.lastPadHitMs(pad) : pads_.lastTrackHitMs(track);
-                if ((onSelected ? selectedStepPad : stepPad(track)) == pad)
+                p.lastHitMs = silenced ? -1e12 : (onSelected ? pads_.lastPadHitMs(pad) : pads_.lastTrackHitMs(track));
+                if (! silenced && (onSelected ? selectedStepPad : stepPad(track)) == pad)
                     p.lastHitMs = std::max(p.lastHitMs, feed.stepSinceMs);
                 p.selected = track == selected;
                 p.muted = look.muted;

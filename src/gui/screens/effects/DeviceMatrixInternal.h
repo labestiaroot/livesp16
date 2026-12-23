@@ -270,6 +270,7 @@ private:
     touch::TouchScroll touchScroll_{};
     mutable std::uint32_t paintedChanges_ = 0;
     mutable bool hadOutputMeterActivity_ = false;
+    mutable UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
     mutable FixedText<32> rackTitle_{};
     mutable FixedText<24> chainsText_{};
     mutable FixedText<48> afsOwnerLine_{};

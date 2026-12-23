@@ -34,6 +34,13 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
     const float x = L::columnX(index0), cx = x + L::columnW / 2;
     const bool grey = c.disabled || c.inactive;
+    if (c.touched && ! c.disabled)
+    {
+        dl.fill({x + 2.0f, L::columnTop + 2.0f, L::columnW - 4.0f, L::columnH - 4.0f},
+                theme::withOpacity(p.accent, 0.10f), rad);
+        dl.fill({x + 2.0f, L::columnTop, L::columnW - 4.0f, 2.0f}, p.accent, 0.0f);
+        dl.fill({x + 2.0f, L::canvasH - 3.0f, L::columnW - 4.0f, 3.0f}, p.accent, 0.0f);
+    }
     if (c.locked) // rigid mod outline inset 4 lpx
         dl.stroke({x + 4, L::columnLockY, L::columnW - 8, L::columnLockH}, p.mod, ctx.style.outlineWidth, rad);
 
@@ -54,12 +61,12 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
                         ? std::clamp(s.formatValue(c.value, buf, sizeof buf), 0, static_cast<int>(sizeof buf) - 1)
                         : 0;
     const auto value = c.valueText.empty() ? std::string_view(buf, static_cast<std::size_t>(len)) : c.valueText;
-    dl.text(cx, L::columnValueY, Align::Centre,
-            fitStyle(ctx.measure, {TextStyleId::ValueL, TextStyleId::Value, TextStyleId::ValueS}, value,
-                     L::columnW - 16),
-            c.locked ? p.mod : (grey ? p.text3 : p.text1), value);
+    dl.text(
+        cx, L::columnValueY, Align::Centre,
+        fitStyle(ctx.measure, {TextStyleId::ValueL, TextStyleId::Value, TextStyleId::ValueS}, value, L::columnW - 16),
+        c.locked ? p.mod : (grey ? p.text3 : (c.touched ? theme::mix(p.text1, p.accent, 0.45f) : p.text1)), value);
     if (c.touched)
-        dl.fill({x + 64, L::columnUnderlineY, 80, 2}, p.accent, 1);
+        dl.fill({x + 56.0f, L::columnUnderlineY, 96.0f, 2.0f}, p.accent, 1.0f);
     if (! c.subReadout.empty())
         dl.text(cx, L::columnSubY, Align::Centre, TextStyleId::Caption, p.text2, c.subReadout);
     if (c.readOnly)
@@ -77,7 +84,7 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
         return;
     }
     const float t = s.normalised(c.value);
-    const auto ink = grey ? p.text3 : p.text2;
+    const auto ink = grey ? p.text3 : (c.touched ? p.accent : p.text2);
     if (s.bipolar)
     {
         const float a = std::min(cx, tx + tw * t), b = std::max(cx, tx + tw * t);
@@ -95,7 +102,8 @@ float ColumnSpec::step(float v, int detents, bool fine) const noexcept
         return std::round(next);
     if (next == minValue || next == maxValue)
         return next;
-    const auto exact = [](float f) {
+    const auto exact = [](float f)
+    {
         const double d = std::round(static_cast<double>(f) * 1e6) / 1e6;
         return static_cast<float>(d) == f ? d : static_cast<double>(f);
     };

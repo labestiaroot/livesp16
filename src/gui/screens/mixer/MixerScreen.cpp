@@ -41,19 +41,16 @@ constexpr float kTabH = 44.0f;
 constexpr float kTabW = 160.0f;
 constexpr float kTabGap = 4.0f;
 constexpr float kTabStripW = kTabW * 2.0f + kTabGap; // 324 lpx
-
 constexpr float kRightBtnY = L::contentTop;
 constexpr float kRightBtnH = 40.0f;
 constexpr RectF kSendAPreBtn{552.0f, kRightBtnY, 152.0f, kRightBtnH};
 constexpr RectF kSendBPreBtn{712.0f, kRightBtnY, 152.0f, kRightBtnH};
 constexpr RectF kAfsBtn{872.0f, kRightBtnY, 200.0f, kRightBtnH};
 constexpr RectF kClearMuteSoloBtn{1080.0f, kRightBtnY, 184.0f, kRightBtnH};
-
 constexpr float kStripTop = L::contentTop + kTabH + 8.0f;      // 180 lpx
 constexpr float kStripH = L::contentBottom - 8.0f - kStripTop; // 468 lpx (ends y = 648, 8 lpx inside S1 body)
 constexpr float kDividerLineX =
     ChannelStrip::kD2DividerX + 4.0f; // 1108 lpx (centred between ch 16 @ 1100 and bus 0 @ 1116)
-
 constexpr std::array<FolderTabItem, 2> kLayerTabs{{{"RACKS"}, {"TRACKS"}}};
 constexpr std::array<std::string_view, 3> kBusFooters{{"SND A", "SND B", "MST"}};
 
@@ -338,8 +335,7 @@ public:
 
     struct MuteSoloCounts
     {
-        int mutes = 0;
-        int solos = 0;
+        int mutes = 0, solos = 0;
     };
 
     MuteSoloCounts countActiveMuteSolo() const noexcept
@@ -375,17 +371,14 @@ public:
         const bool sendBPre = currentSendPreFader(1);
         drawnSendAPre_ = sendAPre;
         drawnSendBPre_ = sendBPre;
-
         Button::draw(dl, ctx, kSendAPreBtn,
                      {sendAPre ? "SND A: PRE" : "SND A: POST", sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain});
         Button::draw(dl, ctx, kSendBPreBtn,
                      {sendBPre ? "SND B: PRE" : "SND B: POST", sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain});
-
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
         const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
         Button::draw(dl, ctx, kAfsBtn, {afsLabel_.view(), afsOn ? ButtonStyle::Primary : ButtonStyle::Plain});
-
         const auto ms = countActiveMuteSolo();
         drawnMuteCount_ = ms.mutes;
         drawnSoloCount_ = ms.solos;
@@ -398,6 +391,7 @@ public:
     void build(DrawList& dl, const UiContext& ctx) const override
     {
         syncStripBinding();
+        drawnPadMuteView_ = host_ != nullptr ? host_->state().padMuteView : UiState::PadMuteView::None;
         if (host_ != nullptr)
         {
             drawnActiveRack_ = host_->state().activeScene();
@@ -406,7 +400,6 @@ public:
         }
         FolderTabs::draw(dl, ctx, tabsModel());
         drawHeaderControls(dl, ctx);
-
         anySolo_ = false;
         if (isRackLayer())
         {
@@ -414,10 +407,7 @@ public:
                 for (int r = 0; r < base::kRackBuses; ++r)
                     anySolo_ |= host_->state().racks[static_cast<std::size_t>(r)].solo;
             for (int r1 = 1; r1 <= base::kRackBuses; ++r1)
-            {
-                const RectF sr = ChannelStrip::d2Rect(r1, kStripTop, kStripH);
-                ChannelStrip::drawInRect(dl, ctx, sr, rackStrip(r1));
-            }
+                ChannelStrip::drawInRect(dl, ctx, ChannelStrip::d2Rect(r1, kStripTop, kStripH), rackStrip(r1));
         }
         else
         {
@@ -429,20 +419,16 @@ public:
                                              : host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
             }
             for (int t = 1; t <= kTracks; ++t)
-            {
-                const RectF sr = ChannelStrip::d2Rect(t, kStripTop, kStripH);
-                ChannelStrip::drawInRect(dl, ctx, sr, strip(t));
-            }
+                ChannelStrip::drawInRect(dl, ctx, ChannelStrip::d2Rect(t, kStripTop, kStripH), strip(t));
         }
-
-        // Rigid 2 lpx vertical separator between 16 channels and 3 widened global bus return strips.
         dl.fill({kDividerLineX, kStripTop, 2.0f, kStripH}, ctx.palette.borderStrong);
-
         for (int b = 0; b < 3; ++b)
+            Meter::drawBusStrip(dl, ctx, ChannelStrip::d2BusRect(b, kStripTop, kStripH),
+                                kBusFooters[static_cast<std::size_t>(b)], busMeter(ctx, b), selectedBus_ == b);
+        if (drawnPadMuteView_ != UiState::PadMuteView::None)
         {
-            const RectF br = ChannelStrip::d2BusRect(b, kStripTop, kStripH);
-            Meter::drawBusStrip(dl, ctx, br, kBusFooters[static_cast<std::size_t>(b)], busMeter(ctx, b),
-                                selectedBus_ == b);
+            const auto mCol = drawnPadMuteView_ == UiState::PadMuteView::Solo ? ctx.palette.warn : ctx.palette.accent;
+            dl.stroke(FolderTabs::bodyRect(tabsModel()), mCol, 2.0f, 0.0f);
         }
     }
 
@@ -450,15 +436,14 @@ public:
     {
         if (host_ == nullptr)
             return false;
-        // Selector-knob focus/selection must redraw immediately even when meters are silent,
-        // otherwise turning across racks/scenes leaves stale tracks on screen.
         const int activeRack = host_->state().activeScene();
         const int selTrack = host_->state().selectedTrack;
         const int layer = host_->state().mixerLayer;
         const auto ms = countActiveMuteSolo();
         if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_ ||
             currentSendPreFader(0) != drawnSendAPre_ || currentSendPreFader(1) != drawnSendBPre_ ||
-            ms.mutes != drawnMuteCount_ || ms.solos != drawnSoloCount_)
+            ms.mutes != drawnMuteCount_ || ms.solos != drawnSoloCount_ ||
+            host_->state().padMuteView != drawnPadMuteView_)
             return true;
         const auto& f = host_->feeds();
         const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
@@ -514,8 +499,6 @@ public:
             {
                 const int cur = host_->state().activeScene();
                 const int next = std::clamp(cur + e.value, 0, base::kRackBuses - 1);
-                // Optimistic focus for immediate TRACKS refresh; FrameArea sets the same value
-                // idempotently and pushes FocusedRack, queuing only when stopped.
                 host_->state().previewRack = -1;
                 host_->command({cmd::kSceneFocus, next});
                 syncStripBinding();
@@ -594,8 +577,6 @@ private:
         }
         if (e.value != touch::kDown)
             return false;
-
-        // 1. FolderTabs ([ RACKS | TRACKS ]).
         const int hitTab = FolderTabs::hitTest(tabsModel(), x, y);
         if (hitTab >= 0)
         {
@@ -603,8 +584,6 @@ private:
             setLayer(hitTab);
             return true;
         }
-
-        // 2. Right-slot rigid header actions.
         if (contains(hitArea(kSendAPreBtn), x, y))
             return toggleCurrentSendPreFader(0), true;
         if (contains(hitArea(kSendBPreBtn), x, y))
@@ -618,8 +597,6 @@ private:
                 host_->command({"mixer.clearMuteSolo"});
             return true;
         }
-
-        // 3. Widened global bus return strips (SND A, SND B, MST) — zero-jump TouchPickup1D over VU.
         for (int b = 0; b < 3; ++b)
         {
             const RectF br = ChannelStrip::d2BusRect(b, kStripTop, kStripH);
@@ -631,25 +608,28 @@ private:
                 beginFader(0, b + 1, mr, x, y);
             return true;
         }
-
-        // 4. 16 channel strips (Racks or Tracks) — zero-jump TouchPickup1D over VU (zero double-tap reset).
         for (int ch = 1; ch <= kTracks; ++ch)
         {
             const RectF sr = ChannelStrip::d2Rect(ch, kStripTop, kStripH);
             if (! contains({sr.x - 2.0f, sr.y, ChannelStrip::kD2Pitch, sr.h}, x, y))
                 continue;
+            if (host_->state().padMuteView != UiState::PadMuteView::None)
+            {
+                const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+                host_->command({isRackLayer() ? (solo ? "rack.toggleSolo" : "rack.toggleMute")
+                                              : (solo ? "track.toggleSolo" : "track.toggleMute"),
+                                ch - 1});
+                return true;
+            }
             selectedBus_ = -1;
             if (isRackLayer())
             {
-                const int r0 = ch - 1;
                 host_->state().previewRack = -1;
-                host_->command({cmd::kSceneFocus, r0});
+                host_->command({cmd::kSceneFocus, ch - 1});
                 syncStripBinding();
             }
             else
-            {
                 host_->selectTrack(ch);
-            }
             const RectF mr = ChannelStrip::d2MeterRect(sr);
             if (y >= mr.y && y <= mr.bottom())
                 beginFader(ch, 0, mr, x, y);
@@ -753,22 +733,12 @@ private:
     ScreenHost* host_;
     touch::TouchPickup1D faderPickup_{};
     RectF dragMeterRect_{};
-    int dragTrack_ = 0;
-    int dragBus_ = 0;
-    int selectedBus_ = -1;
-    int pressedTab_ = -1;
-    mutable bool anySolo_ = false;
-    mutable bool boundValid_ = false;
-    mutable bool boundRackLayer_ = true;
-    mutable int boundRack_ = -1;
-    mutable int drawnActiveRack_ = -999;
-    mutable int drawnSelectedTrack_ = -1;
-    mutable int drawnMixerLayer_ = -1;
-    mutable bool drawnSendAPre_ = false;
-    mutable bool drawnSendBPre_ = false;
-    mutable int drawnMuteCount_ = -1;
-    mutable int drawnSoloCount_ = -1;
-    mutable int stripFlip_ = 0;
+    int dragTrack_ = 0, dragBus_ = 0, selectedBus_ = -1, pressedTab_ = -1;
+    mutable bool anySolo_ = false, boundValid_ = false, boundRackLayer_ = true;
+    mutable int boundRack_ = -1, drawnActiveRack_ = -999, drawnSelectedTrack_ = -1, drawnMixerLayer_ = -1;
+    mutable bool drawnSendAPre_ = false, drawnSendBPre_ = false;
+    mutable int drawnMuteCount_ = -1, drawnSoloCount_ = -1, stripFlip_ = 0;
+    mutable UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
     mutable std::array<FixedText<24>, 2> rackTab_{};
     mutable std::array<StripSpec, 2> rackStripSpecs_{};
     mutable char analogOwnerBuf_[24]{};

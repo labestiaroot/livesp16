@@ -26,6 +26,7 @@
 #include "gui/widgets/KnobStrip.h"
 #include "gui/widgets/RailItem.h"
 #include "gui/widgets/StatusRow.h"
+#include "viewmodel/FeedsView.h"
 
 #include <array>
 #include <functional>
@@ -144,6 +145,7 @@ private:
     void updateStripModel(double nowMs);
     std::string_view muteModeSummary();
     void turnEncoder(int n0, int detents, double nowMs);
+    bool resetEncoder(int n0, double nowMs);
     void activateRail(int index, float x = -1, float y = -1);
     bool railFocusable(int index) const noexcept;
     RectF railRect(int index) const noexcept;
@@ -215,6 +217,8 @@ private:
     std::array<std::array<char, 32>, layout::railDenseMax> railText_{};
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
     bool drawnIdleSleep_{false};
+    bool drawnHasSurfaceState_ = false;
+    viewmodel::HardwareSurfaceState drawnSurfaceState_{};
 
     enum class TouchOwner : std::uint8_t
     {

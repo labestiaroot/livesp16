@@ -105,6 +105,7 @@ public:
         overdubRect_ = {};
         undoRect_ = {};
         const auto& p = ctx.palette;
+        drawnPadMuteView_ = host_->state().padMuteView;
         const auto ls = liveState();
         host_->state().samplerRec = ls == LiveState::Recording || ls == LiveState::Overdub ||
                                     (ls == LiveState::Armed && std::fmod(ctx.nowMs, 1000.0) < 500.0);
@@ -135,8 +136,8 @@ public:
         const float rad = std::min(ctx.style.cornerRadius, 2.0f);
         if (v != nullptr && v->liveUnsaved)
         {
-            constexpr RectF badge {RingView::kRect.x + RingView::kRect.w - 132.0f, RingView::kRect.y + 12.0f, 120.0f,
-                                   24.0f};
+            constexpr RectF badge{RingView::kRect.x + RingView::kRect.w - 132.0f, RingView::kRect.y + 12.0f, 120.0f,
+                                  24.0f};
             static_assert(L::onGrid(badge));
             dl.fill(badge, theme::withOpacity(p.warn, 0.16f), rad);
             dl.stroke(badge, p.warn, ctx.style.outlineWidth, rad);
@@ -146,10 +147,10 @@ public:
         {
             constexpr float kPillY = RingView::kRect.y + 44, kPillH = 24, kGap = 8;
             float right = RingView::kRect.right() - 12;
-            auto drawPill = [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink,
-                                std::string_view label)
+            auto drawPill =
+                [&](float w, std::uint32_t bg, std::uint32_t border, std::uint32_t ink, std::string_view label)
             {
-                const RectF r {right - w, kPillY, w, kPillH};
+                const RectF r{right - w, kPillY, w, kPillH};
                 dl.fill(r, bg, rad);
                 dl.stroke(r, border, ctx.style.outlineWidth, rad);
                 dl.text(r.x + r.w / 2, r.y + r.h / 2, Align::Centre, TextStyleId::Caption, ink, label);
@@ -160,7 +161,7 @@ public:
             {
                 const bool enabled = ls != LiveState::Overdub;
                 const int n = std::snprintf(undoText_.data(), undoText_.size(), "UNDO x%d", v->liveUndoCount);
-                const std::string_view label {undoText_.data(), static_cast<std::size_t>(std::max(0, n))};
+                const std::string_view label{undoText_.data(), static_cast<std::size_t>(std::max(0, n))};
                 undoRect_ = drawPill(96, enabled ? p.surface3 : p.surface2, enabled ? p.borderStrong : p.border,
                                      enabled ? p.text1 : p.text3, label);
             }
@@ -175,8 +176,13 @@ public:
         }
         TakeStrip::draw(dl, ctx, takeModel(f));
         WaveformEditor::drawZoomGauge(dl, ctx, WaveformEditor::kGaugeX, WaveformEditor::kGaugeY, 0);
+        if (drawnPadMuteView_ != UiState::PadMuteView::None)
+            dl.stroke(RingView::kRect, drawnPadMuteView_ == UiState::PadMuteView::Solo ? p.warn : p.accent, 2.0f, 0.0f);
     }
-    bool dirty(double) const override { return hub() != nullptr; }
+    bool dirty(double) const override
+    {
+        return hub() != nullptr || (host_ != nullptr && host_->state().padMuteView != drawnPadMuteView_);
+    }
 
     bool handle(const hal::ControlEvent& e, UiContext&) override
     {
@@ -198,6 +204,12 @@ public:
                 return true;
             }
             return false;
+        }
+        if (hal::isPad(e.control) && e.kind == Kind::Press && host_->state().padMuteView != UiState::PadMuteView::None)
+        {
+            const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+            host_->command({solo ? "track.toggleSolo" : "track.toggleMute", hal::indexOf(e.control) - 1});
+            return true;
         }
         if (touch::isTouch(e))
             return touchAt(e);
@@ -261,8 +273,8 @@ public:
         if (index == kRailSource)
         {
             const int code = static_cast<int>(std::lround(settings_.get(kSmpSource)));
-            const popups::SourceButtonModel m {code, popups::SourceUse::Sampling, smp::sourcePresent(*host_, code),
-                                               ! st.disabled, st.focused};
+            const popups::SourceButtonModel m{code, popups::SourceUse::Sampling, smp::sourcePresent(*host_, code),
+                                              ! st.disabled, st.focused};
             popups::drawSourceButton(dl, ctx, L::railItem(kRailSource, true), m);
             return true;
         }
@@ -302,7 +314,7 @@ public:
         {
             // SOURCE (shared with SAMPLING/EDIT): SHIFT + knob 1 picks it; one the running device lacks reads "/!\".
             const float code = settings_.get(kSmpSource);
-            std::array<char, 24> label {};
+            std::array<char, 24> label{};
             const int n = smp::formatSource(nullptr, code, label.data(), static_cast<int>(label.size()));
             const bool present = smp::sourcePresent(*host_, static_cast<int>(std::lround(code)));
             const int m = std::snprintf(source_.data(), source_.size(), "%s%.*s", present ? "" : "/!\\ ",
@@ -379,6 +391,12 @@ private:
         if (e.value != touch::kDown)
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (host_->state().padMuteView != UiState::PadMuteView::None && contains(RingView::kRect, x, y))
+        {
+            const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+            host_->command({solo ? "track.toggleSolo" : "track.toggleMute", target()});
+            return true;
+        }
         if (undoRect_.w > 0 && contains(hitArea(undoRect_), x, y))
         {
             undoLayer();
@@ -419,10 +437,11 @@ private:
     ScreenHost* host_;
     smp::Settings settings_;
     mutable RingView ring_;
-    mutable smp::InputLevel input_ {};
-    mutable RectF retroRect_ {}, overdubRect_ {}, undoRect_ {};
-    mutable std::array<std::array<char, 24>, 6> text_ {}; // lint-ok: one per strip column
-    mutable std::array<char, 32> caption_ {}, source_ {}, undoText_ {};
+    mutable smp::InputLevel input_{};
+    mutable RectF retroRect_{}, overdubRect_{}, undoRect_{};
+    mutable std::array<std::array<char, 24>, 6> text_{}; // lint-ok: one per strip column
+    mutable std::array<char, 32> caption_{}, source_{}, undoText_{};
+    mutable UiState::PadMuteView drawnPadMuteView_{UiState::PadMuteView::None};
 };
 
 std::unique_ptr<Widget> makeLiveSampling(const ScreenSpec&, const BodyArgs& a)
@@ -440,15 +459,15 @@ constexpr RailItemSpec kRail[] = {{RailItemSpec::Kind::Toggle, "REC"},
 void registerLiveSampling(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("RingView", &makeLiveSampling);
-    screens.add(ScreenSpec {.id = "sampling.live",
-                            .title = "LIVE SAMPLING",
-                            .parent = "track.menu",
-                            .body = BodyTemplate::RailMeterContent,
-                            .contextBar = ContextBarKind::TrackContext,
-                            .rail = kRail,
-                            .bodyComponent = "RingView",
-                            .strip = {"LIVE SAMPLING",
-                                      {"live.track", "live.length", "live.loopAfterRec", "live.nudge", "live.saveTo",
-                                       "project.monitorVolume"}}});
+    screens.add(ScreenSpec{.id = "sampling.live",
+                           .title = "LIVE SAMPLING",
+                           .parent = "track.menu",
+                           .body = BodyTemplate::RailMeterContent,
+                           .contextBar = ContextBarKind::TrackContext,
+                           .rail = kRail,
+                           .bodyComponent = "RingView",
+                           .strip = {"LIVE SAMPLING",
+                                     {"live.track", "live.length", "live.loopAfterRec", "live.nudge", "live.saveTo",
+                                      "project.monitorVolume"}}});
 }
 } // namespace gui::screens

@@ -93,5 +93,6 @@ private:
     gui::FixedText<20> lastCpu_{};
     bool lastCpuHigh_ = false;
     UiSyncCache uiSyncCache_{};
+    engine::UiFeed frameFeed_{};
 };
 } // namespace app
