@@ -55,9 +55,40 @@ void Shell::updateFrameModels(double nowMs)
     drawnCpuHigh_ = state_.cpuHigh;
     const bool idleSleepNow = idleSleepActive(state_);
     drawnIdleSleep_ = idleSleepNow;
-    statusRow_.set({nav_.breadcrumb(), state_.playing, state_.recArmed || state_.samplerRec, state_.midiInAtMs,
-                    state_.midiOutAtMs, state_.syncBadge, state_.syncLost, cpuText, cpuHigh, state_.padMuteView,
-                    muteModeSummary(), idleSleepNow});
+    StatusRowModel srm{};
+    srm.breadcrumb = nav_.breadcrumb();
+    srm.playing = state_.playing;
+    srm.recArmed = state_.recArmed || state_.samplerRec;
+    srm.midiInAtMs = state_.midiInAtMs;
+    srm.midiOutAtMs = state_.midiOutAtMs;
+    srm.syncBadge = state_.syncBadge;
+    srm.syncLost = state_.syncLost;
+    srm.dsp = cpuText;
+    srm.dspHigh = cpuHigh;
+    srm.padMute = state_.padMuteView;
+    srm.muteMode = muteModeSummary();
+    srm.idleSleep = idleSleepNow;
+    if (const auto* hw = viewAs<viewmodel::HardwareSurfaceState>(viewmodel::kSurfaceStateView); hw != nullptr)
+    {
+        srm.hasSurfaceState = true;
+        srm.padMode = hw->padMode;
+        srm.heldPadMode = hw->heldPadMode;
+        srm.modeHoldActive = hw->modeHoldActive != 0;
+        srm.modeHoldProgress = hw->modeHoldProgress;
+        srm.stripMode = hw->stripMode;
+        srm.stripTouched = hw->stripTouched != 0;
+        srm.stripPosition = hw->stripPosition;
+        srm.padsCaptured = hw->padsCaptured != 0;
+        srm.globalRackPads = hw->globalRackPads != 0;
+        drawnHasSurfaceState_ = true;
+        drawnSurfaceState_ = *hw;
+    }
+    else
+    {
+        drawnHasSurfaceState_ = false;
+        drawnSurfaceState_ = {};
+    }
+    statusRow_.set(srm);
     drawnPadMuteView_ = state_.padMuteView;
     ContextBarModel cb = contextBar_.model();
     cb.kind = s.contextBar;
@@ -307,6 +338,17 @@ bool Shell::dirty(double nowMs) const
     if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
         strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
         state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_)
+        return true;
+    const auto* hw = viewAs<viewmodel::HardwareSurfaceState>(viewmodel::kSurfaceStateView);
+    if ((hw != nullptr) != drawnHasSurfaceState_)
+        return true;
+    if (hw != nullptr &&
+        (hw->padMode != drawnSurfaceState_.padMode || hw->heldPadMode != drawnSurfaceState_.heldPadMode ||
+         hw->modeHoldActive != drawnSurfaceState_.modeHoldActive || hw->stripMode != drawnSurfaceState_.stripMode ||
+         hw->stripTouched != drawnSurfaceState_.stripTouched || hw->padsCaptured != drawnSurfaceState_.padsCaptured ||
+         hw->globalRackPads != drawnSurfaceState_.globalRackPads ||
+         hw->stripPosition != drawnSurfaceState_.stripPosition ||
+         hw->modeHoldProgress != drawnSurfaceState_.modeHoldProgress))
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))

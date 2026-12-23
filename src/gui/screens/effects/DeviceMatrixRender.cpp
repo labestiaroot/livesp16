@@ -131,6 +131,11 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
     const RectF vp = tracksViewport(body);
     const float scroll = clampedTracksScroll(vp);
     const int selTrack = host_->state().selectedTrack;
+    const auto pm = host_->state().padMuteView;
+    const bool muteView = pm != UiState::PadMuteView::None;
+    const auto pmCol = pm == UiState::PadMuteView::Solo ? p.warn : p.accent;
+    if (muteView)
+        dl.fill({vp.x, vp.y - 2.0f, vp.w, 2.0f}, pmCol);
 
     for (int t0 = 0; t0 < kTracks; ++t0)
     {
@@ -141,12 +146,14 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
         const int t1 = t0 + 1;
         const bool selected = t1 == selTrack;
         const auto& ts = host_->state().tracks[static_cast<std::size_t>(t0)];
+        const bool rowMs = ts.muted || ts.soloed;
         const std::uint32_t tCol = theme::trackColour(padColour(*host_, t1));
         const RectF lblR{kTracksVpX, ry, kTrackLabelW, kTrackRowH};
 
         dl.fill(lblR, p.surface2, rad);
         dl.fill({lblR.x, lblR.y, 4.0f, lblR.h}, ts.hasContent ? tCol : theme::trackColour(padColour(*host_, t1), true));
-        dl.stroke(lblR, selected ? p.accent : p.border, selected ? ctx.style.focusOutlineWidth : 1.0f, rad);
+        dl.stroke(lblR, muteView ? pmCol : (selected ? p.accent : p.border),
+                  (selected || muteView || rowMs) ? ctx.style.focusOutlineWidth : 1.0f, rad);
 
         char tNum[8];
         std::snprintf(tNum, sizeof tNum, "T%02d", t1);
@@ -156,10 +163,19 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
         if (! ts.name.empty())
         {
             char nBuf[28];
-            const auto nm = TrackTile::middleTruncate(ts.name, lblR.w - 56.0f, TextStyleId::Caption, ctx.measure, nBuf,
-                                                      sizeof nBuf);
+            const auto nm = TrackTile::middleTruncate(ts.name, lblR.w - (rowMs ? 80.0f : 56.0f), TextStyleId::Caption,
+                                                      ctx.measure, nBuf, sizeof nBuf);
             dl.text(lblR.x + 48.0f, lblR.y + lblR.h * 0.5f + 1.0f, Align::Left, TextStyleId::Caption,
                     ts.hasContent ? p.text2 : p.text3, nm);
+        }
+        if (rowMs)
+        {
+            const RectF msR{lblR.right() - 22.0f, lblR.y + (lblR.h - 18.0f) * 0.5f, 18.0f, 18.0f};
+            const auto msCol = ts.soloed ? p.warn : p.accent;
+            dl.fill(msR, p.surface3, rad);
+            dl.stroke(msR, msCol, 1.0f, rad);
+            dl.text(msR.x + msR.w * 0.5f, msR.y + msR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, msCol,
+                    ts.soloed ? "S" : "M");
         }
 
         for (int u = 0; u < kTrackSlots; ++u)
@@ -217,18 +233,27 @@ void DeviceMatrixBody::drawRacksTab(DrawList& dl, const UiContext& ctx, const Re
     float y0 = 0.0f, rowH = 0.0f, pitch = 0.0f;
     racksRowMetrics(body, y0, rowH, pitch);
     const int selRack = effectiveRack(mv);
+    const auto pm = host_->state().padMuteView;
+    const bool muteView = pm != UiState::PadMuteView::None;
+    const auto pmCol = pm == UiState::PadMuteView::Solo ? p.warn : p.accent;
+    if (muteView)
+        dl.fill({kRackLabelX, y0 - 2.0f,
+                 kRackSlotX0 + kRackSlotPitch * static_cast<float>(kRackSlots) - kRackLabelX - 4.0f, 2.0f},
+                pmCol);
 
     for (int r0 = 0; r0 < kRacks; ++r0)
     {
         const float ry = y0 + static_cast<float>(r0) * pitch;
         const bool selected = r0 == selRack;
         const auto& rk = host_->state().racks[static_cast<std::size_t>(r0)];
+        const bool rowMs = rk.mute || rk.solo;
         const int colIdx = rk.colour >= 0 ? (rk.colour & (kRacks - 1)) + 1 : (r0 + 1);
         const RectF lblR{kRackLabelX, ry, kRackLabelW, rowH};
 
         dl.fill(lblR, p.surface2, rad);
         dl.fill({lblR.x, lblR.y, 4.0f, lblR.h}, theme::trackColour(colIdx));
-        dl.stroke(lblR, selected ? p.accent : p.border, selected ? ctx.style.focusOutlineWidth : 1.0f, rad);
+        dl.stroke(lblR, muteView ? pmCol : (selected ? p.accent : p.border),
+                  (selected || muteView || rowMs) ? ctx.style.focusOutlineWidth : 1.0f, rad);
 
         char rNum[8];
         std::snprintf(rNum, sizeof rNum, "R%02d", r0 + 1);
@@ -238,9 +263,18 @@ void DeviceMatrixBody::drawRacksTab(DrawList& dl, const UiContext& ctx, const Re
         if (! rname.empty())
         {
             char nBuf[24];
-            const auto shown =
-                TrackTile::middleTruncate(rname, lblR.w - 52.0f, TextStyleId::Caption, ctx.measure, nBuf, sizeof nBuf);
+            const auto shown = TrackTile::middleTruncate(rname, lblR.w - (rowMs ? 76.0f : 52.0f), TextStyleId::Caption,
+                                                         ctx.measure, nBuf, sizeof nBuf);
             dl.text(lblR.x + 48.0f, lblR.y + lblR.h * 0.5f + 1.0f, Align::Left, TextStyleId::Caption, p.text2, shown);
+        }
+        if (rowMs)
+        {
+            const RectF msR{lblR.right() - 22.0f, lblR.y + (lblR.h - 18.0f) * 0.5f, 18.0f, 18.0f};
+            const auto msCol = rk.solo ? p.warn : p.accent;
+            dl.fill(msR, p.surface3, rad);
+            dl.stroke(msR, msCol, 1.0f, rad);
+            dl.text(msR.x + msR.w * 0.5f, msR.y + msR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, msCol,
+                    rk.solo ? "S" : "M");
         }
 
         for (int u = 0; u < kRackSlots; ++u)

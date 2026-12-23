@@ -71,8 +71,13 @@ void StepGrid::draw(DrawList& dl, const UiContext& ctx, const StepGridModel& m)
         }
         if (n == m.playStep)
             dl.stroke({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, p.playhead, ctx.style.focusOutlineWidth, rad);
-        if (n == m.heldStep)
+        const bool held = (n == m.heldStep) || ((m.heldMask >> (n - 1)) & 1u) != 0;
+        if (held)
+        {
+            dl.fill({r.x - 2.0f, r.y - 2.0f, r.w + 4.0f, r.h + 4.0f}, theme::withOpacity(p.mod, 0.22f), rad);
             draw::focusRing(dl, p, r, rad);
+            dl.fill({r.x, r.y, r.w, 3.0f}, p.mod, 0.0f);
+        }
     }
 }
 } // namespace gui

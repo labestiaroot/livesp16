@@ -133,6 +133,63 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
         heldMask != 0 ? " lock" : "");
 }
 
+bool Shell::resetEncoder(int n0, double nowMs)
+{
+    if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
+        return false;
+    if (nav_.changes() != seenChanges_)
+        resolveStrip();
+    const auto n = static_cast<std::size_t>(n0);
+    const auto* spec = bound_[n];
+    const auto key = boundKey_[n];
+    const auto& col = strip_.model().columns[n];
+    if (spec == nullptr || col.disabled || col.readOnly || key.empty())
+        return false;
+    if (values_->spec(key) == nullptr)
+        return false;
+    float target = 0.0f;
+    if (spec->hasDefault)
+        target = spec->clamp(spec->defaultValue);
+    else if (spec->bipolar && spec->minValue <= 0.0f && spec->maxValue >= 0.0f)
+        target = 0.0f;
+    else
+        return false;
+
+    const auto scope = state_.trackScope();
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
+    if (heldMask != 0)
+    {
+        if (! spec->lockable)
+            return false;
+        const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
+        for (int k = 0; k < base::kPads; ++k)
+        {
+            if ((heldMask >> k & 1u) == 0)
+                continue;
+            values_->setLock(key, scope, barOffset + k + 1, target);
+        }
+    }
+    else
+        values_->set(key, scope, target);
+
+    touchedMs_[n] = nowMs;
+    strip_.lastTouchMs = nowMs;
+    changedSinceFrame_ = true;
+    float now = target;
+    if (heldMask != 0)
+        values_->lockOf(key, scope, state_.heldPatternStep(), now);
+    else
+        now = values_->get(key, scope);
+    char buf[32]{};
+    const int len = std::clamp(spec->formatValue(now, buf, sizeof buf), 0, static_cast<int>(sizeof buf) - 1);
+    log("INPUT knob%d shift+push reset (%.*s = %.*s%s)", n0 + 1, static_cast<int>(key.size()), key.data(), len, buf,
+        heldMask != 0 ? " lock" : "");
+    FixedText<48> toastMsg{};
+    toastMsg.format("%.*s reset (%.*s)", static_cast<int>(spec->label.size()), spec->label.data(), len, buf);
+    showToast(toastMsg.view());
+    return true;
+}
+
 void Shell::updateStripModel(double nowMs)
 {
     resolveStrip();

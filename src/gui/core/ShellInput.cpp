@@ -448,6 +448,12 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
             back();
             return;
         }
+        if (hal::isKnob(e.control) && state_.shift)
+        {
+            updateStripModel(nowMs_);
+            if (resetEncoder(hal::indexOf(e.control) - 1, nowMs_))
+                return;
+        }
         if (e.control == Control::SelectorPush)
         {
             const bool bodyShiftPush = focus_.focused < 0 && railOwner_ != nullptr && railOwner_->ownsShiftPush();

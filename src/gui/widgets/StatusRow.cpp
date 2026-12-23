@@ -15,7 +15,7 @@ constexpr std::string_view kChevron = "\xE2\x80\xBA";  // ›
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6"; // …
 // A 12 lpx (glyph size) chevron with 8 lpx gaps on both sides (frame.md Breadcrumb), as the mockups place it.
 constexpr float kGap = tk::space[2];
-constexpr float kDspGap = tk::space[1]; // between the DSP label and its value
+constexpr float kDspGap = tk::space[1];            // between the DSP label and its value
 constexpr TextStyleId kCrumb = TextStyleId::Label; // crisp compact breadcrumb in 32 lpx StatusRow (PR-D2 D-01)
 
 float chevronW(const TextMeasure& m)
@@ -29,6 +29,28 @@ float widthOf(std::span<const std::string_view> crumbs, const int* idx, int n, c
     for (int i = 0; i < n; ++i)
         w += m(kCrumb, idx[i] < 0 ? kEllipsis : crumbs[static_cast<std::size_t>(idx[i])]);
     return w + static_cast<float>(n - 1) * (kGap + chevronW(m) + kGap);
+}
+
+std::string_view stripModeLabel(std::uint8_t m) noexcept
+{
+    static constexpr std::array<std::string_view, 5> kLabels{"PIT", "RPT", "U1", "U2", "SCR"};
+    return kLabels[std::min<std::size_t>(m, kLabels.size() - 1)];
+}
+
+std::string_view padModeLabel(const StatusRowModel& m) noexcept
+{
+    if (m.padsCaptured)
+        return "CAP";
+    const std::size_t idx =
+        std::min<std::size_t>((m.modeHoldActive && m.heldPadMode <= 4) ? m.heldPadMode : m.padMode, 4);
+    if (m.globalRackPads)
+    {
+        static constexpr std::array<std::string_view, 5> kRackLabels{"R\xC2\xB7PLAY", "R\xC2\xB7TRK", "R\xC2\xB7MUTE",
+                                                                     "R\xC2\xB7SLICE", "R\xC2\xB7SCALE"};
+        return kRackLabels[idx];
+    }
+    static constexpr std::array<std::string_view, 5> kPadLabels{"PLAY", "TRK", "MUTE", "SLICE", "SCALE"};
+    return kPadLabels[idx];
 }
 
 struct StatusMetrics
@@ -117,6 +139,19 @@ StatusMetrics computeMetrics(const StatusRowModel& model, const TextMeasure& mea
             right -= labelW(detail) + static_cast<float>(tk::space[3]);
         const float w = labelW(label) + 2.0f * static_cast<float>(tk::space[3]);
         leftEdge = std::min(leftEdge, right - w);
+        ix = right - w - static_cast<float>(tk::space[3]);
+    }
+    if (model.hasSurfaceState)
+    {
+        const auto stripLbl = stripModeLabel(model.stripMode);
+        const float sw = std::max(38.0f, captionW(stripLbl) + 2.0f * static_cast<float>(tk::space[2]));
+        leftEdge = std::min(leftEdge, ix - sw);
+        ix -= sw + static_cast<float>(tk::space[2]);
+
+        const auto padLbl = padModeLabel(model);
+        const float pw = std::max(46.0f, captionW(padLbl) + 2.0f * static_cast<float>(tk::space[2]));
+        leftEdge = std::min(leftEdge, ix - pw);
+        ix -= pw + static_cast<float>(tk::space[3]);
     }
     out.rightIndicatorsLeftX = leftEdge;
     return out;
@@ -292,6 +327,64 @@ void StatusRow::build(DrawList& dl, const UiContext& ctx) const
         const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
         dl.fill({right - w, cy - h / 2, w, h}, solo ? p.warn : p.accent, rad);
         dl.text(right - w / 2, cy, Align::Centre, TextStyleId::Label, p.onAccent, label);
+        ix = right - w - static_cast<float>(tk::space[3]);
+    }
+    if (model_.hasSurfaceState)
+    {
+        constexpr float kBadgeH = 20.0f;
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+
+        const auto stripLbl = stripModeLabel(model_.stripMode);
+        const float sw = std::max(38.0f, width(stripLbl) + 2.0f * static_cast<float>(tk::space[2]));
+        const RectF sr{ix - sw, cy - kBadgeH * 0.5f, sw, kBadgeH};
+        dl.fill(sr, model_.stripTouched ? theme::withOpacity(p.accent, 0.22f) : p.surface2, rad);
+        dl.stroke(sr, model_.stripTouched ? p.accent : p.borderStrong, 1.0f, rad);
+        const bool showStripBar = model_.stripTouched && model_.stripPosition >= 0.0f;
+        dl.text(sr.x + sr.w * 0.5f, showStripBar ? cy - 1.0f : cy, Align::Centre, TextStyleId::Caption,
+                model_.stripTouched ? p.accent : p.text2, stripLbl);
+        if (showStripBar)
+        {
+            const float pos01 = std::clamp(model_.stripPosition / 127.0f, 0.0f, 1.0f);
+            dl.fill({sr.x + 3.0f, sr.bottom() - 3.0f, sr.w - 6.0f, 2.0f}, p.border);
+            dl.fill({sr.x + 3.0f, sr.bottom() - 3.0f, std::max(2.0f, (sr.w - 6.0f) * pos01), 2.0f}, p.accent);
+        }
+        ix -= sw + static_cast<float>(tk::space[2]);
+
+        const auto padLbl = padModeLabel(model_);
+        const float pw = std::max(46.0f, width(padLbl) + 2.0f * static_cast<float>(tk::space[2]));
+        const RectF pr{ix - pw, cy - kBadgeH * 0.5f, pw, kBadgeH};
+        std::uint32_t padFill = p.surface2;
+        std::uint32_t padStroke = p.borderStrong;
+        std::uint32_t padText = p.text1;
+        if (model_.padsCaptured)
+        {
+            padFill = theme::withOpacity(p.warn, 0.18f);
+            padStroke = p.warn;
+            padText = p.warn;
+        }
+        else if (model_.modeHoldActive)
+        {
+            padFill = theme::withOpacity(p.accent, 0.22f);
+            padStroke = p.accent;
+            padText = p.accent;
+        }
+        else if (model_.padMode == 2)
+        {
+            padFill = theme::withOpacity(p.accent, 0.16f);
+            padStroke = p.accent;
+            padText = p.text1;
+        }
+        dl.fill(pr, padFill, rad);
+        dl.stroke(pr, padStroke, 1.0f, rad);
+        const bool showHoldBar = model_.modeHoldActive && model_.modeHoldProgress > 0.0f;
+        dl.text(pr.x + pr.w * 0.5f, showHoldBar ? cy - 1.0f : cy, Align::Centre, TextStyleId::Caption, padText, padLbl);
+        if (showHoldBar)
+        {
+            const float prog = std::clamp(model_.modeHoldProgress, 0.0f, 1.0f);
+            dl.fill({pr.x + 3.0f, pr.bottom() - 3.0f, pr.w - 6.0f, 2.0f}, p.border);
+            dl.fill({pr.x + 3.0f, pr.bottom() - 3.0f, std::max(2.0f, (pr.w - 6.0f) * prog), 2.0f}, p.accent);
+        }
+        ix -= pw + static_cast<float>(tk::space[3]);
     }
 }
 

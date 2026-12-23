@@ -212,6 +212,12 @@ bool DeviceMatrixBody::tapTracksTab(const RectF& body, const DeviceMatrixView* m
     const float ry = vp.y + static_cast<float>(row0) * kTrackRowPitch - scroll;
     if (y > ry + kTrackRowH)
         return false;
+    if (host_->state().padMuteView != UiState::PadMuteView::None)
+    {
+        const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+        host_->command({solo ? "track.toggleSolo" : "track.toggleMute", row0});
+        return true;
+    }
 
     host_->selectTrack(row0 + 1);
     for (int u = 0; u < kTrackSlots; ++u)
@@ -246,6 +252,12 @@ bool DeviceMatrixBody::tapRacksTab(const RectF& body, const DeviceMatrixView* mv
     const float ry = y0 + static_cast<float>(r0) * pitch;
     if (y > ry + rowH)
         return false;
+    if (host_->state().padMuteView != UiState::PadMuteView::None)
+    {
+        const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
+        host_->command({solo ? "rack.toggleSolo" : "rack.toggleMute", r0});
+        return true;
+    }
 
     selectRack(r0);
     for (int u = 0; u < kRackSlots; ++u)
