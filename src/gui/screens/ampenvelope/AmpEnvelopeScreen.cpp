@@ -242,26 +242,32 @@ public:
                 active_ = drag_ = h;
                 from_ = to_ = window_; // freeze the time axis for the whole drag (a re-fit fed back into the value)
                 const float w = std::max(1e-4f, m.windowS);
+                const auto mode = host_->touchPickupMode();
+                const float handleY01 =
+                    std::clamp(1.0f - (r.y + r.h * 0.5f - plot.y) / std::max(1.0f, plot.h), 0.0f, 1.0f);
                 float curX01 = 0.0f, curY01 = 0.5f;
                 if (h == 0)
                 {
-                    curX01 = std::clamp(m.attackS / w, 0.0f, 1.0f);
-                    curY01 = std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
+                    curX01 = mode == touch::PickupMode::Catch
+                                 ? std::clamp((r.x + r.w * 0.5f - plot.x) / std::max(1.0f, plot.w), 0.0f, 1.0f)
+                                 : std::clamp(m.attackS / w, 0.0f, 1.0f);
+                    curY01 = mode == touch::PickupMode::Catch
+                                 ? handleY01
+                                 : std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
                 }
                 else if (h == 1)
                 {
                     curX01 = m.holdInf ? 1.0f : std::clamp(std::max(m.attackS, m.holdS) / w, 0.0f, 1.0f);
-                    curY01 = 1.0f;
+                    curY01 = handleY01;
                 }
                 else
                 {
                     curX01 = (m.releaseInf || m.holdInf)
                                  ? 1.0f
                                  : std::clamp((std::max(m.attackS, m.holdS) + m.releaseS) / w, 0.0f, 1.0f);
-                    curY01 = 0.0f;
+                    curY01 = handleY01;
                 }
-                const auto res =
-                    pickup_.begin(x, y, curX01, curY01, plot, true, host_->touchPickupMode(), host_->state().shift);
+                const auto res = pickup_.begin(x, y, curX01, curY01, plot, true, mode, host_->state().shift);
                 if (res.valueChanged)
                 {
                     const bool pastEdge = drag_ > 0 && (x > plot.right() || res.x01 >= 0.999f);

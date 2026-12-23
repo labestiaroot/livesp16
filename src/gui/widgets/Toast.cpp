@@ -76,13 +76,16 @@ void Toast::tick(double nowMs, const TextMeasure& m, float availLeft, float avai
             if (x0 + w > rightLimit)
                 x0 = std::max(leftLimit, rightLimit - w);
             rect_ = {x0, L::toastY, w, L::toastH};
-            displayText_ = truncateWithEllipsis(req_.text, std::max(0.0f, w - padTotal), m);
+            displayText_ = fullW > availW ? truncateWithEllipsis(req_.text, std::max(0.0f, availW - padTotal), m)
+                                          : std::string(req_.text);
         }
         else
         {
             const float w = std::min(L::toastMaxW, fullW);
             rect_ = {L::toastX, L::toastY, w, L::toastH};
-            displayText_ = truncateWithEllipsis(req_.text, std::max(0.0f, w - padTotal), m);
+            displayText_ = fullW > L::toastMaxW
+                               ? truncateWithEllipsis(req_.text, std::max(0.0f, L::toastMaxW - padTotal), m)
+                               : std::string(req_.text);
         }
     }
     if (req_.progress >= 0 && req_.progress < 1)
