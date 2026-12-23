@@ -218,6 +218,7 @@ When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`)
 ## LFO Auto-Discover & Two-Layer Modulation (`#169`)
 
 - **LFO 4-Target Matrix:** Up to 4 simultaneous modulation targets per track with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. 2-panel `LfoScreen` redesign with draggable bipolar depth bars and `+MAP` Touch-to-Learn. Full 3-slot FX/CLAP parameter modulation via `StripPlugMod` (hiding empty slots and showing real CLAP parameter names). Backward-compatible CBOR migration of legacy destination/depth into target 0.
+- **LFO Auto-Discover (`#175`):** `seq.stepProb` and `seq.stepMute` targets active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195`).
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Touch Strip USER1/USER2 Two-Layer:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
 - **CLAP/SendB Modulation:** `StripPlugMod` handles 3-slot FX/CLAP parameter modulation, hiding empty slots and showing real CLAP parameter names.

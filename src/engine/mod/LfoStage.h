@@ -99,9 +99,17 @@ public:
     void setConcurrentRacks(bool on) noexcept { concurrentRacks_ = on; }
     bool concurrentRacks() const noexcept { return concurrentRacks_; }
     // Restarts, locks, one value per LFO → the matrix (and optional CLAP strip-mod callbacks).
+    void prepareSeqModBlock(const BlockContext& ctx, std::uint16_t emitRacksMask) noexcept;
     void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix,
                  TrackPlugModPush pushTrack = nullptr, FxPlugModPush pushFx = nullptr,
                  void* plugUser = nullptr) noexcept;
+
+    // ---- sequencer modulation queries (audio thread / tests) ----
+    bool hasSeqMod(int rack, int track) const noexcept
+    {
+        return ((seqModMask_[static_cast<std::size_t>(rack & (kScenes - 1))] >> (track & (kTracks - 1))) & 1u) != 0;
+    }
+    void evalSeqMod(int rack, int track, float& probDeltaPct, bool& stepMuted) const noexcept;
 
     // ---- inspection (audio thread / tests) ----
     const Lfo& lfo(int track) const noexcept { return lfo_[ti(track)]; }
@@ -140,10 +148,12 @@ private:
         float lastVal = -1.0f;
         bool active = false;
     };
+    static bool hasSeqModTarget(const LfoParams& p) noexcept;
     bool isTrackActive(int track, const LfoParams& p) const noexcept;
     void updateActiveBit(int scene, int track) noexcept;
     void updateActiveMask(int scene) noexcept;
     void configure(int track, const LfoParams& p) noexcept; // shape, speed, sync, depth, phase, seed, one-shot
+    void configureSeqLfo(int rack, int track, const LfoParams& p) noexcept;
     void applyLocks(int track, const notes::LockSet* locks) noexcept;
 
     std::array<std::array<LfoParams, kTracks>, kScenes> params_{};
@@ -161,6 +171,13 @@ private:
     int scene_ = -1;
     bool concurrentRacks_ = false;
     model::lfo::SyncTable table_ = model::lfo::SyncTable::Steps;
+
+    // Concurrent 16×16 LFO followers dedicated to sequencer targets (ParamId::SeqStepProb / ParamId::SeqStepMute).
+    std::array<std::uint16_t, kScenes> seqModMask_{};
+    std::array<std::uint16_t, kScenes> seqLfoDirty_{};
+    std::array<std::array<Lfo, kTracks>, kScenes> seqLfo_{};
+    std::array<std::array<float, kTracks>, kScenes> seqLfoVal_{};
+    std::array<std::array<float, kTracks>, kScenes> seqSpeedSet_{};
 };
 
 // The engine's track destinations (ModMatrix::applyBlock → ParamStateSink), on top of their stored or locked base and

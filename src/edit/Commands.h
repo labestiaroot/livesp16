@@ -54,7 +54,7 @@ public:
     void apply(model::Project&) override;
     std::unique_ptr<Command> inverse(const model::Project& before) const override;
     bool absorbs(const Command& newer) const override;
-    void collectChanges(ChangeSet& changes) const override { changes.add(ParamChange {id_, scope_}); }
+    void collectChanges(ChangeSet& changes) const override { changes.add(ParamChange{id_, scope_}); }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
@@ -69,11 +69,11 @@ private:
 // Where a step lives.
 struct StepAt
 {
-    base::SceneIndex scene {};
-    base::PatternIndex pattern {};
-    base::TrackIndex track {};
+    base::SceneIndex scene{};
+    base::PatternIndex pattern{};
+    base::TrackIndex track{};
     int step = 0; // 0 … kStepsPerPattern − 1
-    friend bool operator== (const StepAt&, const StepAt&) = default;
+    friend bool operator==(const StepAt&, const StepAt&) = default;
     bool valid() const noexcept;
 };
 
@@ -105,7 +105,7 @@ public:
     {
         double value = 0.0;
         model::LockChange change = model::LockChange::Revert;
-        friend bool operator== (const Lock&, const Lock&) = default;
+        friend bool operator==(const Lock&, const Lock&) = default;
     };
     SetStepLock(StepAt at, model::LockSlot slot, std::optional<Lock> lock, Coalesce coalesce = Coalesce::Yes) noexcept
         : Command(CommandKind::SetStepLock), at_(at), slot_(slot), lock_(lock), coalesce_(coalesce)
@@ -134,9 +134,9 @@ public:
     {
         model::PatternScope scope = model::PatternScope::Global;
         int currentPattern = 0;
-        std::array<std::uint8_t, base::kScenes> scenePatterns {};
-        std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> trackPatterns {};
-        friend bool operator== (const RoutingSnapshot&, const RoutingSnapshot&) = default;
+        std::array<std::uint8_t, base::kScenes> scenePatterns{};
+        std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> trackPatterns{};
+        friend bool operator==(const RoutingSnapshot&, const RoutingSnapshot&) = default;
     };
 
     SetPatternForScope(model::PatternScope scope, int scene, int track, int pattern,
@@ -218,9 +218,60 @@ private:
     bool raw_ = false;
 };
 
+// Replaces a pattern's polymeter/polyrhythm track loop geometry (project.scenes[scene].patterns[pattern].trackLoops).
+class SetTrackLoops final : public Command
+{
+public:
+    SetTrackLoops(int scene, int pattern, model::TrackLoops value, Coalesce coalesce = Coalesce::Yes) noexcept;
+
+    int scene() const noexcept { return scene_; }
+    int pattern() const noexcept { return pattern_; }
+    const model::TrackLoops& value() const noexcept { return value_; }
+
+    std::string_view label() const override { return "TRACK LOOP"; }
+    void apply(model::Project&) override;
+    std::unique_ptr<Command> inverse(const model::Project& before) const override;
+    bool absorbs(const Command& newer) const override;
+    void collectChanges(ChangeSet&) const override;
+    std::size_t sizeBytes() const override { return sizeof(*this); }
+
+private:
+    SetTrackLoops(int scene, int pattern, model::TrackLoops value, Coalesce coalesce, bool raw) noexcept;
+
+    int scene_;
+    int pattern_;
+    model::TrackLoops value_;
+    Coalesce coalesce_;
+};
+
+// Replaces a pattern's probability and trig-condition tables (project.scenes[scene].patterns[pattern].stepExtras).
+class SetStepExtras final : public Command
+{
+public:
+    SetStepExtras(int scene, int pattern, model::PatternStepExtras value, Coalesce coalesce = Coalesce::Yes);
+
+    int scene() const noexcept { return scene_; }
+    int pattern() const noexcept { return pattern_; }
+    const model::PatternStepExtras& value() const noexcept { return value_; }
+
+    std::string_view label() const override { return "STEP EXTRAS"; }
+    void apply(model::Project&) override;
+    std::unique_ptr<Command> inverse(const model::Project& before) const override;
+    bool absorbs(const Command& newer) const override;
+    void collectChanges(ChangeSet&) const override;
+    std::size_t sizeBytes() const override { return sizeof(*this) + heapBytes(value_); }
+
+private:
+    SetStepExtras(int scene, int pattern, model::PatternStepExtras value, Coalesce coalesce, bool raw);
+
+    int scene_;
+    int pattern_;
+    model::PatternStepExtras value_;
+    Coalesce coalesce_;
+};
+
 // A slot of the model a sub-tree can be exchanged with, and the change that exchanging it is.
-template <typename T>
-struct ExchangeSlot
+template <typename T> struct ExchangeSlot
 {
     T& (*get)(model::Project&, const StructuralChange& where) noexcept;
     StructuralChange where;
@@ -231,8 +282,7 @@ ExchangeSlot<model::Track> trackSlot(base::SceneIndex scene, base::TrackIndex tr
 ExchangeSlot<model::Pattern> patternSlot(base::SceneIndex scene, base::PatternIndex pattern) noexcept;
 ExchangeSlot<model::Arrangement> arrangementSlot() noexcept;
 
-template <typename T>
-class Exchange final : public Command
+template <typename T> class Exchange final : public Command
 {
 public:
     Exchange(std::string_view label, ExchangeSlot<T> slot, std::unique_ptr<T> value)

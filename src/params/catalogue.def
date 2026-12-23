@@ -149,6 +149,14 @@ APP_PARAM(SeqShiftArea, APP_ON(Track, SequencerSettings, stepShiftArea, seq.step
 APP_PARAM(SeqTranspose, APP_ON(Track, SequencerSettings, transpose, seq.transpose),
     .key = "seq.transpose", .label = "TRANSPOSE", .shortLabel = "TRANSP", .group = "SEQUENCE",
     .type = ParamType::Integer, .minValue = -24, .maxValue = 24, .flags = kBipolar, .scope = ParamScope::Track)
+APP_PARAM(SeqStepProb, APP_ON(Track, SequencerSettings, stepProb, seq.stepProb),
+    .key = "seq.stepProb", .label = "STEP PROB", .shortLabel = "STEPPROB", .group = "SEQUENCE",
+    .type = ParamType::Integer, .minValue = 0, .maxValue = 100, .defaultValue = 100, .unit = "%",
+    .flags = kLfoTarget, .scope = ParamScope::Track)
+APP_PARAM(SeqStepMute, APP_ON(Track, SequencerSettings, stepMute, seq.stepMute),
+    .key = "seq.stepMute", .label = "STEP MUTE", .shortLabel = "STEPMUTE", .group = "SEQUENCE",
+    .type = ParamType::Bool, .minValue = 0, .maxValue = 1, .defaultValue = 0, .enumLabels = kOffOn,
+    .flags = kLfoTarget, .scope = ParamScope::Track)
 
 // ---- SCALE
 APP_PARAM(ScaleType, APP_ON(Track, PadScale, type, padScale.type),
@@ -468,4 +476,4 @@ APP_SEND_FX_PARAM(SendBFx2P5, extraSendBFx, extraSendBFx[0].params[4], "sendB.fx
 APP_SEND_FX_PARAM(SendBFx2P6, extraSendBFx, extraSendBFx[0].params[5], "sendB.fx2.p6")
 #undef APP_SEND_FX_PARAM
 
-// clang-format on
+    // clang-format on

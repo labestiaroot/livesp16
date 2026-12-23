@@ -68,6 +68,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     matrix_.prepare();
     lfos_.prepare(fs);
     lfos_.setConcurrentRacks(true);
+    sequencer_.attachModulation(&lfos_, &matrix_);
     modSink_.attach(&sources_, &mixer_);
     ribbon_.prepare(fs);
     ribbon_.setFocusedRack(0);

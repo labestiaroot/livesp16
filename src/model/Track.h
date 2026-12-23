@@ -47,6 +47,8 @@ struct SequencerSettings // SequencerData
     int offset = 0;
     int stepShiftArea = 1; // BAR, ALL*
     int transpose = 0;     // −24…+24 (MIDI tracks: semitones added to NOTE, A p.50)
+    int stepProb = 100;    // 0..100 %, track step-probability modulation base
+    bool stepMute = false; // track step-mute modulation base
     Unknown unknown{};
     friend bool operator==(const SequencerSettings&, const SequencerSettings&) = default;
 };

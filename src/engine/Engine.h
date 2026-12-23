@@ -156,6 +156,7 @@ struct UiFeed
     double ppq = 0.0;                      // the transport's position (the render's)
     double heardPpq = 0.0;                 // the position being heard (ppq less the output latency): the playhead
     double patternStartPpq = 0.0;          // where the current pattern's pass started (its step 1)
+    double focusedTrackOriginPpq = 0.0;    // focused rack/track own-grid loop origin PPQ (PR-B6A)
     float bpm = 0.0f;                      // the stored tempo
     bool playing = false;
     std::uint8_t scene = 0, pattern = 0;                // current scene / pattern (0-based)

@@ -27,9 +27,9 @@
 //   recording  armed and playing: every live On pad / MIDI hit (the router's LiveHitSink, PAD-005, SEQ-041/048) — and
 //              every touch strip REPEAT hit of the running pass (origin kOriginRepeat, RIB-008) — is placed at its
 //              exact PPQ, quantised (engine/seq/Quantize.h, PAD QUANTIZE as a 1/24-step grid) and sent as
-//              EngineEvent::RecordedHit {track, step, velocity, offset24; a pitched hit's semitones}; the message thread
-//              writes it inside the pass's CommandGroup. A hit whose stored trigger plays later in the pass sets a
-//              per-track "recorded this pass" bit, so that step does not sound a second time. ERASE held (SEQ-046)
+//              EngineEvent::RecordedHit {track, step, velocity, offset24; a pitched hit's semitones}; the message
+//              thread writes it inside the pass's CommandGroup. A hit whose stored trigger plays later in the pass sets
+//              a per-track "recorded this pass" bit, so that step does not sound a second time. ERASE held (SEQ-046)
 //              removes the track's triggers as the playhead passes: EngineEvent::ErasedStep, the step is not played.
 //              Pre-count blocks play nothing; a hit late in the count-in that quantises onto step 1 is recorded there
 //              (SEQ-044, our choice). PAD STARTS SEQ (SEQ-047): the first hit while stopped and armed is recorded on
@@ -48,9 +48,37 @@
 #include <array>
 #include <cstdint>
 
+namespace engine::mod
+{
+class LfoStage;
+class ModMatrix;
+} // namespace engine::mod
+
 namespace engine::seq
 {
 class ScenePatternSwitcher;
+
+constexpr std::uint32_t splitmix32(std::uint32_t x) noexcept
+{
+    x += 0x9E3779B9u;
+    x = (x ^ (x >> 16)) * 0x85EBCA6Bu;
+    x = (x ^ (x >> 13)) * 0xC2B2AE35u;
+    return x ^ (x >> 16);
+}
+
+constexpr std::uint32_t stepProbHash(std::uint32_t seed, std::uint64_t passIndex, int rack, int track, int step,
+                                     std::uint32_t occurrence) noexcept
+{
+    std::uint32_t h = splitmix32(seed);
+    h = splitmix32(h ^ static_cast<std::uint32_t>(passIndex & 0xFFFFFFFFu));
+    h = splitmix32(h ^ static_cast<std::uint32_t>((passIndex >> 32) & 0xFFFFFFFFu));
+    const std::uint32_t packed = (static_cast<std::uint32_t>(rack & (base::kRacks - 1)) << 12) |
+                                 (static_cast<std::uint32_t>(track & (base::kTracks - 1)) << 8) |
+                                 static_cast<std::uint32_t>(step & (base::kStepsPerPattern - 1));
+    h = splitmix32(h ^ packed);
+    h = splitmix32(h ^ occurrence);
+    return h;
+}
 
 struct RecordPitch // a pitched hit's semitones and/or slice lock index (EngineEvent::pitched / semitones / slice)
 {
@@ -64,18 +92,40 @@ class Sequencer final : public notes::LiveHitSink
 public:
     static constexpr int kRacks = base::kRacks;
     static constexpr double kStepPpq = model::musictime::kQuartersPerStep;
-    static constexpr int kSingleRackPendingOffs = kTracks * 16; // lint-ok: single-rack test cap (256)
+    static constexpr int kSingleRackPendingOffs = kTracks * 16;  // lint-ok: single-rack test cap (256)
     static constexpr int kMaxPendingOffs = kRacks * kTracks * 4; // 1024: concurrent 16x16x4 overlapping notes
-    static constexpr float kMaxGateSteps = 64.0f;        // MIDI LENGTH 0.25–64 steps
-    static constexpr int kMaxSwing = 75; // project.swing %
+    static constexpr float kMaxGateSteps = 64.0f;                // MIDI LENGTH 0.25–64 steps
+    static constexpr int kMaxSwing = 75;                         // project.swing %
 
     Sequencer() noexcept;
     Sequencer(const Sequencer&) = delete;
-    Sequencer& operator= (const Sequencer&) = delete;
+    Sequencer& operator=(const Sequencer&) = delete;
 
     // ---- message thread (set-up) ----
     void prepare(double sampleRate) noexcept;
     void setEventSink(EventSink* sink) noexcept { events_ = sink; } // EngineEvents out (null = none)
+    void attachModulation(const mod::LfoStage* lfos, const mod::ModMatrix* matrix) noexcept
+    {
+        lfoStage_ = lfos;
+        modMatrix_ = matrix;
+    }
+    void setRenderSeed(std::uint32_t seed, bool deterministic = true) noexcept
+    {
+        renderSeed_ = seed;
+        deterministicRender_ = deterministic;
+        activeSeed_ = deterministicRender_ ? renderSeed_ : splitmix32(liveBaseSeed_ ^ livePlayCounter_);
+    }
+    std::uint32_t renderSeed() const noexcept { return renderSeed_; }
+    bool deterministicRender() const noexcept { return deterministicRender_; }
+    double trackOriginPpq(int rack, int track) const noexcept
+    {
+        return trackOriginPpq_[static_cast<std::size_t>(rack & kSceneMask)]
+                              [static_cast<std::size_t>(track & kTrackMask)];
+    }
+    const double* rackOriginsPpq(int rack) const noexcept
+    {
+        return trackOriginPpq_[static_cast<std::size_t>(rack & kSceneMask)].data();
+    }
 
     // ---- audio thread ----
     // The object installed for (scene, pattern) (the engine's swap protocol retires the old one).
@@ -85,7 +135,8 @@ public:
     }
     const PatternData* installed(int scene, int pattern) const noexcept
     {
-        return patterns_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(pattern & kPatternMask)];
+        return patterns_[static_cast<std::size_t>(scene & kSceneMask)]
+                        [static_cast<std::size_t>(pattern & kPatternMask)];
     }
     void setConcurrentRacks(bool on) noexcept { concurrentRacks_ = on; }
     bool concurrentRacks() const noexcept { return concurrentRacks_; }
@@ -156,7 +207,7 @@ public:
     std::uint64_t routerDropped() const noexcept { return routerDropped_; }
     int pendingOffs() const noexcept { return numOffs_; }
     std::uint64_t offsForced() const noexcept { return offsForced_; } // Offs sent early because the heap was full
-    std::int64_t clock() const noexcept { return clock_; }           // absolute frame of the next block
+    std::int64_t clock() const noexcept { return clock_; }            // absolute frame of the next block
 
 private:
     static constexpr int kSceneMask = kRacks - 1, kPatternMask = base::kPatterns - 1, kTrackMask = kTracks - 1;
@@ -177,16 +228,65 @@ private:
         std::uint8_t rack = 0;
         std::uint8_t track = 0;
     };
+    struct OwnSuppressRing
+    {
+        static constexpr int kCap = 4;
+        std::array<double, kCap> times{};
+        int count = 0;
+        int head = 0;
+
+        void clear() noexcept
+        {
+            count = 0;
+            head = 0;
+        }
+        void push(double t) noexcept
+        {
+            if (count < kCap)
+            {
+                const int idx = (head + count) & (kCap - 1);
+                times[static_cast<std::size_t>(idx)] = t;
+                ++count;
+            }
+            else
+            {
+                times[static_cast<std::size_t>(head)] = t;
+                head = (head + 1) & (kCap - 1);
+            }
+        }
+        bool consumeNear(double t, double eps = 1e-6) noexcept
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                const int idx = (head + i) & (kCap - 1);
+                const double d = times[static_cast<std::size_t>(idx)] - t;
+                if (d >= -eps && d <= eps)
+                {
+                    const int tail = (head + count - 1) & (kCap - 1);
+                    times[static_cast<std::size_t>(idx)] = times[static_cast<std::size_t>(tail)];
+                    --count;
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
 
     int pendingOffCap() const noexcept
-{
-    const int c = concurrentRacks_ ? kMaxPendingOffs : kSingleRackPendingOffs;
-    return c > kMaxPendingOffs ? kMaxPendingOffs : (c < 0 ? 0 : c);
-}
+    {
+        const int c = concurrentRacks_ ? kMaxPendingOffs : kSingleRackPendingOffs;
+        return c > kMaxPendingOffs ? kMaxPendingOffs : (c < 0 ? 0 : c);
+    }
     Where follow(const BlockContext& ctx, const BlockBuffers::Timing& timing) const noexcept;
     void emit(const Where& w, double a, double b, bool current, notes::NoteRouter& router, int frameEnd) noexcept;
     void emitConcurrent(const Where& w, double a, double b, bool current, notes::NoteRouter& router,
                         int frameEnd) noexcept;
+    bool shouldFireStep(int rack, int track, int step, std::uint64_t passIndex, std::uint32_t occurrence,
+                        std::uint8_t baseProb, model::StepCondition cond) const noexcept;
+    void emitOwnTrack(int rack, int pattern, int track, const PatternData& pd, double originPpq, double a, double b,
+                      bool current, notes::NoteRouter& router, int frameEnd) noexcept;
+    void recordOwn(int track, int velocity, double hitPpq, const Where& w, bool current, std::uint8_t origin,
+                   RecordPitch pitch, const PatternData& pd) noexcept;
     void record(int track, int velocity, double hitPpq, const Where& w, bool current,
                 std::uint8_t origin = EngineEvent::kOriginLive, RecordPitch pitch = {}) noexcept;
     void push(EngineEvent::Kind kind, int track, int step, int value, int offset24,
@@ -196,6 +296,8 @@ private:
     void advancePass(long long pass) noexcept;
 
     static float gateOf(float trackGate, const notes::LockSet* locks) noexcept;
+    static std::int64_t addSat(std::int64_t a, std::int64_t b) noexcept;
+    static std::int64_t safeFrameCount(double x) noexcept;
     // Pending Offs (min-heap on `at`).
     void flushOffs(notes::NoteRouter& router, std::int64_t until, bool all) noexcept;
     void flushMutedRackOffs(notes::NoteRouter& router) noexcept;
@@ -204,11 +306,11 @@ private:
     PendingOff heapPop() noexcept;
 
     EventSink* events_ = nullptr;
-    std::array<std::array<const PatternData*, base::kPatterns>, kRacks> patterns_ {};
-    std::array<std::array<std::int8_t, kTracks>, kRacks> trackOffset_ {};
-    std::array<std::array<float, kTracks>, kRacks> gate_ {};
-    std::array<std::array<std::uint8_t, kTracks>, kRacks> activeTrackPattern_ {};
-    std::array<std::array<std::uint8_t, kTracks>, kRacks> prevTrackPattern_ {};
+    std::array<std::array<const PatternData*, base::kPatterns>, kRacks> patterns_{};
+    std::array<std::array<std::int8_t, kTracks>, kRacks> trackOffset_{};
+    std::array<std::array<float, kTracks>, kRacks> gate_{};
+    std::array<std::array<std::uint8_t, kTracks>, kRacks> activeTrackPattern_{};
+    std::array<std::array<std::uint8_t, kTracks>, kRacks> prevTrackPattern_{};
     bool concurrentRacks_ = false;
     std::uint16_t emitRacksMask_ = 0xFFFFu;
     std::uint16_t newlyMutedRacksMask_ = 0;
@@ -220,7 +322,7 @@ private:
     std::uint16_t erase_ = 0;
     // "Recorded this pass": bit s = step s of the track must not sound again — for grid pass supBase_ (suppress_) and
     // the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
-    std::array<std::uint64_t, kTracks> suppress_ {}, suppressNext_ {};
+    std::array<std::uint64_t, kTracks> suppress_{}, suppressNext_{};
     long long supBase_ = 0;
 
     // The block being processed (collect → onLiveHit, same block).
@@ -228,13 +330,25 @@ private:
     int boundaryFrame_ = 0;
     double p0_ = 0.0, ppf_ = 0.0;
     std::int64_t blockStart_ = 0, clock_ = 0; // absolute frames of this block / the next one
-    Where cur_ {}, prev_ {};
-    Where older_ {};          // the run before the current one (a pattern switch): where a hit heard before it goes
+    Where cur_{}, prev_{};
+    Where older_{}; // the run before the current one (a pattern switch): where a hit heard before it goes
     bool hasOlder_ = false;
     int playStep_ = 0, pushed_ = 0;
     std::uint64_t routerDropped_ = 0, offsForced_ = 0;
 
-    std::array<PendingOff, kMaxPendingOffs> offs_ {};
+    std::array<PendingOff, kMaxPendingOffs> offs_{};
     int numOffs_ = 0;
+
+    // Independent track-loop (own-grid) origins, suppression rings, and probability/LFO modulation state (PR-B6A).
+    std::array<std::array<OwnSuppressRing, kTracks>, kRacks> ownSuppress_{};
+    std::array<std::array<double, kTracks>, kRacks> trackOriginPpq_{};
+    std::array<std::array<double, kTracks>, kRacks> prevTrackOriginPpq_{};
+    const mod::LfoStage* lfoStage_ = nullptr;
+    const mod::ModMatrix* modMatrix_ = nullptr;
+    std::uint32_t renderSeed_ = 0x53503136u;
+    std::uint32_t liveBaseSeed_ = 0x13579BDFu;
+    std::uint32_t livePlayCounter_ = 0;
+    std::uint32_t activeSeed_ = 0x53503136u;
+    bool deterministicRender_ = false;
 };
 } // namespace engine::seq

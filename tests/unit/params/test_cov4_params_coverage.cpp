@@ -1,4 +1,4 @@
-﻿// PR-COV-4 Pass 2 QA: params/ full-catalogue, ParamSpec, Ids and Formatters coverage.
+// PR-COV-4 Pass 2 QA: params/ full-catalogue, ParamSpec, Ids and Formatters coverage.
 #include "base/Types.h"
 #include "model/Project.h"
 #include "params/Formatters.h"
@@ -68,7 +68,7 @@ bool approx(double a, double b, double eps = 1e-9)
 TEST_CASE("cov4 params: full catalogue sweep and lookups", "[cov4][params]")
 {
     const auto cat = params::catalogue();
-    CHECK(params::kParamCount == 193);
+    CHECK(params::kParamCount == 195);
     CHECK(static_cast<int>(cat.size()) == params::kParamCount);
 
     CHECK(params::forMidiCc(-1) == nullptr);
@@ -586,4 +586,99 @@ TEST_CASE("cov4 params: Formatters", "[cov4][params][formatters]")
 
     CHECK(params::formatNudgePercent(nullptr, 10.0f, buf, static_cast<int>(sizeof(buf))) == 3);
     CHECK(std::string_view(buf) == "10%");
+}
+
+TEST_CASE("cov4 params: seq.stepProb and seq.stepMute specs and bindings", "[cov4][params][b6a]")
+{
+    const auto& stepProb = mustFind("seq.stepProb");
+    CHECK(stepProb.id == ParamId::SeqStepProb);
+    CHECK(stepProb.label == "STEP PROB");
+    CHECK(stepProb.shortLabel == "STEPPROB");
+    CHECK(stepProb.group == "SEQUENCE");
+    CHECK(stepProb.type == ParamType::Integer);
+    CHECK(stepProb.minValue == Catch::Approx(0.0));
+    CHECK(stepProb.maxValue == Catch::Approx(100.0));
+    CHECK(stepProb.defaultValue == Catch::Approx(100.0));
+    CHECK(stepProb.unit == "%");
+    CHECK(stepProb.flags == params::kLfoTarget);
+    CHECK(stepProb.has(params::kLfoTarget));
+    CHECK_FALSE(stepProb.has(params::kLockable));
+    CHECK_FALSE(stepProb.has(params::kStripTarget));
+    CHECK_FALSE(stepProb.has(params::kBipolar));
+    CHECK_FALSE(stepProb.has(params::kLockOnly));
+    CHECK(stepProb.midiCc == -1);
+    CHECK(stepProb.scope == ParamScope::Track);
+    CHECK_FALSE(stepProb.lockSlot.has_value());
+    CHECK(stepProb.enumLabels.empty());
+    CHECK(stepProb.bind.bound());
+
+    const auto& stepMute = mustFind("seq.stepMute");
+    CHECK(stepMute.id == ParamId::SeqStepMute);
+    CHECK(stepMute.label == "STEP MUTE");
+    CHECK(stepMute.shortLabel == "STEPMUTE");
+    CHECK(stepMute.group == "SEQUENCE");
+    CHECK(stepMute.type == ParamType::Bool);
+    CHECK(stepMute.minValue == Catch::Approx(0.0));
+    CHECK(stepMute.maxValue == Catch::Approx(1.0));
+    CHECK(stepMute.defaultValue == Catch::Approx(0.0));
+    CHECK(stepMute.unit.empty());
+    CHECK(stepMute.flags == params::kLfoTarget);
+    CHECK(stepMute.has(params::kLfoTarget));
+    CHECK_FALSE(stepMute.has(params::kLockable));
+    CHECK_FALSE(stepMute.has(params::kStripTarget));
+    CHECK_FALSE(stepMute.has(params::kBipolar));
+    CHECK_FALSE(stepMute.has(params::kLockOnly));
+    CHECK(stepMute.midiCc == -1);
+    CHECK(stepMute.scope == ParamScope::Track);
+    CHECK_FALSE(stepMute.lockSlot.has_value());
+    REQUIRE(stepMute.enumLabels.size() == 2);
+    CHECK(stepMute.enumLabels[0] == "OFF");
+    CHECK(stepMute.enumLabels[1] == "ON");
+    CHECK(stepMute.bind.bound());
+
+    char buf[32]{};
+    CHECK(stepProb.format(0.0, buf, static_cast<int>(sizeof(buf))) == 2);
+    CHECK(std::string_view(buf) == "0%");
+    CHECK(stepProb.format(50.0, buf, static_cast<int>(sizeof(buf))) == 3);
+    CHECK(std::string_view(buf) == "50%");
+    CHECK(stepProb.format(100.0, buf, static_cast<int>(sizeof(buf))) == 4);
+    CHECK(std::string_view(buf) == "100%");
+
+    CHECK(stepMute.format(0.0, buf, static_cast<int>(sizeof(buf))) == 3);
+    CHECK(std::string_view(buf) == "OFF");
+    CHECK(stepMute.format(1.0, buf, static_cast<int>(sizeof(buf))) == 2);
+    CHECK(std::string_view(buf) == "ON");
+
+    auto project = model::newProject();
+    REQUIRE(project != nullptr);
+    const auto scope = base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{0});
+    auto& track = project->scenes[0].tracks[0];
+    const auto nanValue = std::numeric_limits<double>::quiet_NaN();
+
+    CHECK(track.seq.stepProb == 100);
+    CHECK_FALSE(track.seq.stepMute);
+    CHECK(params::get(*project, ParamId::SeqStepProb, scope) == 100.0);
+    CHECK(params::get(*project, ParamId::SeqStepMute, scope) == 0.0);
+
+    CHECK(params::set(*project, ParamId::SeqStepProb, scope, -15.0));
+    CHECK(track.seq.stepProb == 0);
+    CHECK(params::set(*project, ParamId::SeqStepProb, scope, 150.0));
+    CHECK(track.seq.stepProb == 100);
+    CHECK(params::set(*project, ParamId::SeqStepProb, scope, 37.6));
+    CHECK(track.seq.stepProb == 38);
+    CHECK(params::set(*project, ParamId::SeqStepProb, scope, nanValue));
+    CHECK(track.seq.stepProb == 100);
+    CHECK(params::set(track, ParamId::SeqStepProb, 42.0));
+    CHECK(params::get(track, ParamId::SeqStepProb) == 42.0);
+
+    CHECK(params::set(*project, ParamId::SeqStepMute, scope, 1.0));
+    CHECK(track.seq.stepMute);
+    CHECK_FALSE(params::set(*project, ParamId::SeqStepMute, scope, 5.0));
+    CHECK(track.seq.stepMute);
+    CHECK(params::set(*project, ParamId::SeqStepMute, scope, nanValue));
+    CHECK_FALSE(track.seq.stepMute);
+    CHECK(params::set(track, ParamId::SeqStepMute, 1.0));
+    CHECK(params::get(track, ParamId::SeqStepMute) == 1.0);
+    CHECK(params::set(track, ParamId::SeqStepMute, -3.0));
+    CHECK_FALSE(track.seq.stepMute);
 }

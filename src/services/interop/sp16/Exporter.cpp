@@ -22,7 +22,10 @@ using model::TrackType;
 constexpr auto Fw = Evidence::Firmware, Ob = Evidence::Observed, Doc = Evidence::Documented, As = Evidence::Assumed;
 const std::string kArrow = " › ";
 
-ir::I i64(std::int64_t v) { return ir::I(v); }
+ir::I i64(std::int64_t v)
+{
+    return ir::I(v);
+}
 
 // `name` with `prefix` when the original's value had it, or (no original value) when real files use it.
 std::string styled(std::string_view name, std::string_view prefix, const ir::S& original, bool observedPrefixed)
@@ -56,7 +59,10 @@ struct Ctx
     }
 };
 
-bool isMidi(TrackType t) { return t == TrackType::Midi || t == TrackType::As1; }
+bool isMidi(TrackType t)
+{
+    return t == TrackType::Midi || t == TrackType::As1;
+}
 
 // The original track's kind as the importer reads it (the lock slots' meanings follow it).
 bool irMidi(const std::optional<ir::Track>& t)
@@ -69,22 +75,34 @@ bool irMidi(const std::optional<ir::Track>& t)
     return m == "Midi" || m == "Instrument";
 }
 
-std::int64_t packed(int hi, int lo) { return (static_cast<std::int64_t>(hi) << 16) | lo; } // lint-ok: a 16-bit half
+std::int64_t packed(int hi, int lo)
+{
+    return (static_cast<std::int64_t>(hi) << 16) | lo;
+} // lint-ok: a 16-bit half
 
 // ── effects ──────────────────────────────────────────────────────────────────────────────────────────────────────
 std::optional<std::string_view> studioDspName(model::EffectType t) noexcept
 {
     switch (t)
     {
-        case model::EffectType::Utility: return "UTILITY";
-        case model::EffectType::StudioEq: return "STUDIO EQ";
-        case model::EffectType::StudioComp: return "STUDIO COMP";
-        case model::EffectType::AutoFilter: return "AUTO FILTER";
-        case model::EffectType::Saturator: return "SATURATOR";
-        case model::EffectType::MasterLimiter: return "MASTER LIMITER";
-        case model::EffectType::MultiDelay: return "MULTI DELAY";
-        case model::EffectType::MultiReverb: return "MULTI REVERB";
-        default: return std::nullopt;
+    case model::EffectType::Utility:
+        return "UTILITY";
+    case model::EffectType::StudioEq:
+        return "STUDIO EQ";
+    case model::EffectType::StudioComp:
+        return "STUDIO COMP";
+    case model::EffectType::AutoFilter:
+        return "AUTO FILTER";
+    case model::EffectType::Saturator:
+        return "SATURATOR";
+    case model::EffectType::MasterLimiter:
+        return "MASTER LIMITER";
+    case model::EffectType::MultiDelay:
+        return "MULTI DELAY";
+    case model::EffectType::MultiReverb:
+        return "MULTI REVERB";
+    default:
+        return std::nullopt;
     }
 }
 
@@ -116,7 +134,8 @@ void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std:
     }
     else if (const auto studioName = studioDspName(in.type))
     {
-        c.lost(path + ".effectType", std::string(*studioName), "Off", "SP16:LIVE Studio DSP (no stock counterpart)", As);
+        c.lost(path + ".effectType", std::string(*studioName), "Off", "SP16:LIVE Studio DSP (no stock counterpart)",
+               As);
         out.type = "Off";
     }
     else if (in.type == model::EffectType::Off)
@@ -135,7 +154,7 @@ void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std:
     }
     out.params = Var::ofArray(std::move(pairs));
     out.sync = in.sync;
-    out.lookAhead = orig.lookAhead || in.lookAhead ? ir::B(in.lookAhead) : ir::B {};
+    out.lookAhead = orig.lookAhead || in.lookAhead ? ir::B(in.lookAhead) : ir::B{};
     if (insert || ! orig.bypass)
         out.bypass = insert ? in.bypass : false; // Send/Master: the stock never reads bBypass (FX-046)
 
@@ -152,14 +171,21 @@ void effectToIr(Ctx& c, const model::EffectSlot& in, ir::Effect& out, const std:
         std::optional<std::string_view> s;
         switch (in.type)
         {
-            case model::EffectType::MultiModeFilter: s = which == 1 ? spelling(v, kMmf1) : spelling(v, kMmf2); break;
-            case model::EffectType::LoFi: s = which == 1 ? spelling(v, kLoFi1) : spelling(v, kLoFi2); break;
-            case model::EffectType::ParametricEq2: s = spelling(v, kEqBand); break;
-            case model::EffectType::Ducker:
-                if (which == 1)
-                    return "SourceTrack" + std::to_string(std::clamp(v, 0, base::kTracks - 1) + 1);
-                break;
-            default: break;
+        case model::EffectType::MultiModeFilter:
+            s = which == 1 ? spelling(v, kMmf1) : spelling(v, kMmf2);
+            break;
+        case model::EffectType::LoFi:
+            s = which == 1 ? spelling(v, kLoFi1) : spelling(v, kLoFi2);
+            break;
+        case model::EffectType::ParametricEq2:
+            s = spelling(v, kEqBand);
+            break;
+        case model::EffectType::Ducker:
+            if (which == 1)
+                return "SourceTrack" + std::to_string(std::clamp(v, 0, base::kTracks - 1) + 1);
+            break;
+        default:
+            break;
         }
         if (s)
             return std::string(*s);
@@ -237,10 +263,10 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     tp.trackMode = styled(mode, "TrackMode_", orig.props.trackMode, false);
     if (in.triggerMode == model::TriggerMode::Toggle)
         c.lost(path + ".triggerMode", "TOGGLE", "OneShot", "freesp16's own trigger mode", As);
-    tp.triggerMode = styled(spellingOr(in.triggerMode == model::TriggerMode::Toggle ? model::TriggerMode::OneShot
-                                                                                    : in.triggerMode,
-                                       kTriggerModes),
-                            "TriggerMode_", orig.props.triggerMode, false);
+    tp.triggerMode =
+        styled(spellingOr(in.triggerMode == model::TriggerMode::Toggle ? model::TriggerMode::OneShot : in.triggerMode,
+                          kTriggerModes),
+               "TriggerMode_", orig.props.triggerMode, false);
     if (in.chokeGroup == 0)
         tp.chokeGroup = orig.props.chokeGroup && (*orig.props.chokeGroup == 0 || *orig.props.chokeGroup == -1)
                             ? *orig.props.chokeGroup
@@ -273,10 +299,11 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     pb.reverse = in.playback.reverse;
     pb.pitchCent = in.playback.pitchCents;
     {
-        const bool longForm = orig.playback && orig.playback->stretchMode &&
-                              (*orig.playback->stretchMode == "MasterTempo" || *orig.playback->stretchMode == "Resample");
+        const bool longForm =
+            orig.playback && orig.playback->stretchMode &&
+            (*orig.playback->stretchMode == "MasterTempo" || *orig.playback->stretchMode == "Resample");
         const auto s = in.playback.stretch;
-        pb.stretchMode = s == model::StretchMode::Off            ? std::string("Off")
+        pb.stretchMode = s == model::StretchMode::Off           ? std::string("Off")
                          : s == model::StretchMode::MasterTempo ? std::string(longForm ? "MasterTempo" : "MT")
                                                                 : std::string(longForm ? "Resample" : "RS");
     }
@@ -312,8 +339,9 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
         constexpr int kDenominators[] = {8, 6, 4, 3, 2, 1};
         const int idx = std::clamp(in.seq.retriggerSpeed, 0, 5);
         const auto o = orig.seq && orig.seq->retriggerSpeed ? asInt(*orig.seq->retriggerSpeed) : std::nullopt;
-        sq.retriggerSpeed = o && *o >= 0 && *o <= 5 ? Var::ofInt(idx)
-                                                    : Var::ofInt(static_cast<std::int32_t>(packed(1, kDenominators[idx])));
+        sq.retriggerSpeed = o && *o >= 0 && *o <= 5
+                                ? Var::ofInt(idx)
+                                : Var::ofInt(static_cast<std::int32_t>(packed(1, kDenominators[idx])));
     }
     sq.offset = in.seq.offset * 2; // the stock's 1/48 steps
     {
@@ -352,9 +380,8 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
                 boundaries.push_back(frame);
         }
         std::sort(boundaries.begin(), boundaries.end());
-        boundaries.erase(
-            std::remove_if(boundaries.begin(), boundaries.end(), [](std::int64_t f) { return f < 0; }),
-            boundaries.end());
+        boundaries.erase(std::remove_if(boundaries.begin(), boundaries.end(), [](std::int64_t f) { return f < 0; }),
+                         boundaries.end());
         boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
         if (boundaries.empty() || boundaries.front() != 0)
             boundaries.insert(boundaries.begin(), 0);
@@ -379,12 +406,12 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     sl.windowOffset = in.slices.windowOffset;
 
     auto& sc = out.scale ? *out.scale : out.scale.emplace();
-    sc.type = scaleVar(in.padScale.type, orig.scale ? orig.scale->type : ir::V {});
+    sc.type = scaleVar(in.padScale.type, orig.scale ? orig.scale->type : ir::V{});
     sc.keyShift = in.padScale.keyShift;
     sc.windowOffset = in.padScale.windowOffset;
 
     auto& ms = out.midiScale ? *out.midiScale : out.midiScale.emplace();
-    ms.type = scaleVar(in.midiScale.type, orig.midiScale ? orig.midiScale->type : ir::V {});
+    ms.type = scaleVar(in.midiScale.type, orig.midiScale ? orig.midiScale->type : ir::V{});
     ms.position = 60 + in.midiScale.position; // scalePosition = 60 + the degree of pad 1
     ms.rootNote = in.midiScale.rootNote;
 
@@ -425,8 +452,8 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     {
         // Observed: "Pad", "Full" (STEP); FULL & HALF assumed "FullAndHalf"; the spec's "Step"/"Both" when the
         // original used those.
-        const bool spec = orig.lfo && orig.lfo->triggerOn &&
-                          (*orig.lfo->triggerOn == "Step" || *orig.lfo->triggerOn == "Both");
+        const bool spec =
+            orig.lfo && orig.lfo->triggerOn && (*orig.lfo->triggerOn == "Step" || *orig.lfo->triggerOn == "Both");
         const auto t = in.lfo.triggerOn;
         l.triggerOn = t == model::LfoTriggerOn::Pad    ? std::string("Pad")
                       : t == model::LfoTriggerOn::Step ? std::string(spec ? "Step" : "Full")
@@ -486,7 +513,7 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
 struct Tally
 {
     std::map<std::pair<bool, int>, int> noSlot; // (midi kind, LockSlot) → locks the stock cannot hold
-    int changes = 0, cellExtras = 0, clamped = 0, cellVelocity = 0;
+    int changes = 0, cellExtras = 0, clamped = 0, cellVelocity = 0, polymeterPatterns = 0, stepCondProbPatterns = 0;
 };
 
 model::Trig trigOf(const StepRecord& rec)
@@ -581,38 +608,49 @@ Var patternSteps(const model::Pattern& in, const model::Scene& scene, const ir::
                 const double v = lk->value;
                 switch (rule.codec)
                 {
-                    case LockCodec::Raw: setWord(w, std::llround(v), tally); break;
-                    case LockCodec::Cents: setWord(w, std::llround(v * 100.0), tally); break;
-                    case LockCodec::Frames:
-                    {
-                        const auto total = std::max<std::int64_t>(0, std::llround(v));
-                        setWord(w, total % kFrameBase, tally);
-                        auto& high = rec.slots[static_cast<std::size_t>(rule.highSlot)];
-                        if (total / kFrameBase > 0)
-                            setWord(high, total / kFrameBase, tally);
-                        else
-                            clearWord(high);
-                        break;
-                    }
-                    case LockCodec::Norm127:
-                        setWord(w, std::llround(std::clamp(v, 0.0, 127.0) / 127.0 * kValueFull), tally);
-                        break;
-                    case LockCodec::EnvHoldRelease:
-                    {
-                        const double k = std::clamp(std::round(v), 0.0, 128.0);
-                        setWord(w, k >= 127.0 ? (k >= 128.0 ? kValueFull : std::llround(126.0 / 127.0 * kValueFull))
-                                              : std::llround(k / 127.0 * kValueFull),
-                                tally);
-                        if (k == 127.0)
-                            ++tally.clamped;
-                        break;
-                    }
-                    case LockCodec::Fx: setWord(w, std::llround(std::clamp(v, 0.0, 1.0) * kValueFull), tally); break;
-                    case LockCodec::QuarterSteps: setWord(w, std::llround(v * 4.0), tally); break;
-                    case LockCodec::Offset: setWord(w, std::llround(v * 2.0), tally); break;
-                    case LockCodec::RetrigSpeed:
-                        setWord(w, kRetrigToStock[std::clamp(static_cast<int>(std::lround(v)), 0, 5)], tally);
-                        break;
+                case LockCodec::Raw:
+                    setWord(w, std::llround(v), tally);
+                    break;
+                case LockCodec::Cents:
+                    setWord(w, std::llround(v * 100.0), tally);
+                    break;
+                case LockCodec::Frames:
+                {
+                    const auto total = std::max<std::int64_t>(0, std::llround(v));
+                    setWord(w, total % kFrameBase, tally);
+                    auto& high = rec.slots[static_cast<std::size_t>(rule.highSlot)];
+                    if (total / kFrameBase > 0)
+                        setWord(high, total / kFrameBase, tally);
+                    else
+                        clearWord(high);
+                    break;
+                }
+                case LockCodec::Norm127:
+                    setWord(w, std::llround(std::clamp(v, 0.0, 127.0) / 127.0 * kValueFull), tally);
+                    break;
+                case LockCodec::EnvHoldRelease:
+                {
+                    const double k = std::clamp(std::round(v), 0.0, 128.0);
+                    setWord(w,
+                            k >= 127.0 ? (k >= 128.0 ? kValueFull : std::llround(126.0 / 127.0 * kValueFull))
+                                       : std::llround(k / 127.0 * kValueFull),
+                            tally);
+                    if (k == 127.0)
+                        ++tally.clamped;
+                    break;
+                }
+                case LockCodec::Fx:
+                    setWord(w, std::llround(std::clamp(v, 0.0, 1.0) * kValueFull), tally);
+                    break;
+                case LockCodec::QuarterSteps:
+                    setWord(w, std::llround(v * 4.0), tally);
+                    break;
+                case LockCodec::Offset:
+                    setWord(w, std::llround(v * 2.0), tally);
+                    break;
+                case LockCodec::RetrigSpeed:
+                    setWord(w, kRetrigToStock[std::clamp(static_cast<int>(std::lround(v)), 0, 5)], tally);
+                    break;
                 }
             }
             for (int k = 0; k < kLockWords - kFxFirstSlot; ++k)
@@ -663,11 +701,16 @@ Var quantizeVar(model::QuantizeUnit q, const ir::V& orig)
     // A note length hi/lo bars (observed 1/16, 1/4, 1/1, 4/1; the reading is an assumption).
     switch (q)
     {
-        case model::QuantizeUnit::Off: return Var::ofInt(0);
-        case model::QuantizeUnit::Step: return Var::ofInt(static_cast<std::int32_t>(packed(1, 16))); // lint-ok: 1/16
-        case model::QuantizeUnit::Beat: return Var::ofInt(static_cast<std::int32_t>(packed(1, 4)));
-        case model::QuantizeUnit::Bar: return Var::ofInt(static_cast<std::int32_t>(packed(1, 1)));
-        case model::QuantizeUnit::Pattern: return Var::ofInt(static_cast<std::int32_t>(packed(4, 1)));
+    case model::QuantizeUnit::Off:
+        return Var::ofInt(0);
+    case model::QuantizeUnit::Step:
+        return Var::ofInt(static_cast<std::int32_t>(packed(1, 16))); // lint-ok: 1/16
+    case model::QuantizeUnit::Beat:
+        return Var::ofInt(static_cast<std::int32_t>(packed(1, 4)));
+    case model::QuantizeUnit::Bar:
+        return Var::ofInt(static_cast<std::int32_t>(packed(1, 1)));
+    case model::QuantizeUnit::Pattern:
+        return Var::ofInt(static_cast<std::int32_t>(packed(4, 1)));
     }
     return Var::ofInt(0);
 }
@@ -686,7 +729,7 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
 {
     auto outPtr = std::make_unique<ir::Project>(orig);
     auto& out = *outPtr;
-    const Samples samples {p, o};
+    const Samples samples{p, o};
     const auto& s = p.settings;
     auto& pp = out.props;
     pp.masterVolume = s.masterVolume;
@@ -696,7 +739,9 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
     afsToIr(s.afs, pp.afsEnabled, pp.afsRouteMode, pp.afsSendMode, pp.afsSendTrack);
     pp.softLimiter = s.softLimiter;
     pp.playArrangement = s.playArrangement;
-    pp.swingRate = std::clamp(s.swing, 0, 75); // confirmed 0–75 (%) scale (observed.json / full.json & EP085_Main_R swingRate / f_1_p0369_swingpercent)
+    pp.swingRate = std::clamp(
+        s.swing, 0,
+        75); // confirmed 0–75 (%) scale (observed.json / full.json & EP085_Main_R swingRate / f_1_p0369_swingpercent)
     pp.bpm = s.tempo;
     pp.patternQuantize = quantizeVar(s.patternQuantize, orig.props.patternQuantize);
     pp.padQuantize = quantizeVar(s.padQuantize, orig.props.padQuantize);
@@ -741,8 +786,8 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
     {
         const auto& sc = p.scenes[static_cast<std::size_t>(si)];
         auto& isc = out.scenes[static_cast<std::size_t>(si)];
-        const ir::Scene* origScene = orig.scenes[static_cast<std::size_t>(si)] ? &*orig.scenes[static_cast<std::size_t>(si)]
-                                                                               : nullptr;
+        const ir::Scene* origScene =
+            orig.scenes[static_cast<std::size_t>(si)] ? &*orig.scenes[static_cast<std::size_t>(si)] : nullptr;
         if (! isc)
             isc.emplace();
         const auto where = scenePath(si);
@@ -778,9 +823,38 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
             if (! ip)
                 ip.emplace();
             ip->length = pat.length;
-            ip->mutes = flags(pat.trackMutes, origPat ? origPat->mutes : ir::V {});
-            ip->solos = flags(pat.trackSolos, origPat ? origPat->solos : ir::V {});
+            ip->mutes = flags(pat.trackMutes, origPat ? origPat->mutes : ir::V{});
+            ip->solos = flags(pat.trackSolos, origPat ? origPat->solos : ir::V{});
             ip->steps = patternSteps(pat, sc, origScene, origPat, origVersion, tally);
+            bool hasPolymeter = pat.trackLoops.reset != model::PhaseReset::Free;
+            if (! hasPolymeter)
+                for (int t = 0; t < base::kTracks; ++t)
+                    if (model::trackloop::makeGrid(pat.trackLoops, t, pat.length).isOwn)
+                    {
+                        hasPolymeter = true;
+                        break;
+                    }
+            if (hasPolymeter)
+                ++tally.polymeterPatterns;
+            bool hasStepCondProb = false;
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                const auto ti = static_cast<std::size_t>(t);
+                if (pat.stepExtras.trackProb[ti] < 100u || pat.stepExtras.trackCond[ti] != model::StepCondition::Always)
+                {
+                    hasStepCondProb = true;
+                    break;
+                }
+            }
+            if (! hasStepCondProb)
+                for (const auto& ov : pat.stepExtras.overrides)
+                    if (ov.prob < 100u || ov.cond != model::StepCondition::Always)
+                    {
+                        hasStepCondProb = true;
+                        break;
+                    }
+            if (hasStepCondProb)
+                ++tally.stepCondProbPatterns;
         }
         auto& send = isc->sendFx ? *isc->sendFx : isc->sendFx.emplace();
         effectToIr(c, p.sendFx, send, where + kArrow + "SendFx", false);
@@ -793,7 +867,8 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
         if (ort.headphone && ort.headphone->t != Var::T::String)
             rt.headphone = Var::ofInt(p.routing.headphoneSource);
         else
-            rt.headphone = Var::ofString(std::string(*spelling(std::clamp(p.routing.headphoneSource, 0, 12), kHeadphone)));
+            rt.headphone =
+                Var::ofString(std::string(*spelling(std::clamp(p.routing.headphoneSource, 0, 12), kHeadphone)));
         {
             auto name = std::string(*spelling(p.routing.fxMode, kFxModes)); // "EffectModeBoth"
             if (ort.fxMode && ! ort.fxMode->starts_with("EffectMode"))
@@ -838,7 +913,7 @@ std::unique_ptr<ir::Project> toIr(Ctx& c, const model::Project& p, const ir::Pro
                 item.target = asString ? Var::ofString("") : Var::ofInt(255);
             else if (asString)
                 item.target = Var::ofString(in.target);
-            else if (const auto id = lfoId(in.target, model::Track {}))
+            else if (const auto id = lfoId(in.target, model::Track{}))
                 item.target = Var::ofInt(static_cast<std::int32_t>(*id));
             else
             {
@@ -886,8 +961,7 @@ void reportTally(Ctx& c, const Tally& t)
 {
     for (const auto& [key, n] : t.noSlot)
         c.lost("Step locks", std::to_string(n) + " locks", "",
-               std::string("no stock slot for this parameter on a ") + (key.first ? "MIDI" : "sample") + " track",
-               Fw);
+               std::string("no stock slot for this parameter on a ") + (key.first ? "MIDI" : "sample") + " track", Fw);
     if (t.changes > 0)
         c.approx("Step locks", std::to_string(t.changes) + " HOLD / GLIDE", "REVERT",
                  "the stock's value-change field is not understood", As);
@@ -900,6 +974,12 @@ void reportTally(Ctx& c, const Tally& t)
     if (t.clamped > 0)
         c.approx("Step locks", std::to_string(t.clamped) + " values", "nearest stock value",
                  "outside the stock encoding", Fw);
+    if (t.polymeterPatterns > 0)
+        c.lost("Patterns.trackLoops", std::to_string(t.polymeterPatterns) + " patterns", "1/16 global pattern length",
+               "SP16:LIVE polymeter/polyrhythm track loops (stock uses uniform 1/16 length)", As);
+    if (t.stepCondProbPatterns > 0)
+        c.lost("Patterns.stepExtras", std::to_string(t.stepCondProbPatterns) + " patterns", "100% ALWAYS",
+               "SP16:LIVE step conditions and probability (no stock counterpart)", As);
 }
 // What the file holds, in the importer's terms: every scene, track and pattern is written; steps are the trigs
 // that sound (not PARAM), notes those on MIDI tracks; locks without a stock slot are counted as dropped.
@@ -916,11 +996,20 @@ void countWritten(MigrationReport& r, const model::Project& p, const Samples& sa
             ++n.tracks;
             switch (tr.type)
             {
-                case model::TrackType::Sample: ++n.sampleTracks; break;
-                case model::TrackType::Thru: ++n.thruTracks; break;
-                case model::TrackType::Midi: ++n.midiTracks; break;
-                case model::TrackType::As1: ++n.as1Tracks; break;
-                default: break;
+            case model::TrackType::Sample:
+                ++n.sampleTracks;
+                break;
+            case model::TrackType::Thru:
+                ++n.thruTracks;
+                break;
+            case model::TrackType::Midi:
+                ++n.midiTracks;
+                break;
+            case model::TrackType::As1:
+                ++n.as1Tracks;
+                break;
+            default:
+                break;
             }
             if (! tr.playback.sample.empty())
                 ids.insert(tr.playback.sample);
@@ -955,7 +1044,7 @@ void countWritten(MigrationReport& r, const model::Project& p, const Samples& sa
 Result<Exported> exportTree(const model::Project& project, const Node* original, const ExportOptions& options)
 {
     Exported out;
-    Ctx c {out.report};
+    Ctx c{out.report};
     auto origPtr = std::make_unique<ir::Project>();
     auto refPtr = std::make_unique<ir::Project>();
     int origVersion = 3;
@@ -972,7 +1061,7 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
         if (! again)
             return again.error();
         MigrationReport refReport;
-        Ctx rc {refReport};
+        Ctx rc{refReport};
         Tally refTally;
         refPtr = toIr(rc, *again.value().project, *origPtr, origVersion, options, refTally);
         out.tree = *original;
@@ -1011,7 +1100,7 @@ Result<Exported> exportTree(const model::Project& project, const Node* original,
         }
     }
     reportTally(c, tally);
-    countWritten(out.report, project, Samples {project, options}, tally);
+    countWritten(out.report, project, Samples{project, options}, tally);
     ir::write(*irPtr, out.tree);
     return out;
 }

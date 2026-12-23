@@ -40,6 +40,15 @@ bool midiType(model::TrackType t) noexcept
     return t == model::TrackType::Midi || t == model::TrackType::As1;
 }
 
+bool targetAvailableForTrack(const params::ParamSpec& p, bool midi) noexcept
+{
+    if (! p.has(params::kLfoTarget))
+        return false;
+    if (p.group == "SEQUENCE" || p.key.starts_with("seq."))
+        return true;
+    return p.key.starts_with("midi.") == midi;
+}
+
 int fxParamOf(int unit, int k) noexcept
 {
     if (k < 0 || k >= base::kKnobs)
@@ -208,7 +217,7 @@ struct LfoPart : std::enable_shared_from_this<LfoPart>
             for (int i = 0; i < params::kParamCount; ++i)
             {
                 const auto& p = params::spec(static_cast<params::ParamId>(i));
-                if (! p.has(params::kLfoTarget) || (p.key.substr(0, 5) == "midi.") != midi || ! pick(p))
+                if (! targetAvailableForTrack(p, midi) || ! pick(p))
                     continue;
                 int unit = 0, k = 0;
                 if (fxKnobOf(i, unit, k))
@@ -408,9 +417,7 @@ struct LfoPart : std::enable_shared_from_this<LfoPart>
         // 1. Direct catalogue parameter marked kLfoTarget.
         if (const auto* p = params::find(key))
         {
-            if (! p->has(params::kLfoTarget))
-                return false;
-            if ((p->key.substr(0, 5) == "midi.") != midi)
+            if (! targetAvailableForTrack(*p, midi))
                 return false;
             destKey = std::string(p->key);
             int u = 0, k = 0;

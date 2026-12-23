@@ -251,6 +251,12 @@ template <typename T> constexpr bool isValidEnumValue(std::int64_t v) noexcept
         return v >= 0 && v <= static_cast<std::int64_t>(model::LfoShape::Pulse12);
     else if constexpr (std::is_same_v<T, model::PresetOrigin>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::PresetOrigin::Init);
+    else if constexpr (std::is_same_v<T, model::TrackRate>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::TrackRate::Div4);
+    else if constexpr (std::is_same_v<T, model::PhaseReset>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::PhaseReset::Bars16);
+    else if constexpr (std::is_same_v<T, model::StepCondition>)
+        return v >= 0 && v < static_cast<std::int64_t>(model::kStepConditionCount);
     else
         return true;
 }
@@ -813,6 +819,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 report.warn(trackPath + ".send.amountB", "out of range (clamped)");
                 track.send.amountB = std::clamp(track.send.amountB, 0, 127);
             }
+            if (track.seq.stepProb < 0 || track.seq.stepProb > 100)
+            {
+                report.warn(trackPath + ".seq.stepProb", "out of range (clamped)");
+                track.seq.stepProb = std::clamp(track.seq.stepProb, 0, 100);
+            }
             for (int u = 0; u < model::Track::chainSlotCount(); ++u)
                 sanitizeEffectSlot(track.chainSlot(u), trackPath + ".chainSlot[" + std::to_string(u) + "]", report);
         }
@@ -887,6 +898,103 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 {
                     pattern.locks = std::move(dedup);
                     report.warn(patPath + ".locks", "repaired invalid, unsorted, or duplicate step locks");
+                }
+            }
+            if (static_cast<std::uint8_t>(pattern.trackLoops.reset) >
+                static_cast<std::uint8_t>(model::PhaseReset::Bars16))
+            {
+                report.warn(patPath + ".trackLoops.reset", "invalid PhaseReset (reset to Free)");
+                pattern.trackLoops.reset = model::PhaseReset::Free;
+            }
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                const auto ti = static_cast<std::size_t>(t);
+                if (pattern.trackLoops.start[ti] >= static_cast<std::uint8_t>(base::kStepsPerPattern))
+                {
+                    report.warn(patPath + ".trackLoops.start[" + std::to_string(t) + "]", "out of range (clamped)");
+                    pattern.trackLoops.start[ti] = static_cast<std::uint8_t>(base::kStepsPerPattern - 1);
+                }
+                if (pattern.trackLoops.length[ti] > static_cast<std::uint8_t>(base::kStepsPerPattern))
+                {
+                    report.warn(patPath + ".trackLoops.length[" + std::to_string(t) + "]", "out of range (clamped)");
+                    pattern.trackLoops.length[ti] = static_cast<std::uint8_t>(base::kStepsPerPattern);
+                }
+                if (static_cast<std::uint8_t>(pattern.trackLoops.rate[ti]) >
+                    static_cast<std::uint8_t>(model::TrackRate::Div4))
+                {
+                    report.warn(patPath + ".trackLoops.rate[" + std::to_string(t) + "]",
+                                "invalid TrackRate (reset to Div16)");
+                    pattern.trackLoops.rate[ti] = model::TrackRate::Div16;
+                }
+                if (pattern.stepExtras.trackProb[ti] > 100u)
+                {
+                    report.warn(patPath + ".stepExtras.trackProb[" + std::to_string(t) + "]", "out of range (clamped)");
+                    pattern.stepExtras.trackProb[ti] = 100u;
+                }
+                if (static_cast<int>(pattern.stepExtras.trackCond[ti]) >= model::kStepConditionCount)
+                {
+                    report.warn(patPath + ".stepExtras.trackCond[" + std::to_string(t) + "]",
+                                "invalid StepCondition (reset to Always)");
+                    pattern.stepExtras.trackCond[ti] = model::StepCondition::Always;
+                }
+            }
+            if (! pattern.stepExtras.overrides.empty())
+            {
+                bool overridesModified = false;
+                std::vector<model::StepModifier> valid;
+                valid.reserve(pattern.stepExtras.overrides.size());
+                for (auto ov : pattern.stepExtras.overrides)
+                {
+                    if (ov.step >= base::kStepsPerPattern || ov.track >= base::kTracks)
+                    {
+                        overridesModified = true;
+                        continue;
+                    }
+                    if (ov.prob > 100u)
+                    {
+                        ov.prob = 100u;
+                        overridesModified = true;
+                    }
+                    if (static_cast<int>(ov.cond) >= model::kStepConditionCount)
+                    {
+                        ov.cond = model::StepCondition::Always;
+                        overridesModified = true;
+                    }
+                    valid.push_back(ov);
+                }
+                if (! std::is_sorted(valid.begin(), valid.end(), model::StepModifier::before))
+                {
+                    std::stable_sort(valid.begin(), valid.end(), model::StepModifier::before);
+                    overridesModified = true;
+                }
+                std::vector<model::StepModifier> dedup;
+                dedup.reserve(valid.size());
+                for (const auto& ov : valid)
+                {
+                    if (! dedup.empty() && ! model::StepModifier::before(dedup.back(), ov) &&
+                        ! model::StepModifier::before(ov, dedup.back()))
+                    {
+                        dedup.back() = ov;
+                        overridesModified = true;
+                    }
+                    else
+                        dedup.push_back(ov);
+                }
+                const auto beforePrune = dedup.size();
+                std::erase_if(dedup,
+                              [&](const model::StepModifier& ov) noexcept
+                              {
+                                  const auto t = static_cast<std::size_t>(ov.track);
+                                  return ov.prob == pattern.stepExtras.trackProb[t] &&
+                                         ov.cond == pattern.stepExtras.trackCond[t];
+                              });
+                if (dedup.size() != beforePrune)
+                    overridesModified = true;
+                if (overridesModified)
+                {
+                    pattern.stepExtras.overrides = std::move(dedup);
+                    report.warn(patPath + ".stepExtras.overrides",
+                                "repaired invalid, unsorted, duplicate, or redundant step modifiers");
                 }
             }
         }

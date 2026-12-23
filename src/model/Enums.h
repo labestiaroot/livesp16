@@ -6,12 +6,37 @@
 namespace model
 {
 // Track types (plan §10.1). Stock: (Sample, −1), (Thru, −1), (Midi, 0), (Midi, 1) = AS-1; PLUGIN is ours (CLAP).
-enum class TrackType : std::uint8_t { Sample, Thru, Midi, As1, Plugin };
+enum class TrackType : std::uint8_t
+{
+    Sample,
+    Thru,
+    Midi,
+    As1,
+    Plugin
+};
 // Pad hits (M p.18, p.38); Toggle is freesp16's E11 (latch on, latch off). Steps always play one shot.
-enum class TriggerMode : std::uint8_t { OneShot, Gate, Toggle };
-enum class MuteMode : std::uint8_t { Sound, Steps };            // freesp16: MUTE silences the sound or the steps
-enum class StretchMode : std::uint8_t { Off, Resample, MasterTempo };
-enum class EnvelopeCurve : std::uint8_t { Linear, Curve };
+enum class TriggerMode : std::uint8_t
+{
+    OneShot,
+    Gate,
+    Toggle
+};
+enum class MuteMode : std::uint8_t
+{
+    Sound,
+    Steps
+}; // freesp16: MUTE silences the sound or the steps
+enum class StretchMode : std::uint8_t
+{
+    Off,
+    Resample,
+    MasterTempo
+};
+enum class EnvelopeCurve : std::uint8_t
+{
+    Linear,
+    Curve
+};
 enum class EffectType : std::uint8_t
 {
     Off,
@@ -38,15 +63,62 @@ enum class EffectType : std::uint8_t
     MultiDelay,
     MultiReverb,
 };
-enum class LfoShape : std::uint8_t { Sine, Triangle, SawUp, SawDown, Square, Random, Pulse25, Pulse12 };
-enum class LfoTriggerMode : std::uint8_t { Free, Retrigger, OneShot };
-enum class LfoTriggerOn : std::uint8_t { Pad, Step, Both };
+enum class LfoShape : std::uint8_t
+{
+    Sine,
+    Triangle,
+    SawUp,
+    SawDown,
+    Square,
+    Random,
+    Pulse25,
+    Pulse12
+};
+enum class LfoTriggerMode : std::uint8_t
+{
+    Free,
+    Retrigger,
+    OneShot
+};
+enum class LfoTriggerOn : std::uint8_t
+{
+    Pad,
+    Step,
+    Both
+};
 // A step's trigger (SEQ-011; stock flags 15 / 11 / 8): Param = a step that only carries locks.
-enum class Trig : std::uint8_t { Off, Full, Half, Param };
-enum class LockChange : std::uint8_t { Revert, Hold, Glide }; // value change to the next step (SEQ-021)
-enum class QuantizeUnit : std::uint8_t { Off, Step, Beat, Bar, Pattern };
-enum class FxMode : std::uint8_t { Both, Send, Master };
-enum class AssignMode : std::uint8_t { MasterPlus6, EightChannel }; // M + 6CH / 8CH
+enum class Trig : std::uint8_t
+{
+    Off,
+    Full,
+    Half,
+    Param
+};
+enum class LockChange : std::uint8_t
+{
+    Revert,
+    Hold,
+    Glide
+}; // value change to the next step (SEQ-021)
+enum class QuantizeUnit : std::uint8_t
+{
+    Off,
+    Step,
+    Beat,
+    Bar,
+    Pattern
+};
+enum class FxMode : std::uint8_t
+{
+    Both,
+    Send,
+    Master
+};
+enum class AssignMode : std::uint8_t
+{
+    MasterPlus6,
+    EightChannel
+}; // M + 6CH / 8CH
 enum class OutputAssign : std::uint8_t
 {
     Master,
@@ -63,7 +135,13 @@ enum class OutputAssign : std::uint8_t
     Mono7,
     Mono8,
 };
-enum class AfsRouteMode : std::uint8_t { Off, Pre, Post, Master };
+enum class AfsRouteMode : std::uint8_t
+{
+    Off,
+    Pre,
+    Post,
+    Master
+};
 
 // What a step lock locks (plan §4.1, Appendix B). One space for every track type: the importer maps the stock slot
 // numbers per track kind (sample: v1's 23 slots; MIDI/AS-1: NOTE…CC2 P6). Stored by number: append only.
@@ -131,13 +209,27 @@ inline constexpr int kPaletteColours = 16; // lint-ok: the palette's size, not t
 
 // Active pattern selection scope (PR-TWL-01). Stored by number in the native format: append values, never renumber.
 // Scene = 1 acts as Rack/Scene scope in v5.
-enum class PatternScope : std::uint8_t { Global, Scene, Track };
+enum class PatternScope : std::uint8_t
+{
+    Global,
+    Scene,
+    Track
+};
 
 // Concurrent Rack launch mode (ADR-TWL-05). Stored by number: append only.
-enum class LaunchMode : std::uint8_t { Layered = 0, Exclusive = 1 };
+enum class LaunchMode : std::uint8_t
+{
+    Layered = 0,
+    Exclusive = 1
+};
 
 // Single-owner Prophet-6 AFS target tier (ADR-TWL-05, CTRL-MR-08). Stored by number: append only.
-enum class AfsTargetKind : std::uint8_t { Master = 0, Rack = 1, Track = 2 };
+enum class AfsTargetKind : std::uint8_t
+{
+    Master = 0,
+    Rack = 1,
+    Track = 2
+};
 
 // Sidechain key bus & tap point for DeviceChain slots (ADR-TWL-03; append-only numbering).
 // For BusKind::Send, SidechainSource::index = 0 addresses Send A and index = 1 addresses Send B.
@@ -155,4 +247,71 @@ enum class SidechainTap : std::uint8_t
     PreFader = 1,
     PostInsert = 2
 };
+
+// Per-track clock division for polymeter/polyrhythm loops (PR-B6A; append-only numbering).
+enum class TrackRate : std::uint8_t
+{
+    Div32 = 0,
+    Div16T = 1,
+    Div16 = 2,
+    Div8T = 3,
+    Div8 = 4,
+    Div4 = 5
+};
+
+// Pattern-wide phase reset period for independent track loops (PR-B6A; append-only numbering).
+enum class PhaseReset : std::uint8_t
+{
+    Free = 0,
+    Pattern = 1,
+    Bar1 = 2,
+    Bars2 = 3,
+    Bars4 = 4,
+    Bars8 = 5,
+    Bars16 = 6 // lint-ok: enum discriminator
+};
+
+// Trig condition evaluated against the track's loop pass index (PR-B6A; append-only numbering).
+enum class StepCondition : std::uint8_t
+{
+    Always = 0,
+    First = 1,
+    NotFirst = 2,
+    R1of2 = 3,
+    R2of2 = 4,
+    R1of3 = 5,
+    R2of3 = 6, // lint-ok: enum discriminator
+    R3of3 = 7,
+    R1of4 = 8,
+    R2of4 = 9,
+    R3of4 = 10,
+    R4of4 = 11,
+    R1of5 = 12,
+    R2of5 = 13,
+    R3of5 = 14,
+    R4of5 = 15,
+    R5of5 = 16, // lint-ok: enum discriminator
+    R1of6 = 17,
+    R2of6 = 18,
+    R3of6 = 19,
+    R4of6 = 20,
+    R5of6 = 21,
+    R6of6 = 22,
+    R1of7 = 23,
+    R2of7 = 24,
+    R3of7 = 25,
+    R4of7 = 26,
+    R5of7 = 27,
+    R6of7 = 28,
+    R7of7 = 29,
+    R1of8 = 30,
+    R2of8 = 31,
+    R3of8 = 32,
+    R4of8 = 33,
+    R5of8 = 34,
+    R6of8 = 35,
+    R7of8 = 36,
+    R8of8 = 37
+};
+inline constexpr int kStepConditionCount = 38;
 } // namespace model

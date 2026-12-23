@@ -299,8 +299,9 @@ constexpr int duplicateCc()
 }
 
 static_assert(duplicateKey() == -1, "catalogue.def: two parameters share a key");
-static_assert(badBinding() == -1, "catalogue.def: a binding's root is not its scope, its fields.def key is empty, or "
-                                  "the key does not start with it (lock-only rows: no binding, kLockable)");
+static_assert(badBinding() == -1,
+              "catalogue.def: a binding's root is not its scope, its fields.def key is empty, or the key does not "
+              "start with it (lock-only rows: no binding, kLockable)");
 static_assert(orphanFieldKey() == -1, "fields.def: a param key no catalogue row is bound to, or one used twice");
 static_assert(badLockSlot() == -1, "catalogue.def: a LockSlot without exactly one parameter, or kLockable without a "
                                    "lock slot (1000 + row)");

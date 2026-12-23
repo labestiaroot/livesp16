@@ -54,23 +54,36 @@ class TapTempo;
 namespace domain
 {
 // = engine::notes::PadMode (checked in Performer.cpp). PLAY = no mode key lit.
-enum class PadMode : std::uint8_t { Play, Track, Mute, Slice, Scale };
+enum class PadMode : std::uint8_t
+{
+    Play,
+    Track,
+    Mute,
+    Slice,
+    Scale
+};
 
-enum class TransportState : std::uint8_t { Stopped, Playing, Paused, PreCount };
+enum class TransportState : std::uint8_t
+{
+    Stopped,
+    Playing,
+    Paused,
+    PreCount
+};
 
 // What a pad lamp shows of a track (the lamp ladder, surface/LampRules).
 inline bool effectiveTrackMuted(bool mute, bool solo, bool anySolo) noexcept
 {
-    return mute || (anySolo && !solo);
+    return mute || (anySolo && ! solo);
 }
 
 struct TrackLook
 {
-    int colour = 0;            // the track colour 0-15
+    int colour = 0; // the track colour 0-15
     bool muted = false, soloed = false;
     bool effectiveMuted = false; // effective visibility (mute || (anySolo && !solo))
-    bool hasContent = false;   // a sample, or a track type that needs none (THRU, MIDI, AS-1, PLUGIN)
-    bool noteTrack = false;    // MIDI / AS-1 / PLUGIN: no SLICE mode (manual p.49)
+    bool hasContent = false;     // a sample, or a track type that needs none (THRU, MIDI, AS-1, PLUGIN)
+    bool noteTrack = false;      // MIDI / AS-1 / PLUGIN: no SLICE mode (manual p.49)
 };
 
 class Performer
@@ -82,7 +95,7 @@ public:
     Performer(edit::CommandBus& bus, engine::bridge::EngineBridge* bridge);
     ~Performer();
     Performer(const Performer&) = delete;
-    Performer& operator= (const Performer&) = delete;
+    Performer& operator=(const Performer&) = delete;
 
     edit::CommandBus& bus() noexcept { return bus_; }
 
@@ -138,11 +151,11 @@ public:
     void strip(int position, bool contact) noexcept; // position 0…127 (bottom → top)
     void resetStripState() noexcept;
     void setXyFxStripActive(bool on) noexcept { xyFxStripActive_ = on; }
-    void setStripApplyTo(int applyTo) noexcept;      // model::ribbon::ApplyTo; posted when it changes
-    void setStripRepeatZones(int zones) noexcept;    // model::ribbon::RepeatZones; posted when it changes
-    void setStripRepeatPriority(int priority) noexcept; // model::ribbon::RepeatPriority; posted when it changes
-    void setStripScratchDirect(bool direct) noexcept;   // SCRATCH law: Velocity (false) / Direct (true)
-    void setMainVolume(int value) noexcept;          // 0–1023: PHONES + OUT 3–8 level, the MAIN gate
+    void setStripApplyTo(int applyTo) noexcept;           // model::ribbon::ApplyTo; posted when it changes
+    void setStripRepeatZones(int zones) noexcept;         // model::ribbon::RepeatZones; posted when it changes
+    void setStripRepeatPriority(int priority) noexcept;   // model::ribbon::RepeatPriority; posted when it changes
+    void setStripScratchDirect(bool direct) noexcept;     // SCRATCH law: Velocity (false) / Direct (true)
+    void setMainVolume(int value) noexcept;               // 0–1023: PHONES + OUT 3–8 level, the MAIN gate
     int stripMode() const noexcept { return stripMode_; } // model::ribbon::Mode: 0 PITCH … 4 SCRATCH
     bool stripScratch() const noexcept;
     bool stripHold() const noexcept { return stripHold_; }
@@ -178,6 +191,13 @@ public:
     // PARAM step stays one). False: nothing changed.
     bool setStepTrigger(int scene, int pattern, int track, int step, bool on, int entry = 1);
     bool toggleSliceStep(int scene, int pattern, int track, int step, int slice, int entry = 1);
+    bool setTrackLoop(int scene, int pattern, int track, int start, int length);
+    bool setTrackRate(int scene, int pattern, int track, model::TrackRate rate);
+    bool setPhaseReset(int scene, int pattern, model::PhaseReset reset);
+    bool setStepCondition(int scene, int pattern, int track, int step, model::StepCondition cond);
+    bool setTrackCondition(int scene, int pattern, int track, model::StepCondition cond);
+    bool setStepProbability(int scene, int pattern, int track, int step, std::uint8_t prob);
+    bool setTrackProbability(int scene, int pattern, int track, std::uint8_t prob);
     bool undo();
     bool redo();
     bool undoRecordingPass();
@@ -188,10 +208,11 @@ public:
     std::uint16_t patternContent(int scene) const noexcept; // bit p = pattern p has a trigger
     bool sceneHasContent(int scene) const noexcept;
     int patternLength(int scene, int pattern) const noexcept;
-    int stepTrig(int scene, int pattern, int track, int step) const noexcept; // 0 off, 1 full, 2 half, 3 param
+    int stepTrig(int scene, int pattern, int track, int step) const noexcept;    // 0 off, 1 full, 2 half, 3 param
     std::uint64_t lockedSteps(int scene, int pattern, int track) const noexcept; // bit s = step s holds locks
-    int sceneColour(int scene) const noexcept; // the scene colour 0–15
-    bool scaleRoot(int scene, int track, int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
+    int sceneColour(int scene) const noexcept;                                   // the scene colour 0–15
+    bool scaleRoot(int scene, int track,
+                   int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
     int sliceCount(int scene, int track) const noexcept;
     int sliceForPad(int scene, int track, int pad) const noexcept;
     int sliceColour(int scene, int track, int slice) const noexcept;
@@ -200,6 +221,11 @@ public:
     // MUTE the track's own pad; SCALE the pad of the step's note (its PITCH / NOTE lock, else the root); SLICE the pad
     // of its SLICE lock. −1: no trigger there, or no pad plays it.
     int stepPad(int scene, int pattern, int track, int step, PadMode mode) const noexcept;
+    model::TrackLoops trackLoops(int scene, int pattern) const noexcept;
+    model::StepCondition stepCondition(int scene, int pattern, int track, int step) const noexcept;
+    std::uint8_t stepProbability(int scene, int pattern, int track, int step) const noexcept;
+    model::StepCondition trackCondition(int scene, int pattern, int track) const noexcept;
+    std::uint8_t trackProbability(int scene, int pattern, int track) const noexcept;
 
 private:
     void transportCmd(int kind, double value) noexcept;
@@ -207,7 +233,7 @@ private:
 
     edit::CommandBus& bus_;
     engine::bridge::EngineBridge* bridge_;
-    PadFeel feel_ {};
+    PadFeel feel_{};
     PadMode mode_ = PadMode::Play;
     bool direct_ = false, silent_ = false;
     int selected_ = 0;
@@ -216,11 +242,11 @@ private:
     bool recArmed_ = false;
     int preCount_ = 0, nudge_ = 0;
     std::uint64_t feedBlocks_ = 0, postedAt_ = 0, postedScopeSeq_ = 0;
-     std::uint64_t feedTransportSeq_ = 0, postedTransportSeq_ = 0;
-     bool transportCmdPending_ = false, sceneCmdPending_ = false;
+    std::uint64_t feedTransportSeq_ = 0, postedTransportSeq_ = 0;
+    bool transportCmdPending_ = false, sceneCmdPending_ = false;
     int feedScene_ = -1, feedPattern_ = -1;
     int pendingScene_ = -1, pendingPattern_ = -1;
-    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> pendingScoped_ {};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> pendingScoped_{};
     std::unique_ptr<model::musictime::TapTempo> tap_;
     int stripMode_ = 0, modeBeforeScratch_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
     int stripRepeatZones_ = 0, stripRepeatPriority_ = 0, stripScratchDirect_ = -1;
