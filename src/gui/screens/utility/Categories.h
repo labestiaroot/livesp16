@@ -30,15 +30,15 @@ inline constexpr Category kCategories[] = {
     {"utility.audio", "AUDIO", "Buffer, interface, limiters, stretch", glyph::Kind::Speaker},
     {"utility.display", "DISPLAY", "Brightness, zoom, DSP, touch", glyph::Kind::Display},
     {"utility.system", "SYSTEM", "Standby, library, developer", glyph::Kind::Utility},
-    {"utility.info", "INFO", "Version, disk space", glyph::Kind::Info},
+    {"utility.info", "INFO", "Version, storage, memory, DSP", glyph::Kind::Info},
 };
 
 inline constexpr int kCategoryCount = static_cast<int>(std::size(kCategories));
 
 // Strict 4 lpx 2-pane modal geometry inside L::modalPanel {88, 64, 1104, 640} (titleBand y=64..120).
-inline constexpr RectF kModalInner {104, 136, 1072, 552};
-inline constexpr RectF kSidebarRect {104, 136, 240, 552};
-inline constexpr RectF kPaneRect {360, 136, 816, 552};
+inline constexpr RectF kModalInner{104, 136, 1072, 552};
+inline constexpr RectF kSidebarRect{104, 136, 240, 552};
+inline constexpr RectF kPaneRect{360, 136, 816, 552};
 inline constexpr float kSidebarDivX = 352.0f;
 inline constexpr RectF sidebarItemRect(int i) noexcept
 {
@@ -66,8 +66,6 @@ inline int categoryIndexFor(std::string_view id) noexcept
         return 2; // MIDI
     if (id == "utility.touchStrip.user1" || id == "utility.touchStrip.user2")
         return 3; // PADS
-    if (id == "utility.audioDevice" || id == "utility.outputMap")
-        return 4; // AUDIO
     if (id == "utility.library" || id == "utility.keyboardMap")
         return 6; // SYSTEM
     return 0;

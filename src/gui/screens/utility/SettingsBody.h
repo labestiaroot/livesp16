@@ -8,6 +8,7 @@
 #include "gui/screens/utility/Categories.h"
 #include "gui/screens/utility/UtilityView.h"
 #include "params/Ids.h"
+#include "viewmodel/FeedsView.h"
 
 #include <cstdint>
 #include <map>
@@ -128,8 +129,6 @@ struct SettingsRow
 
 std::span<const SectionSpec> categorySections(std::string_view page) noexcept;
 std::span<const SectionSpec> midiPortsSections() noexcept;
-std::span<const SectionSpec> audioDeviceSections() noexcept;
-std::span<const SectionSpec> outputMapSections() noexcept;
 int legalPortMode(int port, int mode) noexcept;
 bool projectStored(std::optional<params::SettingId> settingId, std::string_view key) noexcept;
 
@@ -220,7 +219,8 @@ private:
     int settings_ = 0, focus_ = -1, first_ = 0;
     bool editing_ = false;
     float editValue_ = 0, savedValue_ = 0;
-    mutable double drawnDisk_ = -1;
+    mutable viewmodel::SystemInfoTelemetry drawnSysInfo_{};
+    mutable bool drawnHasSysInfo_ = false;
     mutable FixedText<256> drawnLive_{};
     mutable char text_[kMaxShown][kTextN]{};
     mutable FixedText<48> note_;

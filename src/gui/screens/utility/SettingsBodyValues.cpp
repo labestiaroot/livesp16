@@ -3,6 +3,7 @@
 #include "base/Limits.h"
 #include "gui/popups/InputSourcesView.h"
 #include "gui/popups/SourcePicker.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,20 @@
 
 namespace gui::screens::utility
 {
+namespace
+{
+int formatStorage(std::uint64_t freeBytes, std::uint64_t totalBytes, char* buf, std::size_t size) noexcept
+{
+    constexpr std::uint64_t kGiB = 1024ULL * 1024ULL * 1024ULL;
+    constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+    if (totalBytes >= kGiB)
+        return std::snprintf(buf, size, "%.1f GB FREE / %.1f GB",
+                             static_cast<double>(freeBytes) / static_cast<double>(kGiB),
+                             static_cast<double>(totalBytes) / static_cast<double>(kGiB));
+    return std::snprintf(buf, size, "%llu MB FREE / %llu MB", static_cast<unsigned long long>(freeBytes / kMiB),
+                         static_cast<unsigned long long>(totalBytes / kMiB));
+}
+} // namespace
 // The EXPERIMENTAL tag (v2) at the right of the value, in the warning colour, also while the value is edited:
 // SYNC SOURCE SELECT on AUDIO IN, an external AUDIO INTERFACE, HYBRID on.
 bool SettingsBody::experimental(const SettingsRow& row, float v) const
@@ -127,6 +142,14 @@ bool SettingsBody::available(const SettingsRow& row) const
     case SettingsRow::Kind::Info:
         return true;
     case SettingsRow::Kind::Action:
+        if (startsWith(row.action, "library.remove:"))
+        {
+            const auto* v = view();
+            if (v == nullptr)
+                return false;
+            const std::string_view target = std::string_view(row.action).substr(15);
+            return std::find(v->savedLocations.begin(), v->savedLocations.end(), target) != v->savedLocations.end();
+        }
         return ! row.opens.empty() || ! row.action.empty();
     case SettingsRow::Kind::Value:
         if (row.bind.store == Binding::Store::Interface || row.bind.store == Binding::Store::MidiRack)
@@ -317,13 +340,53 @@ int SettingsBody::infoText(const std::string& source, char* buf, int n) const
         return put(std::string_view(source).substr(1));
     if (source == "version")
         return put(v != nullptr ? std::string_view(v->version) : std::string_view());
-    if (source == "diskSpace") // "212.4 GB", "850 MB", "—"
+    if (startsWith(source, "sys."))
     {
-        const double bytes = v != nullptr ? v->diskBytes : -1;
-        if (bytes < 0)
-            return put(kDash);
-        return bytes >= 1e9 ? std::snprintf(buf, size, "%.1f GB", bytes / 1e9)
-                            : std::snprintf(buf, size, "%.0f MB", bytes / 1e6);
+        const auto* sysInfo =
+            host_ != nullptr ? host_->viewAs<viewmodel::SystemInfoTelemetry>(viewmodel::kSystemInfoView) : nullptr;
+        if (source == "sys.internalStorage")
+        {
+            if (sysInfo == nullptr || sysInfo->internalTotalBytes == 0)
+                return put(kDash);
+            return formatStorage(sysInfo->internalFreeBytes, sysInfo->internalTotalBytes, buf, size);
+        }
+        if (source == "sys.usbStorage")
+        {
+            if (sysInfo == nullptr || ! sysInfo->usbMounted || sysInfo->usbTotalBytes == 0)
+                return put("NOT MOUNTED");
+            return formatStorage(sysInfo->usbFreeBytes, sysInfo->usbTotalBytes, buf, size);
+        }
+        if (source == "sys.ram")
+        {
+            if (sysInfo == nullptr || sysInfo->ramTotalBytes == 0)
+                return put(kDash);
+            constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+            return std::snprintf(buf, size, "%llu / %llu MiB",
+                                 static_cast<unsigned long long>(sysInfo->ramFreeBytes / kMiB),
+                                 static_cast<unsigned long long>(sysInfo->ramTotalBytes / kMiB));
+        }
+        if (source == "sys.dspLoad")
+        {
+            if (sysInfo == nullptr)
+                return put(kDash);
+            const float pct = std::isfinite(sysInfo->dspLoadPct) ? std::max(0.0f, sysInfo->dspLoadPct) : 0.0f;
+            return std::snprintf(buf, size, "%.1f%%", static_cast<double>(pct));
+        }
+        if (source == "sys.activeVoices")
+        {
+            if (sysInfo == nullptr)
+                return put(kDash);
+            return std::snprintf(buf, size, "%u / %u", static_cast<unsigned>(sysInfo->activeVoices),
+                                 static_cast<unsigned>(sysInfo->maxVoices));
+        }
+        if (source == "sys.activeChains")
+        {
+            if (sysInfo == nullptr)
+                return put(kDash);
+            return std::snprintf(buf, size, "%u / %u", static_cast<unsigned>(sysInfo->activeChains),
+                                 static_cast<unsigned>(sysInfo->maxChains));
+        }
+        return put(kDash);
     }
     if (source == "audio.device")
         return put(v != nullptr ? std::string_view(v->audioDevice) : std::string_view());

@@ -251,9 +251,17 @@ public:
     void railState(int, const RailItemSpec&, RailItemState& st) const override { st.disabled = ! hasTarget(place_); }
     bool railActivate(int, const RailItemSpec&, float, float) override
     {
-        if (! hasTarget(place_) || host_ == nullptr)
+        if (host_ == nullptr || ! hasTarget(place_))
             return true; // disabled on an empty place
-        host_->command({"ribbon.selectPlace", set_, place_});
+        if (! host_->command({"ribbon.selectPlace", set_, place_}))
+            return true;
+        const auto* v = view();
+        if (v == nullptr)
+            return true;
+        const int selSet = v->selectedSet & 1;
+        const int selPlace = v->selectedPlace & (kPlaces - 1);
+        if (v->user[static_cast<std::size_t>(selSet)][static_cast<std::size_t>(selPlace)].target.empty())
+            return true;
         host_->open("utility.touchStrip.delete"); // "Remove FX1 › CUT OFF from USER1?" → ribbon.deleteItem
         return true;
     }

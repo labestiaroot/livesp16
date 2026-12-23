@@ -122,7 +122,7 @@ void drawSceneCell(DrawList& dl, const UiContext& ctx, RectF r, int idx0, const 
     else
     {
         char defName[24];
-        std::snprintf(defName, sizeof defName, "SCN %02d", n1);
+        std::snprintf(defName, sizeof defName, "RACK %02d", n1);
         dl.text(r.x + 10.0f, r.y + 52.0f, Align::Left, TextStyleId::BodyStrong,
                 (rack.hasContent || selected) ? p.text1 : p.text3, defName);
     }
@@ -211,7 +211,7 @@ public:
         std::snprintf(dstBuf, sizeof dstBuf, "TARGET: R%02d \xE2\x80\xBA T%02d", dstScene_ + 1, dstTrack_ + 1);
         dl.text(panel.right() - 24.0f, panel.y + 78.0f, Align::Right, TextStyleId::Label, p.accent, dstBuf);
 
-        dl.text(panel.x + 24.0f, panel.y + 112.0f, Align::Left, TextStyleId::Caption, p.text3, "SCENE (R01-R16)");
+        dl.text(panel.x + 24.0f, panel.y + 112.0f, Align::Left, TextStyleId::Caption, p.text3, "RACK (R01-R16)");
         dl.text(panel.x + 576.0f, panel.y + 112.0f, Align::Left, TextStyleId::Caption, p.text3, "TRACK (T01-T16)");
         draw::vline(dl, panel.x + 552.0f, panel.y + 104.0f, panel.y + 516.0f, p.border);
 
@@ -381,7 +381,7 @@ public:
         const auto& p = ctx.palette;
         const auto panel = bounds();
         draw::panel(dl, p, panel);
-        draw::titleBand(dl, p, panel, L::modalTitleH, "COPY TRACK TO SCENES", false, true, true);
+        draw::titleBand(dl, p, panel, L::modalTitleH, "COPY TRACK TO RACKS", false, true, true);
 
         const UiState kEmpty{};
         const auto& st = state != nullptr ? *state : kEmpty;
@@ -409,7 +409,7 @@ public:
         const bool allSelected = (sceneMask_ == allNonSourceMask());
         Button::draw(
             dl, ctx, place(kBtnAllScenes),
-            {"ALL SCENES", allSelected ? ButtonStyle::Primary : ButtonStyle::Plain, false, false, focus_ == kFocusAll});
+            {"ALL RACKS", allSelected ? ButtonStyle::Primary : ButtonStyle::Plain, false, false, focus_ == kFocusAll});
         Toggle::draw(
             dl, ctx, place(kBtnIncludeSeqMulti),
             {withSeq_ ? "INCLUDE SEQ: ON" : "INCLUDE SEQ: OFF", withSeq_, false, false, focus_ == kFocusIncludeSeq});
@@ -576,17 +576,17 @@ public:
         const auto& p = ctx.palette;
         const auto panel = bounds();
         draw::panel(dl, p, panel);
-        draw::titleBand(dl, p, panel, L::modalTitleH, "COPY SCENE TO", false, true, true);
+        draw::titleBand(dl, p, panel, L::modalTitleH, "COPY RACK TO", false, true, true);
 
         const UiState kEmpty{};
         const auto& st = state != nullptr ? *state : kEmpty;
 
         char srcBuf[48];
-        std::snprintf(srcBuf, sizeof srcBuf, "SOURCE: SCENE %02d", srcScene_ + 1);
+        std::snprintf(srcBuf, sizeof srcBuf, "SOURCE: RACK %02d", srcScene_ + 1);
         dl.text(panel.x + 24.0f, panel.y + 78.0f, Align::Left, TextStyleId::Label, p.text2, srcBuf);
 
         char dstBuf[48];
-        std::snprintf(dstBuf, sizeof dstBuf, "TARGET: SCENE %02d", dstScene_ + 1);
+        std::snprintf(dstBuf, sizeof dstBuf, "TARGET: RACK %02d", dstScene_ + 1);
         dl.text(panel.right() - 24.0f, panel.y + 78.0f, Align::Right, TextStyleId::Label, p.accent, dstBuf);
 
         for (int i = 0; i < base::kScenes; ++i)
@@ -751,10 +751,10 @@ std::unique_ptr<PopupWidget> makeConfirmDeleteScene(const PopupSpec&, ScreenHost
 {
     const int sceneIdx = activeSceneIndex(h.state());
     char line[96];
-    std::snprintf(line, sizeof line, "Delete SCENE %02d (all 16 tracks & patterns)?", sceneIdx + 1);
+    std::snprintf(line, sizeof line, "Delete RACK %02d (all 16 tracks & patterns)?", sceneIdx + 1);
     MessageRequest r;
     r.icon = glyph::Kind::Caution;
-    r.title = "DELETE SCENE";
+    r.title = "DELETE RACK";
     r.lines = {line};
     r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"DELETE", ButtonStyle::Destructive}};
     r.defaultButton = 0;
@@ -776,11 +776,11 @@ void registerCopyTargetPopups(PopupRegistry& r)
            .create = &makeCopyTrackToTrack});
     r.add({.kind = PopupSpec::Kind::Modal,
            .id = "track.copyToScene",
-           .title = "COPY TRACK TO SCENES",
+           .title = "COPY TRACK TO RACKS",
            .create = &makeCopyTrackToScene});
     r.add({.kind = PopupSpec::Kind::Modal,
            .id = "scene.copyToScene",
-           .title = "COPY SCENE TO",
+           .title = "COPY RACK TO",
            .create = &makeCopySceneToScene});
     r.add({.kind = PopupSpec::Kind::Message,
            .id = "confirm.deleteTrack",
@@ -788,7 +788,7 @@ void registerCopyTargetPopups(PopupRegistry& r)
            .create = &makeConfirmDeleteTrack});
     r.add({.kind = PopupSpec::Kind::Message,
            .id = "confirm.deleteScene",
-           .title = "DELETE SCENE",
+           .title = "DELETE RACK",
            .create = &makeConfirmDeleteScene});
 }
 } // namespace gui::popups

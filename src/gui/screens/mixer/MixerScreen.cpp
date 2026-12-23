@@ -1,9 +1,9 @@
 // MIXER (PR-D2 D-07 / D-18, ADR-TWL-06): Full-width BodyTemplate::Full console without Left Rail and without 32 touch
 // MUTE/SOLO buttons. Real FolderTabs header ([ RACKS | TRACKS ]) fuses with the S1 fader deck; right-slot rigid
-// controls provide [FX MODE], [AFS], [BUS FX] and [OUTPUTS]. Exact 4 lpx grid: 16 channels x 68 lpx pitch (64 lpx
-// wide) + vertical divider + 3 widened bus return strips (SND A, SND B, MST; 48 lpx pitch / 44 lpx wide). All 19
-// strips support direct-over-VU vertical fader drag (markerOver = true), numeric Peak dB hold readouts, passive M/S
-// micro-badges, pure square footers (zero FX chips), and frame-only 2 lpx accent selection.
+// controls provide [SND A PRE/POST], [SND B PRE/POST], [AFS] and [CLR M:x S:y]. Exact 4 lpx grid: 16 channels x 68 lpx
+// pitch (64 lpx wide) + vertical divider + 3 widened bus return strips (SND A, SND B, MST; 48 lpx pitch / 44 lpx
+// wide). All 19 strips support direct-over-VU vertical fader drag (markerOver = true), numeric Peak dB hold readouts,
+// passive M/S micro-badges, pure square footers (zero FX chips), and frame-only 2 lpx accent selection.
 #include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
@@ -35,8 +35,6 @@ namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 constexpr int kTracks = base::kTracks;
 
-constexpr std::string_view kFxModes[] = {"BOTH", "SEND", "MASTER"};
-
 // PR-D2 D-07 / D-18 exact 4 lpx geometry inside BodyTemplate::Full ({16, 128, 1248, 528}).
 constexpr RectF kTabsContainer{16.0f, L::contentTop, 1248.0f, L::contentH};
 constexpr float kTabH = 44.0f;
@@ -46,12 +44,10 @@ constexpr float kTabStripW = kTabW * 2.0f + kTabGap; // 324 lpx
 
 constexpr float kRightBtnY = L::contentTop;
 constexpr float kRightBtnH = 40.0f;
-constexpr RectF kSendAPreBtn{352.0f, kRightBtnY, 132.0f, kRightBtnH};
-constexpr RectF kSendBPreBtn{492.0f, kRightBtnY, 132.0f, kRightBtnH};
-constexpr RectF kFxModeBtn{632.0f, kRightBtnY, 180.0f, kRightBtnH};
-constexpr RectF kAfsBtn{820.0f, kRightBtnY, 172.0f, kRightBtnH};
-constexpr RectF kBusFxBtn{1000.0f, kRightBtnY, 128.0f, kRightBtnH};
-constexpr RectF kOutputsBtn{1136.0f, kRightBtnY, 128.0f, kRightBtnH};
+constexpr RectF kSendAPreBtn{552.0f, kRightBtnY, 152.0f, kRightBtnH};
+constexpr RectF kSendBPreBtn{712.0f, kRightBtnY, 152.0f, kRightBtnH};
+constexpr RectF kAfsBtn{872.0f, kRightBtnY, 200.0f, kRightBtnH};
+constexpr RectF kClearMuteSoloBtn{1080.0f, kRightBtnY, 184.0f, kRightBtnH};
 
 constexpr float kStripTop = L::contentTop + kTabH + 8.0f;      // 180 lpx
 constexpr float kStripH = L::contentBottom - 8.0f - kStripTop; // 468 lpx (ends y = 648, 8 lpx inside S1 body)
@@ -77,13 +73,12 @@ constexpr bool checkMixerD2Layout() noexcept
     const RectF firstBus = ChannelStrip::d2BusRect(0, kStripTop, kStripH);
     const RectF lastBus = ChannelStrip::d2BusRect(2, kStripTop, kStripH);
     return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kSendAPreBtn) && L::onGrid(kSendBPreBtn) &&
-           L::onGrid(kFxModeBtn) && L::onGrid(kAfsBtn) && L::onGrid(kBusFxBtn) && L::onGrid(kOutputsBtn) &&
-           L::onGrid(firstCh) && L::onGrid(lastCh) && L::onGrid(firstBus) && L::onGrid(lastBus) &&
-           L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
-           L::insideTemplate(BodyTemplate::Full, kSendAPreBtn) && L::insideTemplate(BodyTemplate::Full, kFxModeBtn) &&
-           L::insideTemplate(BodyTemplate::Full, kOutputsBtn) && L::inside(body, firstCh) && L::inside(body, lastCh) &&
-           L::inside(body, firstBus) && L::inside(body, lastBus) && (lastCh.x + lastCh.w) < kDividerLineX &&
-           kDividerLineX < firstBus.x;
+           L::onGrid(kAfsBtn) && L::onGrid(kClearMuteSoloBtn) && L::onGrid(firstCh) && L::onGrid(lastCh) &&
+           L::onGrid(firstBus) && L::onGrid(lastBus) && L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
+           L::insideTemplate(BodyTemplate::Full, kSendAPreBtn) && L::insideTemplate(BodyTemplate::Full, kAfsBtn) &&
+           L::insideTemplate(BodyTemplate::Full, kClearMuteSoloBtn) && L::inside(body, firstCh) &&
+           L::inside(body, lastCh) && L::inside(body, firstBus) && L::inside(body, lastBus) &&
+           (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
 }
 static_assert(checkMixerD2Layout(), "PR-D2 D-07 Mixer geometry must lie on 4 lpx grid inside BodyTemplate::Full");
 
@@ -341,6 +336,39 @@ public:
         setTrackParam(*host_, key, t1, cur ? 0.0f : 1.0f);
     }
 
+    struct MuteSoloCounts
+    {
+        int mutes = 0;
+        int solos = 0;
+    };
+
+    MuteSoloCounts countActiveMuteSolo() const noexcept
+    {
+        MuteSoloCounts c{};
+        if (host_ == nullptr)
+            return c;
+        const auto& st = host_->state();
+        const bool hasMuteParam = host_->values().spec("track.mute") != nullptr;
+        const bool hasSoloParam = host_->values().spec("track.solo") != nullptr;
+        for (int t = 1; t <= kTracks; ++t)
+        {
+            const auto& ts = st.tracks[static_cast<std::size_t>(t - 1)];
+            if (hasMuteParam ? trackFlag(*host_, "track.mute", t) : ts.muted)
+                ++c.mutes;
+            if (hasSoloParam ? trackFlag(*host_, "track.solo", t) : ts.soloed)
+                ++c.solos;
+        }
+        for (int r = 0; r < base::kRackBuses; ++r)
+        {
+            const auto& rb = st.racks[static_cast<std::size_t>(r)];
+            if (rb.mute)
+                ++c.mutes;
+            if (rb.solo)
+                ++c.solos;
+        }
+        return c;
+    }
+
     void drawHeaderControls(DrawList& dl, const UiContext& ctx) const
     {
         const bool sendAPre = currentSendPreFader(0);
@@ -353,23 +381,18 @@ public:
         Button::draw(dl, ctx, kSendBPreBtn,
                      {sendBPre ? "SND B: PRE" : "SND B: POST", sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain});
 
-        const int mode = fxMode();
-        fxModeLabel_.format("FX MODE: %.*s", static_cast<int>(kFxModes[mode].size()), kFxModes[mode].data());
-        Button::draw(dl, ctx, kFxModeBtn, {fxModeLabel_.view()});
-
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
         const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
         Button::draw(dl, ctx, kAfsBtn, {afsLabel_.view(), afsOn ? ButtonStyle::Primary : ButtonStyle::Plain});
 
-        const auto* mv = host_ != nullptr ? host_->viewAs<MixerView>("mixer") : nullptr;
-        const int busDevs = mv != nullptr ? (mv->sendADevices + mv->sendBDevices + mv->masterDevices) : 0;
-        if (busDevs > 0)
-            busFxLabel_.format("BUS FX (%d)", busDevs);
-        else
-            busFxLabel_.set("BUS FX");
-        Button::draw(dl, ctx, kBusFxBtn, {busFxLabel_.view(), busDevs > 0 ? ButtonStyle::Primary : ButtonStyle::Plain});
-        Button::draw(dl, ctx, kOutputsBtn, {"OUTPUTS"});
+        const auto ms = countActiveMuteSolo();
+        drawnMuteCount_ = ms.mutes;
+        drawnSoloCount_ = ms.solos;
+        const bool anyMs = (ms.mutes + ms.solos) > 0;
+        clearMuteSoloLabel_.format("CLR M:%d S:%d", ms.mutes, ms.solos);
+        Button::draw(dl, ctx, kClearMuteSoloBtn,
+                     {clearMuteSoloLabel_.view(), anyMs ? ButtonStyle::Destructive : ButtonStyle::Plain, ! anyMs});
     }
 
     void build(DrawList& dl, const UiContext& ctx) const override
@@ -432,8 +455,10 @@ public:
         const int activeRack = host_->state().activeScene();
         const int selTrack = host_->state().selectedTrack;
         const int layer = host_->state().mixerLayer;
+        const auto ms = countActiveMuteSolo();
         if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_ ||
-            currentSendPreFader(0) != drawnSendAPre_ || currentSendPreFader(1) != drawnSendBPre_)
+            currentSendPreFader(0) != drawnSendAPre_ || currentSendPreFader(1) != drawnSendBPre_ ||
+            ms.mutes != drawnMuteCount_ || ms.solos != drawnSoloCount_)
             return true;
         const auto& f = host_->feeds();
         const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
@@ -523,14 +548,6 @@ public:
     }
 
 private:
-    int fxMode() const noexcept
-    {
-        if (host_ == nullptr || host_->values().spec("routing.fxMode") == nullptr)
-            return 0;
-        return std::clamp(
-            static_cast<int>(std::lround(host_->values().get("routing.fxMode", host_->state().trackScope()))), 0, 2);
-    }
-
     void setLayer(int newLayer)
     {
         const int clamped = newLayer == 0 ? 0 : 1;
@@ -540,23 +557,6 @@ private:
             host_->command({cmd::kMixerToggleLayer, clamped});
             syncStripBinding();
         }
-    }
-
-    void openFxModePopup()
-    {
-        ListRequest req;
-        req.title = "FX MODE";
-        for (int i = 0; i < 3; ++i)
-            req.items.push_back({kFxModes[i], {}, {}, i});
-        req.current = fxMode();
-        req.onChoose = [this, alive = std::weak_ptr<bool>(alive_)](int, const ListItem& it)
-        {
-            if (alive.expired())
-                return;
-            if (host_ != nullptr && host_->values().spec("routing.fxMode") != nullptr)
-                host_->values().set("routing.fxMode", host_->state().trackScope(), static_cast<float>(it.value));
-        };
-        host_->showList(std::move(req));
     }
 
     bool touchAt(const hal::ControlEvent& e)
@@ -609,14 +609,15 @@ private:
             return toggleCurrentSendPreFader(0), true;
         if (contains(hitArea(kSendBPreBtn), x, y))
             return toggleCurrentSendPreFader(1), true;
-        if (contains(hitArea(kFxModeBtn), x, y))
-            return openFxModePopup(), true;
         if (contains(hitArea(kAfsBtn), x, y))
             return openAnalogFilterPopup(host_), true;
-        if (contains(hitArea(kBusFxBtn), x, y))
-            return host_->state().deviceMatrixTab = 2, host_->open("device.matrix"), true;
-        if (contains(hitArea(kOutputsBtn), x, y))
-            return host_->open("mixer.output"), true;
+        if (contains(hitArea(kClearMuteSoloBtn), x, y))
+        {
+            const auto ms = countActiveMuteSolo();
+            if (ms.mutes + ms.solos > 0)
+                host_->command({"mixer.clearMuteSolo"});
+            return true;
+        }
 
         // 3. Widened global bus return strips (SND A, SND B, MST) — zero-jump TouchPickup1D over VU.
         for (int b = 0; b < 3; ++b)
@@ -750,7 +751,6 @@ private:
     }
 
     ScreenHost* host_;
-    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
     touch::TouchPickup1D faderPickup_{};
     RectF dragMeterRect_{};
     int dragTrack_ = 0;
@@ -766,13 +766,14 @@ private:
     mutable int drawnMixerLayer_ = -1;
     mutable bool drawnSendAPre_ = false;
     mutable bool drawnSendBPre_ = false;
+    mutable int drawnMuteCount_ = -1;
+    mutable int drawnSoloCount_ = -1;
     mutable int stripFlip_ = 0;
     mutable std::array<FixedText<24>, 2> rackTab_{};
     mutable std::array<StripSpec, 2> rackStripSpecs_{};
     mutable char analogOwnerBuf_[24]{};
-    mutable FixedText<28> fxModeLabel_{};
     mutable FixedText<28> afsLabel_{};
-    mutable FixedText<20> busFxLabel_{};
+    mutable FixedText<24> clearMuteSoloLabel_{};
 };
 
 std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)

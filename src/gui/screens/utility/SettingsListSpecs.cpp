@@ -17,7 +17,6 @@ constexpr RowSpec kSequence[] = {
     {kValue, "PATTERN QUANTIZE", "settings.patternQuantize"},
     {kValue, "PAD STARTS SEQUENCE", "project.padStartsSequence"},
     {kValue, "PATTERN SWITCH", "scene.switchMode"},
-    {kValue, "SCENE BPM", "scene.bpmPolicy"},
     {kValue, "SONG END", "arrangement.loop"},
     {kValue, "RESTART FX LFOS ON PLAY", "fx.restartLfoOnPlay"},
     {kValue, "NUDGE AMOUNT", "transport.nudgeAmount"},
@@ -52,14 +51,12 @@ constexpr RowSpec kMidiIn[] = {
     {kValue, "START/STOP/CONTINUE", "midi.in.startStop"},
     {kValue, "NOTE/CC", "midi.in.noteCc"},
     {kAction, "CHANNEL MAPPING", {}, "utility.channelMapIn"},
-    {kAction, "CHANNEL MAPPING RESET", {}, "action:reset.midiIn"},
     {kValue, "SONG POSITION", "midi.in.songPosition"},
 };
 constexpr RowSpec kMidiOut[] = {
     {kValue, "CLOCK", "midi.out.clock"},
     {kValue, "START/STOP/CONTINUE", "midi.out.startStop"},
     {kValue, "NOTE/CC", "midi.out.noteCc"},
-    {kAction, "CHANNEL MAPPING RESET", {}, "action:reset.midiOut"},
     {kValue, "SONG POSITION", "midi.out.songPosition"},
     {kAction, "CHANNEL MAPPING", {}, "utility.channelMapOut"}, // MID-011, appended
 };
@@ -102,7 +99,6 @@ constexpr RowSpec kDisplayRows[] = {
     {kValue, "AMP ENV AUTO ZOOM", "ui.envAutoZoom"},
     {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
-    {kValue, "THEME", "ui.theme", {}, {}, false, true},
     {kValue, "UI SCALE", "ui.scale", {}, {}, true, false, true},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
@@ -121,8 +117,15 @@ constexpr RowSpec kSystemRows[] = {
 constexpr SectionSpec kSystem[] = {{{}, kSystemRows}};
 
 // INFORMATION (UI-328, UID-887): focusable, push does nothing.
-constexpr RowSpec kInformation[] = {{kInfo, "Version No.", {}, {}, "version"},
-                                    {kInfo, "DISK SPACE", {}, {}, "diskSpace"}};
+constexpr RowSpec kInformation[] = {
+    {kInfo, "VERSION", {}, {}, "version"},
+    {kInfo, "INTERNAL STORAGE", {}, {}, "sys.internalStorage"},
+    {kInfo, "USB STORAGE", {}, {}, "sys.usbStorage"},
+    {kInfo, "MEMORY (RAM)", {}, {}, "sys.ram"},
+    {kInfo, "DSP LOAD", {}, {}, "sys.dspLoad"},
+    {kInfo, "ACTIVE VOICES", {}, {}, "sys.activeVoices"},
+    {kInfo, "ACTIVE FX CHAINS", {}, {}, "sys.activeChains"},
+};
 constexpr SectionSpec kInfoPage[] = {{{}, kInformation}};
 
 constexpr RowSpec kAllPorts[] = {
@@ -162,24 +165,12 @@ constexpr RowSpec kAudioDev[] = {
     {kValue, "HYBRID", "audio.hybrid", {}, {}, true, false, true},
     {kValue, "PARITY MODE", "audio.parityMode", {}, {}, true, false, true},
 };
-constexpr SectionSpec kAudioDevice[] = {
-    {"ENGINE", kAudioEngine},
-    {"LIMITERS", kAudioLimiters},
-    {"DEVELOPER", kAudioDev, true},
-};
 
 constexpr RowSpec kPorts[] = {
     {kValue, "AFS SEND", "audio.out.afsSend"},
     {kValue, "AFS RETURN", "audio.in.afsReturn"},
-    // Kept visible but non-selectable: no backend consumer yet. The v1 golden frame of this page is frozen
-    // (tests/snapshot/test_utility.cpp), so these rows stay "disabled" instead of carrying the DEV STAGE value.
-    {kValue, "MAIN", "audio.out.main", {}, {}, false, true},
-    {kValue, "ASSIGN 3/4", "audio.out.assign34", {}, {}, false, true},
-    {kValue, "ASSIGN 5/6", "audio.out.assign56", {}, {}, false, true},
-    {kValue, "ASSIGN 7/8", "audio.out.assign78", {}, {}, false, true},
-    {kValue, "HEADPHONES", "audio.out.phones", {}, {}, false, true},
+    {kAction, "OUTPUTS MATRIX", {}, "device.matrix"},
 };
-constexpr SectionSpec kOutputMap[] = {{{}, kPorts}};
 
 // AUDIO: Engine, Limiters, Routing always available; developer diagnostics revealed when developerMode == true.
 constexpr SectionSpec kAudio[] = {
@@ -307,14 +298,6 @@ std::span<const SectionSpec> categorySections(std::string_view page) noexcept
 std::span<const SectionSpec> midiPortsSections() noexcept
 {
     return kMidiPorts;
-}
-std::span<const SectionSpec> audioDeviceSections() noexcept
-{
-    return kAudioDevice;
-}
-std::span<const SectionSpec> outputMapSections() noexcept
-{
-    return kOutputMap;
 }
 
 int legalPortMode(int port, int mode) noexcept // v1 core::midi::legalPortMode

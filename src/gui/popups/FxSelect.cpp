@@ -73,7 +73,7 @@ GridRequest buildGridRequest(ScreenHost& h, std::span<const FxChoice> list, std:
         if (state->list[static_cast<std::size_t>(c.item)].extension)
         {
             const float rad = static_cast<float>(gui::tokens::radiusS);
-            const RectF badge {cx + 12, cy + 10, 40, 22};
+            const RectF badge{cx + 12, cy + 10, 40, 22};
             dl.fill(badge, p.surface3, rad);
             dl.stroke(badge, p.borderStrong, 1.0f, rad);
             dl.text(cx + 32, cy + 21, Align::Centre, TextStyleId::Caption, p.text2, "EXT");
@@ -109,10 +109,10 @@ GridRequest buildGridRequest(ScreenHost& h, std::span<const FxChoice> list, std:
 GridRequest request(ScreenHost& h, FxSlot slot)
 {
     const auto* view = h.viewAs<FxSelectView>("fx.select");
-    const auto kind = view == nullptr          ? std::span<const FxChoice>(kNoneOnly)
-                      : isInsert(slot)          ? view->insert
-                      : slot == FxSlot::Send    ? view->send
-                                                : view->master;
+    const auto kind = view == nullptr        ? std::span<const FxChoice>(kNoneOnly)
+                      : isInsert(slot)       ? view->insert
+                      : slot == FxSlot::Send ? view->send
+                                             : view->master;
     const int track = h.state().selectedTrack;
     char note[48];
     const auto tab = slotTab(slot);
@@ -123,8 +123,7 @@ GridRequest request(ScreenHost& h, FxSlot slot)
 
     const int current = view != nullptr ? view->current[static_cast<std::size_t>(slot)] : 0;
     const auto scope = h.state().trackScope();
-    return buildGridRequest(h, kind, note, current,
-                            [&h, slot, scope](int index)
+    return buildGridRequest(h, kind, note, current, [&h, slot, scope](int index)
                             { h.command({"fx.select", static_cast<int>(slot), scope, index}); });
 }
 
@@ -132,7 +131,7 @@ GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
 {
     const auto* view = h.viewAs<FxSelectView>("fx.select");
     const auto scopeEnum = static_cast<screens::DeviceScope>(dv.scope);
-    const auto kind = view == nullptr                          ? std::span<const FxChoice>(kNoneOnly)
+    const auto kind = view == nullptr                             ? std::span<const FxChoice>(kNoneOnly)
                       : scopeEnum == screens::DeviceScope::Master ? view->master
                       : (scopeEnum == screens::DeviceScope::SendA || scopeEnum == screens::DeviceScope::SendB)
                           ? view->send
@@ -170,19 +169,14 @@ GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
     }
     const int devScope = dv.scope;
     const int devUnit = dv.unit;
-    return buildGridRequest(h, kind, note, current,
-                            [&h, devScope, devUnit](int index)
+    return buildGridRequest(h, kind, note, current, [&h, devScope, devUnit](int index)
                             { h.command({"device.select", devScope, devUnit, index}); });
 }
 
-// The slot shown: FX2 on its page, the bus page last shown under MASTER/SEND FX, else FX1 of the selected track.
-FxSlot shownSlot(ScreenHost& h)
+// Legacy fallback slot when opened outside device.matrix / device.fx.
+FxSlot shownSlot(ScreenHost&) noexcept
 {
-    const auto id = h.current().id;
-    const auto* view = h.viewAs<FxSelectView>("fx.select");
-    return id == "track.fx2"     ? FxSlot::Fx2
-           : id == "mixer.busFx" ? (view != nullptr ? view->busPage : FxSlot::Send)
-                                 : FxSlot::Fx1;
+    return FxSlot::Fx1;
 }
 
 std::unique_ptr<PopupWidget> makeSelectFx(const PopupSpec&, ScreenHost& h)
@@ -228,17 +222,13 @@ ListRequest selectFxPluginList(ScreenHost& h)
         req.items.push_back({labels->back(), {}, {}, -2, false});
     }
     const auto* dv = isDeviceHostScreen(h.current().id) ? h.viewAs<screens::DeviceSlotView>("fx.deviceSlot") : nullptr;
-    const auto* slotsView =
-        h.current().id == "mixer.busFx" ? h.viewAs<screens::FxSlotsView>("fx.slots") : nullptr;
-    const bool sendB = slotsView != nullptr && slotsView->busPage == 2;
     const int current = dv != nullptr ? (view != nullptr ? view->deviceCurrent : -1)
-                        : sendB       ? (view != nullptr ? view->sendBCurrent : -1)
                                       : (view != nullptr ? view->current[static_cast<std::size_t>(slot)] : -1);
     req.current = current >= 0 ? current + 1 : 0;
     const auto scope = h.state().trackScope();
-    const int devScope = dv != nullptr ? dv->scope : static_cast<int>(screens::DeviceScope::SendB);
+    const int devScope = dv != nullptr ? dv->scope : 0;
     const int devUnit = dv != nullptr ? dv->unit : 0;
-    const bool useDeviceCmd = dv != nullptr || sendB;
+    const bool useDeviceCmd = dv != nullptr;
     req.onChoose = [&h, labels, slot, scope, devScope, devUnit, useDeviceCmd](int, const ListItem& it)
     {
         if (it.value < -1)

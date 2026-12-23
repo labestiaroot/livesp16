@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert 800x480 capture PPMs into PNGs, verify 54/54 ScreenSpec + catalog coverage, and build 12 audit sheets.
+"""Convert 800x480 capture PPMs into PNGs, verify 46/46 ScreenSpec + catalog coverage, and build 11 audit sheets.
 
     python3 tools/media/build-ui-audit-sheets.py \
         --raw <ppm-dir> \
@@ -29,19 +29,13 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 FONTS = ROOT / "resources" / "fonts"
 
-ALL_54_SCREENS = (
+ALL_46_SCREENS = (
     "home",
     "device.matrix",
     "device.fx",
     "arranger",
     "xyfx",
     "mixer",
-    "trackSetting",
-    "sceneManager",
-    "track.fx1",
-    "track.fx2",
-    "mixer.busFx",
-    "mixer.output",
     "mixer.afs",
     "track.menu",
     "track.playback",
@@ -81,8 +75,6 @@ ALL_54_SCREENS = (
     "utility.touchStrip.user2",
     "utility.touchCalibration",
     "utility.library",
-    "utility.audioDevice",
-    "utility.outputMap",
     "utility.keyboardMap",
 )
 
@@ -99,7 +91,7 @@ ACCENT = (78, 161, 255)
 SHEETS = [
     (
         "sheet-01-core-performance.png",
-        "01 / CORE PERFORMANCE & BUSES MATRIX (800x480)",
+        "01 / CORE PERFORMANCE, BUSES MATRIX & MIXER (800x480)",
         4,
         [
             "core-home-global",
@@ -117,28 +109,12 @@ SHEETS = [
             "core-xyfx",
             "core-mixer-racks",
             "core-mixer-tracks",
-        ],
-    ),
-    (
-        "sheet-02-unused-legacy.png",
-        "02 / UNUSED, LEGACY & MIXER SUB-SCREENS (800x480)",
-        4,
-        [
-            "unused-track-setting",
-            "unused-scene-manager-pattern",
-            "unused-scene-manager-seq",
-            "unused-scene-manager-track",
-            "unused-track-fx1",
-            "unused-track-fx2",
-            "unused-mixer-busfx-send",
-            "unused-mixer-busfx-master",
-            "mixer-output",
             "mixer-afs",
         ],
     ),
     (
-        "sheet-03-track-menu-variants.png",
-        "03 / TRACK MENU (ALL 7 STATES, 800x480)",
+        "sheet-02-track-menu-variants.png",
+        "02 / TRACK MENU (ALL 7 STATES, 800x480)",
         4,
         [
             "track-menu-sample",
@@ -151,8 +127,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-04-track-modules-and-sampling.png",
-        "04 / ALL 13 TRACK MODULE SCREENS & SAMPLING (800x480)",
+        "sheet-03-track-modules-and-sampling.png",
+        "03 / ALL 13 TRACK MODULE SCREENS & SAMPLING (800x480)",
         4,
         [
             "mod-playback",
@@ -173,14 +149,14 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-05-project-and-utility-hub.png",
-        "05 / PROJECT, RENDER & UTILITY HUB + 8 CATEGORIES (800x480)",
+        "sheet-04-project-and-utility-hub.png",
+        "04 / PROJECT, RENDER & UTILITY HUB + 8 CATEGORIES (800x480)",
         4,
         [
             "proj-main",
             "proj-open",
             "proj-delete",
-            "proj-import-scene",
+            "proj-import-rack",
             "proj-render-audio",
             "util-hub",
             "util-playback",
@@ -194,8 +170,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-06-utility-subpages-and-conditionals.png",
-        "06 / UTILITY SUB-PAGES & 5 CONDITIONALS (800x480)",
+        "sheet-05-utility-subpages.png",
+        "05 / UTILITY SUB-PAGES (800x480)",
         4,
         [
             "util-chmap-in",
@@ -206,23 +182,21 @@ SHEETS = [
             "util-strip-user2",
             "util-touch-cal",
             "util-library",
-            "util-audio-device",
-            "util-output-map",
             "util-keyboard-map",
         ],
     ),
     (
-        "sheet-07-popups-1.png",
-        "07 / POPUPS-1 & REGISTERED OVERLAYS (800x480)",
+        "sheet-06-popups-1.png",
+        "06 / POPUPS-1 & REGISTERED OVERLAYS (800x480)",
         4,
         [
             "pop-bpm-quantize",
             "pop-track-type",
             "pop-copy-to-track",
-            "pop-copy-to-scene",
+            "pop-copy-to-rack",
             "pop-confirm-delete-track",
-            "pop-copy-scene-to-scene",
-            "pop-confirm-delete-scene",
+            "pop-copy-rack-to-rack",
+            "pop-confirm-delete-rack",
             "pop-midi-channel",
             "pop-midi-bank-select",
             "pop-midi-prog-change",
@@ -242,8 +216,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-08-popups-2.png",
-        "08 / POPUPS-2 & REGISTERED OVERLAYS (800x480)",
+        "sheet-07-popups-2.png",
+        "07 / POPUPS-2 & REGISTERED OVERLAYS (800x480)",
         4,
         [
             "pop-lfo-shape",
@@ -267,12 +241,11 @@ SHEETS = [
             "pop-controllers-profile",
             "pop-controllers-learn-control",
             "pop-confirm-mass-storage",
-            "pop-scene-bpm-prompt",
         ],
     ),
     (
-        "sheet-09-runtime-modals-toasts.png",
-        "09 / RUNTIME MODALS, DIALOGS, KEYBOARD, PROGRESS & TOASTS (800x480)",
+        "sheet-08-runtime-modals-toasts.png",
+        "08 / RUNTIME MODALS, DIALOGS, KEYBOARD, PROGRESS & TOASTS (800x480)",
         4,
         [
             "rt-dialog-keyboard",
@@ -294,8 +267,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-10-fx-visuals.png",
-        "10 / ALL 24 FX VISUALS (EFFECTPANEL, 800x480)",
+        "sheet-09-fx-visuals.png",
+        "09 / ALL 24 FX VISUALS (EFFECTPANEL, 800x480)",
         4,
         [
             "fx-autoFilter",
@@ -325,8 +298,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-11-bars-and-chrome-atlas.png",
-        "11 / BARS & CHROME ATLAS (FULL + CROPPED 1:1/2x COMPARISONS)",
+        "sheet-10-bars-and-chrome-atlas.png",
+        "10 / BARS & CHROME ATLAS (FULL + CROPPED 1:1/2x COMPARISONS)",
         5,
         [
             "bar-status-dsp-norm-toast",
@@ -342,8 +315,8 @@ SHEETS = [
         ],
     ),
     (
-        "sheet-12-icons-glyphs-atlas.png",
-        "12 / ICON & GLYPH ATLAS SHEETS (800x480)",
+        "sheet-11-icons-glyphs-atlas.png",
+        "11 / ICON & GLYPH ATLAS SHEETS (800x480)",
         2,
         [
             "__atlas__icon-effects-sheet",
@@ -465,7 +438,7 @@ CHROME_ITEMS = {
         ("bar-context-back-menu", "ContextBar: Back + Menu (Project)"),
         ("bar-context-track", "ContextBar: TrackContext (Playback)"),
         ("bar-context-type-bypass", "ContextBar: TrackTypeBypass (Bypass Active)"),
-        ("bar-context-preset-card", "ContextBar: PresetCard (Track FX1)"),
+        ("bar-context-preset-card", "ContextBar: Device FX (Track)"),
         ("core-buses-tracks", "ContextBar: BUSES Active Tab"),
     ],
     "strip": [
@@ -477,11 +450,9 @@ CHROME_ITEMS = {
     "rail": [
         ("mod-playback", "Rail: Playback (160 lpx)"),
         ("mod-set-slice", "Rail: Set Slice"),
-        ("unused-scene-manager-pattern", "Rail: SceneMgr Tabs"),
         ("sampling-edit", "Rail: Sampling Edit"),
         ("sampling-live", "Rail: Live Sampling"),
         ("core-arranger", "Rail: Arranger"),
-        ("mixer-output", "Rail: Mixer Output"),
         ("mixer-afs", "Rail: AFS"),
     ],
 }
@@ -814,7 +785,7 @@ def build_grid_sheet(title: str, cols: int, shot_names, screens_dir: Path, shot_
     gap = 20
     header_h = 68
     card_w = 560
-    card_h = int(round(card_w * 480 / 800))  # 336 px
+    card_h = round(card_w * 480 / 800)  # 336 px
     label_h = 54
 
     rows = math.ceil(len(shot_names) / cols)
@@ -895,7 +866,7 @@ def build_bars_atlas_sheet(title: str, shot_names, screens_dir: Path, shot_meta,
     crop_scale = crop_col_w / 800.0
 
     def scaled_h(px_h: int) -> int:
-        return int(round(px_h * crop_scale))
+        return round(px_h * crop_scale)
 
     sec_gap = 36
     row_pad = 34
@@ -1078,7 +1049,7 @@ def build_bars_atlas_sheet(title: str, shot_names, screens_dir: Path, shot_meta,
 
 def _load_catalog(catalog_path: Path | None):
     if catalog_path is None:
-        return list(ALL_54_SCREENS), [], [], False
+        return list(ALL_46_SCREENS), [], [], False
     if not catalog_path.is_file():
         raise FileNotFoundError(f"Catalog file not found: {catalog_path}")
     data = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -1135,7 +1106,7 @@ def main() -> int:
     screens_dir = args.out / "screens"
     shot_meta = convert_ppms(args.raw, screens_dir, shots)
 
-    # Convert standalone atlas PPMs referenced by sheet 12.
+    # Convert standalone atlas PPMs referenced by sheet 11.
     for _filename, _title, _cols, names in SHEETS:
         for n in names:
             if n.startswith(ATLAS_PREFIX):
@@ -1148,7 +1119,7 @@ def main() -> int:
     sheet_outputs = []
     for filename, title, cols, names in SHEETS:
         out_path = args.out / filename
-        if filename == "sheet-11-bars-and-chrome-atlas.png":
+        if filename == "sheet-10-bars-and-chrome-atlas.png":
             build_bars_atlas_sheet(title, names, screens_dir, shot_meta, out_path)
         else:
             build_grid_sheet(title, cols, names, screens_dir, shot_meta, out_path)

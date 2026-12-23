@@ -75,12 +75,12 @@ static_assert(L::onGrid(kModalInner) && L::onGrid(kStatusBar) && L::onGrid(kTabl
 static_assert(L::onGrid(projectCardRect(0)) && L::onGrid(projectCardRect(4)) && L::onGrid(projectCardRect(5)) &&
               L::onGrid(projectCardRect(8)));
 
-constexpr std::string_view kRows[] = {"CREATE NEW",      "OPEN",         "SAVE",         "SAVE AS",     "DELETE",
-                                      "SAVE AS PACKAGE", "RENDER AUDIO", "EXPORT SCENE", "IMPORT SCENE"};
+constexpr std::string_view kRows[] = {"CREATE NEW",      "OPEN",         "SAVE",        "SAVE AS",    "DELETE",
+                                      "SAVE AS PACKAGE", "RENDER AUDIO", "EXPORT RACK", "IMPORT RACK"};
 constexpr std::string_view kRowHints[] = {
     "Start an empty project",     "Load from internal or USB", "Overwrite current project",
     "Save a copy or to USB",      "Move a project to Trash",   "Bundle project + samples",
-    "Export racks & track stems", "Save active scene (.scn)",  "Load scene file (.scn)"};
+    "Export racks & track stems", "Save active rack file",     "Load rack file"};
 constexpr int kRowCount = 9;
 constexpr std::size_t kMissingMaxLines = 6; // Message::kMaxLines: <= 6 names verbatim; > 6 shows 5 names + "and N more"
 constexpr const char* kHint = "1\xE2\x80\x93"

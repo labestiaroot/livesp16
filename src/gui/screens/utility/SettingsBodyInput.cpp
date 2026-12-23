@@ -507,11 +507,6 @@ void SettingsBody::runAction(const SettingsRow& row)
         triggerScopedMidiReset();
         return;
     }
-    if (row.action == "reset.midiIn" || row.action == "reset.midiOut") // SET-002: asks first
-    {
-        host_->open(row.action == "reset.midiIn" ? "utility.channelMapReset.in" : "utility.channelMapReset.out");
-        return;
-    }
     if (row.action == "sync.audioSource")
     {
         popups::openSourcePicker(*host_, {popups::SourceUse::Monitor, audioInSource(), "AUDIO IN SOURCE",
@@ -537,12 +532,24 @@ void SettingsBody::runAction(const SettingsRow& row)
     if (startsWith(row.action, "library.remove:"))
     {
         const auto* v = view();
-        int index = 0;
-        if (v != nullptr)
-            for (std::size_t i = 0; i < v->savedLocations.size(); ++i)
-                if (row.action.substr(15) == v->savedLocations[i])
-                    index = static_cast<int>(i);
-        host_->command({"library.selectLocation", index});
+        if (v == nullptr)
+            return;
+        const std::string_view target = std::string_view(row.action).substr(15);
+        int index = -1;
+        for (std::size_t i = 0; i < v->savedLocations.size(); ++i)
+            if (target == v->savedLocations[i])
+            {
+                index = static_cast<int>(i);
+                break;
+            }
+        if (index < 0)
+            return;
+        if (! host_->command({"library.selectLocation", index}))
+            return;
+        const auto* vAfter = view();
+        if (vAfter == nullptr || vAfter->selectedLocation < 0 ||
+            vAfter->selectedLocation >= static_cast<int>(vAfter->savedLocations.size()))
+            return;
         host_->open("utility.library.remove");
     }
 }

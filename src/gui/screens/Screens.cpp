@@ -16,7 +16,6 @@ void registerAll(ScreenRegistry& screens, BodyRegistry& bodies)
     registerMidiTrack(screens, bodies);
     registerEffects(screens, bodies);
     registerDeviceMatrix(screens, bodies);
-    registerTrackSetting(screens, bodies);
     registerBrowse(screens, bodies);
     registerAmpEnvelope(screens, bodies);
     registerSetScale(screens, bodies);
@@ -29,12 +28,10 @@ void registerAll(ScreenRegistry& screens, BodyRegistry& bodies)
     registerTouchCalibration(screens, bodies);
     registerBpmQuantize(screens, bodies);
     registerMixer(screens, bodies);
-    registerOutput(screens, bodies);
     registerAfs(screens, bodies);
     registerArranger(screens, bodies);
     registerProject(screens, bodies);
     registerRender(screens, bodies);
-    registerSceneManager(screens, bodies);
     registerPluginPage(screens, bodies);
     registerXyFx(screens, bodies);
 }
@@ -49,7 +46,6 @@ void registerPopups(PopupRegistry& popups)
     popups::registerTrackScreenPopups(popups);
     popups::registerUtilityPopups(popups);
     popups::registerCopyTargetPopups(popups);
-    popups::registerSceneBpmPromptPopup(popups);
     registerPluginPresets(popups);
 }
 } // namespace gui::screens

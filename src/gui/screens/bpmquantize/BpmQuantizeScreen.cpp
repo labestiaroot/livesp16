@@ -18,9 +18,9 @@
 //     ("– – –" while searching, in the warning colour while holding) and TAP becomes BEAT 1: pressed (on screen or
 //     the TAP key) on a downbeat it marks the beat heard as the bar's beat 1 (command sync.beatOne), and the box
 //     shows BAR once one is marked.
-// Values: project.tempo and project.swing (0–75 %, as the stock screen shows it); the record quantise grid and the metronome come from the view "bpmQuantize" and change by commands
-// (BpmQuantizeView.h, Commands.md). The panel writes the context bar's BPM / QUANTIZE texts (UiState) until the
-// transport feeds them.
+// Values: project.tempo and project.swing (0–75 %, as the stock screen shows it); the record quantise grid and the
+// metronome come from the view "bpmQuantize" and change by commands (BpmQuantizeView.h, Commands.md). The panel writes
+// the context bar's BPM / QUANTIZE texts (UiState) until the transport feeds them.
 #include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
@@ -49,10 +49,10 @@ using Kind = hal::ControlEvent::Kind;
 
 // PR-D2 D-17/D-18: Strict 4 lpx modal layout inside L::modalPanel {88,64,1104,640} (y=64..704),
 // hero prominence for RECORD QUANTIZE (removed from ContextBar per D-03) and generous bottom margin (36 lpx).
-constexpr RectF kTap {120, 148, 336, 148}, kBpm {472, 148, 336, 148}, kSwing {824, 148, 336, 148},
-    kAudio {120, 328, 336, 88}, kSet {328, 344, 112, 56}, kSlower {472, 328, 184, 88}, kReset {664, 328, 184, 88},
-    kFaster {856, 328, 184, 88}, kMetronome {1056, 328, 104, 88}, kQuantizeBox {120, 432, 1040, 136},
-    kQuantize {136, 472, 1008, 80}, kSceneLaunch {320, 584, 840, 52};
+constexpr RectF kTap{120, 148, 336, 148}, kBpm{472, 148, 336, 148}, kSwing{824, 148, 336, 148},
+    kAudio{120, 328, 336, 88}, kSet{328, 344, 112, 56}, kSlower{472, 328, 184, 88}, kReset{664, 328, 184, 88},
+    kFaster{856, 328, 184, 88}, kMetronome{1056, 328, 104, 88}, kQuantizeBox{120, 432, 1040, 136},
+    kQuantize{136, 472, 1008, 80}, kSceneLaunch{320, 584, 840, 52};
 static_assert(L::onGrid(kTap) && L::onGrid(kBpm) && L::onGrid(kSwing) && L::onGrid(kAudio) && L::onGrid(kSet) &&
               L::onGrid(kSlower) && L::onGrid(kReset) && L::onGrid(kFaster) && L::onGrid(kMetronome) &&
               L::onGrid(kQuantizeBox) && L::onGrid(kQuantize) && L::onGrid(kSceneLaunch));
@@ -101,12 +101,12 @@ public:
         const long tenths = std::lround(static_cast<double>(bpm) * 10.0);
         whole_.format("%ld", tenths / 10);
         fraction_.format(".%ld", tenths % 10);
-        BigValueModel b {whole_.view(), fraction_.view(),
-                         ! external,    focus_ == 0,
-                         external,      host_ != nullptr ? host_->state().syncBadge : std::string_view {}};
+        BigValueModel b{whole_.view(), fraction_.view(),
+                        ! external,    focus_ == 0,
+                        external,      host_ != nullptr ? host_->state().syncBadge : std::string_view{}};
         BigValueField::draw(dl, ctx, kBpm, b);
         swingText_.format("%ld", std::lround(value(kSwingKey, 0.0f)));
-        BigValueModel sw {swingText_.view(), "%", true, focus_ == 1, false, {}, 176, 8, 6};
+        BigValueModel sw{swingText_.view(), "%", true, focus_ == 1, false, {}, 176, 8, 6};
         BigValueField::draw(dl, ctx, kSwing, sw);
 
         caption(dl, ctx, 120, 312, kAudio.w, "AUDIO INPUT BPM");
@@ -128,10 +128,11 @@ public:
             dl.text(148, kAudio.y + 44, Align::Left, TextStyleId::ValueL, p.text1, audioText_.view());
         }
         else
-            dl.text(148, kAudio.y + 44, Align::Left, TextStyleId::ValueL, p.text3, "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
+            dl.text(148, kAudio.y + 44, Align::Left, TextStyleId::ValueL, p.text3,
+                    "\xE2\x80\x93 \xE2\x80\x93 \xE2\x80\x93");
         Button::draw(dl, ctx, kSet, {"SET", ButtonStyle::Plain, ! v.audioValid || external}); // UID-633
         const bool hasOffset = std::isfinite(v.nudgeOffsetMs) && std::fabs(v.nudgeOffsetMs) >= 0.05f;
-        std::string_view nudgeLine2 {};
+        std::string_view nudgeLine2{};
         if (hasOffset)
         {
             nudgeText_.format("%+.1f ms", static_cast<double>(v.nudgeOffsetMs));
@@ -139,7 +140,8 @@ public:
         }
         drawnOffsetMs_ = v.nudgeOffsetMs;
         Button::draw(dl, ctx, kSlower, {"\xE2\x97\x80", ButtonStyle::Plain, false, held_ < 0});
-        Button::draw(dl, ctx, kReset, {"RESET", ButtonStyle::Plain, ! external && ! hasOffset, false, false, nudgeLine2});
+        Button::draw(dl, ctx, kReset,
+                     {"RESET", ButtonStyle::Plain, ! external && ! hasOffset, false, false, nudgeLine2});
         Button::draw(dl, ctx, kFaster, {"\xE2\x96\xB6", ButtonStyle::Plain, false, held_ > 0});
         // Metronome: rigid LED toggle with metronome icon (UID-634, D-18).
         const bool on = view().metronome;
@@ -162,16 +164,16 @@ public:
         dl.text(kQuantizeBox.x + 16, kQuantizeBox.y + 22, Align::Left, TextStyleId::Label, p.accent, "QUANTIZE");
         dl.text(kQuantizeBox.x + 124, kQuantizeBox.y + 22, Align::Left, TextStyleId::Caption, p.text2,
                 "RECORD STEP GRID");
-        const RectF activePill {kQuantizeBox.right() - 108, kQuantizeBox.y + 8, 92, 24};
+        const RectF activePill{kQuantizeBox.right() - 108, kQuantizeBox.y + 8, 92, 24};
         dl.fill(activePill, p.accentWeak, rad);
         dl.stroke(activePill, p.accent, 1.0f, rad);
         dl.text(activePill.x + activePill.w * 0.5f, activePill.y + 12, Align::Centre, TextStyleId::Label, p.accent,
                 kQuantizeLabels[qIdx]);
-        SegmentedModel q {kQuantizeLabels, qIdx, 0, {}, p.surface2, focus_ == 2};
+        SegmentedModel q{kQuantizeLabels, qIdx, 0, {}, p.surface2, focus_ == 2};
         Segmented::draw(dl, ctx, kQuantize, q);
 
-        dl.text(120, kSceneLaunch.y + kSceneLaunch.h / 2, Align::Left, TextStyleId::Label, p.text2, "SCENE LAUNCH");
-        SegmentedModel sl {kSceneLaunchLabels, sceneLaunch(), 0, {}, p.surface1, focus_ == 3};
+        dl.text(120, kSceneLaunch.y + kSceneLaunch.h / 2, Align::Left, TextStyleId::Label, p.text2, "RACK LAUNCH");
+        SegmentedModel sl{kSceneLaunchLabels, sceneLaunch(), 0, {}, p.surface1, focus_ == 3};
         Segmented::draw(dl, ctx, kSceneLaunch, sl);
         dl.text(640, 668, Align::Centre, TextStyleId::Caption, p.text3,
                 "Turn selector to edit \xC2\xB7 SHIFT + turn for 0.1 BPM \xC2\xB7 BACK closes");
@@ -244,9 +246,9 @@ public:
         if (contains(kBpm, x, y) || contains(kSwing, x, y))
         {
             const int field = contains(kBpm, x, y) ? 0 : 1;
-            const BigValueModel m = field == 0 ? BigValueModel {whole_.view(), fraction_.view(), ! external,
-                                                                focus_ == 0, external}
-                                               : BigValueModel {swingText_.view(), "%", true, focus_ == 1, false};
+            const BigValueModel m =
+                field == 0 ? BigValueModel{whole_.view(), fraction_.view(), ! external, focus_ == 0, external}
+                           : BigValueModel{swingText_.view(), "%", true, focus_ == 1, false};
             if (const int d = BigValueField::stepAt(field == 0 ? kBpm : kSwing, m, x, y); d != 0)
             {
                 focus_ = field;
@@ -266,8 +268,8 @@ public:
         }
         if (contains(kQuantize, x, y))
         {
-            const int seg = std::clamp(static_cast<int>((x - kQuantize.x) / (kQuantize.w / kQuantizeCount)), 0,
-                                       kQuantizeCount - 1);
+            const int seg =
+                std::clamp(static_cast<int>((x - kQuantize.x) / (kQuantize.w / kQuantizeCount)), 0, kQuantizeCount - 1);
             host_->command({"seq.recordQuantize", seg});
             focus_ = 2;
             return true;
@@ -307,7 +309,7 @@ private:
     BpmQuantizeView view() const
     {
         const auto* v = host_ != nullptr ? host_->viewAs<BpmQuantizeView>("bpmQuantize") : nullptr;
-        return v != nullptr ? *v : BpmQuantizeView {};
+        return v != nullptr ? *v : BpmQuantizeView{};
     }
     int quantize() const { return std::clamp(view().recordQuantize, 0, kQuantizeCount - 1); }
     int sceneLaunch() const

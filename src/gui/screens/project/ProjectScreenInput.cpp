@@ -33,8 +33,8 @@ void ProjectTable::build(DrawList& dl, const UiContext& ctx) const
     projectSource(shell_).poll(); // a running load's progress → its Progress popup
     const bool byName = memory().sort == ProjectSort::Name;
     summary_.format("%d %s%s \xC2\xB7 sorted by %s \xE2\x8C\x84", static_cast<int>(rows_.size()),
-                    importing_ ? "scene file" : "project", rows_.size() == 1 ? "" : "s", byName ? "name" : "date");
-    panelTitle(dl, ctx, importing_ ? "IMPORT SCENE" : (deleting_ ? "DELETE PROJECT" : "OPEN PROJECT"), summary_.view());
+                    importing_ ? "rack file" : "project", rows_.size() == 1 ? "" : "s", byName ? "name" : "date");
+    panelTitle(dl, ctx, importing_ ? "IMPORT RACK" : (deleting_ ? "DELETE PROJECT" : "OPEN PROJECT"), summary_.view());
     dl.fill(kTableHeader, p.surface3, rad);
     dl.stroke(kTableHeader, p.borderStrong, 1.0f, rad);
     const float hdrCy = kTableHeader.y + kTableHeader.h * 0.5f;
@@ -42,12 +42,12 @@ void ProjectTable::build(DrawList& dl, const UiContext& ctx) const
             byName ? "NAME \xE2\x8C\x84" : "NAME");
     dl.text(684, hdrCy, Align::Left, TextStyleId::Caption, byName ? p.text2 : p.text1,
             byName ? "MODIFIED" : "MODIFIED \xE2\x8C\x84");
-    dl.text(900, hdrCy, Align::Left, TextStyleId::Caption, p.text2, "SCENES");
+    dl.text(900, hdrCy, Align::Left, TextStyleId::Caption, p.text2, "RACKS");
     dl.text(1024, hdrCy, Align::Left, TextStyleId::Caption, p.text2, "LOCATION");
     if (rows_.empty())
     {
         dl.text(kModalInner.x + kModalInner.w * 0.5f, 440, Align::Centre, TextStyleId::Body, p.text3,
-                importing_  ? "No scene files yet. EXPORT SCENE makes one."
+                importing_  ? "No rack files yet. EXPORT RACK makes one."
                 : deleting_ ? "No projects yet. CREATE NEW makes one."
                             : "No projects here, on the internal disk or a USB stick. CREATE NEW makes one.");
         return;
@@ -209,7 +209,7 @@ void ProjectTable::run(int i)
 {
     if (rows_.empty()) // a push on an empty list says so (it did nothing before)
     {
-        toast(*shell_, importing_  ? "No scene file to import"
+        toast(*shell_, importing_  ? "No rack file to import"
                        : deleting_ ? "No project to delete"
                                    : "No project to open");
         return;
@@ -228,8 +228,8 @@ void ProjectTable::run(int i)
 void ProjectTable::askImport(const ProjectEntry& entry)
 {
     auto& shell = *shell_;
-    message(shell, glyph::Kind::Caution, "IMPORT SCENE",
-            {"Import " + entry.name + " into the current SCENE?", "It replaces the scene (UNDO brings it back)."},
+    message(shell, glyph::Kind::Caution, "IMPORT RACK",
+            {"Import " + entry.name + " into the current RACK?", "It replaces the rack (UNDO brings it back)."},
             {{"CANCEL", ButtonStyle::Plain}, {"IMPORT", ButtonStyle::Primary}}, -1,
             [&shell, entry](int b)
             {

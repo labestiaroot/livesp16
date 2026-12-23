@@ -131,8 +131,6 @@ private:
     bool popupHandle(const hal::ControlEvent&, UiContext&);
     PopupWidget* pushPopup(std::unique_ptr<PopupWidget>);
     void eraseClosedPopups();
-    void syncSceneBpmPrompt();
-    bool sceneBpmPopupOpen() const noexcept;
     void showCautions();
     void buildPopups(DrawList&, const tokens::Palette&, UiContext&, double nowMs);
 
@@ -210,15 +208,13 @@ private:
     bool dspShown_ = false; // the readout was on at the last frame (a new window starts when it turns on)
     double dspSampledMs_ = -1e18;
     DspLoad dsp_{};
-    bool dspHigh_ = false; // the last window's load was high, or the device had an xrun in it
+    bool dspHigh_ = false;   // the last window's load was high, or the device had an xrun in it
     FixedText<8> dspText_{}; // "37%", the status row's readout
     FixedText<20> drawnCpu_{};
     bool drawnCpuHigh_ = false;
     std::array<std::array<char, 32>, layout::railDenseMax> railText_{};
     UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
     bool drawnIdleSleep_{false};
-    UiState::SceneBpmPrompt drawnSceneBpmPrompt_{};
-    const PopupWidget* sceneBpmPopup_ = nullptr;
 
     enum class TouchOwner : std::uint8_t
     {

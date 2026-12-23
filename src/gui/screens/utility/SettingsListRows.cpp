@@ -314,12 +314,7 @@ std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, c
         out.push_back(std::move(add));
         return out;
     }
-    if (page == "utility.audioDevice")
-        addSections(audioDeviceSections(), out, values, view, devMode);
-    else if (page == "utility.outputMap")
-        addSections(outputMapSections(), out, values, view, devMode);
-    else
-        addSections(categorySections(page), out, values, view, devMode);
+    addSections(categorySections(page), out, values, view, devMode);
     return out;
 }
 
@@ -329,8 +324,6 @@ std::string_view pageNote(std::string_view page)
         return "receive ch";
     if (page == "utility.channelMapOut")
         return "send ch";
-    if (page == "utility.outputMap")
-        return "interface channel pairs";
     return {};
 }
 

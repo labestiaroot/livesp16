@@ -6,9 +6,24 @@
 #include "gui/widgets/Scrollbar.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace gui::screens::utility
 {
+namespace
+{
+bool sameSystemInfo(const viewmodel::SystemInfoTelemetry& a, const viewmodel::SystemInfoTelemetry& b) noexcept
+{
+    const float aDsp = std::isfinite(a.dspLoadPct) ? a.dspLoadPct : -1.0f;
+    const float bDsp = std::isfinite(b.dspLoadPct) ? b.dspLoadPct : -1.0f;
+    return a.activeVoices == b.activeVoices && a.maxVoices == b.maxVoices && a.activeChains == b.activeChains &&
+           a.maxChains == b.maxChains && std::fabs(aDsp - bDsp) < 0.05f && a.internalFreeBytes == b.internalFreeBytes &&
+           a.internalTotalBytes == b.internalTotalBytes && a.usbFreeBytes == b.usbFreeBytes &&
+           a.usbTotalBytes == b.usbTotalBytes && a.usbMounted == b.usbMounted && a.ramFreeBytes == b.ramFreeBytes &&
+           a.ramTotalBytes == b.ramTotalBytes;
+}
+} // namespace
+
 bool SettingsBody::dirty(double) const
 {
     const auto* v = view();
@@ -16,8 +31,15 @@ bool SettingsBody::dirty(double) const
         return true;
     if (host_ != nullptr && isChannelMapPage() && currentMidiMapMode() != drawnMidiMapMode_)
         return true;
-    // DISK SPACE arrives from a worker; the interface's LATENCY / DRIFT / DROPS change while it runs.
-    return v != nullptr && (v->diskBytes != drawnDisk_ || formatLiveText(*v).view() != drawnLive_.view());
+    if (host_ != nullptr && page_ == "utility.info")
+    {
+        const auto* sysInfo = host_->viewAs<viewmodel::SystemInfoTelemetry>(viewmodel::kSystemInfoView);
+        const bool hasSysInfo = sysInfo != nullptr;
+        if (hasSysInfo != drawnHasSysInfo_ || (hasSysInfo && ! sameSystemInfo(*sysInfo, drawnSysInfo_)))
+            return true;
+    }
+    // Interface LATENCY / DRIFT / DROPS change while an external USB interface runs.
+    return v != nullptr && formatLiveText(*v).view() != drawnLive_.view();
 }
 
 FixedText<256> SettingsBody::formatLiveText(const UtilityView& v) noexcept
@@ -42,9 +64,13 @@ void SettingsBody::build(DrawList& dl, const UiContext& ctx) const
     if (drawSidebar_)
         drawCategorySidebar(dl, ctx, categoryIndexFor(page_));
     if (const auto* v = view())
-    {
-        drawnDisk_ = v->diskBytes;
         drawnLive_ = formatLiveText(*v);
+    if (host_ != nullptr && page_ == "utility.info")
+    {
+        const auto* sysInfo = host_->viewAs<viewmodel::SystemInfoTelemetry>(viewmodel::kSystemInfoView);
+        drawnHasSysInfo_ = sysInfo != nullptr;
+        if (sysInfo != nullptr)
+            drawnSysInfo_ = *sysInfo;
     }
     // Right pane header inside 2-Pane Modal.
     dl.fill(kPaneHeader, p.surface2, rad);

@@ -11,29 +11,6 @@ namespace gui
 // Process-wide registry of live UiSessionMemory instances (one per UiState). Used by no-arg forget* helpers.
 struct UiSessionMemory
 {
-    struct Clipboard
-    {
-        enum class Kind : std::uint8_t
-        {
-            None,
-            Scene,
-            Pattern,
-            Sequence,
-            Track
-        } kind = Kind::None;
-        int scene = 0, pattern = 0, track = 0; // 0-based source
-        std::uint16_t trackMask = 0;           // Sequence: the tracks copied
-        int firstStep = 0, steps = 0;          // Sequence: the range copied
-        bool withSequence = false;             // Track
-    };
-
-    struct SceneManager
-    {
-        int tab = 0;
-        bool includeSequence = true;
-        Clipboard clip;
-    } sceneManager;
-
     struct Project
     {
         int lastRow = 0;

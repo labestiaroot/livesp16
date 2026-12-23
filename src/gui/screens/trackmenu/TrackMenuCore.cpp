@@ -76,7 +76,7 @@ void TrackPanel::build(DrawList& dl, const UiContext& ctx) const
         dl.fill(kTrackShiftBar, p.surface1, rad);
         dl.stroke(kTrackShiftBar, p.accent, ctx.style.outlineWidth, rad);
         Button::draw(dl, ctx, trackShiftActionRect(0), {"COPY TO TRACK", ButtonStyle::Plain});
-        Button::draw(dl, ctx, trackShiftActionRect(1), {"COPY TO SCENE", ButtonStyle::Plain});
+        Button::draw(dl, ctx, trackShiftActionRect(1), {"COPY TO RACK", ButtonStyle::Plain});
         Button::draw(dl, ctx, trackShiftActionRect(2), {"DELETE TRACK", ButtonStyle::Destructive});
     }
 }
