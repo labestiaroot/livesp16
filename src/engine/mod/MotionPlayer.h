@@ -21,6 +21,7 @@
 #include "engine/BlockContext.h"
 #include "engine/mod/ModMatrix.h"
 #include "model/Scene.h"
+#include "model/TrackLoop.h"
 
 #include <array>
 #include <cstdint>
@@ -43,6 +44,8 @@ struct MotionLaneData
 struct MotionSet
 {
     int length = 16; // lint-ok: the pattern's steps (model::Pattern::length)
+    std::uint16_t ownGridMask = 0;
+    std::array<model::trackloop::Grid, kTracks> grids{};
     std::span<const MotionLaneData> lanes;
 };
 
@@ -60,14 +63,17 @@ public:
     // ---- audio thread ----
     void install(int scene, int pattern, const MotionSet* set) noexcept
     {
-        sets_[static_cast<std::size_t>(scene & (kScenes - 1))][static_cast<std::size_t>(pattern & (base::kPatterns - 1))] = set;
+        sets_[static_cast<std::size_t>(scene & (kScenes - 1))]
+             [static_cast<std::size_t>(pattern & (base::kPatterns - 1))] = set;
     }
     const MotionSet* installed(int scene, int pattern) const noexcept
     {
-        return sets_[static_cast<std::size_t>(scene & (kScenes - 1))][static_cast<std::size_t>(pattern & (base::kPatterns - 1))];
+        return sets_[static_cast<std::size_t>(scene & (kScenes - 1))]
+                    [static_cast<std::size_t>(pattern & (base::kPatterns - 1))];
     }
     // Before ModMatrix::applyBlock.
-    void process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix) noexcept;
+    void process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix,
+                 const double* trackOriginsPpq = nullptr) noexcept;
     void releaseAll(ModMatrix& matrix) noexcept;
 
     // ---- inspection ----
@@ -81,9 +87,9 @@ private:
         std::uint8_t track = 0;
         params::ParamId dest = kNoDest;
     };
-    std::array<std::array<const MotionSet*, base::kPatterns>, kScenes> sets_ {};
-    std::array<Published, kMaxPublished> pub_ {};
-    std::array<Published, kMaxPublished> next_ {};
+    std::array<std::array<const MotionSet*, base::kPatterns>, kScenes> sets_{};
+    std::array<Published, kMaxPublished> pub_{};
+    std::array<Published, kMaxPublished> next_{};
     int count_ = 0;
     double playhead_ = 0.0;
     std::uint64_t refused_ = 0;

@@ -117,6 +117,7 @@ void Engine::publishFeed() noexcept
     sources_.fillPlayPositions(focusedRack(), feedAcc_.position.data());
     feedAcc_.ppq = transport_.ppq();
     feedAcc_.patternStartPpq = b_->timing.patternStartPpq;
+    feedAcc_.focusedTrackOriginPpq = sequencer_.trackOriginPpq(focusedRack(), router_.selectedTrack());
     {
         // The playhead is what is heard: the render's position less the output latency (the MIDI clock's lead).
         const auto& a = midi_.clock().anchor();
@@ -336,6 +337,7 @@ void Engine::stepProducers() noexcept
                     tm.preCount);
     ribbon_.quantizePadHits(ctx_, router_); // REPEAT engaged: a pad press plays on the grid (before any stage sees it)
     sampling_.schedule(ctx_, b.timing, switcher_, &router_);
+    lfos_.prepareSeqModBlock(ctx_, emitRacksMask_);
     sequencer_.collect(ctx_, b.timing, router_);
     perf_.process(ctx_, b.timing, router_);
     ribbon_.collect(ctx_, router_);
@@ -414,7 +416,7 @@ void Engine::stepModulation() noexcept
         },
         [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
         { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
-    motion_.process(ctx_, b.timing, matrix_);
+    motion_.process(ctx_, b.timing, matrix_, sequencer_.rackOriginsPpq(b.timing.scene));
     ribbon_.publish(matrix_);
     const int focused = ribbon_.focusedRack();
     ribbon_.collectStripMods(

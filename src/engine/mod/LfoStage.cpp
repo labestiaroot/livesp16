@@ -165,18 +165,48 @@ void LfoStage::prepare(double sampleRate) noexcept
     concurrentRacks_ = false;
     if (scene_ >= 0)
         updateActiveMask(scene_);
+
+    seqLfoDirty_.fill(0xFFFFu);
+    for (int sc = 0; sc < kScenes; ++sc)
+    {
+        const auto si = static_cast<std::size_t>(sc);
+        std::uint16_t mask = 0;
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto tiIdx = static_cast<std::size_t>(t);
+            seqLfo_[si][tiIdx].prepare(sampleRate);
+            seqLfoVal_[si][tiIdx] = 0.0f;
+            seqSpeedSet_[si][tiIdx] = -1.0f;
+            if (hasSeqModTarget(params_[si][tiIdx]))
+                mask = static_cast<std::uint16_t>(mask | (1u << t));
+        }
+        seqModMask_[si] = mask;
+    }
 }
 
 void LfoStage::setParams(int scene, int track, const LfoParams& p) noexcept
 {
     const int sc = scene & (kScenes - 1), t = track & (kTracks - 1);
-    auto& cur = params_[static_cast<std::size_t>(sc)][static_cast<std::size_t>(t)];
+    const auto si = static_cast<std::size_t>(sc);
+    const auto tiIdx = static_cast<std::size_t>(t);
+    auto& cur = params_[si][tiIdx];
     if (cur == p)
         return;
     cur = p;
+    const auto bit = static_cast<std::uint16_t>(1u << t);
+    if (hasSeqModTarget(p))
+    {
+        seqModMask_[si] = static_cast<std::uint16_t>(seqModMask_[si] | bit);
+        seqLfoDirty_[si] = static_cast<std::uint16_t>(seqLfoDirty_[si] | bit);
+    }
+    else
+    {
+        seqModMask_[si] = static_cast<std::uint16_t>(seqModMask_[si] & ~bit);
+        seqLfoVal_[si][tiIdx] = 0.0f;
+    }
     if (sc == scene_)
     {
-        dirty_ = static_cast<std::uint16_t>(dirty_ | (1u << t));
+        dirty_ = static_cast<std::uint16_t>(dirty_ | bit);
         updateActiveBit(sc, t);
     }
 }
@@ -190,7 +220,25 @@ void LfoStage::setSyncTable(model::lfo::SyncTable t) noexcept
             for (auto& p : scene)
                 p.syncTable = t;
         dirty_ = 0xFFFF;
+        seqLfoDirty_.fill(0xFFFFu);
     }
+}
+
+bool LfoStage::hasSeqModTarget(const LfoParams& p) noexcept
+{
+    if (p.bypass)
+        return false;
+    if (hasMultiTargets(p))
+    {
+        for (const auto& s : p.targets)
+        {
+            if (s.isActive() && s.kind == LfoTargetKind::Catalogue && s.depth != 0 &&
+                (s.dest == ParamId::SeqStepProb || s.dest == ParamId::SeqStepMute))
+                return true;
+        }
+        return false;
+    }
+    return p.depth > 0 && (p.destination == ParamId::SeqStepProb || p.destination == ParamId::SeqStepMute);
 }
 
 bool LfoStage::isTrackActive(int track, const LfoParams& p) const noexcept
@@ -261,6 +309,109 @@ void LfoStage::configure(int track, const LfoParams& p) noexcept
     l.setOneShot(p.mode == model::LfoTriggerMode::OneShot);
 }
 
+void LfoStage::configureSeqLfo(int rack, int track, const LfoParams& p) noexcept
+{
+    const auto ri = static_cast<std::size_t>(rack & (kScenes - 1));
+    const auto tiIdx = ti(track);
+    auto& l = seqLfo_[ri][tiIdx];
+    l.setShape(p.shape);
+    if (p.sync)
+        l.setSyncQuarters(model::lfo::syncQuarters(p.speed, p.syncTable));
+    else
+    {
+        l.setSyncQuarters(0.0);
+        auto& last = seqSpeedSet_[ri][tiIdx];
+        if (last != p.speed)
+        {
+            l.setSpeedHz(model::lfo::speedHz(p.speed));
+            last = p.speed;
+        }
+    }
+    l.setDepth(model::lfo::depth01(static_cast<float>(p.depth)));
+    l.setPhaseOffset(model::lfo::phase01(static_cast<float>(p.phase)));
+    l.setSeed(model::lfo::seedOf(p.randomStart));
+    l.setOneShot(p.mode == model::LfoTriggerMode::OneShot);
+}
+
+void LfoStage::prepareSeqModBlock(const BlockContext& ctx, std::uint16_t emitRacksMask) noexcept
+{
+    const bool start = ctx.startedThisBlock;
+    for (std::uint16_t rm = emitRacksMask; rm != 0; rm = static_cast<std::uint16_t>(rm & (rm - 1u)))
+    {
+        const int r = std::countr_zero(rm);
+        const auto ri = static_cast<std::size_t>(r);
+        const std::uint16_t tMask = seqModMask_[ri];
+        if (tMask == 0)
+            continue;
+        for (std::uint16_t tm = tMask; tm != 0; tm = static_cast<std::uint16_t>(tm & (tm - 1u)))
+        {
+            const int t = std::countr_zero(tm);
+            const auto tiIdx = static_cast<std::size_t>(t);
+            const auto bit = static_cast<std::uint16_t>(1u << t);
+            if ((seqLfoDirty_[ri] & bit) != 0)
+            {
+                configureSeqLfo(r, t, params_[ri][tiIdx]);
+                seqLfoDirty_[ri] = static_cast<std::uint16_t>(seqLfoDirty_[ri] & ~bit);
+            }
+            auto& l = seqLfo_[ri][tiIdx];
+            if (start)
+                l.restartAt(ctx.ppqStart);
+            seqLfoVal_[ri][tiIdx] = l.advanceBlock(ctx.bpm, ctx.ppqStart, ctx.playing);
+        }
+    }
+}
+
+void LfoStage::evalSeqMod(int rack, int track, float& probDeltaPct, bool& stepMuted) const noexcept
+{
+    probDeltaPct = 0.0f;
+    stepMuted = false;
+    const int r = rack & (kScenes - 1);
+    const int t = track & (kTracks - 1);
+    const auto ri = static_cast<std::size_t>(r);
+    const auto tiIdx = static_cast<std::size_t>(t);
+    if (((seqModMask_[ri] >> t) & 1u) == 0)
+        return;
+    const LfoParams& p = params_[ri][tiIdx];
+    if (p.bypass)
+        return;
+    const float val = seqLfoVal_[ri][tiIdx];
+    if (hasMultiTargets(p))
+    {
+        for (const auto& slot : p.targets)
+        {
+            if (! slot.isActive() || slot.kind != LfoTargetKind::Catalogue || slot.depth == 0)
+                continue;
+            const int clampedDepth = std::clamp<int>(slot.depth, -100, 100);
+            if (slot.dest == ParamId::SeqStepProb)
+            {
+                probDeltaPct += val * static_cast<float>(clampedDepth);
+            }
+            else if (slot.dest == ParamId::SeqStepMute)
+            {
+                const float d = static_cast<float>(clampedDepth) / 100.0f;
+                const float absD = d < 0.0f ? -d : d;
+                const float signedVal = d > 0.0f ? val : -val;
+                if (signedVal > (1.0f - absD))
+                    stepMuted = true;
+            }
+        }
+    }
+    else
+    {
+        const float d = model::lfo::depth01(static_cast<float>(p.depth));
+        if (d > 0.0f)
+        {
+            if (p.destination == ParamId::SeqStepProb)
+                probDeltaPct += val * d * 100.0f;
+            else if (p.destination == ParamId::SeqStepMute)
+            {
+                if (val > (1.0f - d))
+                    stepMuted = true;
+            }
+        }
+    }
+}
+
 // SEQ-021: the step's LFO locks apply from its trigger; the others revert unless their last lock held.
 void LfoStage::applyLocks(int track, const notes::LockSet* locks) noexcept
 {
@@ -317,9 +468,22 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
     {
         if (e.track >= kTracks)
             continue;
-        if (concurrentRacks_ && (e.rack & (kScenes - 1)) != scene)
-            continue;
+        const int er = e.rack & (kScenes - 1);
+        const auto eri = static_cast<std::size_t>(er);
         const auto t = static_cast<std::size_t>(e.track);
+        if (((seqModMask_[eri] >> e.track) & 1u) != 0)
+        {
+            const auto& seqP = params_[eri][t];
+            if (seqP.mode != model::LfoTriggerMode::Free)
+            {
+                const bool seqPad = seqP.triggerOn != model::LfoTriggerOn::Step && padTrigger(e);
+                const bool seqStep = seqP.triggerOn != model::LfoTriggerOn::Pad && stepTrigger(e);
+                if (seqPad || seqStep)
+                    seqLfo_[eri][t].restartAt(ctx.ppqStart + ppqPerFrame * e.frame);
+            }
+        }
+        if (concurrentRacks_ && er != scene)
+            continue;
         if (e.source == notes::NoteSource::Sequencer &&
             (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly))
             applyLocks(e.track, e.locks);
@@ -591,6 +755,9 @@ bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noe
         sources_->envelopes().setModulation(track, AmpEnvField::Release, v);
         if (auto* pool = sources_->voicePool(); pool != nullptr)
             pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Release, v);
+        return true;
+    case ParamId::SeqStepProb:
+    case ParamId::SeqStepMute:
         return true;
     default:
         break;

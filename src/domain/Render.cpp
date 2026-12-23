@@ -290,6 +290,7 @@ OfflineRender::OfflineRender(const model::Project& project, const Job& job, cons
     cfg.fxInstances = ::fx::Instances::OnDemand;
     cfg.measureBlockCycles = false; // deterministic offline render: never feed host wall-clock timing to DSP governor
     r.engine->prepare(cfg);
+    r.engine->sequencer().setRenderSeed(0x53503136u, true);
     r.bridge = std::make_unique<eb::EngineBridge>(*r.engine);
     r.sync = std::make_unique<EngineSync>(*r.bridge, r.engine->fx());
     r.bufs.assign(Engine::kOutputs, std::vector<float>(engine::kBlockFrames, 0.0f));

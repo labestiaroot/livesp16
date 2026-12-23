@@ -34,19 +34,36 @@ constexpr std::string_view kRecordLabel = "RECORD"; // edit::CommandGroup's reco
 // Pattern lengths 1–64 (files hold 1–64; the panel enforces 4–64 per manual A p.83, SCN-011).
 constexpr int kMinLength = 1, kMaxLength = base::kStepsPerPattern;
 
-int wrap(int v, int n) noexcept { return ((v % n) + n) % n; }
-base::SceneIndex sceneOf(int s) noexcept { return base::SceneIndex {wrap(s, base::kScenes)}; }
-base::TrackIndex trackOf(int t) noexcept { return base::TrackIndex {wrap(t, base::kTracks)}; }
-base::PatternIndex patternOf(int p) noexcept { return base::PatternIndex {wrap(p, base::kPatterns)}; }
-base::Scope scopeOf(int s, int t) noexcept { return base::Scope::ofTrack(sceneOf(s), trackOf(t)); }
+int wrap(int v, int n) noexcept
+{
+    return ((v % n) + n) % n;
+}
+base::SceneIndex sceneOf(int s) noexcept
+{
+    return base::SceneIndex{wrap(s, base::kScenes)};
+}
+base::TrackIndex trackOf(int t) noexcept
+{
+    return base::TrackIndex{wrap(t, base::kTracks)};
+}
+base::PatternIndex patternOf(int p) noexcept
+{
+    return base::PatternIndex{wrap(p, base::kPatterns)};
+}
+base::Scope scopeOf(int s, int t) noexcept
+{
+    return base::Scope::ofTrack(sceneOf(s), trackOf(t));
+}
 
 const model::Track& trackAt(const model::Project& p, int s, int t) noexcept
 {
-    return p.scenes[static_cast<std::size_t>(wrap(s, base::kScenes))].tracks[static_cast<std::size_t>(wrap(t, base::kTracks))];
+    return p.scenes[static_cast<std::size_t>(wrap(s, base::kScenes))]
+        .tracks[static_cast<std::size_t>(wrap(t, base::kTracks))];
 }
 const model::Pattern& patternAt(const model::Project& p, int s, int q) noexcept
 {
-    return p.scenes[static_cast<std::size_t>(wrap(s, base::kScenes))].patterns[static_cast<std::size_t>(wrap(q, base::kPatterns))];
+    return p.scenes[static_cast<std::size_t>(wrap(s, base::kScenes))]
+        .patterns[static_cast<std::size_t>(wrap(q, base::kPatterns))];
 }
 
 std::unique_ptr<edit::Command> setBool(ParamId id, int s, int t, bool on)
@@ -69,45 +86,44 @@ public:
         const auto pat = static_cast<std::uint8_t>(pattern_);
         switch (scope_)
         {
-            case model::PatternScope::Global:
-                p.settings.currentPattern = pattern_;
-                for (auto& sc : p.scenes)
-                {
-                    sc.scenePattern = pat;
-                    sc.trackPatterns.fill(pat);
-                }
-                break;
-            case model::PatternScope::Scene:
-                p.scenes[static_cast<std::size_t>(scene_)].scenePattern = pat;
-                p.scenes[static_cast<std::size_t>(scene_)].trackPatterns.fill(pat);
-                break;
-            case model::PatternScope::Track:
-                p.scenes[static_cast<std::size_t>(scene_)].trackPatterns[static_cast<std::size_t>(track_)] = pat;
-                break;
+        case model::PatternScope::Global:
+            p.settings.currentPattern = pattern_;
+            for (auto& sc : p.scenes)
+            {
+                sc.scenePattern = pat;
+                sc.trackPatterns.fill(pat);
+            }
+            break;
+        case model::PatternScope::Scene:
+            p.scenes[static_cast<std::size_t>(scene_)].scenePattern = pat;
+            p.scenes[static_cast<std::size_t>(scene_)].trackPatterns.fill(pat);
+            break;
+        case model::PatternScope::Track:
+            p.scenes[static_cast<std::size_t>(scene_)].trackPatterns[static_cast<std::size_t>(track_)] = pat;
+            break;
         }
     }
     std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
     void collectChanges(edit::ChangeSet& c) const override
     {
-        const auto pat = base::PatternIndex {pattern_ & (base::kPatterns - 1)};
+        const auto pat = base::PatternIndex{pattern_ & (base::kPatterns - 1)};
         switch (scope_)
         {
         case model::PatternScope::Global:
             for (int s = 0; s < base::kScenes; ++s)
-                c.add(edit::StructuralChange {edit::Structure::TrackPattern,
-                                              base::Scope::ofTrack(base::SceneIndex {s}, base::TrackIndex {0}), pat});
+                c.add(edit::StructuralChange{edit::Structure::TrackPattern,
+                                             base::Scope::ofTrack(base::SceneIndex{s}, base::TrackIndex{0}), pat});
             break;
         case model::PatternScope::Scene:
-            c.add(edit::StructuralChange {
+            c.add(edit::StructuralChange{
                 edit::Structure::TrackPattern,
-                base::Scope::ofTrack(base::SceneIndex {scene_ & (base::kScenes - 1)}, base::TrackIndex {0}), pat});
+                base::Scope::ofTrack(base::SceneIndex{scene_ & (base::kScenes - 1)}, base::TrackIndex{0}), pat});
             break;
         case model::PatternScope::Track:
-            c.add(edit::StructuralChange {
-                edit::Structure::TrackPattern,
-                base::Scope::ofTrack(base::SceneIndex {scene_ & (base::kScenes - 1)},
-                                     base::TrackIndex {track_ & (base::kTracks - 1)}),
-                pat});
+            c.add(edit::StructuralChange{edit::Structure::TrackPattern,
+                                         base::Scope::ofTrack(base::SceneIndex{scene_ & (base::kScenes - 1)},
+                                                              base::TrackIndex{track_ & (base::kTracks - 1)}),
+                                         pat});
             break;
         }
     }
@@ -546,8 +562,8 @@ void Performer::requestPattern(int scene, int pattern)
     pattern = wrap(pattern, base::kPatterns);
     const bool current = scene == currentScene() && pattern == currentPattern();
     if (bridge_ != nullptr)
-        bridge_->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(scene),
-                                                 static_cast<std::uint8_t>(pattern), false, 0.0f});
+        bridge_->post(engine::bridge::SwitchMsg{engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(scene),
+                                                static_cast<std::uint8_t>(pattern), false, 0.0f});
     postedAt_ = feedBlocks_;
     postedTransportSeq_ = feedTransportSeq_;
     sceneCmdPending_ = (bridge_ != nullptr);
@@ -568,16 +584,16 @@ void Performer::requestScopedPattern(model::PatternScope scope, int scene, int t
     const auto pat = static_cast<std::int8_t>(pattern);
     switch (scope)
     {
-        case model::PatternScope::Global:
-            for (auto& row : pendingScoped_)
-                row.fill(pat);
-            break;
-        case model::PatternScope::Scene:
-            pendingScoped_[static_cast<std::size_t>(scene)].fill(pat);
-            break;
-        case model::PatternScope::Track:
-            pendingScoped_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = pat;
-            break;
+    case model::PatternScope::Global:
+        for (auto& row : pendingScoped_)
+            row.fill(pat);
+        break;
+    case model::PatternScope::Scene:
+        pendingScoped_[static_cast<std::size_t>(scene)].fill(pat);
+        break;
+    case model::PatternScope::Track:
+        pendingScoped_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = pat;
+        break;
     }
     if (bridge_ != nullptr)
     {
@@ -585,9 +601,8 @@ void Performer::requestScopedPattern(model::PatternScope scope, int scene, int t
         if (scope == model::PatternScope::Global && pattern != currentPattern())
         {
             const int cur = currentScene();
-            bridge_->post(engine::bridge::SwitchMsg {engine::bridge::SwitchOp::Request,
-                                                     static_cast<std::uint8_t>(cur),
-                                                     static_cast<std::uint8_t>(pattern), false, 0.0f});
+            bridge_->post(engine::bridge::SwitchMsg{engine::bridge::SwitchOp::Request, static_cast<std::uint8_t>(cur),
+                                                    static_cast<std::uint8_t>(pattern), false, 0.0f});
             postedAt_ = feedBlocks_;
             postedTransportSeq_ = feedTransportSeq_;
             sceneCmdPending_ = (bridge_ != nullptr);
@@ -610,8 +625,9 @@ int Performer::activePatternFor(int scene, int track) const noexcept
     const int t = wrap(track, base::kTracks);
     if (bridge_ != nullptr)
         return bridge_->activePatternFor(s, t);
-    return wrap(static_cast<int>(bus_.project().scenes[static_cast<std::size_t>(s)].trackPatterns[static_cast<std::size_t>(t)]),
-                base::kPatterns);
+    return wrap(
+        static_cast<int>(bus_.project().scenes[static_cast<std::size_t>(s)].trackPatterns[static_cast<std::size_t>(t)]),
+        base::kPatterns);
 }
 
 int Performer::queuedPatternFor(int scene, int track) const noexcept
@@ -730,14 +746,17 @@ bool Performer::clearTriggers(int scene, int pattern, int track)
     const auto& src = patternAt(bus_.project(), scene, pattern);
     const int ti = wrap(track, base::kTracks);
     const auto t = static_cast<std::size_t>(ti);
-    const bool anyCell = std::any_of(src.cells[t].begin(), src.cells[t].end(), [](const model::StepCell& c) { return ! c.empty(); });
-    const bool anyLock = std::any_of(src.locks.begin(), src.locks.end(), [&](const model::StepLock& l) { return l.track == ti; });
+    const bool anyCell =
+        std::any_of(src.cells[t].begin(), src.cells[t].end(), [](const model::StepCell& c) { return ! c.empty(); });
+    const bool anyLock =
+        std::any_of(src.locks.begin(), src.locks.end(), [&](const model::StepLock& l) { return l.track == ti; });
     if (! anyCell && ! anyLock)
         return false;
     auto copy = std::make_unique<model::Pattern>(src);
     copy->cells[t] = {};
     std::erase_if(copy->locks, [&](const model::StepLock& l) { return l.track == ti; });
-    bus_.execute(edit::makeExchange("CLEAR TRIGGERS", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
+    bus_.execute(
+        edit::makeExchange("CLEAR TRIGGERS", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
     return true;
 }
 
@@ -754,7 +773,8 @@ bool Performer::setPatternLength(int scene, int pattern, int steps)
             for (int s = src.length; s < n; ++s)
                 cells[static_cast<std::size_t>(s)] = cells[static_cast<std::size_t>(s % src.length)];
     copy->length = n;
-    bus_.execute(edit::makeExchange("PATTERN LENGTH", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
+    bus_.execute(
+        edit::makeExchange("PATTERN LENGTH", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
     return true;
 }
 
@@ -763,14 +783,15 @@ bool Performer::setStepTrigger(int scene, int pattern, int track, int step, bool
     if (step < 0 || step >= base::kStepsPerPattern || entry < 1 || entry > 3)
         return false;
     const auto& src = patternAt(bus_.project(), scene, pattern);
-    model::StepCell cell = src.cells[static_cast<std::size_t>(wrap(track, base::kTracks))][static_cast<std::size_t>(step)];
+    model::StepCell cell =
+        src.cells[static_cast<std::size_t>(wrap(track, base::kTracks))][static_cast<std::size_t>(step)];
     const bool set = cell.trig == model::Trig::Full || cell.trig == model::Trig::Half;
     if (on == set || (on && cell.trig == static_cast<model::Trig>(entry)))
         return false;
     if (cell.empty())
         cell.velocity = 127; // lint-ok: the full MIDI velocity
     cell.trig = on ? static_cast<model::Trig>(entry) : model::Trig::Off;
-    edit::StepAt at {sceneOf(scene), patternOf(pattern), trackOf(track), step};
+    edit::StepAt at{sceneOf(scene), patternOf(pattern), trackOf(track), step};
     bus_.execute(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No));
     return true;
 }
@@ -784,7 +805,7 @@ bool Performer::toggleSliceStep(int scene, int pattern, int track, int step, int
     const int ti = wrap(track, base::kTracks);
     model::StepCell cell = pat.cells[static_cast<std::size_t>(ti)][static_cast<std::size_t>(step)];
     const model::StepLock* existing = pat.lock(step, ti, model::LockSlot::Slice);
-    const edit::StepAt at {sceneOf(scene), patternOf(pattern), trackOf(track), step};
+    const edit::StepAt at{sceneOf(scene), patternOf(pattern), trackOf(track), step};
     auto group = std::make_unique<edit::CommandGroup>("SLICE STEP");
     if (cell.trig == model::Trig::Full || cell.trig == model::Trig::Half)
     {
@@ -792,13 +813,13 @@ bool Performer::toggleSliceStep(int scene, int pattern, int track, int step, int
         {
             cell.trig = model::Trig::Off;
             group->add(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No));
-            group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice, std::nullopt, edit::Coalesce::No));
+            group->add(
+                std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice, std::nullopt, edit::Coalesce::No));
         }
         else
         {
-            group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,
-                                                           edit::SetStepLock::Lock {static_cast<double>(slice)},
-                                                           edit::Coalesce::No));
+            group->add(std::make_unique<edit::SetStepLock>(
+                at, model::LockSlot::Slice, edit::SetStepLock::Lock{static_cast<double>(slice)}, edit::Coalesce::No));
         }
     }
     else
@@ -808,11 +829,111 @@ bool Performer::toggleSliceStep(int scene, int pattern, int track, int step, int
         if (wasOff)
             cell.velocity = 127; // lint-ok: the full MIDI velocity
         group->add(std::make_unique<edit::SetStepCell>(at, cell, edit::Coalesce::No));
-        group->add(std::make_unique<edit::SetStepLock>(at, model::LockSlot::Slice,
-                                                       edit::SetStepLock::Lock {static_cast<double>(slice)},
-                                                       edit::Coalesce::No));
+        group->add(std::make_unique<edit::SetStepLock>(
+            at, model::LockSlot::Slice, edit::SetStepLock::Lock{static_cast<double>(slice)}, edit::Coalesce::No));
     }
     bus_.execute(std::move(group));
+    return true;
+}
+
+bool Performer::setTrackLoop(int scene, int pattern, int track, int start, int length)
+{
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::TrackLoops next = src.trackLoops;
+    next.start[static_cast<std::size_t>(ti)] =
+        static_cast<std::uint8_t>(std::clamp(start, 0, base::kStepsPerPattern - 1));
+    next.length[static_cast<std::size_t>(ti)] =
+        static_cast<std::uint8_t>(std::clamp(length, 0, base::kStepsPerPattern));
+    if (next == src.trackLoops)
+        return false;
+    bus_.execute(std::make_unique<edit::SetTrackLoops>(si, pi, next, edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setTrackRate(int scene, int pattern, int track, model::TrackRate rate)
+{
+    if (static_cast<std::uint8_t>(rate) > static_cast<std::uint8_t>(model::TrackRate::Div4))
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::TrackLoops next = src.trackLoops;
+    next.rate[static_cast<std::size_t>(ti)] = rate;
+    if (next == src.trackLoops)
+        return false;
+    bus_.execute(std::make_unique<edit::SetTrackLoops>(si, pi, next, edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setPhaseReset(int scene, int pattern, model::PhaseReset reset)
+{
+    if (static_cast<std::uint8_t>(reset) > static_cast<std::uint8_t>(model::PhaseReset::Bars16))
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::TrackLoops next = src.trackLoops;
+    next.reset = reset;
+    if (next == src.trackLoops)
+        return false;
+    bus_.execute(std::make_unique<edit::SetTrackLoops>(si, pi, next, edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setStepCondition(int scene, int pattern, int track, int step, model::StepCondition cond)
+{
+    if (step < 0 || step >= base::kStepsPerPattern || static_cast<int>(cond) >= model::kStepConditionCount)
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::PatternStepExtras next = src.stepExtras;
+    next.setOverride(step, ti, next.effectiveProb(step, ti), cond);
+    if (next == src.stepExtras)
+        return false;
+    bus_.execute(std::make_unique<edit::SetStepExtras>(si, pi, std::move(next), edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setTrackCondition(int scene, int pattern, int track, model::StepCondition cond)
+{
+    if (static_cast<int>(cond) >= model::kStepConditionCount)
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::PatternStepExtras next = src.stepExtras;
+    next.trackCond[static_cast<std::size_t>(ti)] = cond;
+    next.pruneDefaultOverrides();
+    if (next == src.stepExtras)
+        return false;
+    bus_.execute(std::make_unique<edit::SetStepExtras>(si, pi, std::move(next), edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setStepProbability(int scene, int pattern, int track, int step, std::uint8_t prob)
+{
+    if (step < 0 || step >= base::kStepsPerPattern)
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto pVal = std::min<std::uint8_t>(prob, 100);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::PatternStepExtras next = src.stepExtras;
+    next.setOverride(step, ti, pVal, next.effectiveCond(step, ti));
+    if (next == src.stepExtras)
+        return false;
+    bus_.execute(std::make_unique<edit::SetStepExtras>(si, pi, std::move(next), edit::Coalesce::Yes));
+    return true;
+}
+
+bool Performer::setTrackProbability(int scene, int pattern, int track, std::uint8_t prob)
+{
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto pVal = std::min<std::uint8_t>(prob, 100);
+    const auto& src = patternAt(bus_.project(), si, pi);
+    model::PatternStepExtras next = src.stepExtras;
+    next.trackProb[static_cast<std::size_t>(ti)] = pVal;
+    next.pruneDefaultOverrides();
+    if (next == src.stepExtras)
+        return false;
+    bus_.execute(std::make_unique<edit::SetStepExtras>(si, pi, std::move(next), edit::Coalesce::Yes));
     return true;
 }
 
@@ -848,7 +969,8 @@ TrackLook Performer::track(int scene, int track) const noexcept
     l.soloed = t.solo;
     l.effectiveMuted = effectiveTrackMuted(t.mute, t.solo, anySolo);
     l.hasContent = t.type != model::TrackType::Sample || ! t.playback.sample.empty();
-    l.noteTrack = t.type == model::TrackType::Midi || t.type == model::TrackType::As1 || t.type == model::TrackType::Plugin;
+    l.noteTrack =
+        t.type == model::TrackType::Midi || t.type == model::TrackType::As1 || t.type == model::TrackType::Plugin;
     return l;
 }
 
@@ -881,7 +1003,8 @@ bool Performer::sceneHasContent(int scene) const noexcept
     const auto& sc = bus_.project().scenes[static_cast<std::size_t>(wrap(scene, base::kScenes))];
     if (! sc.name.empty() || sc.bpm.has_value() || patternContent(scene) != 0)
         return true;
-    return std::any_of(sc.tracks.begin(), sc.tracks.end(), [](const model::Track& t) { return ! t.playback.sample.empty(); });
+    return std::any_of(sc.tracks.begin(), sc.tracks.end(),
+                       [](const model::Track& t) { return ! t.playback.sample.empty(); });
 }
 
 int Performer::patternLength(int scene, int pattern) const noexcept
@@ -893,9 +1016,10 @@ int Performer::stepTrig(int scene, int pattern, int track, int step) const noexc
 {
     if (step < 0 || step >= base::kStepsPerPattern)
         return 0;
-    return static_cast<int>(patternAt(bus_.project(), scene, pattern)
-                                .cells[static_cast<std::size_t>(wrap(track, base::kTracks))][static_cast<std::size_t>(step)]
-                                .trig);
+    return static_cast<int>(
+        patternAt(bus_.project(), scene, pattern)
+            .cells[static_cast<std::size_t>(wrap(track, base::kTracks))][static_cast<std::size_t>(step)]
+            .trig);
 }
 
 std::uint64_t Performer::lockedSteps(int scene, int pattern, int track) const noexcept
@@ -903,7 +1027,7 @@ std::uint64_t Performer::lockedSteps(int scene, int pattern, int track) const no
     std::uint64_t mask = 0;
     for (const auto& l : patternAt(bus_.project(), scene, pattern).locks)
         if (l.track == wrap(track, base::kTracks) && l.step < base::kStepsPerPattern)
-            mask |= std::uint64_t {1} << l.step;
+            mask |= std::uint64_t{1} << l.step;
     return mask;
 }
 
@@ -920,7 +1044,8 @@ int Performer::stepPad(int scene, int pattern, int track, int step, PadMode mode
     const auto trig = stepTrig(scene, pattern, t, step);
     if (trig != 1 && trig != 2) // FULL / HALF
         return -1;
-    const auto lockOr = [&](model::LockSlot slot, double fallback) {
+    const auto lockOr = [&](model::LockSlot slot, double fallback)
+    {
         const auto* l = pat.lock(step, t, slot);
         return l != nullptr ? l->value : fallback;
     };
@@ -931,11 +1056,12 @@ int Performer::stepPad(int scene, int pattern, int track, int step, PadMode mode
     else if (mode == PadMode::Scale)
     {
         const bool midi = tr.type == model::TrackType::Midi || tr.type == model::TrackType::As1;
-        const int semis = midi ? static_cast<int>(std::lround(lockOr(model::LockSlot::MidiNote, tr.midi.notes[0]))) -
-                                     tr.midiScale.rootNote
-                               : static_cast<int>(std::lround(lockOr(model::LockSlot::Pitch, tr.playback.pitchCents / 100.0) -
-                                                              tr.playback.pitchCents / 100.0)) -
-                                     tr.padScale.keyShift;
+        const int semis =
+            midi ? static_cast<int>(std::lround(lockOr(model::LockSlot::MidiNote, tr.midi.notes[0]))) -
+                       tr.midiScale.rootNote
+                 : static_cast<int>(std::lround(lockOr(model::LockSlot::Pitch, tr.playback.pitchCents / 100.0) -
+                                                tr.playback.pitchCents / 100.0)) -
+                       tr.padScale.keyShift;
         const auto& scale = midi ? tr.midiScale.type : tr.padScale.type;
         pad = sc::degreeOf(semis, sc::scaleMask(scale)) - (midi ? tr.midiScale.position : tr.padScale.windowOffset);
     }
@@ -945,7 +1071,8 @@ int Performer::stepPad(int scene, int pattern, int track, int step, PadMode mode
 bool Performer::scaleRoot(int scene, int track, int pad) const noexcept
 {
     const auto& t = trackAt(bus_.project(), scene, track);
-    return model::scales::isRootPad(wrap(pad, base::kPads), model::scales::scaleMask(t.padScale.type), t.padScale.windowOffset);
+    return model::scales::isRootPad(wrap(pad, base::kPads), model::scales::scaleMask(t.padScale.type),
+                                    t.padScale.windowOffset);
 }
 
 int Performer::sliceCount(int scene, int track) const noexcept
@@ -975,5 +1102,38 @@ int Performer::stepSlice(int scene, int pattern, int track, int step) const noex
     const auto* lock =
         patternAt(bus_.project(), scene, pattern).lock(step, wrap(track, base::kTracks), model::LockSlot::Slice);
     return lock != nullptr ? static_cast<int>(std::lround(lock->value)) : -1;
+}
+
+model::TrackLoops Performer::trackLoops(int scene, int pattern) const noexcept
+{
+    return patternAt(bus_.project(), scene, pattern).trackLoops;
+}
+
+model::StepCondition Performer::stepCondition(int scene, int pattern, int track, int step) const noexcept
+{
+    if (step < 0 || step >= base::kStepsPerPattern)
+        return model::StepCondition::Always;
+    return patternAt(bus_.project(), scene, pattern).stepExtras.effectiveCond(step, wrap(track, base::kTracks));
+}
+
+std::uint8_t Performer::stepProbability(int scene, int pattern, int track, int step) const noexcept
+{
+    if (step < 0 || step >= base::kStepsPerPattern)
+        return 100;
+    return patternAt(bus_.project(), scene, pattern).stepExtras.effectiveProb(step, wrap(track, base::kTracks));
+}
+
+model::StepCondition Performer::trackCondition(int scene, int pattern, int track) const noexcept
+{
+    const auto tc = patternAt(bus_.project(), scene, pattern)
+                        .stepExtras.trackCond[static_cast<std::size_t>(wrap(track, base::kTracks))];
+    return static_cast<int>(tc) < model::kStepConditionCount ? tc : model::StepCondition::Always;
+}
+
+std::uint8_t Performer::trackProbability(int scene, int pattern, int track) const noexcept
+{
+    const auto tp = patternAt(bus_.project(), scene, pattern)
+                        .stepExtras.trackProb[static_cast<std::size_t>(wrap(track, base::kTracks))];
+    return tp > 100 ? static_cast<std::uint8_t>(100) : tp;
 }
 } // namespace domain

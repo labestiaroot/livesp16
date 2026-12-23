@@ -31,6 +31,8 @@ enum class CommandKind : std::uint8_t
     SetPatternForScope,
     SetRackBus,
     SetProjectAfs,
+    SetTrackLoops,
+    SetStepExtras,
     Other, // a domain command of its own
 };
 
@@ -40,7 +42,7 @@ public:
     explicit Command(CommandKind kind) noexcept : kind_(kind) {}
     virtual ~Command() = default;
     Command(const Command&) = delete;
-    Command& operator= (const Command&) = delete;
+    Command& operator=(const Command&) = delete;
 
     CommandKind kind() const noexcept { return kind_; }
     virtual std::string_view label() const = 0; // the undo label (manual wording)
@@ -53,7 +55,7 @@ public:
     // `newer` can be dropped.
     virtual bool absorbs(const Command& newer) const
     {
-        (void) newer;
+        (void)newer;
         return false;
     }
     virtual void collectChanges(ChangeSet&) const = 0;
@@ -71,7 +73,7 @@ public:
     Subscription() = default;
     explicit Subscription(std::function<void()> cancel) : cancel_(std::move(cancel)) {}
     Subscription(Subscription&& other) noexcept : cancel_(std::exchange(other.cancel_, {})) {}
-    Subscription& operator= (Subscription&& other) noexcept
+    Subscription& operator=(Subscription&& other) noexcept
     {
         if (this != &other)
         {
@@ -81,7 +83,7 @@ public:
         return *this;
     }
     Subscription(const Subscription&) = delete;
-    Subscription& operator= (const Subscription&) = delete;
+    Subscription& operator=(const Subscription&) = delete;
     ~Subscription() { reset(); }
     void reset()
     {

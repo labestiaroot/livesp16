@@ -6,7 +6,10 @@ namespace edit
 {
 namespace
 {
-std::size_t index(int v) noexcept { return static_cast<std::size_t>(v); }
+std::size_t index(int v) noexcept
+{
+    return static_cast<std::size_t>(v);
+}
 
 model::Pattern& patternAt(model::Project& p, const StepAt& at) noexcept
 {
@@ -81,7 +84,10 @@ bool SetStepCell::absorbs(const Command& newer) const
     return o.coalesce_ == Coalesce::Yes && o.at_ == at_;
 }
 
-void SetStepCell::collectChanges(ChangeSet& changes) const { changes.add(stepChange(Structure::Cells, at_)); }
+void SetStepCell::collectChanges(ChangeSet& changes) const
+{
+    changes.add(stepChange(Structure::Cells, at_));
+}
 
 std::string_view SetStepLock::label() const
 {
@@ -111,7 +117,7 @@ std::unique_ptr<Command> SetStepLock::inverse(const model::Project& before) cons
         return nullptr;
     std::optional<Lock> old;
     if (const auto* l = patternAt(before, at_).lock(at_.step, at_.track.value(), slot_))
-        old = Lock {l->value, l->change};
+        old = Lock{l->value, l->change};
     auto cmd = std::make_unique<SetStepLock>(at_, slot_, old, coalesce_);
     cmd->raw_ = true; // restores the stored value as it was
     return cmd;
@@ -125,15 +131,30 @@ bool SetStepLock::absorbs(const Command& newer) const
     return o.coalesce_ == Coalesce::Yes && o.at_ == at_ && o.slot_ == slot_;
 }
 
-void SetStepLock::collectChanges(ChangeSet& changes) const { changes.add(stepChange(Structure::Locks, at_)); }
+void SetStepLock::collectChanges(ChangeSet& changes) const
+{
+    changes.add(stepChange(Structure::Locks, at_));
+}
 
 // ---- PR-TWL-01: 3-scope patterns & RackBus routing
 namespace
 {
-int clampScene(int scene) noexcept { return std::clamp(scene, 0, base::kScenes - 1); }
-int clampTrack(int track) noexcept { return std::clamp(track, 0, base::kTracks - 1); }
-int clampPattern(int pattern) noexcept { return std::clamp(pattern, 0, base::kPatterns - 1); }
-int clampBus(int bus) noexcept { return std::clamp(bus, 0, base::kRacks - 1); }
+int clampScene(int scene) noexcept
+{
+    return std::clamp(scene, 0, base::kScenes - 1);
+}
+int clampTrack(int track) noexcept
+{
+    return std::clamp(track, 0, base::kTracks - 1);
+}
+int clampPattern(int pattern) noexcept
+{
+    return std::clamp(pattern, 0, base::kPatterns - 1);
+}
+int clampBus(int bus) noexcept
+{
+    return std::clamp(bus, 0, base::kRacks - 1);
+}
 
 model::RackBus clampRackBus(model::RackBus bus)
 {
@@ -142,8 +163,8 @@ model::RackBus clampRackBus(model::RackBus bus)
     bus.pan = std::clamp(bus.pan, -64, 64);
     bus.sendA = std::clamp(bus.sendA, 0, 127);
     bus.sendB = std::clamp(bus.sendB, 0, 127);
-    bus.launchMode = (bus.launchMode == model::LaunchMode::Exclusive) ? model::LaunchMode::Exclusive
-                                                                       : model::LaunchMode::Layered;
+    bus.launchMode =
+        (bus.launchMode == model::LaunchMode::Exclusive) ? model::LaunchMode::Exclusive : model::LaunchMode::Layered;
     return bus;
 }
 
@@ -193,6 +214,49 @@ model::AfsSettings clampProjectAfs(model::AfsSettings afs) noexcept
     return afs;
 }
 
+model::TrackLoops clampTrackLoops(model::TrackLoops loops) noexcept
+{
+    for (std::size_t t = 0; t < base::kTracks; ++t)
+    {
+        if (loops.start[t] >= base::kStepsPerPattern)
+            loops.start[t] = static_cast<std::uint8_t>(base::kStepsPerPattern - 1);
+        if (loops.length[t] > base::kStepsPerPattern)
+            loops.length[t] = static_cast<std::uint8_t>(base::kStepsPerPattern);
+        if (static_cast<std::uint8_t>(loops.rate[t]) > static_cast<std::uint8_t>(model::TrackRate::Div4))
+            loops.rate[t] = model::TrackRate::Div16;
+    }
+    if (static_cast<std::uint8_t>(loops.reset) > static_cast<std::uint8_t>(model::PhaseReset::Bars16))
+        loops.reset = model::PhaseReset::Free;
+    return loops;
+}
+
+model::PatternStepExtras sanitizeStepExtras(model::PatternStepExtras extras)
+{
+    for (std::size_t t = 0; t < base::kTracks; ++t)
+    {
+        if (extras.trackProb[t] > 100)
+            extras.trackProb[t] = 100;
+        if (static_cast<int>(extras.trackCond[t]) >= model::kStepConditionCount)
+            extras.trackCond[t] = model::StepCondition::Always;
+    }
+    std::erase_if(extras.overrides, [](const model::StepModifier& ov) noexcept
+                  { return ov.step >= base::kStepsPerPattern || ov.track >= base::kTracks; });
+    for (auto& ov : extras.overrides)
+    {
+        if (ov.prob > 100)
+            ov.prob = 100;
+        if (static_cast<int>(ov.cond) >= model::kStepConditionCount)
+            ov.cond = model::StepCondition::Always;
+    }
+    std::stable_sort(extras.overrides.begin(), extras.overrides.end(), model::StepModifier::before);
+    auto last = std::unique(extras.overrides.begin(), extras.overrides.end(),
+                            [](const model::StepModifier& a, const model::StepModifier& b) noexcept
+                            { return a.step == b.step && a.track == b.track; });
+    extras.overrides.erase(last, extras.overrides.end());
+    extras.pruneDefaultOverrides();
+    return extras;
+}
+
 SetPatternForScope::RoutingSnapshot captureRouting(const model::Project& p) noexcept
 {
     SetPatternForScope::RoutingSnapshot snap;
@@ -226,9 +290,12 @@ std::string_view SetPatternForScope::label() const
 {
     switch (scope_)
     {
-        case model::PatternScope::Global: return "GLOBAL PATTERN";
-        case model::PatternScope::Scene: return "SCENE PATTERN";
-        case model::PatternScope::Track: return "TRACK PATTERN";
+    case model::PatternScope::Global:
+        return "GLOBAL PATTERN";
+    case model::PatternScope::Scene:
+        return "SCENE PATTERN";
+    case model::PatternScope::Track:
+        return "TRACK PATTERN";
     }
     return "PATTERN";
 }
@@ -251,21 +318,21 @@ void SetPatternForScope::apply(model::Project& project)
     project.settings.patternScope = scope_;
     switch (scope_)
     {
-        case model::PatternScope::Global:
-            project.settings.currentPattern = pattern_;
-            for (auto& sc : project.scenes)
-            {
-                sc.scenePattern = pat;
-                sc.trackPatterns.fill(pat);
-            }
-            break;
-        case model::PatternScope::Scene:
-            project.scenes[index(scene_)].scenePattern = pat;
-            project.scenes[index(scene_)].trackPatterns.fill(pat);
-            break;
-        case model::PatternScope::Track:
-            project.scenes[index(scene_)].trackPatterns[index(track_)] = pat;
-            break;
+    case model::PatternScope::Global:
+        project.settings.currentPattern = pattern_;
+        for (auto& sc : project.scenes)
+        {
+            sc.scenePattern = pat;
+            sc.trackPatterns.fill(pat);
+        }
+        break;
+    case model::PatternScope::Scene:
+        project.scenes[index(scene_)].scenePattern = pat;
+        project.scenes[index(scene_)].trackPatterns.fill(pat);
+        break;
+    case model::PatternScope::Track:
+        project.scenes[index(scene_)].trackPatterns[index(track_)] = pat;
+        break;
     }
 }
 
@@ -284,30 +351,33 @@ bool SetPatternForScope::absorbs(const Command& newer) const
         return false;
     switch (scope_)
     {
-        case model::PatternScope::Global: return true;
-        case model::PatternScope::Scene: return o.scene_ == scene_;
-        case model::PatternScope::Track: return o.scene_ == scene_ && o.track_ == track_;
+    case model::PatternScope::Global:
+        return true;
+    case model::PatternScope::Scene:
+        return o.scene_ == scene_;
+    case model::PatternScope::Track:
+        return o.scene_ == scene_ && o.track_ == track_;
     }
     return false;
 }
 
 void SetPatternForScope::collectChanges(ChangeSet& changes) const
 {
-    const base::PatternIndex pat {pattern_};
-    changes.add(StructuralChange {Structure::Pattern, base::Scope::project(), pat});
+    const base::PatternIndex pat{pattern_};
+    changes.add(StructuralChange{Structure::Pattern, base::Scope::project(), pat});
     switch (scope_)
     {
-        case model::PatternScope::Global:
-            for (int s = 0; s < base::kScenes; ++s)
-                changes.add(StructuralChange {Structure::Pattern, base::Scope::ofScene(base::SceneIndex {s}), pat});
-            break;
-        case model::PatternScope::Scene:
-            changes.add(StructuralChange {Structure::Pattern, base::Scope::ofScene(base::SceneIndex {scene_}), pat});
-            break;
-        case model::PatternScope::Track:
-            changes.add(StructuralChange {
-                Structure::Pattern, base::Scope::ofTrack(base::SceneIndex {scene_}, base::TrackIndex {track_}), pat});
-            break;
+    case model::PatternScope::Global:
+        for (int s = 0; s < base::kScenes; ++s)
+            changes.add(StructuralChange{Structure::Pattern, base::Scope::ofScene(base::SceneIndex{s}), pat});
+        break;
+    case model::PatternScope::Scene:
+        changes.add(StructuralChange{Structure::Pattern, base::Scope::ofScene(base::SceneIndex{scene_}), pat});
+        break;
+    case model::PatternScope::Track:
+        changes.add(StructuralChange{Structure::Pattern,
+                                     base::Scope::ofTrack(base::SceneIndex{scene_}, base::TrackIndex{track_}), pat});
+        break;
     }
 }
 
@@ -346,7 +416,7 @@ bool SetRackBus::absorbs(const Command& newer) const
 
 void SetRackBus::collectChanges(ChangeSet& changes) const
 {
-    changes.add(StructuralChange {Structure::RackBus, base::Scope::ofScene(base::SceneIndex {bus_}), {}});
+    changes.add(StructuralChange{Structure::RackBus, base::Scope::ofScene(base::SceneIndex{bus_}), {}});
 }
 
 SetProjectAfs::SetProjectAfs(model::AfsSettings value, Coalesce coalesce) noexcept
@@ -379,7 +449,81 @@ bool SetProjectAfs::absorbs(const Command& newer) const
 
 void SetProjectAfs::collectChanges(ChangeSet& changes) const
 {
-    changes.add(StructuralChange {Structure::Afs, base::Scope::project(), {}});
+    changes.add(StructuralChange{Structure::Afs, base::Scope::project(), {}});
+}
+
+SetTrackLoops::SetTrackLoops(int scene, int pattern, model::TrackLoops value, Coalesce coalesce) noexcept
+    : Command(CommandKind::SetTrackLoops), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
+      value_(clampTrackLoops(value)), coalesce_(coalesce)
+{
+}
+
+SetTrackLoops::SetTrackLoops(int scene, int pattern, model::TrackLoops value, Coalesce coalesce, bool raw) noexcept
+    : Command(CommandKind::SetTrackLoops), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
+      value_(raw ? value : clampTrackLoops(value)), coalesce_(coalesce), raw_(raw)
+{
+}
+
+void SetTrackLoops::apply(model::Project& project)
+{
+    project.scenes[index(scene_)].patterns[index(pattern_)].trackLoops = value_;
+}
+
+std::unique_ptr<Command> SetTrackLoops::inverse(const model::Project& before) const
+{
+    return std::unique_ptr<Command>(new SetTrackLoops(
+        scene_, pattern_, before.scenes[index(scene_)].patterns[index(pattern_)].trackLoops, coalesce_, /*raw=*/true));
+}
+
+bool SetTrackLoops::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetTrackLoops || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetTrackLoops&>(newer);
+    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.pattern_ == pattern_;
+}
+
+void SetTrackLoops::collectChanges(ChangeSet& changes) const
+{
+    changes.add(StructuralChange{Structure::Pattern, base::Scope::ofScene(base::SceneIndex{scene_}),
+                                 base::PatternIndex{pattern_}});
+}
+
+SetStepExtras::SetStepExtras(int scene, int pattern, model::PatternStepExtras value, Coalesce coalesce)
+    : Command(CommandKind::SetStepExtras), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
+      value_(sanitizeStepExtras(std::move(value))), coalesce_(coalesce)
+{
+}
+
+SetStepExtras::SetStepExtras(int scene, int pattern, model::PatternStepExtras value, Coalesce coalesce, bool raw)
+    : Command(CommandKind::SetStepExtras), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
+      value_(raw ? std::move(value) : sanitizeStepExtras(std::move(value))), coalesce_(coalesce), raw_(raw)
+{
+}
+
+void SetStepExtras::apply(model::Project& project)
+{
+    project.scenes[index(scene_)].patterns[index(pattern_)].stepExtras = value_;
+}
+
+std::unique_ptr<Command> SetStepExtras::inverse(const model::Project& before) const
+{
+    return std::unique_ptr<Command>(new SetStepExtras(
+        scene_, pattern_, before.scenes[index(scene_)].patterns[index(pattern_)].stepExtras, coalesce_, /*raw=*/true));
+}
+
+bool SetStepExtras::absorbs(const Command& newer) const
+{
+    if (newer.kind() != CommandKind::SetStepExtras || coalesce_ == Coalesce::No)
+        return false;
+    const auto& o = static_cast<const SetStepExtras&>(newer);
+    return o.coalesce_ == Coalesce::Yes && o.scene_ == scene_ && o.pattern_ == pattern_;
+}
+
+void SetStepExtras::collectChanges(ChangeSet& changes) const
+{
+    changes.add(StructuralChange{Structure::Cells, base::Scope::ofScene(base::SceneIndex{scene_}),
+                                 base::PatternIndex{pattern_}});
 }
 
 // ---- exchange slots
@@ -427,7 +571,10 @@ bool CommandGroup::addOrMerge(std::unique_ptr<Command> child)
     return false;
 }
 
-void CommandGroup::reverse() noexcept { std::reverse(children_.begin(), children_.end()); }
+void CommandGroup::reverse() noexcept
+{
+    std::reverse(children_.begin(), children_.end());
+}
 
 void CommandGroup::apply(model::Project& project)
 {

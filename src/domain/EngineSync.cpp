@@ -401,6 +401,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
             break;
         case Structure::Pattern:
             scenes |= sceneBit; // length and masks live in the image
+            if (s >= 0)
+                motions |= sceneBit; // trackLoops rebuild MotionPlayer grids
             [[fallthrough]];
         case Structure::Cells:
         case Structure::Locks:
