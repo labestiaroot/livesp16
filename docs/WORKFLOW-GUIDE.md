@@ -160,7 +160,7 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 </table>
 
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
-- **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader. Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
+- **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader with **zero-jump pickup** (PR `#170`: a tap only selects the strip, never jumps the level; double-tapping no longer resets volume). Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
 - **Pre/Post Sends (ADR-TWL-09):** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) can select **pre-fader** (post-FX/pre-fader, still gated by Rack Mute) or **post-fader** (default).
 - **Top-Right Header Controls:** `FX MODE` (`BOTH` / `SEND` / `MASTER`), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `BUS FX` (jump straight to `SEND A` / `SEND B` / `MASTER` chains), and `OUTPUTS` (`OUTPUT SETTING`).
 
@@ -220,6 +220,26 @@ When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`)
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Touch Strip USER1/USER2 Two-Layer:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
 - **CLAP/SendB Modulation:** `StripPlugMod` handles 3-slot FX/CLAP parameter modulation, hiding empty slots and showing real CLAP parameter names.
+
+---
+
+## 9.1 Touch Gestures, `TOUCH PICKUP` & Universal TouchScroll (`#170`)
+
+Every touch target now follows one **zero-jump** gesture contract, implemented in the `0`-heap-allocation `gui::touch` module with Sticky Pointer Capture and a global floating TouchOverlay (numeric tooltip, crosshair, Catch ghost):
+
+| Gesture | Result |
+| :--- | :--- |
+| **Tap** | Selects the control / item only — **never jumps** its value. |
+| **Drag** | Adjusts relative to where you touched (or waits for your finger to catch the current value in `CATCH` mode). |
+| **`SHIFT + Tap / Drag`** | **Direct Set** — jumps straight to the touched position. |
+| **Vertical Swipe** | Scrolls lists/tables/popups when `|dy| > 12 lpx` and cancels item activation; a clean tap (`|dy| <= 12 lpx`) activates normally. |
+| **`SHIFT + Swipe`** | `4x` faster scrolling; horizontal drag reorders slots where supported. |
+
+- **`TOUCH PICKUP` Preference:** Set **`UTILITY › PADS / TOUCH › TOUCH PICKUP`** (`touch.pickupMode`, persisted machine preference) to **`RELATIVE`** (default — finger offset moves the value from its starting point) or **`CATCH`** (value only follows once your finger crosses it, like a hardware fader cap). The same preference drives `Mixer` faders, `AmpEnvelope`, `XyFx` (HOLD/LATCH safe), `Motion`, `LFO` (2D wave + 4 bipolar depth bars; double-tap a bar to safely reset depth to `0%`), `SetSlice` / `Playback` / `SamplingEdit` markers + overview pan, `Sequence` micro-timing lane + `BAR` tap, MIDI `CC1`/`CC2` faders + `PianoKeyboard` glissando/octave bar, and `Utility` 1-tap boolean toggles / horizontal drags.
+- **Universal TouchScroll:** All `13` lists, tables and popups (including `Browse`, `Arranger`, `Controllers`, `DeviceMatrix`, `TouchStrip`, `Project`, `Utility`, `CopyTarget`, `SourcePopup`, `GridPopup`, `ListPopup`, `PresetBrowser`, `SettingPopup`) share the same `12 lpx` tap-vs-scroll threshold.
+- **StatusRow & Toast Feedback:** Tap any ancestor segment in the **StatusRow breadcrumb** to jump straight back to that parent screen (`HOME` returns home), or tap the **`DSP%`** badge to open **`UTILITY › INFO`**. Tap a **Toast** notification to dismiss it immediately; long messages automatically fit the available status-row slot with clean `...` truncation.
+
+---
 
 ## 10. MIDI Channel Map (IN & OUT) — Two-Layer
 
