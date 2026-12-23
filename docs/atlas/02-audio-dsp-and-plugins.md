@@ -126,10 +126,12 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 ### 3.5 LFO Auto-Discover & Two-Layer Modulation (`#169`, PR-B3D Pass 1A/1B)
 
 - **LFO 4-Target Modulation Matrix:** Up to 4 simultaneous modulation targets per track, each with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. Full 3-slot FX/CLAP parameter modulation via `StripPlugMod`, hiding empty slots and showing real CLAP parameter names. Backward-compatible CBOR migration of legacy destination/depth into target 0.
+- **LFO Auto-Discover (`#175`):** Targets `seq.stepProb` and `seq.stepMute` active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195`).
 - **Touch Strip USER1/USER2 Two-Layer Targets:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen, preserving `sizeof(EngineMsg) <= 32`.
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Certified:** `3,201/3,201` CTest PASS + `404/404` tests/ci PASS across 5 new forensic suites.
 - **Two-Layer AFS Owner:** Strict single-owner invariant across `MASTER`, `RACK 01..16`, and `RACK XX -> TRACK 01..16` with `ModelCodec` clamping and direct `AfsProcessorScreen` selector, aligned with ADR-TWL-09.
+- **CBOR Tags 6/7 & `.prj` Degradation (`#175`):** Pattern tags 6 (`trackLoops`) and 7 (`stepExtras` sparse overrides) + SequencerSettings tags 6/7 (`stepProb`, `stepMute`), keeping `sizeof(model::StepCell) == 4` and `base::kStepsPerPattern == 64`; clean `.prj` stock degradation with non-fatal MigrationReport warnings.
 
 ### 3.5 Wave-A DSP Stability, Isolated Pre-Listening & Hybrid XY FX (`ADR-DSP-LIFECYCLE`, PR-1..PR-4)
 
