@@ -1,9 +1,9 @@
 // MIXER (PR-D2 D-07 / D-18, ADR-TWL-06): Full-width BodyTemplate::Full console without Left Rail and without 32 touch
 // MUTE/SOLO buttons. Real FolderTabs header ([ RACKS | TRACKS ]) fuses with the S1 fader deck; right-slot rigid
-// controls provide [SND A PRE/POST], [SND B PRE/POST], [AFS] and [CLR M:x S:y]. Exact 4 lpx grid: 16 channels x 68 lpx
-// pitch (64 lpx wide) + vertical divider + 3 widened bus return strips (SND A, SND B, MST; 48 lpx pitch / 44 lpx
-// wide). All 19 strips support direct-over-VU vertical fader drag (markerOver = true), numeric Peak dB hold readouts,
-// passive M/S micro-badges, pure square footers (zero FX chips), and frame-only 2 lpx accent selection.
+// controls provide [SND A PRE/POST], [SND B PRE/POST], [AFS], [ARM MUTE] and [CLR M:x S:y]. Exact 4 lpx grid: 16
+// channels x 68 lpx pitch (64 lpx wide) + vertical divider + 3 widened bus return strips (SND A, SND B, MST; 48 lpx
+// pitch / 44 lpx wide). All 19 strips support direct-over-VU vertical fader drag (markerOver = true), numeric Peak dB
+// hold readouts, passive M/S micro-badges, pure square footers (zero FX chips), and frame-only 2 lpx accent selection.
 #include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
@@ -13,6 +13,7 @@
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/mixer/Afs.h"
 #include "gui/screens/mixer/GainDb.h"
+#include "gui/screens/mixer/MixerHelpers.h"
 #include "gui/screens/mixer/MixerView.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/Button.h"
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -42,7 +44,8 @@ constexpr float kTabW = 160.0f;
 constexpr float kTabGap = 4.0f;
 constexpr float kTabStripW = kTabW * 2.0f + kTabGap; // 324 lpx
 constexpr float kRightBtnY = L::contentTop;
-constexpr float kRightBtnH = 40.0f;
+constexpr float kRightBtnH = 44.0f;
+constexpr RectF kArmMuteBtn{360.0f, kRightBtnY, 184.0f, kRightBtnH};
 constexpr RectF kSendAPreBtn{552.0f, kRightBtnY, 152.0f, kRightBtnH};
 constexpr RectF kSendBPreBtn{712.0f, kRightBtnY, 152.0f, kRightBtnH};
 constexpr RectF kAfsBtn{872.0f, kRightBtnY, 200.0f, kRightBtnH};
@@ -52,7 +55,6 @@ constexpr float kStripH = L::contentBottom - 8.0f - kStripTop; // 468 lpx (ends 
 constexpr float kDividerLineX =
     ChannelStrip::kD2DividerX + 4.0f; // 1108 lpx (centred between ch 16 @ 1100 and bus 0 @ 1116)
 constexpr std::array<FolderTabItem, 2> kLayerTabs{{{"RACKS"}, {"TRACKS"}}};
-constexpr std::array<std::string_view, 3> kBusFooters{{"SND A", "SND B", "MST"}};
 
 constexpr bool checkMixerD2Layout() noexcept
 {
@@ -69,13 +71,15 @@ constexpr bool checkMixerD2Layout() noexcept
     const RectF lastCh = ChannelStrip::d2Rect(base::kTracks, kStripTop, kStripH);
     const RectF firstBus = ChannelStrip::d2BusRect(0, kStripTop, kStripH);
     const RectF lastBus = ChannelStrip::d2BusRect(2, kStripTop, kStripH);
-    return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kSendAPreBtn) && L::onGrid(kSendBPreBtn) &&
-           L::onGrid(kAfsBtn) && L::onGrid(kClearMuteSoloBtn) && L::onGrid(firstCh) && L::onGrid(lastCh) &&
-           L::onGrid(firstBus) && L::onGrid(lastBus) && L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
-           L::insideTemplate(BodyTemplate::Full, kSendAPreBtn) && L::insideTemplate(BodyTemplate::Full, kAfsBtn) &&
-           L::insideTemplate(BodyTemplate::Full, kClearMuteSoloBtn) && L::inside(body, firstCh) &&
-           L::inside(body, lastCh) && L::inside(body, firstBus) && L::inside(body, lastBus) &&
-           (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
+    return L::onGrid(kTabsContainer) && L::onGrid(body) && L::onGrid(kArmMuteBtn) && L::onGrid(kSendAPreBtn) &&
+           L::onGrid(kSendBPreBtn) && L::onGrid(kAfsBtn) && L::onGrid(kClearMuteSoloBtn) && L::onGrid(firstCh) &&
+           L::onGrid(lastCh) && L::onGrid(firstBus) && L::onGrid(lastBus) &&
+           L::insideTemplate(BodyTemplate::Full, kTabsContainer) &&
+           L::insideTemplate(BodyTemplate::Full, kArmMuteBtn) && L::insideTemplate(BodyTemplate::Full, kSendAPreBtn) &&
+           L::insideTemplate(BodyTemplate::Full, kAfsBtn) && L::insideTemplate(BodyTemplate::Full, kClearMuteSoloBtn) &&
+           kArmMuteBtn.x > kTabsContainer.x + kTabStripW && (kArmMuteBtn.x + kArmMuteBtn.w) < kSendAPreBtn.x &&
+           L::inside(body, firstCh) && L::inside(body, lastCh) && L::inside(body, firstBus) &&
+           L::inside(body, lastBus) && (lastCh.x + lastCh.w) < kDividerLineX && kDividerLineX < firstBus.x;
 }
 static_assert(checkMixerD2Layout(), "PR-D2 D-07 Mixer geometry must lie on 4 lpx grid inside BodyTemplate::Full");
 
@@ -83,40 +87,6 @@ constexpr StripSpec kTrackMixerStrip{
     "TRACK {track}",
     {"track.volume", "track.pan", "send.amount", "send.amountB", "project.sendVolume", "project.sendBVolume"},
     1u << 4};
-
-int volumeIndexAtYInRange(float y, float top, float bottom) noexcept
-{
-    if (! std::isfinite(y) || ! std::isfinite(top) || ! std::isfinite(bottom) || bottom <= top)
-        return 0;
-    const float cy = std::clamp(y, top, bottom);
-    int best = 0;
-    float bestDist = 1e9f;
-    for (int i = 0; i <= 127; ++i)
-    {
-        const float my = gui::meterY(volumeDb(static_cast<float>(i)), top, bottom, ChannelStrip::kMeterTopDb);
-        const float d = std::fabs(my - cy);
-        if (d < bestDist)
-        {
-            bestDist = d;
-            best = i;
-        }
-    }
-    return std::clamp(best, 0, 127);
-}
-
-float volToNorm(int vol, float top, float bottom) noexcept
-{
-    const float span = std::max(1.0f, bottom - top);
-    const float my =
-        gui::meterY(volumeDb(static_cast<float>(std::clamp(vol, 0, 127))), top, bottom, ChannelStrip::kMeterTopDb);
-    return std::clamp((bottom - my) / span, 0.0f, 1.0f);
-}
-
-int normToVol(float norm01, float top, float bottom) noexcept
-{
-    const float y = bottom - std::clamp(norm01, 0.0f, 1.0f) * std::max(1.0f, bottom - top);
-    return volumeIndexAtYInRange(y, top, bottom);
-}
 
 class MixerBody final : public Widget, public StripOwner
 {
@@ -257,7 +227,7 @@ public:
     {
         bus0 = std::clamp(bus0, 0, 2);
         MeterModel m;
-        m.caption = kBusFooters[static_cast<std::size_t>(bus0)];
+        m.caption = kMixerBusFooters[static_cast<std::size_t>(bus0)];
         m.markerOver = true;
         m.topDb = ChannelStrip::kMeterTopDb;
         if (host_ == nullptr)
@@ -333,44 +303,25 @@ public:
         setTrackParam(*host_, key, t1, cur ? 0.0f : 1.0f);
     }
 
-    struct MuteSoloCounts
-    {
-        int mutes = 0, solos = 0;
-    };
-
-    MuteSoloCounts countActiveMuteSolo() const noexcept
-    {
-        MuteSoloCounts c{};
-        if (host_ == nullptr)
-            return c;
-        const auto& st = host_->state();
-        const bool hasMuteParam = host_->values().spec("track.mute") != nullptr;
-        const bool hasSoloParam = host_->values().spec("track.solo") != nullptr;
-        for (int t = 1; t <= kTracks; ++t)
-        {
-            const auto& ts = st.tracks[static_cast<std::size_t>(t - 1)];
-            if (hasMuteParam ? trackFlag(*host_, "track.mute", t) : ts.muted)
-                ++c.mutes;
-            if (hasSoloParam ? trackFlag(*host_, "track.solo", t) : ts.soloed)
-                ++c.solos;
-        }
-        for (int r = 0; r < base::kRackBuses; ++r)
-        {
-            const auto& rb = st.racks[static_cast<std::size_t>(r)];
-            if (rb.mute)
-                ++c.mutes;
-            if (rb.solo)
-                ++c.solos;
-        }
-        return c;
-    }
-
     void drawHeaderControls(DrawList& dl, const UiContext& ctx) const
     {
         const bool sendAPre = currentSendPreFader(0);
         const bool sendBPre = currentSendPreFader(1);
         drawnSendAPre_ = sendAPre;
         drawnSendBPre_ = sendBPre;
+        const auto arm = readArmMuteState(host_);
+        drawnArmMuteMode_ = arm.mode;
+        drawnArmedRackMask_ = arm.racks;
+        drawnArmedTrackMask_ = arm.tracks;
+        const int armedTotal = std::popcount(arm.racks) + std::popcount(arm.tracks);
+        if (armedTotal > 0)
+            armMuteLabel_.format("ARM MUTE (%d)", armedTotal);
+        else
+            armMuteLabel_.set("ARM MUTE");
+        Button::draw(dl, ctx, kArmMuteBtn,
+                     {armMuteLabel_.view(), arm.mode ? ButtonStyle::Primary : ButtonStyle::Plain});
+        if (arm.mode || armedTotal > 0)
+            dl.stroke(kArmMuteBtn, ctx.palette.warn, 2.0f, std::min(ctx.style.cornerRadius, 2.0f));
         Button::draw(dl, ctx, kSendAPreBtn,
                      {sendAPre ? "SND A: PRE" : "SND A: POST", sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain});
         Button::draw(dl, ctx, kSendBPreBtn,
@@ -379,10 +330,10 @@ public:
         const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
         Button::draw(dl, ctx, kAfsBtn, {afsLabel_.view(), afsOn ? ButtonStyle::Primary : ButtonStyle::Plain});
-        const auto ms = countActiveMuteSolo();
+        const auto ms = countActiveMuteSolo(host_);
         drawnMuteCount_ = ms.mutes;
         drawnSoloCount_ = ms.solos;
-        const bool anyMs = (ms.mutes + ms.solos) > 0;
+        const bool anyMs = (ms.mutes + ms.solos + armedTotal) > 0;
         clearMuteSoloLabel_.format("CLR M:%d S:%d", ms.mutes, ms.solos);
         Button::draw(dl, ctx, kClearMuteSoloBtn,
                      {clearMuteSoloLabel_.view(), anyMs ? ButtonStyle::Destructive : ButtonStyle::Plain, ! anyMs});
@@ -400,6 +351,10 @@ public:
         }
         FolderTabs::draw(dl, ctx, tabsModel());
         drawHeaderControls(dl, ctx);
+        const auto arm = readArmMuteState(host_);
+        const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
+        const bool reduceMotion = host_ != nullptr && host_->state().reduceMotion;
+        const float pulse = reduceMotion ? 1.0f : static_cast<float>(0.55 + 0.45 * std::sin(ctx.nowMs * 0.008));
         anySolo_ = false;
         if (isRackLayer())
         {
@@ -407,7 +362,12 @@ public:
                 for (int r = 0; r < base::kRackBuses; ++r)
                     anySolo_ |= host_->state().racks[static_cast<std::size_t>(r)].solo;
             for (int r1 = 1; r1 <= base::kRackBuses; ++r1)
-                ChannelStrip::drawInRect(dl, ctx, ChannelStrip::d2Rect(r1, kStripTop, kStripH), rackStrip(r1));
+            {
+                const RectF sr = ChannelStrip::d2Rect(r1, kStripTop, kStripH);
+                ChannelStrip::drawInRect(dl, ctx, sr, rackStrip(r1));
+                if (((arm.racks >> (r1 - 1)) & 1u) != 0u)
+                    drawArmedChannelOverlay(dl, ctx, sr, pulse, rad);
+            }
         }
         else
         {
@@ -419,16 +379,25 @@ public:
                                              : host_->state().tracks[static_cast<std::size_t>(t - 1)].soloed;
             }
             for (int t = 1; t <= kTracks; ++t)
-                ChannelStrip::drawInRect(dl, ctx, ChannelStrip::d2Rect(t, kStripTop, kStripH), strip(t));
+            {
+                const RectF sr = ChannelStrip::d2Rect(t, kStripTop, kStripH);
+                ChannelStrip::drawInRect(dl, ctx, sr, strip(t));
+                if (((arm.tracks >> (t - 1)) & 1u) != 0u)
+                    drawArmedChannelOverlay(dl, ctx, sr, pulse, rad);
+            }
         }
         dl.fill({kDividerLineX, kStripTop, 2.0f, kStripH}, ctx.palette.borderStrong);
         for (int b = 0; b < 3; ++b)
             Meter::drawBusStrip(dl, ctx, ChannelStrip::d2BusRect(b, kStripTop, kStripH),
-                                kBusFooters[static_cast<std::size_t>(b)], busMeter(ctx, b), selectedBus_ == b);
+                                kMixerBusFooters[static_cast<std::size_t>(b)], busMeter(ctx, b), selectedBus_ == b);
         if (drawnPadMuteView_ != UiState::PadMuteView::None)
         {
             const auto mCol = drawnPadMuteView_ == UiState::PadMuteView::Solo ? ctx.palette.warn : ctx.palette.accent;
             dl.stroke(FolderTabs::bodyRect(tabsModel()), mCol, 2.0f, 0.0f);
+        }
+        else if (arm.mode)
+        {
+            dl.stroke(FolderTabs::bodyRect(tabsModel()), ctx.palette.warn, 2.0f, 0.0f);
         }
     }
 
@@ -439,11 +408,15 @@ public:
         const int activeRack = host_->state().activeScene();
         const int selTrack = host_->state().selectedTrack;
         const int layer = host_->state().mixerLayer;
-        const auto ms = countActiveMuteSolo();
+        const auto ms = countActiveMuteSolo(host_);
+        const auto arm = readArmMuteState(host_);
         if (activeRack != drawnActiveRack_ || selTrack != drawnSelectedTrack_ || layer != drawnMixerLayer_ ||
             currentSendPreFader(0) != drawnSendAPre_ || currentSendPreFader(1) != drawnSendBPre_ ||
             ms.mutes != drawnMuteCount_ || ms.solos != drawnSoloCount_ ||
-            host_->state().padMuteView != drawnPadMuteView_)
+            host_->state().padMuteView != drawnPadMuteView_ || arm.mode != drawnArmMuteMode_ ||
+            arm.racks != drawnArmedRackMask_ || arm.tracks != drawnArmedTrackMask_)
+            return true;
+        if ((isRackLayer() ? arm.racks : arm.tracks) != 0u && ! host_->state().reduceMotion)
             return true;
         const auto& f = host_->feeds();
         const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
@@ -584,6 +557,8 @@ private:
             setLayer(hitTab);
             return true;
         }
+        if (contains(hitArea(kArmMuteBtn), x, y))
+            return host_->command({"mixer.toggleArmMute"}), true;
         if (contains(hitArea(kSendAPreBtn), x, y))
             return toggleCurrentSendPreFader(0), true;
         if (contains(hitArea(kSendBPreBtn), x, y))
@@ -592,8 +567,9 @@ private:
             return openAnalogFilterPopup(host_), true;
         if (contains(hitArea(kClearMuteSoloBtn), x, y))
         {
-            const auto ms = countActiveMuteSolo();
-            if (ms.mutes + ms.solos > 0)
+            const auto ms = countActiveMuteSolo(host_);
+            const auto arm = readArmMuteState(host_);
+            if (ms.mutes + ms.solos + std::popcount(arm.racks) + std::popcount(arm.tracks) > 0)
                 host_->command({"mixer.clearMuteSolo"});
             return true;
         }
@@ -613,12 +589,20 @@ private:
             const RectF sr = ChannelStrip::d2Rect(ch, kStripTop, kStripH);
             if (! contains({sr.x - 2.0f, sr.y, ChannelStrip::kD2Pitch, sr.h}, x, y))
                 continue;
-            if (host_->state().padMuteView != UiState::PadMuteView::None)
+            const auto arm = readArmMuteState(host_);
+            if (host_->state().padMuteView == UiState::PadMuteView::Solo)
             {
-                const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
-                host_->command({isRackLayer() ? (solo ? "rack.toggleSolo" : "rack.toggleMute")
-                                              : (solo ? "track.toggleSolo" : "track.toggleMute"),
-                                ch - 1});
+                host_->command({isRackLayer() ? "rack.toggleSolo" : "track.toggleSolo", ch - 1});
+                return true;
+            }
+            if (arm.mode)
+            {
+                host_->command({isRackLayer() ? "mixer.armRackMute" : "mixer.armTrackMute", ch - 1});
+                return true;
+            }
+            if (host_->state().padMuteView == UiState::PadMuteView::Mute)
+            {
+                host_->command({isRackLayer() ? "rack.toggleMute" : "track.toggleMute", ch - 1});
                 return true;
             }
             selectedBus_ = -1;
@@ -638,13 +622,6 @@ private:
         return false;
     }
 
-    static std::string_view busKey(int busId1Based) noexcept
-    {
-        return busId1Based == 1   ? std::string_view("project.sendVolume")
-               : busId1Based == 2 ? std::string_view("project.sendBVolume")
-                                  : std::string_view("project.masterVolume");
-    }
-
     int currentChannelVol(int ch1Based) const noexcept
     {
         if (host_ == nullptr || ch1Based < 1 || ch1Based > kTracks)
@@ -659,7 +636,8 @@ private:
     {
         if (host_ == nullptr || busId1Based < 1 || busId1Based > 3)
             return 100;
-        return std::clamp(static_cast<int>(std::lround(trackParam(*host_, busKey(busId1Based), 1, 100.0f))), 0, 127);
+        return std::clamp(static_cast<int>(std::lround(trackParam(*host_, mixerBusKey(busId1Based), 1, 100.0f))), 0,
+                          127);
     }
 
     void applyChannelVol(int ch1Based, int vol)
@@ -680,7 +658,7 @@ private:
     void applyBusVol(int busId1Based, int vol)
     {
         if (host_ != nullptr && busId1Based >= 1 && busId1Based <= 3)
-            setTrackParam(*host_, busKey(busId1Based), 1, static_cast<float>(std::clamp(vol, 0, 127)));
+            setTrackParam(*host_, mixerBusKey(busId1Based), 1, static_cast<float>(std::clamp(vol, 0, 127)));
     }
 
     void beginFader(int ch1Based, int busId1Based, RectF mr, float x, float y)
@@ -716,7 +694,7 @@ private:
         char lbl[24]{}, val[24]{};
         if (dragBus_ > 0)
         {
-            const auto bf = kBusFooters[static_cast<std::size_t>(dragBus_ - 1)];
+            const auto bf = kMixerBusFooters[static_cast<std::size_t>(dragBus_ - 1)];
             std::snprintf(lbl, sizeof lbl, "%.*s", static_cast<int>(bf.size()), bf.data());
         }
         else
@@ -739,10 +717,14 @@ private:
     mutable bool drawnSendAPre_ = false, drawnSendBPre_ = false;
     mutable int drawnMuteCount_ = -1, drawnSoloCount_ = -1, stripFlip_ = 0;
     mutable UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
+    mutable bool drawnArmMuteMode_ = false;
+    mutable std::uint16_t drawnArmedRackMask_ = 0;
+    mutable std::uint16_t drawnArmedTrackMask_ = 0;
     mutable std::array<FixedText<24>, 2> rackTab_{};
     mutable std::array<StripSpec, 2> rackStripSpecs_{};
     mutable char analogOwnerBuf_[24]{};
     mutable FixedText<28> afsLabel_{};
+    mutable FixedText<24> armMuteLabel_{};
     mutable FixedText<24> clearMuteSoloLabel_{};
 };
 

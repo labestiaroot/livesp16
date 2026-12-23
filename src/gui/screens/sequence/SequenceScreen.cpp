@@ -16,6 +16,7 @@
 //     targets' offsets (all steps of the bar when none) without asking, with a toast (UID-758).
 // The pattern's cells and the playing step come from the "sequence" view (SequenceView.h); commands in Commands.md.
 // seq.shift has no catalogue row (v1 kept it as a parameter): a screen-local column.
+#include "gui/screens/sequence/SequenceShiftStrip.h"
 #include "gui/screens/sequence/SequenceView.h"
 
 #include "gui/core/Layout.h"
@@ -45,15 +46,22 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-// PR-D2 D-14: single compact 64 lpx bottom tool row (TRIGGER TYPE · passive BAR x/y · CLEAR · QUANTIZE), maximizing
-// StepGrid.
+// PR-D2 D-14 / B6B: single compact 64 lpx bottom tool row (TRIGGER TYPE · RAND SLICES · passive BAR x/y · CLEAR ·
+// QUANTIZE), maximizing StepGrid.
 constexpr float kRowY = L::contentBottom - 64; // y = 592..656
-constexpr RectF kTriggerType{16, kRowY, 480, 64}, kBarReadout{512, kRowY, 224, 64}, kClear{752, kRowY, 248, 64},
-    kQuantize{1016, kRowY, 248, 64};
+constexpr RectF kTriggerType{16, kRowY, 444, 64};
+constexpr RectF kRandSlices{468, kRowY, 132, 64};
+constexpr RectF kBarReadout{608, kRowY, 136, 64};
+constexpr RectF kClear{752, kRowY, 248, 64};
+constexpr RectF kQuantize{1016, kRowY, 248, 64};
 constexpr RectF kRulerLane{StepRuler::kX0, StepRuler::kTop - 16.0f, StepRuler::kW,
                            (StepRuler::kBase + 32.0f) - (StepRuler::kTop - 16.0f)};
-static_assert(L::onGrid(kTriggerType) && L::onGrid(kBarReadout) && L::onGrid(kClear) && L::onGrid(kQuantize));
-static_assert(L::insideTemplate(BodyTemplate::Grid, kTriggerType) && L::insideTemplate(BodyTemplate::Grid, kQuantize));
+static_assert(L::onGrid(kTriggerType) && L::onGrid(kRandSlices) && L::onGrid(kBarReadout) && L::onGrid(kClear) &&
+              L::onGrid(kQuantize));
+static_assert(L::insideTemplate(BodyTemplate::Grid, kTriggerType) &&
+              L::insideTemplate(BodyTemplate::Grid, kRandSlices) &&
+              L::insideTemplate(BodyTemplate::Grid, kBarReadout) && L::insideTemplate(BodyTemplate::Grid, kClear) &&
+              L::insideTemplate(BodyTemplate::Grid, kQuantize));
 
 int rulerStepAt(float x) noexcept
 {
@@ -64,22 +72,6 @@ constexpr std::string_view kColumnIds[3] = {"seq.offset", "seq.retriggerCount", 
 constexpr int kTargetColumns = 3, kColShift = 3, kBarsMax = base::kStepsPerPattern / kStepsPerBar;
 constexpr double kLongPressMs = 500;
 constexpr std::uint16_t kBarMask = 0xFFFFu; // lint-ok: one bar's step bits
-
-int formatShift(const void*, float, char* buf, int n) noexcept // a relative control: each detent rotates one step
-{
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "\xE2\x80\xB9 \xE2\x80\xBA");
-}
-// Column 4: v1's seq.shift (relative; no model value behind it).
-const ColumnSpec kShiftColumn = []
-{
-    ColumnSpec c;
-    c.label = "SHIFT";
-    c.kind = ColumnSpec::Kind::Integer;
-    c.minValue = -1000;
-    c.maxValue = 1000;
-    c.format = &formatShift;
-    return c;
-}();
 
 int segmentAt(RectF r, int count, float x, float y) noexcept
 {
@@ -94,6 +86,8 @@ public:
     explicit SequenceBody(const BodyArgs& a) noexcept : host_(a.host) {}
     ~SequenceBody() override
     {
+        if (boundShift_ && host_ != nullptr)
+            host_->bindStrip(nullptr);
         if (host_ != nullptr && rulerPickup_.active())
             host_->clearTouchOverlay();
         if (heldByTouch_ && touchStep_ > 0 && host_ != nullptr)
@@ -104,14 +98,20 @@ public:
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
+        syncStripBinding();
         const_cast<SequenceBody*>(this)->sync(ctx.nowMs);
+        const auto& v = view();
         if (host_ != nullptr)
         {
             drawnHeldMask_ = host_->state().effectiveStepHeldMask();
             drawnHeldStep_ = host_->state().stepHeld;
             drawnPadMuteView_ = host_->state().padMuteView;
+            drawnShift_ = host_->state().shift;
         }
-        drawnPlayStep_ = view().playStep;
+        drawnPlayStep_ = v.playStep;
+        drawnLoopStart_ = v.trackLoopStart;
+        drawnLoopLen_ = v.trackLoopLen;
+        drawnCanRand_ = v.canRandomizeSlices;
         const auto& m = model(ctx.nowMs);
         StepGrid::draw(dl, ctx, m);
         StepRuler::draw(dl, ctx, m);
@@ -149,6 +149,9 @@ public:
 
         Button::draw(dl, ctx, kClear, {"CLEAR TRIGGERS", ButtonStyle::Plain, false, pressed_ == 1, focus_ == 1});
         Button::draw(dl, ctx, kQuantize, {"QUANTIZE", ButtonStyle::Plain, false, pressed_ == 2, focus_ == 2});
+        Button::draw(dl, ctx, kRandSlices,
+                     {"RAND SLICES", v.canRandomizeSlices ? ButtonStyle::Primary : ButtonStyle::Plain,
+                      ! v.canRandomizeSlices, pressed_ == 3, focus_ == 3});
     }
 
     bool dirty(double) const override
@@ -158,8 +161,11 @@ public:
         if (host_ == nullptr)
             return false;
         const auto& st = host_->state();
+        const auto& v = view();
         return st.playing || st.effectiveStepHeldMask() != drawnHeldMask_ || st.stepHeld != drawnHeldStep_ ||
-               view().playStep != drawnPlayStep_ || st.padMuteView != drawnPadMuteView_;
+               v.playStep != drawnPlayStep_ || st.padMuteView != drawnPadMuteView_ || st.shift != drawnShift_ ||
+               v.trackLoopStart != drawnLoopStart_ || v.trackLoopLen != drawnLoopLen_ ||
+               v.canRandomizeSlices != drawnCanRand_;
     }
 
     bool handle(const hal::ControlEvent& e, UiContext& ctx) override
@@ -178,7 +184,7 @@ public:
         }
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
-            focus_ = std::clamp(focus_ + e.value, 0, 2); // TRIGGER TYPE → CLEAR → QUANTIZE
+            focus_ = std::clamp(focus_ + e.value, 0, 3); // TRIGGER TYPE → CLEAR → QUANTIZE → RAND SLICES
             return true;
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
@@ -191,15 +197,21 @@ public:
         return false;
     }
 
-    // --- the knob strip (StripOwner): columns 1–3 on the targets, SHIFT ---
-    const ColumnSpec* stripSpec(std::string_view key) const override
-    {
-        return key == "seq.shift" ? &kShiftColumn : nullptr;
-    }
+    // --- the knob strip (StripOwner): columns 1–3 on the targets, SHIFT + SHIFT layer ---
+    const ColumnSpec* stripSpec(std::string_view key) const override { return seq_shift::findColumnSpec(key); }
     void stripColumn(int column, ParamColumnModel& c) const override
     {
-        if (column >= kTargetColumns || targets_ == 0 || host_ == nullptr ||
-            host_->state().effectiveStepHeldMask() != 0)
+        if (host_ == nullptr)
+            return;
+        syncStripBinding();
+        if (host_->state().shift && column >= 1 && column <= 5)
+        {
+            const std::uint16_t held = host_->state().effectiveStepHeldMask();
+            const std::uint64_t stepMask = held != 0 ? (static_cast<std::uint64_t>(held) << firstStep()) : targets_;
+            seq_shift::fillShiftColumn(column, view(), stepMask, c, columnText_[static_cast<std::size_t>(column)]);
+            return;
+        }
+        if (column >= kTargetColumns || targets_ == 0 || host_->state().effectiveStepHeldMask() != 0)
             return;
         float first = 0;
         bool mixed = false;
@@ -225,10 +237,18 @@ public:
     }
     long long stripSteps(int column, const ColumnSpec&, bool) const override
     {
-        return column == kColShift ? 0 : -1; // SHIFT moves the steps one place per detent
+        return (host_ == nullptr || ! host_->state().shift) && column == kColShift ? 0 : -1;
     }
     bool stripTurn(int column, const ColumnSpec& spec, int detents, bool fine) override
     {
+        if (host_ != nullptr && host_->state().shift && column >= 1 && column <= 5)
+        {
+            syncStripBinding();
+            const std::uint16_t held = host_->state().effectiveStepHeldMask();
+            const std::uint64_t stepMask = held != 0 ? (static_cast<std::uint64_t>(held) << firstStep()) : targets_;
+            if (seq_shift::handleShiftTurn(column, detents, host_->state().selectedTrack - 1, view(), stepMask, *host_))
+                return true;
+        }
         if (host_ == nullptr || host_->state().effectiveStepHeldMask() != 0)
             return false; // hold + turn: the shell writes the held step's lock
         const int track = host_->state().selectedTrack - 1;
@@ -243,6 +263,22 @@ public:
         // The targets' new values: OFF SET relative to each target's own, counts and speeds stepped from the first.
         const std::string_view key = kColumnIds[static_cast<std::size_t>(column)];
         const auto scope = host_->state().trackScope();
+        if ((column == 1 || column == 2) && std::popcount(targets_) > 1)
+        {
+            const int firstIdx = std::countr_zero(targets_);
+            if (firstIdx < base::kStepsPerPattern)
+            {
+                const float first = targetValue(column, firstIdx);
+                const float next = spec.step(first, detents, fine);
+                if (! host_->values().setLockMulti(key, scope, targets_, next))
+                {
+                    for (int i = 0; i < base::kStepsPerPattern; ++i)
+                        if ((targets_ >> i & 1u) != 0)
+                            host_->values().setLock(key, scope, i + 1, next);
+                }
+            }
+            return true;
+        }
         float first = 0;
         bool seen = false;
         for (int i = 0; i < base::kStepsPerPattern; ++i)
@@ -271,6 +307,18 @@ private:
     int triggerType() const { return host_ != nullptr ? std::clamp(host_->state().stepEntry, 0, 2) : 0; }
     void setTriggerType(int type) { host_->state().stepEntry = type; }
 
+    void syncStripBinding() const
+    {
+        if (host_ == nullptr)
+            return;
+        const bool shift = host_->state().shift;
+        if (shift != boundShift_)
+        {
+            boundShift_ = shift;
+            host_->bindStrip(boundShift_ ? &seq_shift::kShiftStrip : nullptr);
+        }
+    }
+
     // The grid model now.
     const StepGridModel& model(double nowMs) const
     {
@@ -286,8 +334,18 @@ private:
         m.bar = bar();
         m.colour = theme::trackColour(padColour(h, t));
         m.muted = st.tracks[static_cast<std::size_t>((t - 1) & (base::kTracks - 1))].muted;
+        m.trackLoopStart = v.trackLoopStart;
+        m.trackLoopLen = v.trackLoopLen;
+        m.shiftHeld = st.shift;
+        const int baseStep = firstStep();
         for (int n = 0; n < kStepsPerBar; ++n)
-            m.cells[static_cast<std::size_t>(n)] = v.cells[static_cast<std::size_t>(firstStep() + n)];
+        {
+            const auto src = static_cast<std::size_t>(baseStep + n);
+            const auto dst = static_cast<std::size_t>(n);
+            m.cells[dst] = v.cells[src];
+            m.stepCond[dst] = v.stepCond[src];
+            m.stepProb[dst] = v.stepProb[src];
+        }
         m.targets = static_cast<std::uint16_t>(targets_ >> firstStep() & kBarMask);
         const bool phase = std::fmod(nowMs, 500.0) < 250.0; // target marks flash at 2 Hz (UID-755)
         m.flashing = phase ? m.targets : 0;
@@ -367,6 +425,10 @@ private:
             break;
         case 2:
             quantize();
+            break;
+        case 3:
+            if (view().canRandomizeSlices)
+                host_->command({"seq.randomizeSlices", host_->state().selectedTrack - 1});
             break;
         default:
             break;
@@ -603,6 +665,14 @@ private:
             pressed_ = 2;
             activate(2, -1);
         }
+        else if (contains(kRandSlices, x, y))
+        {
+            if (view().canRandomizeSlices)
+            {
+                pressed_ = 3;
+                activate(3, -1);
+            }
+        }
         else
             return false;
         return true;
@@ -611,6 +681,7 @@ private:
     // --- per frame: sequenceFollow playhead sync + long-press hold ---
     void sync(double nowMs)
     {
+        syncStripBinding();
         if (host_ == nullptr)
             return;
         auto& st = host_->state();
@@ -647,12 +718,17 @@ private:
     bool heldByTouch_ = false;
     bool touchSwiping_ = false;
     std::uint16_t touchSwipedMask_ = 0;
-    mutable std::array<std::array<char, 24>, kTargetColumns> columnText_{};
+    mutable std::array<std::array<char, 24>, base::kKnobs> columnText_{};
     mutable FixedText<24> barText_{};
     mutable std::uint16_t drawnHeldMask_ = 0;
     mutable int drawnHeldStep_ = 0;
     mutable int drawnPlayStep_ = 0;
     mutable UiState::PadMuteView drawnPadMuteView_ = UiState::PadMuteView::None;
+    mutable bool boundShift_ = false;
+    mutable bool drawnShift_ = false;
+    mutable int drawnLoopStart_ = 0;
+    mutable int drawnLoopLen_ = kStepsPerBar;
+    mutable bool drawnCanRand_ = false;
     mutable FixedText<16> muteChipText_{}; // lint-ok: text buffer size
 };
 

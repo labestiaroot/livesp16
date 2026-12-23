@@ -402,11 +402,6 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
     }
     if (e.control == Control::Home && e.kind == Kind::Press)
     {
-        if (state_.shift)
-        {
-            open(kUtility); // SHIFT + HOME = UTILITY (UI-120)
-            return;
-        }
         log("INPUT home");
         home();
         return;
@@ -435,11 +430,6 @@ void Shell::dispatch(const hal::ControlEvent& e, double nowMs)
             log("INPUT pad%d down velocity=%d", n, e.value);
             if (! (body_ && body_->handle(e, ctx)))
                 selectTrack(n); // default pad mode: pads play and select (home.md)
-            return;
-        }
-        if (e.control == Control::Back && state_.shift && cautionCount_ > 0)
-        {
-            showCautions(); // SHIFT + BACK opens the CAUTIONS list (popups-and-feedback.md)
             return;
         }
         if (e.control == Control::Back)

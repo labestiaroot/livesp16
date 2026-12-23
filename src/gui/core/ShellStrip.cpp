@@ -24,9 +24,9 @@ void Shell::resolveStrip()
         return;
     boundSource_ = source;
     stripRebound_ = true;
+    const auto prevKeys = boundKey_;
     bound_.fill(nullptr);
     boundKey_.fill({});
-    touchedMs_.fill(-1e9);
     if (top != nullptr) // the popup's own columns (UID-125, PR-D2 D-13): show modal's real title in owner bar
     {
         for (const auto& b : top->bindings())
@@ -35,6 +35,9 @@ void Shell::resolveStrip()
                 boundKey_[b.column] = b.key;
                 bound_[b.column] = values_->spec(b.key);
             }
+        for (std::size_t n = 0; n < bound_.size(); ++n)
+            if (bound_[n] == nullptr || boundKey_[n] != prevKeys[n])
+                touchedMs_[n] = -1e9;
         groupMask_ = 0;
         const auto title = top->stripTitle();
         tab_.set(title.empty() ? nav_.current().title : title);
@@ -49,6 +52,8 @@ void Shell::resolveStrip()
         bound_[n] = own != nullptr                                   ? own
                     : strip.columns[n].empty() || values_ == nullptr ? nullptr
                                                                      : values_->spec(strip.columns[n]);
+        if (bound_[n] == nullptr || boundKey_[n] != prevKeys[n])
+            touchedMs_[n] = -1e9;
     }
     groupMask_ = strip.groupMask;
     tab_.set(strip.tab.empty() && nav_.current().modal ? nav_.current().title : strip.tab);
@@ -108,12 +113,27 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
     {
         if (! spec->lockable)
             return; // greyed while a step is held (UI-204)
+        const int heldCount = std::popcount(heldMask);
         const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
-        for (int k = 0; k < base::kPads; ++k)
+        if (heldCount > 1)
         {
-            if ((heldMask >> k & 1u) == 0)
-                continue;
-            const int patternStep = barOffset + k + 1;
+            const std::uint64_t patMask = static_cast<std::uint64_t>(heldMask) << barOffset;
+            float cur = v;
+            values_->lockOf(key, scope, state_.heldPatternStep(), cur);
+            const float next = spec->step(cur, detents, state_.shift);
+            if (! values_->setLockMulti(key, scope, patMask, next))
+            {
+                for (int k = 0; k < base::kPads; ++k)
+                {
+                    if ((heldMask >> k & 1u) == 0)
+                        continue;
+                    values_->setLock(key, scope, barOffset + k + 1, next);
+                }
+            }
+        }
+        else
+        {
+            const int patternStep = barOffset + std::countr_zero(heldMask) + 1;
             float cur = v;
             values_->lockOf(key, scope, patternStep, cur);
             values_->setLock(key, scope, patternStep, spec->step(cur, detents, state_.shift));
@@ -162,12 +182,21 @@ bool Shell::resetEncoder(int n0, double nowMs)
         if (! spec->lockable)
             return false;
         const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
-        for (int k = 0; k < base::kPads; ++k)
+        if (std::popcount(heldMask) > 1)
         {
-            if ((heldMask >> k & 1u) == 0)
-                continue;
-            values_->setLock(key, scope, barOffset + k + 1, target);
+            const std::uint64_t patMask = static_cast<std::uint64_t>(heldMask) << barOffset;
+            if (! values_->setLockMulti(key, scope, patMask, target))
+            {
+                for (int k = 0; k < base::kPads; ++k)
+                {
+                    if ((heldMask >> k & 1u) == 0)
+                        continue;
+                    values_->setLock(key, scope, barOffset + k + 1, target);
+                }
+            }
         }
+        else
+            values_->setLock(key, scope, barOffset + std::countr_zero(heldMask) + 1, target);
     }
     else
         values_->set(key, scope, target);
@@ -197,6 +226,7 @@ void Shell::updateStripModel(double nowMs)
     auto& m = strip_.model();
     const std::uint16_t heldMask = state_.effectiveStepHeldMask();
     m.stepHeld = state_.stepHeld > 0 ? state_.stepHeld : (heldMask != 0 ? std::countr_zero(heldMask) + 1 : 0);
+    m.stepHeldCount = std::popcount(heldMask);
     m.groupMask = groupMask_;
     // "{track}" in a tab is the selected track's number (HOME: "TRACK {track}" → "TRACK 1").
     const auto t = tab_.view();

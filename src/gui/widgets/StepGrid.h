@@ -51,6 +51,12 @@ struct StepGridModel
     std::uint16_t heldMask = 0; // bit n−1: step n is held (multi-step hold)
     std::uint32_t colour = 0;   // track colour
     bool muted = false;
+    int trackLoopStart = 0;
+    int trackLoopLen = kStepsPerBar;
+    bool shiftHeld = false;
+    std::array<std::uint8_t, kStepsPerBar> stepCond{};
+    std::array<std::uint8_t, kStepsPerBar> stepProb{100, 100, 100, 100, 100, 100, 100, 100,
+                                                    100, 100, 100, 100, 100, 100, 100, 100};
 };
 
 class StepGrid final : public Widget
