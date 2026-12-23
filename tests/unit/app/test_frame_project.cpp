@@ -9,10 +9,10 @@
 #include "model/Project.h"
 #include "services/interop/sp16/Exporter.h"
 
-#include "hal/Platform.h"
 #include "base/os/File.h"
 #include "base/os/Paths.h"
 #include "base/os/Process.h"
+#include "hal/Platform.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -101,7 +101,7 @@ TEST_CASE("Frame area: PROJECT source over the document")
     dc.dataDir = dir;
     dc.autosave = false;
     app::Document doc(dc);
-    (void) doc.start(0);
+    (void)doc.start(0);
     app::AppContext context;
     context.bus = &doc.bus();
     context.document = &doc;
@@ -137,7 +137,9 @@ TEST_CASE("Frame area: PROJECT source over the document")
     CHECK_FALSE(src.dirty());
     float shown = -1;
     ok = false;
-    src.save(gui::screens::SaveTarget::SaveAs, "Groove_2", [&](float f) { shown = f; }, [&](bool k, std::string) { ok = k; });
+    src.save(
+        gui::screens::SaveTarget::SaveAs, "Groove_2", [&](float f) { shown = f; },
+        [&](bool k, std::string) { ok = k; });
     doc.waitForSave();
     REQUIRE(ok);
     CHECK(shown == 1.0f);
@@ -179,7 +181,7 @@ TEST_CASE("Frame area: SAVE AS PACKAGE writes <name>.tpkg next to the projects")
     dc.dataDir = dir;
     dc.autosave = false;
     app::Document doc(dc);
-    (void) doc.start(0);
+    (void)doc.start(0);
     app::AppContext context;
     context.bus = &doc.bus();
     context.document = &doc;
@@ -204,8 +206,9 @@ TEST_CASE("Frame area: SAVE AS PACKAGE writes <name>.tpkg next to the projects")
     CHECK(rows[0].name == "Live Set");
     CHECK(rows[0].foreign);
     CHECK(rows[0].location == "Live Set.tpkg");
-    std::vector<std::string> missing {"x"};
-    src.open(rows[0], {}, [&](bool k, std::string e, std::vector<std::string> m) { ok = k, text = std::move(e), missing = std::move(m); });
+    std::vector<std::string> missing{"x"};
+    src.open(rows[0], {}, [&](bool k, std::string e, std::vector<std::string> m)
+             { ok = k, text = std::move(e), missing = std::move(m); });
     INFO(text);
     REQUIRE(ok);
     CHECK(missing.empty());
@@ -224,7 +227,7 @@ TEST_CASE("Frame area: EXPORT SCENE writes Scenes/<name>.scn, IMPORT SCENE lists
     dc.dataDir = dir;
     dc.autosave = false;
     app::Document doc(dc);
-    (void) doc.start(0);
+    (void)doc.start(0);
     app::AppContext context;
     context.bus = &doc.bus();
     context.document = &doc;
@@ -232,7 +235,7 @@ TEST_CASE("Frame area: EXPORT SCENE writes Scenes/<name>.scn, IMPORT SCENE lists
     app::registerFrameArea(router, context);
     auto& src = *static_cast<const gui::screens::ProjectView*>(router.view("project"))->source;
 
-    CHECK(src.sceneExportName() == "SCENE 1");
+    CHECK(src.sceneExportName() == "R01");
     CHECK(src.scenePacks().empty());
     bool ok = false;
     std::string text;
@@ -247,7 +250,7 @@ TEST_CASE("Frame area: EXPORT SCENE writes Scenes/<name>.scn, IMPORT SCENE lists
 
     src.importScene(packs[0], [&](bool k, std::string t) { ok = k, text = std::move(t); });
     REQUIRE(ok);
-    CHECK(text == "Imported Intro into SCENE 1");
+    CHECK(text == "Imported Intro into R01");
     CHECK(doc.bus().project().scenes[0].name == "Intro");
     CHECK(doc.bus().canUndo());
     CHECK(fs::is_regular_file(dir / "Samples" / "[Imported]" / "Intro" / "uid.spid"));
@@ -261,7 +264,7 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     dc.dataDir = dir;
     dc.autosave = false;
     app::Document doc(dc);
-    (void) doc.start(0);
+    (void)doc.start(0);
     app::AppContext context;
     context.bus = &doc.bus();
     context.document = &doc;
@@ -277,7 +280,8 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     REQUIRE(base::os::writeFileSynced((doc.projectsDir() / "BASIC.PRJ").string(), prj.value()));
     // A v1 bundle that was imported from it (v1's NativeCodec: meta.json, project.json with "origin"), and one made in
     // v1.
-    const auto writeText = [](const fs::path& p, std::string_view t) {
+    const auto writeText = [](const fs::path& p, std::string_view t)
+    {
         fs::create_directories(p.parent_path());
         REQUIRE(base::os::writeFileSynced(p.string(), std::as_bytes(std::span(t.data(), t.size()))));
     };
@@ -288,7 +292,8 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     writeText(doc.projectsDir() / "Mine.sixteen" / "project.json", R"({ "settings": {} })");
 
     auto rows = src.list(gui::screens::ProjectSort::Name);
-    const auto row = [&rows](std::string_view name, bool v1) {
+    const auto row = [&rows](std::string_view name, bool v1)
+    {
         const auto it =
             std::find_if(rows.begin(), rows.end(), [&](const auto& e) { return e.name == name && e.v1 == v1; });
         REQUIRE(it != rows.end());
@@ -305,9 +310,8 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
 
     bool ok = false;
     std::string why;
-    const auto open = [&](const gui::screens::ProjectEntry& e) {
-        src.open(e, {}, [&](bool k, std::string w, std::vector<std::string>) { ok = k, why = std::move(w); });
-    };
+    const auto open = [&](const gui::screens::ProjectEntry& e)
+    { src.open(e, {}, [&](bool k, std::string w, std::vector<std::string>) { ok = k, why = std::move(w); }); };
     open(prjRow); // the .PRJ extension in capitals is still a stock project, not "Project not found"
     INFO(why);
     REQUIRE(ok);
@@ -317,7 +321,8 @@ TEST_CASE("Frame area: OPEN lists stock .prj files in the projects folder and re
     open(v1Row); // was "This is not a project (no manifest)": now its stock source is imported again
     INFO(why);
     REQUIRE(ok);
-    CHECK(src.currentName() == (caseInsensitive ? "Basic 3" : "Basic 2")); // the v1 bundle keeps its folder (v1 still opens it)
+    CHECK(src.currentName() ==
+          (caseInsensitive ? "Basic 3" : "Basic 2")); // the v1 bundle keeps its folder (v1 still opens it)
     CHECK(doc.bus().project().settings.tempo == 133);
     CHECK(fs::is_regular_file(doc.projectsDir() / "Basic.sixteen" / "project.json"));
 
@@ -336,8 +341,8 @@ std::vector<fs::path> otherDevices(const fs::path& projects)
     const auto pDev = base::os::volumeId(projects.string());
     if (! pDev)
         return out;
-    std::vector<std::uint64_t> seen {pDev.value()};
-    std::vector<fs::path> roots {fs::path(base::os::tempDirectory()), fs::path("/dev/shm")};
+    std::vector<std::uint64_t> seen{pDev.value()};
+    std::vector<fs::path> roots{fs::path(base::os::tempDirectory()), fs::path("/dev/shm")};
     if (const auto xdg = base::os::environment("XDG_RUNTIME_DIR"); xdg && ! xdg->empty())
         roots.emplace_back(*xdg);
     for (const auto& root : roots)
@@ -373,7 +378,7 @@ struct UsbRig
         dc.dataDir = dir / "data";
         dc.autosave = false;
         doc = std::make_unique<app::Document>(dc);
-        (void) doc->start(0);
+        (void)doc->start(0);
         fs::create_directories(doc->projectsDir());
         context.bus = &doc->bus();
         context.document = doc.get();
@@ -400,12 +405,11 @@ TEST_CASE("Frame area: SAVE TO USB saves into livesp16-projects, deduplicates by
         SKIP("needs two file systems other than the build folder's (tmpfs /tmp and /dev/shm)");
     const auto dupMount = sticks[0] / "bind-alias";
     fs::create_directories(dupMount);
-    UsbRig rig("save-to-usb",
-               {
-                   FakeStick {sticks[0], "STICK 1", false, false},
-                   FakeStick {dupMount, "STICK 1 DUP", false, false}, // same volumeId -> deduplicated
-                   FakeStick {sticks[1], "STICK 2", false, false},
-               });
+    UsbRig rig("save-to-usb", {
+                                  FakeStick{sticks[0], "STICK 1", false, false},
+                                  FakeStick{dupMount, "STICK 1 DUP", false, false}, // same volumeId -> deduplicated
+                                  FakeStick{sticks[1], "STICK 2", false, false},
+                              });
     std::string why;
     const auto places = rig.src->usbTargets(why);
     REQUIRE(places.size() == 2);
@@ -439,7 +443,7 @@ TEST_CASE("Frame area: SAVE TO USB refuses read-only, system/boot stick, project
         auto sticks = otherDevices(scratch("save-to-usb-ro-devices"));
         if (sticks.empty())
             SKIP("needs a file system other than the build folder's");
-        UsbRig rig("save-to-usb-ro", {FakeStick {sticks[0], "STICK 1", true, false}});
+        UsbRig rig("save-to-usb-ro", {FakeStick{sticks[0], "STICK 1", true, false}});
         CHECK_FALSE(rig.save("Live Set", error));
         CHECK(error == "The USB stick is read-only");
         CHECK_FALSE(fs::exists(sticks[0] / "livesp16-projects"));
@@ -450,7 +454,7 @@ TEST_CASE("Frame area: SAVE TO USB refuses read-only, system/boot stick, project
         auto sticks = otherDevices(scratch("save-to-usb-sys-devices"));
         if (sticks.empty())
             SKIP("needs a file system other than the build folder's");
-        UsbRig rig("save-to-usb-sys", {FakeStick {sticks[0], "BOOT", false, true}});
+        UsbRig rig("save-to-usb-sys", {FakeStick{sticks[0], "BOOT", false, true}});
         std::string why;
         CHECK(rig.src->usbTargets(why).empty());
         CHECK(why == "Projects are already saved on this USB stick. Insert another stick to save a copy.");
@@ -461,7 +465,7 @@ TEST_CASE("Frame area: SAVE TO USB refuses read-only, system/boot stick, project
     SECTION("the projects' own stick: SAVE already writes there")
     {
         const auto dir = scratch("save-to-usb-same");
-        UsbRig rig("save-to-usb-same", {FakeStick {dir, "DATA", false, false}}); // same volumeId as data folder
+        UsbRig rig("save-to-usb-same", {FakeStick{dir, "DATA", false, false}}); // same volumeId as data folder
         std::string why;
         CHECK(rig.src->usbTargets(why).empty());
         CHECK(why == "Projects are already saved on this USB stick. Insert another stick to save a copy.");

@@ -216,18 +216,11 @@ TEST_CASE("BL-09 MixerScreen popup lifetime safety", "[gui][b1b]")
             afsCommit(0, 0, 0.0f);
     };
 
-    // FX MODE popup.
+    // AFS popup (kAfsBtn = {872, contentTop, 200, 40}).
     runPopup(
         [](std::unique_ptr<gui::Shell>& shell, CapturingHost& host, double now)
         {
             (void)host;
-            tap(*shell, 632.0f + 90.0f, gui::layout::contentTop + 20.0f, now);
-        });
-    // Re-open a fresh shell for AFS.
-    runPopup(
-        [](std::unique_ptr<gui::Shell>& shell, CapturingHost& host, double now)
-        {
-            (void)host;
-            tap(*shell, 820.0f + 86.0f, gui::layout::contentTop + 20.0f, now);
+            tap(*shell, 872.0f + 100.0f, gui::layout::contentTop + 20.0f, now);
         });
 }

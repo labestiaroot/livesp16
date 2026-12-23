@@ -1,5 +1,5 @@
-// The Frame area through app::UiRouter (no GUI, no engine): ARRANGER, SCENE MANAGER, MIXER / AFS and BPM/QUANTIZE
-// commands reach the model as undoable domain edits, and their views read it back.
+// The Frame area through app::UiRouter (no GUI, no engine): ARRANGER, rack/scene/pattern/track edits, MIXER / AFS and
+// BPM/QUANTIZE commands reach the model as undoable domain edits, and their views read it back.
 #include "app/EngineHost.h"
 #include "app/SettingsValues.h"
 #include "app/UiRouter.h"
@@ -14,7 +14,6 @@
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
 #include "gui/screens/mixer/MixerView.h"
-#include "gui/screens/scenemanager/SceneManagerView.h"
 #include "hal/Audio.h"
 #include "model/Project.h"
 
@@ -35,8 +34,7 @@ struct Rig
         app::registerFrameArea(router, context);
     }
     bool cmd(std::string_view id, int a = 0, int b = 0, int c = 0) { return router.command({id, a, b, c}); }
-    template <class T>
-    const T& view(std::string_view name)
+    template <class T> const T& view(std::string_view name)
     {
         const auto* v = static_cast<const T*>(router.view(name));
         REQUIRE(v != nullptr);
@@ -53,9 +51,9 @@ TEST_CASE("Frame area: ARRANGER commands and view")
     REQUIRE(r.cmd("scene.queue", 2, 5)); // no engine: the selection changes at once
     CHECK(r.p().settings.currentScene == 2);
     REQUIRE(r.cmd("arranger.insertCurrent", 0));
-    REQUIRE(r.cmd("arranger.append", 2, 4)); // END OF ARRANGEMENT, REPEAT turned to 4
+    REQUIRE(r.cmd("arranger.append", 2, 4));         // END OF ARRANGEMENT, REPEAT turned to 4
     CHECK_FALSE(r.cmd("arranger.insertCurrent", 5)); // past the end
-    REQUIRE(r.cmd("arranger.edit", 0, 3, 1255)); // BPM 125.5
+    REQUIRE(r.cmd("arranger.edit", 0, 3, 1255));     // BPM 125.5
     const auto& v = r.view<gui::screens::ArrangerView>("arranger");
     REQUIRE(v.rows.size() == 2);
     CHECK(v.rows[0].scene == 2);
@@ -81,7 +79,7 @@ TEST_CASE("Frame area: ARRANGER commands and view")
     CHECK_FALSE(r.cmd("arranger.start", 0)); // no rows, no engine
 }
 
-TEST_CASE("Frame area: SCENE MANAGER commands and view")
+TEST_CASE("Frame area: scene, pattern, steps and track edit commands")
 {
     Rig r;
     auto p = model::newProject();
@@ -89,13 +87,7 @@ TEST_CASE("Frame area: SCENE MANAGER commands and view")
     p->scenes[0].patterns[0].cells[3][9].trig = model::Trig::Full;
     r.bus.replaceProject(std::move(p));
 
-    const auto& v = r.view<gui::screens::SceneManagerView>("sceneManager");
-    const auto revision = v.revision;
-    REQUIRE(v.scenes.size() == 16);
-    CHECK(v.scenes[0].patterns[0].hasContent);
-    CHECK(v.scenes[0].patterns[0].triggers[3] == ((1ull << 0) | (1ull << 9)));
-    CHECK_FALSE(v.scenes[1].hasContent);
-
+    CHECK(r.router.view("sceneManager") == nullptr);
     REQUIRE(r.cmd("scene.copy", 0));
     REQUIRE(r.cmd("scene.paste", 4));
     CHECK(r.p().scenes[4].patterns[0].cells[3][9].trig == model::Trig::Full);
@@ -116,14 +108,6 @@ TEST_CASE("Frame area: SCENE MANAGER commands and view")
     REQUIRE(r.cmd("scene.swap", 4, 6));
     REQUIRE(r.cmd("scene.delete", 6));
     CHECK_FALSE(r.cmd("scene.delete", 6)); // already the default
-
-    v.setName(3, "CHORUS");
-    CHECK(r.p().scenes[3].name == "CHORUS");
-    const auto& after = r.view<gui::screens::SceneManagerView>("sceneManager");
-    CHECK(after.revision != revision);
-    CHECK(after.scenes[3].name == "CHORUS");
-    REQUIRE(r.cmd("edit.undo"));
-    CHECK(r.p().scenes[3].name.empty());
 }
 
 TEST_CASE("Frame area: MIXER, ANALOG FILTER and BPM/QUANTIZE")
@@ -150,7 +134,7 @@ TEST_CASE("Frame area: MIXER, ANALOG FILTER and BPM/QUANTIZE")
     CHECK(r.p().settings.afs.sendMode == 1); // the stock send mode says POST FX too (import / export read it)
     CHECK(values.get("afs.insertOrder", 0) == 1.0f);
     CHECK(values.get("afs.processor", 0) == 0.0f); // EXTERNAL: the analog filter only
-    values.set("afs.drive", 0, 300.0f); // no model field: the session keeps it
+    values.set("afs.drive", 0, 300.0f);            // no model field: the session keeps it
     CHECK(values.get("afs.drive", 0) == 300.0f);
     REQUIRE(r.bus.undo());
     CHECK(r.p().settings.afs.routeMode != model::AfsRouteMode::Post);
@@ -181,7 +165,8 @@ TEST_CASE("Frame area: ANALOG FILTER settings reach the engine's slot (scene ima
     app::registerFrameArea(router, context);
     auto& values = router.values();
     auto& slot = host.engine().analogFilter();
-    const auto blocks = [&host](int n) {
+    const auto blocks = [&host](int n)
+    {
         for (int i = 0; i < n; ++i)
             host.engine().processBlock();
     };
@@ -229,7 +214,8 @@ TEST_CASE("EngineHost: on a computer, AFS SEND / AFS RETURN put the analog filte
     io.outputs = outPtr;
     io.inputs = inPtr;
     io.frames = kFrames;
-    const auto periods = [&](int n) {
+    const auto periods = [&](int n)
+    {
         for (int k = 0; k < n; ++k)
             host.process(io);
     };
@@ -243,7 +229,7 @@ TEST_CASE("EngineHost: on a computer, AFS SEND / AFS RETURN put the analog filte
     CHECK(host.feed().afsLooping);
     CHECK(outs[0].back() == 0.25f); // MAIN = the return
     CHECK(outs[6].back() == 0.0f);  // the send: the (silent) master
-    host.setLoopPairs(5, 2);         // a pair the device does not have: no loop
+    host.setLoopPairs(5, 2);        // a pair the device does not have: no loop
     periods(8);
     CHECK_FALSE(host.feed().afsLoop);
 }
@@ -282,7 +268,7 @@ TEST_CASE("Frame area: audio.hwLimiter (IC5202) propagates true/false to hal::An
 
     router.frame(0.0);
     CHECK(analogLoop.selectLoopCalls == 1);
-    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true});
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool>{true});
 
     // Unchanged setting does not re-send setLimiter.
     router.frame(16.0);
@@ -291,11 +277,11 @@ TEST_CASE("Frame area: audio.hwLimiter (IC5202) propagates true/false to hal::An
 
     settings.set(domain::system::kHwLimiterKey, 0, 0.0f);
     router.frame(32.0);
-    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true, false});
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool>{true, false});
 
     settings.set(domain::system::kHwLimiterKey, 0, 1.0f);
     router.frame(48.0);
-    REQUIRE(analogLoop.limiterCalls == std::vector<bool> {true, false, true});
+    REQUIRE(analogLoop.limiterCalls == std::vector<bool>{true, false, true});
 
     // transport.nudge and transport.nudgeReset dispatch through FrameArea when engine is present.
     CHECK(router.command({"transport.nudge", 1}));
@@ -325,13 +311,13 @@ public:
     gui::ParamSource& values() override { return source_; }
     const gui::ScreenSpec& current() const override { return page_; }
 
-    gui::UiState ui {};
+    gui::UiState ui{};
     std::vector<std::string> toasts;
 
 private:
     gui::ParamSource& source_;
     gui::EngineFeeds feeds_;
-    gui::ScreenSpec page_ {};
+    gui::ScreenSpec page_{};
 };
 } // namespace
 
@@ -388,7 +374,7 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     p->scenes[0].tracks[2].volume = 79;
     p->scenes[0].tracks[4].volume = 61;
     p->scenes[0].patterns[0].cells[2][0].trig = model::Trig::Full;
-    p->settings.afs = model::AfsSettings {true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
+    p->settings.afs = model::AfsSettings{true, model::AfsRouteMode::Pre, 0, 2, model::AfsTargetKind::Track, 0, {}};
     p->scenes[3].tracks[2].volume = 55;
     r.bus.replaceProject(std::move(p));
 
@@ -407,13 +393,13 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     CHECK_FALSE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, 1 << 0, 1)); // only source bit -> empty targetMask
     CHECK_FALSE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, 0, 1));
     REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, (1 << 0) | (1 << 4), 1));
-    CHECK(host.toasts.back() == "Copied R01>T03 to 1 scene (AFS bypassed)");
+    CHECK(host.toasts.back() == "Copied R01>T03 to 1 rack (AFS bypassed)");
     REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 2, (1 << 5) | (1 << 6), 1));
-    CHECK(host.toasts.back() == "Copied R01>T03 to 2 scenes (AFS bypassed)");
+    CHECK(host.toasts.back() == "Copied R01>T03 to 2 racks (AFS bypassed)");
 
     // Non-AFS source into target scenes without AFS -> clean plural toast without AFS notice.
     REQUIRE(r.cmd("track.copyToScenes", 0 * base::kTracks + 4, (1 << 7) | (1 << 8), 0));
-    CHECK(host.toasts.back() == "Copied R01>T05 to 2 scenes");
+    CHECK(host.toasts.back() == "Copied R01>T05 to 2 racks");
     // Paste non-AFS clipboard track onto AFS-owning S0 T2 -> "AFS bypassed on destination track"!
     REQUIRE(r.cmd("track.copy", 0, 3, 1));
     REQUIRE(r.cmd("track.paste", 0, 2, 1));
@@ -425,7 +411,7 @@ TEST_CASE("Frame area: track.copyTo, track.copyToScenes, scene.copyTo and track.
     CHECK_FALSE(r.cmd("scene.copyTo", -1, 1));
     CHECK_FALSE(r.cmd("scene.copyTo", 0, base::kScenes));
     REQUIRE(r.cmd("scene.copyTo", 0, 10));
-    CHECK(host.toasts.back() == "Copied SCENE 01 -> SCENE 11");
+    CHECK(host.toasts.back() == "Copied R01 -> R11");
     CHECK(r.p().scenes[10].name == "A");
 }
 
@@ -441,7 +427,7 @@ TEST_CASE("WF-MR-08: arranger.setRackMask (R01+R03, SINGLE 0, ALL 0xFFFF) with 1
     REQUIRE(r.cmd("arranger.setRackMask", 0, 0x0005));
     CHECK(r.p().arrangement.sections[0].rackMask == 0x0005u);
     CHECK(r.view<gui::screens::ArrangerView>("arranger").rows[0].rackMask == 0x0005u);
-    char buf[24] {};
+    char buf[24]{};
     CHECK(gui::screens::formatRackMask(0x0005u, buf, sizeof buf) == "R01+R03");
 
     REQUIRE(r.cmd("arranger.setRackMask", 0, 0xFFFF));
@@ -481,7 +467,8 @@ TEST_CASE("WF-MR-09: AFS targetKind/targetRack/moveOwner transfers Master -> Rac
 
     auto& values = router.values();
     auto& slot = host.engine().analogFilter();
-    const auto blocks = [&host](int n) {
+    const auto blocks = [&host](int n)
+    {
         for (int i = 0; i < n; ++i)
             host.engine().processBlock();
     };

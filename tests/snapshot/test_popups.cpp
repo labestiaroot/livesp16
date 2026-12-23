@@ -57,8 +57,8 @@ snapshot::Diff popupPanelDiff(std::string_view id, const Prepare& prepare = {})
     for (int y = yStart; y < yEnd; ++y)
         for (int x = xStart; x < xEnd; ++x)
         {
-            const bool inCorner = (x < xStart + kCorner || x >= xEnd - kCorner) &&
-                                  (y < yStart + kCorner || y >= yEnd - kCorner);
+            const bool inCorner =
+                (x < xStart + kCorner || x >= xEnd - kCorner) && (y < yStart + kCorner || y >= yEnd - kCorner);
             if (inCorner)
                 continue;
             const auto i = static_cast<std::size_t>(y * a.w + x);
@@ -101,7 +101,7 @@ TEST_CASE("snapshot.popup track.type: v1's rows in v1's order, then PLUGIN", "[s
                     rows.emplace_back(want);
     REQUIRE(rows.size() >= 5); // HOME behind the popup draws type badges too: the popup's rows come last
     CHECK(std::vector<std::string>(rows.end() - 5, rows.end()) ==
-          std::vector<std::string> {"SAMPLE", "THRU", "MIDI", "TORAIZ AS-1", "PLUGIN"});
+          std::vector<std::string>{"SAMPLE", "THRU", "MIDI", "TORAIZ AS-1", "PLUGIN"});
     CHECK(std::count(rows.begin(), rows.end(), "PLUGIN") == 1);
 }
 
@@ -132,12 +132,14 @@ TEST_CASE("snapshot.popup track.midiChannel: v1's frame pixel for pixel", "[snap
 
 TEST_CASE("snapshot.popup as1.bankSelect: v1's frame pixel for pixel (no AS-1 bank chosen)", "[snapshot][popup]")
 {
-    check(popupPanelDiff("as1.bankSelect", [](auto& fx) { fx.values.set("midi.bankMsb", fx.shell->state().trackScope(), 1); }));
+    check(popupPanelDiff("as1.bankSelect",
+                         [](auto& fx) { fx.values.set("midi.bankMsb", fx.shell->state().trackScope(), 1); }));
 }
 
 TEST_CASE("snapshot.popup as1.progChange: v1's frame pixel for pixel (no AS-1 program chosen)", "[snapshot][popup]")
 {
-    check(popupPanelDiff("as1.progChange", [](auto& fx) { fx.values.set("midi.program", fx.shell->state().trackScope(), 99); }));
+    check(popupPanelDiff("as1.progChange",
+                         [](auto& fx) { fx.values.set("midi.program", fx.shell->state().trackScope(), 99); }));
 }
 
 TEST_CASE("snapshot.popup midi.bankSelect: v1's frame pixel for pixel", "[snapshot][popup]")
@@ -155,7 +157,7 @@ TEST_CASE("snapshot.popup utility.touchStrip.pitchRange: v1's frame pixel for pi
     check(popupPanelDiff("utility.touchStrip.pitchRange"));
 }
 
-TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid and dispatches scene.launchQuantize",
+TEST_CASE("snapshot.popup bpmQuantize: renders RACK LAUNCH row on 4 lpx grid and dispatches scene.launchQuantize",
           "[snapshot][popup]")
 {
     std::vector<std::string> sent;
@@ -172,7 +174,8 @@ TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid an
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent](const gui::UiCommand& c) {
+    cfg.commands = [&sent](const gui::UiCommand& c)
+    {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a));
         return true;
     };
@@ -180,7 +183,8 @@ TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid an
     snapshot::homeTracks(shell.state());
     double now = 10000.0;
     gui::DrawList dl;
-    const auto settle = [&] {
+    const auto settle = [&]
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -200,7 +204,7 @@ TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid an
     const auto has = [&](std::string_view t) { return std::find(texts.begin(), texts.end(), t) != texts.end(); };
     CHECK(has("BPM/QUANTIZE"));
     CHECK(has("QUANTIZE"));
-    CHECK(has("SCENE LAUNCH"));
+    CHECK(has("RACK LAUNCH"));
     CHECK(has("OFF"));
     CHECK(has("STEP"));
     CHECK(has("BEAT"));
@@ -213,7 +217,7 @@ TEST_CASE("snapshot.popup bpmQuantize: renders SCENE LAUNCH row on 4 lpx grid an
     REQUIRE(img800.px.size() == 800u * 480u);
     CHECK(snapshot::compare(img800, snapshot::render(dl, 800, 480), "bpmq-800").same());
 
-    // Tap each of the 5 SCENE LAUNCH segments (PR-D2 kSceneLaunch = {320, 584, 840, 52}).
+    // Tap each of the 5 RACK LAUNCH segments (PR-D2 kSceneLaunch = {320, 584, 840, 52}).
     for (int seg = 0; seg < 5; ++seg)
     {
         const float cx = 320.0f + (840.0f / 5.0f) * (static_cast<float>(seg) + 0.5f);
@@ -238,11 +242,19 @@ TEST_CASE("snapshot.popup fx.select: v1's frame pixel for pixel", "[snapshot][po
 {
     // v1's insert list (the reference effects in SELECT FX order, UID-831); FX1 of track 1 holds NONE.
     using gui::popups::FxChoice;
-    static constexpr FxChoice inserts[] = {
-        {"NONE", "none"},         {"CHORUS", "chorus"},         {"FLANGER", "flanger"}, {"2 BAND EQ", "eq2"},
-        {"MULTI MODE FILTER", "filter"}, {"DELAY", "delay"},    {"LO-FI", "lofi"},      {"COMPRESSOR", "compressor"},
-        {"DISTORTION", "distortion"},    {"PHASER", "phaser"},  {"DUCKER", "ducker"},   {"REVERB", "reverb"},
-        {"VINTAGE PITCH", "vpitch"}};
-    static const gui::popups::FxSelectView view {inserts, {}, {}, {0, 0, 0, 0}};
+    static constexpr FxChoice inserts[] = {{"NONE", "none"},
+                                           {"CHORUS", "chorus"},
+                                           {"FLANGER", "flanger"},
+                                           {"2 BAND EQ", "eq2"},
+                                           {"MULTI MODE FILTER", "filter"},
+                                           {"DELAY", "delay"},
+                                           {"LO-FI", "lofi"},
+                                           {"COMPRESSOR", "compressor"},
+                                           {"DISTORTION", "distortion"},
+                                           {"PHASER", "phaser"},
+                                           {"DUCKER", "ducker"},
+                                           {"REVERB", "reverb"},
+                                           {"VINTAGE PITCH", "vpitch"}};
+    static const gui::popups::FxSelectView view{inserts, {}, {}, {0, 0, 0, 0}};
     check(popupPanelDiff("fx.select", [](auto& fx) { fx.views["fx.select"] = &view; }));
 }

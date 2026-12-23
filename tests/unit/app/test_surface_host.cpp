@@ -31,7 +31,7 @@ namespace
 struct Rig
 {
     edit::CommandBus bus;
-    app::GuiHost gui {bus, nullptr, ""};
+    app::GuiHost gui{bus, nullptr, ""};
     double now = 1000.0;
     void ev(Kind k, Control c, int v = 100)
     {
@@ -65,7 +65,7 @@ TEST_CASE("surface in the app: chords open the screens, BACK returns to their pa
     r.frame();
     CHECK(r.screen() == "home");
     r.shiftTap(Control::Scene);
-    CHECK(r.screen() == "sceneManager");
+    CHECK(r.screen() == "home");
     r.shiftTap(Control::Scene);
     CHECK(r.screen() == "home");
     r.shiftTap(Control::PadModeTrack);
@@ -80,7 +80,8 @@ TEST_CASE("surface in the app: chords open the screens, BACK returns to their pa
     CHECK(r.screen() == "track.playback");
 }
 
-TEST_CASE("surface in the app: pads select silently, HOLD SCENE/TRACK navigate SceneView -> TrackView, and REC/MUTE reach status row")
+TEST_CASE("surface in the app: pads select silently, HOLD SCENE/TRACK navigate SceneView -> TrackView, and REC/MUTE "
+          "reach status row")
 {
     Rig r;
     // On SceneView (home), plain Pad4 silently selects Track 4 without changing focusedScene or leaving home.
@@ -119,7 +120,8 @@ TEST_CASE("surface in the app: UTILITY's MUTE LED BRIGHTNESS lights a muted pad 
     r.tap(Control::PadModeMute);
     r.tap(Control::Pad2); // mute track 2
     r.frame();
-    const auto pad2 = [&r] {
+    const auto pad2 = [&r]
+    {
         surface::LampFrame f;
         r.gui.surface().router().lamps(f, {}, r.now);
         return f[Control::Pad2];
@@ -185,16 +187,17 @@ TEST_CASE("surface in the app: multi-step hold writes P-locks to every held step
     r.ev(Kind::Release, Control::Step1, 0);
     CHECK(r.gui.shell().state().stepHeldMask == 0);
     for (const int stepIdx : {0, 4, 8})
-        CHECK(r.bus.project().scenes[0].patterns[0].cells[0][static_cast<std::size_t>(stepIdx)].trig == model::Trig::Full);
+        CHECK(r.bus.project().scenes[0].patterns[0].cells[0][static_cast<std::size_t>(stepIdx)].trig ==
+              model::Trig::Full);
 
-    // Open mixer.output where Knob4 (project.headphoneVolume) is non-lockable: writes zero P-locks.
-    r.gui.shell().open("mixer.output");
+    // Open arranger where Knob5 (project.headphoneVolume) is non-lockable: writes zero P-locks.
+    r.gui.shell().open("arranger");
     r.frame();
-    REQUIRE_FALSE(r.gui.shell().knobLockable(3));
+    REQUIRE_FALSE(r.gui.shell().knobLockable(4));
     const float baseHp = values.get("project.headphoneVolume", scope);
     r.ev(Kind::Press, Control::Step1);
     r.ev(Kind::Press, Control::Step5);
-    r.ev(Kind::Turn, Control::Knob4, 3);
+    r.ev(Kind::Turn, Control::Knob5, 3);
     r.ev(Kind::Release, Control::Step5, 0);
     r.ev(Kind::Release, Control::Step1, 0);
     for (const int step : {1, 5})
@@ -224,8 +227,9 @@ TEST_CASE("surface in the app: multi-step hold writes P-locks to every held step
     CHECK_FALSE(values.lockOf("seq.offset", scope, 2, step2Off));
 }
 
-TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mixer v2, TRACK silent select, Rack/FX/LaunchQ",
-          "[app][twl03]")
+TEST_CASE(
+    "TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mixer v2, TRACK silent select, Rack/FX/LaunchQ",
+    "[app][twl03]")
 {
     app::EngineHost engine(2, 0, 44100.0);
     edit::CommandBus bus;
@@ -233,7 +237,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     app::GuiHost gui(bus, &engine, "");
     double now = 1000.0;
 
-    const auto ev = [&](Kind k, Control c, int v = 100) {
+    const auto ev = [&](Kind k, Control c, int v = 100)
+    {
         hal::ControlEvent e;
         e.kind = k;
         e.control = c;
@@ -242,11 +247,13 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
         gui.control(e, now);
         now += 10.0;
     };
-    const auto tap = [&](Control c) {
+    const auto tap = [&](Control c)
+    {
         ev(Kind::Press, c);
         ev(Kind::Release, c, 0);
     };
-    const auto touchRect = [&](const gui::RectF& r) {
+    const auto touchRect = [&](const gui::RectF& r)
+    {
         hal::ControlEvent e;
         e.kind = Kind::Touch;
         e.control = Control::Screen;
@@ -258,7 +265,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
         gui.control(e, now);
         now += 10.0;
     };
-    const auto drainAudio = [&](int blocks = 2) {
+    const auto drainAudio = [&](int blocks = 2)
+    {
         std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
         std::array<float*, 2> ptrs{outs[0].data(), outs[1].data()};
         hal::AudioIO io;
@@ -267,7 +275,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
         for (int i = 0; i < blocks; ++i)
             engine.process(io);
     };
-    const auto frame = [&] {
+    const auto frame = [&]
+    {
         gui::DrawList dl;
         const auto f = engine.feed();
         gui.surface().frame(now, &f);
@@ -338,7 +347,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 2. SceneView v2 Pad UX: plain PAD silent focus, SHIFT+PAD audition, HOLD SCENE+PAD focus, HOLD TRACK+PAD -> TrackView.
+    // 2. SceneView v2 Pad UX: plain PAD silent focus, SHIFT+PAD audition, HOLD SCENE+PAD focus, HOLD TRACK+PAD ->
+    // TrackView.
     drainAudio(1);
     tap(Control::Pad3);
     CHECK(gui.shell().current().id == "home");
@@ -435,7 +445,8 @@ TEST_CASE("TWL-03 E2E Wire-to-Glass: ContextBar SCOPE, SceneView->TrackView, Mix
     for (const auto& n : engine.engine().router().blockEvents())
         CHECK(n.kind != engine::notes::NoteKind::On);
 
-    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume (global Rack 1), fx.toggleBypass, scene.launchQuantize.
+    // 5. Domain/App commands: rack.toggleMute, rack.toggleSolo, rack.setVolume (global Rack 1), fx.toggleBypass,
+    // scene.launchQuantize.
     REQUIRE(gui.router().command({"rack.toggleMute", 1}));
     CHECK(bus.project().scenes[1].bus.mute);
     CHECK_FALSE(bus.project().scenes[0].bus.mute);
@@ -466,11 +477,14 @@ TEST_CASE("PR-SSOT-LOOP-1: HOME on the Mixer delegates mixerLayer to the mixer.t
     // A handler that takes the command owns the write: its own decision is what stays — the fallback's 0/1 write
     // must never run behind the handler's back.
     int took = 0;
-    r.gui.router().addCommand("mixer.toggleLayer", [&r, &took](const gui::UiCommand& c) {
-        ++took;
-        r.gui.shell().state().mixerLayer = c.a != 0 ? 7 : 0; // the owner's own decision (a sentinel, not 0/1)
-        return true;
-    });
+    r.gui.router().addCommand("mixer.toggleLayer",
+                              [&r, &took](const gui::UiCommand& c)
+                              {
+                                  ++took;
+                                  r.gui.shell().state().mixerLayer =
+                                      c.a != 0 ? 7 : 0; // the owner's own decision (a sentinel, not 0/1)
+                                  return true;
+                              });
     r.tap(Control::Home);
     CHECK(r.screen() == "mixer");
     CHECK(took == 1); // the delegation: one mixer.toggleLayer, carrying the computed next layer 1
@@ -482,7 +496,8 @@ TEST_CASE("PR-SSOT-LOOP-1: HOME on the Mixer delegates mixerLayer to the mixer.t
     CHECK(r.gui.shell().state().mixerLayer == 0); // the fallback write, not a handler's
 }
 
-TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad, and tile tap drives TrackView, st.scene (stopped), and track/rack commands",
+TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad, and tile tap drives TrackView, "
+          "st.scene (stopped), and track/rack commands",
           "[app][twl03][bug1]")
 {
     app::EngineHost engine(2, 0, 44100.0);
@@ -502,7 +517,8 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     platform::shared::MemorySurface surface({1280, 768});
     double now = 1000.0;
 
-    const auto ev = [&](Kind k, Control c, int v = 100) {
+    const auto ev = [&](Kind k, Control c, int v = 100)
+    {
         hal::ControlEvent e;
         e.kind = k;
         e.control = c;
@@ -511,11 +527,13 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
         gui.control(e, now);
         now += 10.0;
     };
-    const auto tap = [&](Control c) {
+    const auto tap = [&](Control c)
+    {
         ev(Kind::Press, c);
         ev(Kind::Release, c, 0);
     };
-    const auto touchRect = [&](const gui::RectF& r) {
+    const auto touchRect = [&](const gui::RectF& r)
+    {
         hal::ControlEvent e;
         e.kind = Kind::Touch;
         e.control = Control::Screen;
@@ -527,16 +545,18 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
         gui.control(e, now);
         now += 10.0;
     };
-    const auto drainAudio = [&](int blocks = 1) {
+    const auto drainAudio = [&](int blocks = 1)
+    {
         std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
-        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        std::array<float*, 2> ptrs{outs[0].data(), outs[1].data()};
         hal::AudioIO io;
         io.outputs = ptrs;
         io.frames = engine::kBlockFrames;
         for (int i = 0; i < blocks; ++i)
             engine.process(io);
     };
-    const auto frame = [&] {
+    const auto frame = [&]
+    {
         drainAudio(1);
         gui.frame(surface, now);
         now += 20.0;
@@ -593,7 +613,8 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     REQUIRE(gui.shell().current().id == "home");
     REQUIRE(gui.shell().state().focusedScene == -1);
 
-    // 2. Hold SCENE + Pad7 -> Pad5: focuses Scene 7 (idx 6), opens TrackView (R07 > T05), updates Shared::scene() & commands.
+    // 2. Hold SCENE + Pad7 -> Pad5: focuses Scene 7 (idx 6), opens TrackView (R07 > T05), updates Shared::scene() &
+    // commands.
     ev(Kind::Press, Control::Scene);
     tap(Control::Pad7);
     tap(Control::Pad5);
@@ -626,8 +647,8 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
 
     // 3. PR-D2 D-04 Dual 4x4: Tap Rack 9 tile (left 4x4) + tap Track 2 tile (right 4x4, select) + second tap (open):
     //    updates focusedScene, st.scene, and TrackView Shared::scene().
-    const gui::RectF d2Rack9 {28.0f, 292.0f, 124.0f, 112.0f};
-    const gui::RectF d2Track2 {756.0f, 532.0f, 160.0f, 112.0f};
+    const gui::RectF d2Rack9{28.0f, 292.0f, 124.0f, 112.0f};
+    const gui::RectF d2Track2{756.0f, 532.0f, 160.0f, 112.0f};
     touchRect(d2Rack9);
     frame();
     CHECK(gui.shell().current().id == "home");
@@ -656,7 +677,8 @@ TEST_CASE("TWL-03 Bug 1: non-zero scene focus via Pad->Pad, Hold SCENE+Pad->Pad,
     CHECK_FALSE(bus.project().scenes[0].tracks[1].mute);
 }
 
-TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/patterns/devices without interrupting audio or changing playing st.scene",
+TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/patterns/devices without interrupting "
+          "audio or changing playing st.scene",
           "[app][twl03][bug1][playing]")
 {
     app::EngineHost engine(2, 0, 44100.0);
@@ -686,7 +708,8 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     platform::shared::MemorySurface surface({1280, 768});
     double now = 1000.0;
 
-    const auto ev = [&](Kind k, Control c, int v = 100) {
+    const auto ev = [&](Kind k, Control c, int v = 100)
+    {
         hal::ControlEvent e;
         e.kind = k;
         e.control = c;
@@ -695,20 +718,23 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
         gui.control(e, now);
         now += 10.0;
     };
-    const auto tap = [&](Control c) {
+    const auto tap = [&](Control c)
+    {
         ev(Kind::Press, c);
         ev(Kind::Release, c, 0);
     };
-    const auto drainAudio = [&](int blocks = 2) {
+    const auto drainAudio = [&](int blocks = 2)
+    {
         std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
-        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        std::array<float*, 2> ptrs{outs[0].data(), outs[1].data()};
         hal::AudioIO io;
         io.outputs = ptrs;
         io.frames = engine::kBlockFrames;
         for (int i = 0; i < blocks; ++i)
             engine.process(io);
     };
-    const auto frame = [&] {
+    const auto frame = [&]
+    {
         gui.frame(surface, now);
         now += 20.0;
     };
@@ -722,9 +748,11 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     REQUIRE(engine.feed().scene == 0);
     REQUIRE(gui.shell().state().playing);
     REQUIRE(gui.shell().state().scene == 1);
-    REQUIRE(gui.shell().state().activeDeviceCount == 2); // project-global sendFx + always-running Rack 2 deviceChain on Scene 1
+    REQUIRE(gui.shell().state().activeDeviceCount ==
+            2); // project-global sendFx + always-running Rack 2 deviceChain on Scene 1
 
-    // Focus Scene 3 (index 2) while playing via HOLD SCENE + Pad3: must NOT stop audio, must NOT queue scene launch, must keep st.scene == 1.
+    // Focus Scene 3 (index 2) while playing via HOLD SCENE + Pad3: must NOT stop audio, must NOT queue scene launch,
+    // must keep st.scene == 1.
     ev(Kind::Press, Control::Scene);
     tap(Control::Pad3);
     ev(Kind::Release, Control::Scene, 0);
@@ -744,7 +772,8 @@ TEST_CASE("TWL-03 Bug 1: focusing Scene 3 while playing shows Scene 3 tracks/pat
     CHECK(gui.shell().state().tracks[0].deviceCount == 2);
     CHECK(gui.shell().state().activeDeviceCount == 4);
 
-    // Entering TrackView on Scene 3 while playing via HOLD TRACK + Pad1 keeps audio running on Scene 1 and TrackView on Scene 3.
+    // Entering TrackView on Scene 3 while playing via HOLD TRACK + Pad1 keeps audio running on Scene 1 and TrackView on
+    // Scene 3.
     ev(Kind::Press, Control::PadModeTrack);
     tap(Control::Pad1);
     ev(Kind::Release, Control::PadModeTrack, 0);
@@ -892,8 +921,9 @@ TEST_CASE("surface in the app: USB STOP safeEject skips system/boot-stick volume
     CHECK(hasRenderedText("the media can be removed, the boot stick stays"));
 }
 
-TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transport only when enabled and no step is held",
-          "[app][prd2][spec-d2-17][wf-d2-10]")
+TEST_CASE(
+    "SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transport only when enabled and no step is held",
+    "[app][prd2][spec-d2-17][wf-d2-10]")
 {
     app::EngineHost engine(2, 0, 44100.0);
     edit::CommandBus bus;
@@ -910,7 +940,8 @@ TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transp
     platform::shared::MemorySurface surface({1280, 768});
     double now = 1000.0;
 
-    const auto ev = [&](Kind k, Control c, int v = 100) {
+    const auto ev = [&](Kind k, Control c, int v = 100)
+    {
         hal::ControlEvent e;
         e.kind = k;
         e.control = c;
@@ -919,20 +950,23 @@ TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transp
         gui.control(e, now);
         now += 10.0;
     };
-    const auto tap = [&](Control c) {
+    const auto tap = [&](Control c)
+    {
         ev(Kind::Press, c);
         ev(Kind::Release, c, 0);
     };
-    const auto drainAudio = [&](int blocks) {
+    const auto drainAudio = [&](int blocks)
+    {
         std::vector<std::vector<float>> outs(2, std::vector<float>(engine::kBlockFrames));
-        std::array<float*, 2> ptrs {outs[0].data(), outs[1].data()};
+        std::array<float*, 2> ptrs{outs[0].data(), outs[1].data()};
         hal::AudioIO io;
         io.outputs = ptrs;
         io.frames = engine::kBlockFrames;
         for (int i = 0; i < blocks; ++i)
             engine.process(io);
     };
-    const auto frame = [&] {
+    const auto frame = [&]
+    {
         gui.frame(surface, now);
         now += 20.0;
     };
@@ -967,7 +1001,7 @@ TEST_CASE("SPEC-D2-17 / WF-D2-10: SEQUENCE FOLLOW tracks bar 2 on playing transp
     CHECK(gui.shell().state().shownBar == 1);
 
     // Direct UiSync boundary checks at exact ppq = 5.0 (bar 2) for all guard clauses in UiSync.cpp:228.
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     feed.scene = 0;
     feed.pattern = 0;
     feed.playing = true;
@@ -1015,12 +1049,14 @@ TEST_CASE("SSOT: heardPatternStep() parity (UiSync/SurfaceHost shared helper)", 
     CHECK(app::heardPatternStep(0.5, 0.0, 9.0) == Catch::Approx(0.5 * 4.0));
 }
 
-TEST_CASE("SSOT: SurfaceHost::frame() passes feed->transportSeq to Performer::observe() and preserves XY FX strip active", "[app][surface][ssot]")
+TEST_CASE(
+    "SSOT: SurfaceHost::frame() passes feed->transportSeq to Performer::observe() and preserves XY FX strip active",
+    "[app][surface][ssot]")
 {
     Rig r;
 
     // Baseline feed: stopped, seq=10.
-    engine::UiFeed f {};
+    engine::UiFeed f{};
     f.blocks = 100;
     f.transportSeq = 10;
     f.playing = false;
@@ -1070,7 +1106,8 @@ TEST_CASE("SSOT: SurfaceHost::frame() passes feed->transportSeq to Performer::ob
     r.gui.surface().frame(r.now, &stopped);
     CHECK(r.gui.surface().performer().transport() == domain::TransportState::Stopped);
 }
-TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.active UI value", "[app][surface][ssot][afs]")
+TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.active UI value",
+          "[app][surface][ssot][afs]")
 {
     auto created = hal::createPlatform({});
     REQUIRE(created.ok());
@@ -1099,10 +1136,7 @@ TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.a
     class FakeLampPlatform final : public hal::Platform
     {
     public:
-        explicit FakeLampPlatform(std::unique_ptr<hal::Platform> base)
-            : base_(std::move(base))
-        {
-        }
+        explicit FakeLampPlatform(std::unique_ptr<hal::Platform> base) : base_(std::move(base)) {}
         std::string_view id() const noexcept override { return base_->id(); }
         std::string describe() const override { return base_->describe(); }
         hal::Capabilities caps() const noexcept override { return base_->caps(); }
@@ -1133,26 +1167,27 @@ TEST_CASE("SSOT: SurfaceHost AFS ACTIVE lamp follows feed->afsLooping, not afs.a
     values.set("afs.active", 0, 1.0f);
 
     double now = 1000.0;
-    engine::UiFeed f0 {};
+    engine::UiFeed f0{};
     f0.afsLooping = false;
     gui.surface().frame(now, &f0);
     CHECK(plat.fakePanel().level_ == 0);
 
     now += 300.0;
-    engine::UiFeed f1 {};
+    engine::UiFeed f1{};
     f1.afsLooping = true;
     gui.surface().frame(now, &f1);
     CHECK(plat.fakePanel().level_ != 0);
 
     now += 300.0;
-    engine::UiFeed f2 {};
+    engine::UiFeed f2{};
     f2.afsLooping = false;
     gui.surface().frame(now, &f2);
     CHECK(plat.fakePanel().level_ == 0);
 }
-TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation change and preserves XY routing", "[app][surface][ssot]")
+TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation change and preserves XY routing",
+          "[app][surface][ssot]")
 {
-    app::EngineHost host {2, 0, 44100.0};
+    app::EngineHost host{2, 0, 44100.0};
     edit::CommandBus bus;
     bus.setApplyHook([&host](const edit::ChangeSet& c, const model::Project& pr) { host.sync().apply(c, pr); });
     host.sync().installProject(bus.project());
@@ -1161,11 +1196,12 @@ TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation c
     double now = 1000.0;
     auto& surf = gui.surface();
 
-    auto runBlocksHost = [&](int blocks) {
+    auto runBlocksHost = [&](int blocks)
+    {
         std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
-        std::array<float*, engine::Engine::kOutputs> out {};
+        std::array<float*, engine::Engine::kOutputs> out{};
         std::vector<float> silence(engine::kBlockFrames);
-        std::array<const float*, engine::Engine::kInputs> in {};
+        std::array<const float*, engine::Engine::kInputs> in{};
         for (int c = 0; c < engine::Engine::kOutputs; ++c)
             out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
         for (auto& i : in)
@@ -1210,7 +1246,8 @@ TEST_CASE("SSOT: SurfaceHost::frame() resets strip state on project generation c
     runBlocksHost(2);
 }
 
-TEST_CASE("PR-1 E2E: InputRouter -> SurfaceHost -> Shell BACK unwinds popup -> Mixer Layer 1 -> Mixer Layer 0 -> previous screen -> home",
+TEST_CASE("PR-1 E2E: InputRouter -> SurfaceHost -> Shell BACK unwinds popup -> Mixer Layer 1 -> Mixer Layer 0 -> "
+          "previous screen -> home",
           "[app][pr1][surface-back]")
 {
     Rig r;
@@ -1280,7 +1317,7 @@ TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiP
 
     // 1. MidiActivity step == 0 (IN) updates only midiInAtMs and forwards the event.
     {
-        engine::EngineEvent ev {};
+        engine::EngineEvent ev{};
         ev.kind = engine::EngineEvent::Kind::MidiActivity;
         ev.step = 0;
         ev.track = 1;
@@ -1295,7 +1332,7 @@ TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiP
 
     // 2. MidiActivity step == 1 (OUT) updates only midiOutAtMs and forwards the event.
     {
-        engine::EngineEvent ev {};
+        engine::EngineEvent ev{};
         ev.kind = engine::EngineEvent::Kind::MidiActivity;
         ev.step = 1;
         ev.track = 2;
@@ -1310,7 +1347,7 @@ TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiP
 
     // 3. MidiActivity with unknown direction leaves both timestamps intact.
     {
-        engine::EngineEvent ev {};
+        engine::EngineEvent ev{};
         ev.kind = engine::EngineEvent::Kind::MidiActivity;
         ev.step = 2;
         ev.track = 0;
@@ -1326,7 +1363,7 @@ TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiP
     REQUIRE(bus.project().scenes[1].tracks[2].volume == 100);
     REQUIRE_FALSE(bus.canUndo());
     {
-        engine::EngineEvent ev {};
+        engine::EngineEvent ev{};
         ev.kind = engine::EngineEvent::Kind::MidiParam;
         ev.value = static_cast<std::int16_t>(volId);
         ev.step = 1;
@@ -1340,8 +1377,9 @@ TEST_CASE("DD-P1-01: SurfaceHost::frame consumes MidiActivity (IN/OUT) and MidiP
     }
 
     // 5. Reject NaN / +Inf / -Inf, invalid ParamId, out-of-range scene/track, and duplicate value without corruption.
-    const auto pushParam = [&](std::int16_t id, std::uint8_t scene, std::uint8_t track, float amount) {
-        engine::EngineEvent ev {};
+    const auto pushParam = [&](std::int16_t id, std::uint8_t scene, std::uint8_t track, float amount)
+    {
+        engine::EngineEvent ev{};
         ev.kind = engine::EngineEvent::Kind::MidiParam;
         ev.value = id;
         ev.step = scene;

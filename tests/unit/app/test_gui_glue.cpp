@@ -1,5 +1,5 @@
-// The application's GUI glue: the UTILITY settings store (defaults, persistence, unknown keys), the ParamSource over the
-// command bus (catalogue reads, undoable writes, the settings fallback) and the HOME summaries from the model.
+// The application's GUI glue: the UTILITY settings store (defaults, persistence, unknown keys), the ParamSource over
+// the command bus (catalogue reads, undoable writes, the settings fallback) and the HOME summaries from the model.
 #include "app/EngineHost.h"
 #include "app/GuiHost.h"
 #include "app/ModelParamSource.h"
@@ -77,13 +77,13 @@ TEST_CASE("SettingsValues: audio.bufferSize scope 0 persistence and lookup")
         int frames;
         const char* label;
     };
-    constexpr std::array<Choice, 4> kChoices {{
+    constexpr std::array<Choice, 4> kChoices{{
         {0, 64, "64"},
         {1, 128, "128"},
         {2, 256, "256"},
         {3, 512, "512"},
     }};
-    constexpr std::array<int, 4> kBufferFrames {64, 128, 256, 512};
+    constexpr std::array<int, 4> kBufferFrames{64, 128, 256, 512};
 
     const auto dir = scratch("buffer-size");
     const auto file = dir / "settings.txt";
@@ -97,7 +97,7 @@ TEST_CASE("SettingsValues: audio.bufferSize scope 0 persistence and lookup")
     {
         utility.set("audio.bufferSize", 0, static_cast<float>(c.index));
 
-        char buf[16] {};
+        char buf[16]{};
         const int len = spec->formatValue(static_cast<float>(c.index), buf, sizeof(buf));
         REQUIRE(len > 0);
         CHECK(std::string(buf) == c.label);
@@ -123,7 +123,8 @@ TEST_CASE("SettingsValues: audio.bufferSize scope 0 persistence and lookup")
         CHECK(kBufferFrames[static_cast<std::size_t>(idx)] == c.frames);
     }
 
-    // Regression proof: UTILITY persists audio.bufferSize at scope 0; querying scope 2 ignores it and returns default 2.
+    // Regression proof: UTILITY persists audio.bufferSize at scope 0; querying scope 2 ignores it and returns
+    // default 2.
     edit::CommandBus bus;
     int pattern = 0;
     app::ModelParamSource paramSource(bus, &pattern);
@@ -211,10 +212,10 @@ TEST_CASE("SettingsValues: ui.showDsp exposes OFF / DSP / CPU / BOTH (0..3)")
     CHECK(spec->maxValue == 3.0f);
     CHECK(settings.get("ui.showDsp", 0) == 0.0f);
 
-    constexpr std::array<const char*, 4> kLabels {"OFF", "DSP", "CPU", "BOTH"};
+    constexpr std::array<const char*, 4> kLabels{"OFF", "DSP", "CPU", "BOTH"};
     for (int i = 0; i < 4; ++i)
     {
-        char buf[32] {};
+        char buf[32]{};
         const int len = spec->formatValue(static_cast<float>(i), buf, sizeof(buf));
         REQUIRE(len > 0);
         CHECK(std::string_view(buf) == kLabels[static_cast<std::size_t>(i)]);
@@ -224,7 +225,7 @@ TEST_CASE("SettingsValues: ui.showDsp exposes OFF / DSP / CPU / BOTH (0..3)")
 TEST_CASE("GuiHost: state.cpu (FixedText<20>) and cpuHigh drive frame redraw via lastCpu_")
 {
     edit::CommandBus bus;
-    app::GuiHost gui {bus, nullptr, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    app::GuiHost gui{bus, nullptr, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
     platform::shared::MemorySurface surface({1280, 768});
 
     REQUIRE(gui.frame(surface, 1000.0));
@@ -256,7 +257,7 @@ TEST_CASE("CommandBus: revision starts >= 1 and increments on execute, undo, red
     const std::uint64_t r0 = bus.revision();
     REQUIRE(r0 >= 1);
 
-    const edit::StepAt at {base::SceneIndex {0}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    const edit::StepAt at{base::SceneIndex{0}, base::PatternIndex{0}, base::TrackIndex{0}, 0};
     model::StepCell onCell;
     onCell.trig = model::Trig::Full;
     onCell.velocity = 100;
@@ -306,7 +307,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     inputs.lineInputs = 2;
     inputs.state = gui::popups::InputSourcesView::State::Running;
 
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     feed.scene = 0;
     feed.pattern = 0;
     feed.bpm = 120.0f;
@@ -377,7 +378,7 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK_FALSE(st.tracks[0].hasContent);
 
     // 4. Toggling a step in scene 2 (0-based index 1) bumps bus.revision() and invalidates cache immediately.
-    const edit::StepAt scene2Step0 {base::SceneIndex {1}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    const edit::StepAt scene2Step0{base::SceneIndex{1}, base::PatternIndex{0}, base::TrackIndex{0}, 0};
     model::StepCell trig;
     trig.trig = model::Trig::Full;
     trig.velocity = 110;
@@ -404,7 +405,8 @@ TEST_CASE("fillUiState: UiSyncCache caches static track/rack fields, updates liv
     CHECK(st.tracks[1].typeBadge == "SMPL");
 }
 
-TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain count while keeping playing st.scene and invalidating UiSyncCache",
+TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain count while keeping playing st.scene "
+          "and invalidating UiSyncCache",
           "[app][uisync][cache][bug1]")
 {
     edit::CommandBus bus;
@@ -421,15 +423,15 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
         // Project-global Send/Master chains (3 active) + Rack 0 & Rack 2 chains (2 active).
         proj->sendChainSlot(0).type = model::EffectType::SendDelay; // +1
         proj->sendChainSlot(0).bypass = false;
-        proj->sendChainSlot(1).type = model::EffectType::Chorus;    // +1
+        proj->sendChainSlot(1).type = model::EffectType::Chorus; // +1
         proj->sendChainSlot(1).bypass = false;
         proj->masterChainSlot(0).type = model::EffectType::Compressor; // +1
         proj->masterChainSlot(0).bypass = false;
-        proj->masterChainSlot(1).type = model::EffectType::Phaser;     // bypassed -> +0
+        proj->masterChainSlot(1).type = model::EffectType::Phaser; // bypassed -> +0
         proj->masterChainSlot(1).bypass = true;
         proj->scenes[0].bus.chainSlot(0).type = model::EffectType::ParametricEq2; // +1
         proj->scenes[0].bus.chainSlot(0).bypass = false;
-        proj->scenes[2].bus.chainSlot(0).type = model::EffectType::LoFi;          // +1
+        proj->scenes[2].bus.chainSlot(0).type = model::EffectType::LoFi; // +1
         proj->scenes[2].bus.chainSlot(0).bypass = false;
 
         // Scene 4 (index 3): full 16-track state + 3 active track devices (total 8 active).
@@ -438,12 +440,12 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
         s3.tracks[0].type = model::TrackType::Plugin;
         s3.tracks[0].name = "F4_PLUG";
         s3.tracks[0].plugin.id = "org.test.p";
-        s3.tracks[0].plugin.bypass = false;                                  // +1
-        s3.tracks[0].insertFx[0].type = model::EffectType::Reverb;           // +1
+        s3.tracks[0].plugin.bypass = false;                        // +1
+        s3.tracks[0].insertFx[0].type = model::EffectType::Reverb; // +1
         s3.tracks[0].insertFx[0].bypass = false;
-        s3.tracks[0].insertFx[1].type = model::EffectType::Distortion;       // bypassed -> +0
+        s3.tracks[0].insertFx[1].type = model::EffectType::Distortion; // bypassed -> +0
         s3.tracks[0].insertFx[1].bypass = true;
-        s3.tracks[0].extraInsertFx[0].type = model::EffectType::Compressor;  // +1
+        s3.tracks[0].extraInsertFx[0].type = model::EffectType::Compressor; // +1
         s3.tracks[0].extraInsertFx[0].bypass = false;
 
         s3.tracks[1].type = model::TrackType::Midi;
@@ -458,7 +460,7 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
         bus.replaceProject(std::move(proj));
     }
 
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     feed.scene = 0;
     feed.pattern = 0;
     feed.bpm = 120.0f;
@@ -478,7 +480,8 @@ TEST_CASE("fillUiState: focusedScene overrides displayed tracks and DeviceChain 
     CHECK(st.tracks[0].muted);
     CHECK(st.activeDeviceCount == 5);
 
-    // Focus Scene 4 (index 3) while feed.scene == 0: st.scene stays 1, tracks[0..15] & activeDeviceCount reflect scenes[3].
+    // Focus Scene 4 (index 3) while feed.scene == 0: st.scene stays 1, tracks[0..15] & activeDeviceCount reflect
+    // scenes[3].
     st.focusedScene = 3;
     app::fillUiState(st, bus.project(), &feed, nullptr, &cache, rev);
     CHECK(cache.scene == 3);
@@ -540,7 +543,7 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
     app::EngineHost engine(2, 0, 44100.0);
     std::vector<float> outL(engine::kBlockFrames, 0.0f);
     std::vector<float> outR(engine::kBlockFrames, 0.0f);
-    std::array<float*, 2> outPtrs {outL.data(), outR.data()};
+    std::array<float*, 2> outPtrs{outL.data(), outR.data()};
     hal::AudioIO io;
     io.outputs = outPtrs;
     io.frames = engine::kBlockFrames;
@@ -548,11 +551,12 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
         engine.process(io);
 
     edit::CommandBus bus;
-    app::GuiHost gui {bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
     platform::shared::MemorySurface surface({1280, 768});
 
-    const auto tap = [&](hal::Control c, double& t) {
-        hal::ControlEvent ev {};
+    const auto tap = [&](hal::Control c, double& t)
+    {
+        hal::ControlEvent ev{};
         ev.kind = hal::ControlEvent::Kind::Press;
         ev.control = c;
         ev.value = 127;
@@ -578,10 +582,10 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
     CHECK(gui.idle());
     CHECK(gui.framesDrawn() == homeDrawn);
 
-    // Navigate via SHIFT + ExtUtility to "trackSetting" (BodyTemplate::ContentMeter, .meter = "master")
+    // Navigate via SHIFT + ExtUtility to "utility" (no meter; settles cleanly to idle).
     nowMs = 2000.0;
     {
-        hal::ControlEvent shiftDown {};
+        hal::ControlEvent shiftDown{};
         shiftDown.kind = hal::ControlEvent::Kind::Press;
         shiftDown.control = hal::Control::Shift;
         shiftDown.value = 127;
@@ -595,7 +599,7 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
         nowMs += 10.0;
     }
     REQUIRE(gui.frame(surface, nowMs));
-    CHECK(gui.shell().current().id == "trackSetting");
+    CHECK(gui.shell().current().id == "utility");
     CHECK_FALSE(gui.idle());
 
     nowMs += 300.0;
@@ -618,8 +622,9 @@ TEST_CASE("GuiHost: reaches idle() == true with live silent EngineHost on home a
     CHECK(gui.idle());
 }
 
-TEST_CASE("BUG2: fillUiState scales RackBus levelDb/peakDb by GainLaw::gain(volume) and drops to -120 dB on mute or volume 0",
-          "[app][uisync][bug2]")
+TEST_CASE(
+    "BUG2: fillUiState scales RackBus levelDb/peakDb by GainLaw::gain(volume) and drops to -120 dB on mute or volume 0",
+    "[app][uisync][bug2]")
 {
     auto proj = model::newProject();
     proj->scenes[0].bus.volume = 50; // GainLaw::gain(50) = 0.25 (-12.04 dB)
@@ -629,7 +634,7 @@ TEST_CASE("BUG2: fillUiState scales RackBus levelDb/peakDb by GainLaw::gain(volu
     proj->scenes[3].bus.volume = 0;  // volume 0 -> -120.0f
     proj->scenes[3].bus.mute = false;
 
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     feed.scene = 0;
     feed.pattern = 0;
     feed.playing = true;
@@ -681,7 +686,7 @@ TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen 
     app::EngineHost engine(2, 0, 44100.0);
     std::vector<float> outL(engine::kBlockFrames, 0.0f);
     std::vector<float> outR(engine::kBlockFrames, 0.0f);
-    std::array<float*, 2> outPtrs {outL.data(), outR.data()};
+    std::array<float*, 2> outPtrs{outL.data(), outR.data()};
     hal::AudioIO io;
     io.outputs = outPtrs;
     io.frames = engine::kBlockFrames;
@@ -696,7 +701,7 @@ TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen 
     }
 
     // 1. Direct supplyFeeds -> EngineFeeds::rack(r) and rackGrDb(r) propagation.
-    engine::UiFeed hotFeed {};
+    engine::UiFeed hotFeed{};
     hotFeed.rackPeak[0][0] = 0.5f;
     hotFeed.rackPeak[0][1] = 0.25f;
     hotFeed.rackGrDb[0] = -4.5f;
@@ -716,12 +721,12 @@ TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen 
     CHECK(st.racks[1].grDb == Catch::Approx(0.0f));
 
     // 2. Real GuiHost + MixerScreen in Layer 1 (Racks) and Layer 2 (Tracks): silent feed settles to idle().
-    app::GuiHost gui {bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
+    app::GuiHost gui{bus, &engine, std::string(APP_SOURCE_DIR) + "/resources/atlas"};
     platform::shared::MemorySurface surface({1280, 768});
     double nowMs = 1000.0;
     REQUIRE(gui.frame(surface, nowMs));
     gui.shell().state().mixerLayer = 0;
-    hal::ControlEvent openMixer {};
+    hal::ControlEvent openMixer{};
     openMixer.kind = hal::ControlEvent::Kind::Press;
     openMixer.control = hal::Control::ExtMixer;
     openMixer.value = 127;
@@ -760,16 +765,16 @@ TEST_CASE("WF-MR-03: EngineFeeds::rack/rackGrDb via supplyFeeds and MixerScreen 
     CHECK(gui.idle());
 }
 
-
-TEST_CASE("SSOT: Feeds::poll + UiSync silence muted/zero-volume racks despite residual feed peak", "[app][gui][feeds][ssot]")
+TEST_CASE("SSOT: Feeds::poll + UiSync silence muted/zero-volume racks despite residual feed peak",
+          "[app][gui][feeds][ssot]")
 {
     auto proj = model::newProject();
-    proj->scenes[0].bus.volume = 0;   // zero volume -> silence
+    proj->scenes[0].bus.volume = 0; // zero volume -> silence
     proj->scenes[0].bus.mute = false;
     proj->scenes[1].bus.volume = 100;
-    proj->scenes[1].bus.mute = true;  // muted -> silence
+    proj->scenes[1].bus.mute = true; // muted -> silence
 
-    engine::UiFeed feed {};
+    engine::UiFeed feed{};
     feed.scene = 0;
     feed.pattern = 0;
     feed.playing = true;
@@ -805,7 +810,8 @@ TEST_CASE("SSOT: Feeds::poll + UiSync silence muted/zero-volume racks despite re
     CHECK(feeds.rackPeakHoldDb(1) == Catch::Approx(-120.0f).margin(0.01f));
     CHECK(feeds.rackPeakHoldDb(2) == Catch::Approx(-120.0f).margin(0.01f));
 }
-TEST_CASE("fillUiState: dirty projects strictly from CommandBus across edit -> checkpoint -> undo", "[app][uisync][dirty]")
+TEST_CASE("fillUiState: dirty projects strictly from CommandBus across edit -> checkpoint -> undo",
+          "[app][uisync][dirty]")
 {
     edit::CommandBus bus;
     gui::UiState st;
@@ -814,7 +820,7 @@ TEST_CASE("fillUiState: dirty projects strictly from CommandBus across edit -> c
     CHECK_FALSE(st.dirty);
     CHECK_FALSE(bus.dirty());
 
-    const edit::StepAt at {base::SceneIndex {0}, base::PatternIndex {0}, base::TrackIndex {0}, 0};
+    const edit::StepAt at{base::SceneIndex{0}, base::PatternIndex{0}, base::TrackIndex{0}, 0};
     model::StepCell cell;
     cell.trig = model::Trig::Full;
     cell.velocity = 100;
@@ -834,7 +840,8 @@ TEST_CASE("fillUiState: dirty projects strictly from CommandBus across edit -> c
     CHECK(bus.dirty());
 }
 
-TEST_CASE("fillUiState: tracks[i].muted matches domain::effectiveTrackMuted during Solo transitions", "[app][uisync][solo]")
+TEST_CASE("fillUiState: tracks[i].muted matches domain::effectiveTrackMuted during Solo transitions",
+          "[app][uisync][solo]")
 {
     model::Project p;
     p.scenes[0].tracks[0].mute = true;
@@ -885,8 +892,9 @@ TEST_CASE("PR-1: UiFeed (sleepingRacksMask, busSleepMask) -> UiSync -> UiState -
           "[app][uisync][pr1][idle-sleep]")
 {
     edit::CommandBus bus;
-    app::GuiHost gui {bus, nullptr, ""};
-    const auto hasSlpText = [](const gui::DrawList& dl) {
+    app::GuiHost gui{bus, nullptr, ""};
+    const auto hasSlpText = [](const gui::DrawList& dl)
+    {
         for (const auto& c : dl.commands())
             if (c.op == gui::DrawCmd::Op::Text && dl.textOf(c) == "SLP")
                 return true;
@@ -906,7 +914,7 @@ TEST_CASE("PR-1: UiFeed (sleepingRacksMask, busSleepMask) -> UiSync -> UiState -
 
     // 2. Partial rack sleep (only 1 of 2 active racks sleeping, master awake): "SLP" stays hidden.
     {
-        engine::UiFeed feed {};
+        engine::UiFeed feed{};
         feed.activeRacksMask = 0x0003u;
         feed.sleepingRacksMask = 0x0001u;
         feed.busSleepMask = 0x06u; // sendA + sendB sleeping, master (bit 0) awake
@@ -922,7 +930,7 @@ TEST_CASE("PR-1: UiFeed (sleepingRacksMask, busSleepMask) -> UiSync -> UiState -
 
     // 3. Master bus sleeping (busSleepMask bit 0 set): StatusRow renders "SLP".
     {
-        engine::UiFeed feed {};
+        engine::UiFeed feed{};
         feed.activeRacksMask = 0x0003u;
         feed.sleepingRacksMask = 0x0000u;
         feed.busSleepMask = 0x01u;
@@ -936,7 +944,7 @@ TEST_CASE("PR-1: UiFeed (sleepingRacksMask, busSleepMask) -> UiSync -> UiState -
 
     // 4. All active racks sleeping (even with busSleepMask == 0): StatusRow renders "SLP".
     {
-        engine::UiFeed feed {};
+        engine::UiFeed feed{};
         feed.activeRacksMask = 0x0005u;
         feed.sleepingRacksMask = 0x0005u;
         feed.busSleepMask = 0x00u;

@@ -1,16 +1,15 @@
 // PR-F1 forensic: ViewModel purity & alias parity, typed RouteId route names.
 #include "viewmodel/ArrangerView.h"
+#include "viewmodel/DeviceMatrixView.h"
 #include "viewmodel/MixerView.h"
 #include "viewmodel/SceneManagerView.h"
-#include "viewmodel/DeviceMatrixView.h"
 
 #include "gui/screens/arranger/ArrangerView.h"
-#include "gui/screens/mixer/MixerView.h"
-#include "gui/screens/scenemanager/SceneManagerView.h"
 #include "gui/screens/home/DeviceChainView.h"
+#include "gui/screens/mixer/MixerView.h"
 
-#include "params/Ids.h"
 #include "base/Limits.h"
+#include "params/Ids.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -68,7 +67,8 @@ TEST_CASE("pr_f1: MixerView constructs standalone with defaults and round-trips 
     STATIC_REQUIRE(std::is_same_v<gui::screens::MixerView, viewmodel::MixerView>);
 }
 
-TEST_CASE("pr_f1: SceneManagerView constructs standalone with defaults and round-trips fields", "[pr_f1][viewmodel][mvvm]")
+TEST_CASE("pr_f1: SceneManagerView constructs standalone with defaults and round-trips fields",
+          "[pr_f1][viewmodel][mvvm]")
 {
     viewmodel::SceneManagerView v;
     REQUIRE(v.scenes.size() == 0);
@@ -83,7 +83,8 @@ TEST_CASE("pr_f1: SceneManagerView constructs standalone with defaults and round
     v.queueHandled = true;
     v.revision = 9;
     bool called = false;
-    v.setName = [&called](int scene0, std::string_view name) {
+    v.setName = [&called](int scene0, std::string_view name)
+    {
         called = true;
         REQUIRE(scene0 == 1);
         REQUIRE(name == "renamed");
@@ -95,13 +96,10 @@ TEST_CASE("pr_f1: SceneManagerView constructs standalone with defaults and round
     REQUIRE(static_cast<bool>(v.setName));
     v.setName(1, "renamed");
     REQUIRE(called);
-
-    STATIC_REQUIRE(std::is_same_v<gui::screens::SceneManagerView, viewmodel::SceneManagerView>);
-    STATIC_REQUIRE(std::is_same_v<gui::screens::ScenePattern, viewmodel::ScenePattern>);
-    STATIC_REQUIRE(std::is_same_v<gui::screens::SceneSlot, viewmodel::SceneSlot>);
 }
 
-TEST_CASE("pr_f1: DeviceMatrixView constructs standalone with defaults and round-trips fields", "[pr_f1][viewmodel][mvvm]")
+TEST_CASE("pr_f1: DeviceMatrixView constructs standalone with defaults and round-trips fields",
+          "[pr_f1][viewmodel][mvvm]")
 {
     viewmodel::DeviceMatrixView v;
     REQUIRE(v.selectedRack == 0);

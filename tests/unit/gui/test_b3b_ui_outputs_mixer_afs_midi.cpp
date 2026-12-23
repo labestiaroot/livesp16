@@ -203,18 +203,18 @@ TEST_CASE("b3b gui: MixerScreen renders and toggles SND A/B PRE/POST in Rack and
     CHECK(rig.hasText("SND A: POST"));
     CHECK(rig.hasText("SND B: POST"));
 
-    // Tap SND A button (kSendAPreBtn center 418, 148) -> emits rack.toggleSendAPreFader for Rack 2.
+    // Tap SND A button (kSendAPreBtn {552, 128, 152, 40} center 628, 148) -> emits rack.toggleSendAPreFader for Rack 2.
     rig.cmds.clear();
-    rig.tap(418.0f, 148.0f);
+    rig.tap(628.0f, 148.0f);
     CHECK(rig.hasCmd("rack.toggleSendAPreFader", 2, 0, 0));
     mv.rackSendAPre[2] = true;
     CHECK(rig.shell->body()->dirty(rig.now));
     rig.frame();
     CHECK(rig.hasText("SND A: PRE"));
 
-    // Tap SND B button (kSendBPreBtn center 558, 148) -> emits rack.toggleSendBPreFader for Rack 2.
+    // Tap SND B button (kSendBPreBtn {712, 128, 152, 40} center 788, 148) -> emits rack.toggleSendBPreFader for Rack 2.
     rig.cmds.clear();
-    rig.tap(558.0f, 148.0f);
+    rig.tap(788.0f, 148.0f);
     CHECK(rig.hasCmd("rack.toggleSendBPreFader", 2, 0, 0));
     mv.rackSendBPre[2] = true;
     rig.frame();
@@ -228,15 +228,15 @@ TEST_CASE("b3b gui: MixerScreen renders and toggles SND A/B PRE/POST in Rack and
     CHECK(rig.hasText("SND B: POST"));
 
     const auto scopeT4 = rig.shell->state().trackScope(4);
-    rig.tap(418.0f, 148.0f);
+    rig.tap(628.0f, 148.0f);
     CHECK(rig.values.get("send.preFader", scopeT4) == Catch::Approx(1.0f));
     CHECK(rig.hasText("SND A: PRE"));
 
-    rig.tap(558.0f, 148.0f);
+    rig.tap(788.0f, 148.0f);
     CHECK(rig.values.get("send.preFaderB", scopeT4) == Catch::Approx(1.0f));
     CHECK(rig.hasText("SND B: PRE"));
 
-    rig.tap(418.0f, 148.0f);
+    rig.tap(628.0f, 148.0f);
     CHECK(rig.values.get("send.preFader", scopeT4) == Catch::Approx(0.0f));
     CHECK(rig.hasText("SND A: POST"));
 }

@@ -1,4 +1,4 @@
-﻿// All 24 built-in FX descriptors render cleanly in the EffectPanel and through EffectIcon (PR-B2 catalog regression).
+// All 24 built-in FX descriptors render cleanly in the EffectPanel and through EffectIcon (PR-B2 catalog regression).
 #include "app/GuiHost.h"
 #include "base/Limits.h"
 #include "domain/FxEdits.h"
@@ -95,16 +95,22 @@ TEST_CASE("fx visuals all: every builtin effect renders in EffectPanel without N
     {
         INFO("fx id=" << d.id << " visual=" << d.visual);
         snapshot::ShellFixture fx;
-        gui::screens::FxSlotsView slots;
-        auto& s = slots.slots[0];
+        gui::screens::DeviceSlotView dv;
+        dv.scope = 2; // Track
+        dv.rack = 0;
+        dv.bus = 0;
+        dv.unit = 0;
+        dv.capacity = base::kTrackChainMax;
+        dv.activeInMode = true;
+        auto& s = dv.slot;
         s.effect = d.id;
         s.name = d.name;
         s.icon = d.id; // EffectIcon mapping: the effect id's own icon.
         s.visual = d.visual;
-        slots.changes = 1;
-        fx.views["fx.slots"] = &slots;
+        dv.changes = 1;
+        fx.views["fx.deviceSlot"] = &dv;
 
-        REQUIRE(fx.shell->open("track.fx1"));
+        REQUIRE(fx.shell->open("device.fx"));
         const auto& dl = fx.settle();
         CHECK(! dl.commands().empty());
         CHECK(! hasNonFiniteCommand(dl));

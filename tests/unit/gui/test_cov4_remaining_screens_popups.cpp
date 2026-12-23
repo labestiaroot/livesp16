@@ -1,6 +1,5 @@
 // PR-COV-4 Pass 2 QA — Worker 2:
 // Comprehensive headless GUI coverage and Pass 1 (commit 512bcd22) regression tests for:
-//   - src/gui/screens/output/OutputScreen.cpp
 //   - src/gui/screens/effects/EffectPanelInput.cpp
 //   - src/gui/screens/effects/EffectPanelPaint.cpp
 //   - src/gui/screens/bpmquantize/BpmQuantizeScreen.cpp
@@ -89,32 +88,6 @@ using Kind = hal::ControlEvent::Kind;
 int fmtIntVal(const void*, float v, char* buf, int n) noexcept
 {
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%ld", std::lround(v));
-}
-
-int fmtEnumAssign(const void*, float v, char* buf, int n) noexcept
-{
-    static constexpr std::string_view kModes[] = {"M + 6CH", "8CH"};
-    const auto idx = static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 1));
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%.*s", static_cast<int>(kModes[idx].size()),
-                         kModes[idx].data());
-}
-
-int fmtEnumOut(const void*, float v, char* buf, int n) noexcept
-{
-    static constexpr std::string_view kLabels[] = {"--", "OUT1-2", "OUT3-4", "OUT5-6", "OUT7-8", "1", "2",
-                                                   "3",  "4",      "5",      "6",      "7",      "8"};
-    const auto idx = static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 12));
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%.*s", static_cast<int>(kLabels[idx].size()),
-                         kLabels[idx].data());
-}
-
-int fmtEnumCue(const void*, float v, char* buf, int n) noexcept
-{
-    static constexpr std::string_view kLabels[] = {"MASTER", "OUT1-2", "OUT3-4", "OUT5-6", "OUT7-8", "1", "2",
-                                                   "3",      "4",      "5",      "6",      "7",      "8"};
-    const auto idx = static_cast<std::size_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 12));
-    return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "%.*s", static_cast<int>(kLabels[idx].size()),
-                         kLabels[idx].data());
 }
 
 int fmtEnumSeg(const void*, float v, char* buf, int n) noexcept
@@ -853,112 +826,6 @@ TEST_CASE("COV4 REG 5: RingView::update() jump (from > done_) and rewind (now_ <
 }
 
 // ====================================================================================================================
-// 1. OutputScreen.cpp
-// ====================================================================================================================
-
-TEST_CASE("COV4: OutputScreen assign modes, cue invalidation toast, thru strip, stepHeld, meters, touch fader",
-          "[gui][cov4][output]")
-{
-    Cov4Rig rig;
-    rig.params.addSpec("routing.assign", makeSpec("ASSIGN", gui::ColumnSpec::Kind::Enum, 0.0f, 1.0f, 1.0f, 1.0f, false,
-                                                  false, &fmtEnumAssign));
-    rig.params.addSpec("routing.headphone", makeSpec("HP CUE", gui::ColumnSpec::Kind::Enum, 0.0f, 12.0f, 1.0f, 1.0f,
-                                                     false, false, &fmtEnumCue));
-    rig.params.addSpec("track.output", makeSpec("OUT ASSIGN", gui::ColumnSpec::Kind::Enum, 0.0f, 12.0f, 1.0f, 1.0f,
-                                                false, false, &fmtEnumOut));
-    rig.params.addSpec("track.volume", makeSpec("VOLUME", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f, 1.0f, 1.0f));
-    rig.params.addSpec("track.pan",
-                       makeSpec("PAN", gui::ColumnSpec::Kind::Integer, -64.0f, 64.0f, 1.0f, 1.0f, false, true));
-    rig.params.addSpec("track.mute", makeSpec("MUTE", gui::ColumnSpec::Kind::Bool, 0.0f, 1.0f));
-    rig.params.addSpec("track.thruBypass", makeSpec("THRU BYPASS", gui::ColumnSpec::Kind::Bool, 0.0f, 1.0f));
-    rig.params.addSpec("track.type", makeSpec("TYPE", gui::ColumnSpec::Kind::Enum, 0.0f, 4.0f));
-    rig.params.addSpec("project.headphoneVolume",
-                       makeSpec("HP", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f, 1.0f, 1.0f));
-    rig.params.addSpec("project.masterVolume",
-                       makeSpec("MASTER", gui::ColumnSpec::Kind::Integer, 0.0f, 127.0f, 1.0f, 1.0f));
-
-    // Set 8CH mode and cue = OUT1-2 (index 1, invalid in M+6CH).
-    rig.params.set("routing.assign", 0u, 1.0f);
-    rig.params.set("routing.headphone", 0u, 1.0f);
-    rig.params.set("track.output", rig.shell->state().trackScope(1), 0.0f);
-    rig.params.set("track.type", rig.shell->state().trackScope(2), 1.0f); // THRU track
-
-    REQUIRE(rig.shell->open("mixer.output"));
-    rig.frame(2);
-    CHECK(hasTextContaining(rig.dl, "Send and master"));
-    CHECK(hasText(rig.dl, "HP"));
-    CHECK(hasText(rig.dl, "MASTER"));
-
-    // Active meters make dirty() true; quiet meters settle after one frame.
-    gui::MeterSnapshot snap{};
-    snap.masterPeak = {0.5f, 0.5f};
-    snap.trackPeak[0] = {0.4f, 0.4f};
-    gui::PlayheadSnapshot ph{};
-    rig.shell->feeds().supply(snap, ph);
-    rig.frame(1);
-    CHECK(rig.shell->body()->dirty(rig.now));
-
-    // Step held disables columns 4-6 (UID-563).
-    rig.shell->state().stepHeld = 1;
-    rig.frame(1);
-    rig.shell->state().stepHeld = 0;
-
-    // Select track 2 (THRU) -> rebinds kThruStrip with knob 5 THRU BYPASS.
-    rig.selTurn(1);
-    rig.frame(1);
-    rig.selPush(); // consumed without leaving screen
-    CHECK(rig.shell->current().id == "mixer.output");
-    CHECK(rig.shell->state().selectedTrack == 2);
-
-    // StripOwner::stripTurn on column 2 steps outList(mode 1) and turns 0 -> 1+.
-    auto* stripOwner = dynamic_cast<gui::StripOwner*>(rig.shell->body());
-    REQUIRE(stripOwner != nullptr);
-    gui::ColumnSpec dummySpec{};
-    CHECK_FALSE(stripOwner->stripTurn(0, dummySpec, 1, false));
-    CHECK(stripOwner->stripTurn(2, dummySpec, 2, false));
-    CHECK(rig.params.get("track.output", rig.shell->state().trackScope(2)) >= 1.0f);
-
-    // RailOwner: railFocusEnter, railState, ASSIGN MODE popup -> switch to M+6CH invalidates cue=1 -> toast.
-    auto* railOwner = dynamic_cast<gui::RailOwner*>(rig.shell->body());
-    REQUIRE(railOwner != nullptr);
-    CHECK(railOwner->railFocusEnter(4));
-    CHECK(rig.shell->state().selectedTrack == 4);
-    gui::RailItemSpec rSpec{};
-    gui::RailItemState rSt{};
-    railOwner->railState(2, rSpec, rSt);
-    CHECK_FALSE(rSt.value.empty());
-    railOwner->railState(3, rSpec, rSt);
-    CHECK_FALSE(rSt.value.empty());
-
-    // Open HP CUE popup (index 3) and choose index 0 (MASTER).
-    CHECK(railOwner->railActivate(3, rSpec, -1.0f, -1.0f));
-    rig.frame(1);
-    rig.chooseList(0);
-    // Set cue back to 1 (OUT1-2), then open ASSIGN MODE (index 2) and pick M+6CH (0) -> toast "HP CUE set to MASTER".
-    rig.params.set("routing.headphone", 0u, 1.0f);
-    CHECK(railOwner->railActivate(2, rSpec, -1.0f, -1.0f));
-    rig.frame(1);
-    rig.chooseList(0);
-    CHECK(std::fabs(rig.params.get("routing.headphone", 0u)) < 1e-4f);
-    CHECK(hasTextContaining(rig.dl, "HP CUE set to MASTER"));
-
-    // Touch fader down + drag + up on strip 3.
-    const auto mr = gui::ChannelStrip::meterRect(3);
-    rig.touchDown(mr.x + mr.w * 0.5f, mr.y + 40.0f);
-    rig.touchDrag(mr.x + mr.w * 0.5f, mr.y + 10.0f);
-    rig.touchUp(mr.x + mr.w * 0.5f, mr.y + 10.0f);
-    CHECK(rig.shell->state().selectedTrack == 3);
-    // Selector turn < 1 passes focus back to rail.
-    rig.shell->selectTrack(1);
-    hal::ControlEvent selLeft{};
-    selLeft.kind = Kind::Turn;
-    selLeft.control = hal::Control::Selector;
-    selLeft.value = -1;
-    CHECK_FALSE(rig.bodyHandleEvent(selLeft));
-    CHECK_FALSE(rig.bodyHandleCanvas(5.0f, 5.0f));
-}
-
-// ====================================================================================================================
 // 2 & 3. EffectPanelInput.cpp + EffectPanelPaint.cpp
 // ====================================================================================================================
 
@@ -1153,73 +1020,6 @@ TEST_CASE("COV4: EffectPanel device mode paint & input (chain, plugin, editor, b
     CHECK(rig.shell->current().id == "mixer.afs");
 }
 
-TEST_CASE("COV4: EffectPanel legacy mode (sendB, inactive bus, bracket, duckEnvelope, knob drag, locked knob)",
-          "[gui][cov4][effects][legacy]")
-{
-    Cov4Rig rig;
-    const auto scope = rig.shell->state().trackScope(1);
-    addFxBaseParams(rig.params, scope);
-    rig.params.setLock("fx.p1", scope, 1, 0.9f);
-
-    std::array<gui::popups::FxChoice, 1> choices{{{"DUCK", "ducker", false, false}}};
-    gui::popups::FxSelectView selView{};
-    selView.send = choices;
-    gui::screens::MixerView mixView{};
-    mixView.busPage = 2; // Send B
-
-    gui::screens::FxSlotsView slots{};
-    slots.mode = gui::screens::FxMode::Master;
-    slots.sendB.effect = "ducker";
-    slots.sendB.name = "DUCKER";
-    slots.sendB.columns = {"fx.p1", "fx.p2", "fx.p3", "fx.p4", "fx.p5", "fx.mix"};
-    slots.sendB.options[0] = {"fx.optSeg", gui::screens::FxOptionView::Control::Segmented, 0};
-    slots.sendB.bracketOption = 0;
-    slots.sendB.bracketKnobs = 0x03u;
-    slots.sendB.mixHint = true;
-    slots.sendB.visual = "duckEnvelope";
-    slots.changes = 1;
-
-    gui::screens::FxLiveView live{};
-    live.valid = true;
-    live.triggerMask = 1u;
-
-    rig.views["fx.select"] = &selView;
-    rig.views["mixer"] = &mixView;
-    rig.views["fx.slots"] = &slots;
-    rig.views["fx.live"] = &live;
-
-    REQUIRE(rig.shell->open("mixer.busFx"));
-    rig.frame(2);
-    CHECK(hasText(rig.dl, "SEND B FX"));
-    CHECK(hasText(rig.dl, "USE SEND"));
-    rig.tap(1128.0f, 280.0f); // banner fix button
-    CHECK(hasCmd(rig.cmds, "fx.setMode"));
-
-    // Activate Send B in Both mode and exercise bypass, selectFx, bus page switch, and knob drag.
-    slots.mode = gui::screens::FxMode::Both;
-    ++slots.changes;
-    rig.shell->state().playing = true;
-    rig.frame(2);
-    rig.tap(968.0f, 188.0f); // bypass -> device.toggleBypass SendB
-    CHECK(hasCmdArgs(rig.cmds, "device.toggleBypass", static_cast<int>(gui::screens::DeviceScope::SendB), 0, 0));
-    rig.tap(1152.0f, 188.0f); // selectFx grid on Send B
-    rig.press(hal::Control::Back);
-    rig.tap(120.0f, 596.0f); // knob 0 drag
-    rig.tap(700.0f, 188.0f); // switch bus page to MASTER
-    CHECK(hasCmd(rig.cmds, "mixer.busPage"));
-    CHECK(rig.shell->state().sessionMemory.effects.busPage == gui::screens::FxSlot::Master);
-
-    // Insert slot FX1 with step lock + bypass opacity.
-    slots.slots[0] = slots.sendB;
-    slots.slots[0].bypass = true;
-    slots.slots[0].visual = "lfoCurve";
-    ++slots.changes;
-    rig.shell->state().stepHeld = 1;
-    REQUIRE(rig.shell->open("track.fx1"));
-    rig.frame(2);
-    CHECK(hasText(rig.dl, "FX1"));
-}
-
 // ====================================================================================================================
 // 4. BpmQuantizeScreen.cpp
 // ====================================================================================================================
@@ -1258,7 +1058,7 @@ TEST_CASE("COV4: BpmQuantizeScreen internal/external/audioSync, nudge, tap, step
     rig.selPush(); // focus 2 (QUANTIZE)
     rig.selTurn(1);
     CHECK(hasCmdArgs(rig.cmds, "seq.recordQuantize", 4, 0, 0));
-    rig.selPush(); // focus 3 (SCENE LAUNCH)
+    rig.selPush(); // focus 3 (RACK LAUNCH)
     rig.selTurn(-1);
     CHECK(hasCmdArgs(rig.cmds, "scene.launchQuantize", 3, 0, 0));
     rig.shiftSelPush(); // metronome toggle
@@ -1278,12 +1078,12 @@ TEST_CASE("COV4: BpmQuantizeScreen internal/external/audioSync, nudge, tap, step
     CHECK(hasCmdArgs(rig.cmds, "transport.nudge", -1, 0, 0));
     rig.release(hal::Control::ExtNudgeDown);
 
-    // Touch controls: SET, QUANTIZE, SCENE LAUNCH, RESET, slower/faster, metronome, BPM stepper + drag.
+    // Touch controls: SET, QUANTIZE, RACK LAUNCH, RESET, slower/faster, metronome, BPM stepper + drag.
     rig.tap(384.0f, 372.0f); // SET
     CHECK(std::fabs(rig.params.get("project.tempo", 0u) - 128.4f) < 0.1f);
     rig.tap(220.0f, 512.0f); // QUANTIZE seg 0
     CHECK(hasCmdArgs(rig.cmds, "seq.recordQuantize", 0, 0, 0));
-    rig.tap(740.0f, 610.0f); // SCENE LAUNCH seg 2
+    rig.tap(740.0f, 610.0f); // RACK LAUNCH seg 2
     CHECK(hasCmdArgs(rig.cmds, "scene.launchQuantize", 2, 0, 0));
     rig.tap(756.0f, 372.0f); // RESET
     CHECK(hasCmd(rig.cmds, "transport.nudgeReset"));
@@ -1457,7 +1257,7 @@ TEST_CASE("COV4: CopyTargetPopup all 5 popups (copyToTrack, copyToScene, copySce
     // 2. track.copyToScene
     REQUIRE(rig.shell->open("track.copyToScene"));
     rig.frame(2);
-    CHECK(hasText(rig.dl, "COPY TRACK TO SCENES"));
+    CHECK(hasText(rig.dl, "COPY TRACK TO RACKS"));
     rig.tap(wideSceneCX(1), wideSceneCY(1)); // source ignored
     rig.tap(wideSceneCX(0), wideSceneCY(0)); // toggle scene 0 on
     rig.tap(212.0f, 644.0f);                 // ALL SCENES
@@ -1475,7 +1275,7 @@ TEST_CASE("COV4: CopyTargetPopup all 5 popups (copyToTrack, copyToScene, copySce
     // 3. scene.copyToScene
     REQUIRE(rig.shell->open("scene.copyToScene"));
     rig.frame(2);
-    CHECK(hasText(rig.dl, "COPY SCENE TO"));
+    CHECK(hasText(rig.dl, "COPY RACK TO"));
     rig.tap(wideSceneCX(1), wideSceneCY(1)); // source ignored
     rig.tap(wideSceneCX(5), wideSceneCY(5)); // dstScene = 5
     rig.tap(1082.0f, 644.0f);                // COPY
@@ -1499,8 +1299,7 @@ TEST_CASE("COV4: CopyTargetPopup all 5 popups (copyToTrack, copyToScene, copySce
 // 7. HomeScreen.cpp
 // ====================================================================================================================
 
-TEST_CASE("COV4: HomeScreen RACKS/TRACKS focus, SHIFT overlay, Bar1..Bar4, padMuteView, trackSetting variant",
-          "[gui][cov4][home]")
+TEST_CASE("COV4: HomeScreen RACKS/TRACKS focus, SHIFT overlay, Bar1..Bar4, padMuteView", "[gui][cov4][home]")
 {
     Cov4Rig rig;
     rig.params.addSpec("pattern.length", makeSpec("LEN", gui::ColumnSpec::Kind::Integer, 16.0f, 64.0f, 16.0f, 16.0f));
@@ -1579,12 +1378,6 @@ TEST_CASE("COV4: HomeScreen RACKS/TRACKS focus, SHIFT overlay, Bar1..Bar4, padMu
     st.selectedTrack = 2;
     rig.tap(trackTileD2CX(2), trackTileD2CY(2));
     CHECK(rig.shell->current().id == "track.menu");
-
-    // trackSetting variant of TrackGrid.
-    REQUIRE(rig.shell->open("trackSetting"));
-    rig.frame(2);
-    rig.tap(300.0f, 200.0f);
-    CHECK(rig.shell->current().id == "trackSetting");
 }
 
 // ====================================================================================================================
@@ -1687,7 +1480,7 @@ TEST_CASE("COV4: LiveSamplingScreen CaptureHub, pills, Rec/SHIFT+Rec/ExtUndo, ra
 // 9. ShellPopups.cpp
 // ====================================================================================================================
 
-TEST_CASE("COV4: ShellPopups modal encoders, depth refusal, blocksHome, typeText/textKey, syncSceneBpmPrompt, "
+TEST_CASE("COV4: ShellPopups modal encoders, depth refusal, blocksHome, typeText/textKey, "
           "presentSpec all kinds",
           "[gui][cov4][shellpopups]")
 {
@@ -1768,25 +1561,6 @@ TEST_CASE("COV4: ShellPopups modal encoders, depth refusal, blocksHome, typeText
     rig.frame(1);
     rig.chooseList(2);
     CHECK(std::fabs(rig.params.get("test.enum", rig.shell->state().trackScope(1)) - 2.0f) < 1e-4f);
-
-    // syncSceneBpmPrompt fallback (valid scene + bpm, then clear).
-    rig.shell->state().sceneBpmPrompt.pending = true;
-    rig.shell->state().sceneBpmPrompt.scene = 1;
-    rig.shell->state().sceneBpmPrompt.bpm = 132.5f;
-    rig.frame(1);
-    CHECK(hasTextContaining(rig.dl, "Apply SCENE 02 BPM"));
-    rig.shell->state().sceneBpmPrompt.pending = false;
-    rig.frame(1);
-    CHECK(rig.shell->popupDepth() == 0);
-
-    // syncSceneBpmPrompt fallback with unknown scene/bpm.
-    rig.shell->state().sceneBpmPrompt.pending = true;
-    rig.shell->state().sceneBpmPrompt.scene = -1;
-    rig.shell->state().sceneBpmPrompt.bpm = 0.0f;
-    rig.frame(1);
-    CHECK(hasTextContaining(rig.dl, "Apply the target scene"));
-    rig.confirmMsg(2);
-    CHECK(hasCmd(rig.cmds, "scene.bpmPrompt.apply"));
 }
 
 // ====================================================================================================================

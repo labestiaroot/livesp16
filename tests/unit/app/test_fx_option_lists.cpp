@@ -4,6 +4,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/effects/FxView.h"
+#include "gui/screens/home/DeviceChainView.h"
 #include "gui/widgets/ListPopup.h"
 #include "hal/Controls.h"
 #include "model/Project.h"
@@ -55,10 +56,13 @@ struct Panel
         shell.state().scene = scene + 1;
         shell.selectTrack(track + 1);
         REQUIRE(domain::selectFxType(bus, static_cast<int>(slot), scene, track, type));
-        REQUIRE(shell.open(slot == FxSlot::Fx1 ? "track.fx1" : slot == FxSlot::Fx2 ? "track.fx2" : "mixer.busFx"));
+        const int scope = slot == FxSlot::Master ? static_cast<int>(gui::screens::DeviceScope::Master)
+                          : slot == FxSlot::Send ? static_cast<int>(gui::screens::DeviceScope::SendA)
+                                                 : static_cast<int>(gui::screens::DeviceScope::Track);
+        const int unit = slot == FxSlot::Fx2 ? 1 : 0;
+        REQUIRE(host.router().command({"device.openSlot", scope, unit, scene + 1}));
+        REQUIRE(shell.current().id == "device.fx");
         frame();
-        if (! fxIsInsert(slot))
-            tap(slot == FxSlot::Master ? 435 : 510, 118);
     }
 
     const model::EffectSlot& effect(FxSlot slot) const

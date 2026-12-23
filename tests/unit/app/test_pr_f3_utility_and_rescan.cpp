@@ -9,8 +9,8 @@
 #include "app/MachinePrefsStore.h"
 #include "app/PluginHost.h"
 #include "app/SettingsValues.h"
-#include "app/UtilitySync.h"
 #include "app/UiRouter.h"
+#include "app/UtilitySync.h"
 #include "app/views/track/TrackShared.h"
 #include "base/Limits.h"
 #include "base/os/Paths.h"
@@ -69,9 +69,9 @@ public:
     gui::ParamSource& values() override { return source_; }
     const gui::ScreenSpec& current() const override { return page_; }
 
-    gui::UiState ui {};
+    gui::UiState ui{};
     gui::EngineFeeds feeds_;
-    gui::ScreenSpec page_ {};
+    gui::ScreenSpec page_{};
 
 private:
     gui::ParamSource& source_;
@@ -80,8 +80,8 @@ private:
 struct BodyRig
 {
     app::SettingsValues settings;
-    RecordingHost host {settings};
-    gui::ScreenSpec screen {};
+    RecordingHost host{settings};
+    gui::ScreenSpec screen{};
 
     std::unique_ptr<u::SettingsBody> open(std::string_view page, bool devMode = false)
     {
@@ -156,7 +156,9 @@ TEST_CASE("PR-F3: typed SettingIds PdjlLatency, AudioOutputTrim and SamplingPreR
         const auto file = dir / "settings.txt";
         {
             std::ofstream out(file);
-            out << "pdjl.latency 0 5000\n" << "audio.outputTrim 0 -3\n" << "sampling.preRoll 0 500\n";
+            out << "pdjl.latency 0 5000\n"
+                << "audio.outputTrim 0 -3\n"
+                << "sampling.preRoll 0 500\n";
         }
         app::MachinePrefsStore m(file);
         CHECK(m.get(params::SettingId::PdjlLatency, 0, -1.0f) == 1000.0f);
@@ -172,7 +174,8 @@ TEST_CASE("PR-F3: UtilitySync wanted() clamps the new settings and posts OutputT
     edit::CommandBus bus;
     settings.attachProject(&bus);
     app::UtilitySync sync(engine.bridge(), settings, &bus);
-    const auto step = [&] {
+    const auto step = [&]
+    {
         sync.frame();
         engine.engine().processBlock();
     };
@@ -214,7 +217,7 @@ TEST_CASE("PR-F3: OutScheduler::setLatencyFrames shifts outbound messages earlie
     sched.message(0, 0xF8, 0, 0, 1, 1315, 1000); // clock tick with a fraction
     CHECK(sched.pendingCount() == 2);
     CHECK(sched.pendingBegin()[1].frame == 1075);
-    CHECK(sched.pendingBegin()[1].frac == 1000); // the fraction of the frame is kept
+    CHECK(sched.pendingBegin()[1].frac == 1000);      // the fraction of the frame is kept
     CHECK(sched.pendingBegin()[1].frame > ev->frame); // later message stays later after the same shift
 
     // A latency beyond the block start clamps the message to the block start (frame and fraction).
@@ -271,7 +274,7 @@ TEST_CASE("PR-F3: MidiStage::setOutLatencyMs converts ms to clamped frames at th
     out.message(0, 0x90, 61, 0, 1, 1000);
     CHECK(out.pendingCount() == 2);
     CHECK(out.pendingBegin()[1].frame == 0); // clamped to the block start, fraction 0
-    stage.setOutLatencyMs(-5); // clamped to 0 ms: no shift
+    stage.setOutLatencyMs(-5);               // clamped to 0 ms: no shift
     out.message(0, 0x90, 62, 0, 1, 1000);
     CHECK(out.pendingCount() == 3);
     CHECK(out.pendingBegin()[2].frame == 1000);
@@ -307,7 +310,7 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
         focus.screen = page;
         const auto& pal = gui::theme::palette();
         const gui::TextMeasure measure = [](gui::TextStyleId, std::string_view) { return 0.0f; };
-        gui::UiContext ctx {pal, measure, 0.0, focus, gui::theme::defaultStyle()};
+        gui::UiContext ctx{pal, measure, 0.0, focus, gui::theme::defaultStyle()};
 
         bool sawDevStage = false;
         for (int i = 0; i < 120; ++i)
@@ -317,7 +320,7 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
             for (const auto& cmd : dl.commands())
                 if (cmd.op == gui::DrawCmd::Op::Text && dl.textOf(cmd) == "DEV STAGE")
                     sawDevStage = true;
-            hal::ControlEvent turn {};
+            hal::ControlEvent turn{};
             turn.kind = hal::ControlEvent::Kind::Turn;
             turn.control = hal::Control::Selector;
             turn.value = 1;
@@ -334,16 +337,16 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
         const float before = rig.settings.get(key, 0);
         for (int i = 0; i < 120; ++i)
         {
-            hal::ControlEvent turn {};
+            hal::ControlEvent turn{};
             turn.kind = hal::ControlEvent::Kind::Turn;
             turn.control = hal::Control::Selector;
             turn.value = 1;
             body->handle(turn, ctx);
-            hal::ControlEvent pushDn {};
+            hal::ControlEvent pushDn{};
             pushDn.kind = hal::ControlEvent::Kind::Press;
             pushDn.control = hal::Control::SelectorPush;
             body->handle(pushDn, ctx);
-            hal::ControlEvent pushUp {};
+            hal::ControlEvent pushUp{};
             pushUp.kind = hal::ControlEvent::Kind::Release;
             pushUp.control = hal::Control::SelectorPush;
             body->handle(pushUp, ctx);
@@ -389,7 +392,7 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
         focus.screen = "utility.sync";
         const auto& pal = gui::theme::palette();
         const gui::TextMeasure measure = [](gui::TextStyleId, std::string_view) { return 0.0f; };
-        gui::UiContext ctx {pal, measure, 0.0, focus, gui::theme::defaultStyle()};
+        gui::UiContext ctx{pal, measure, 0.0, focus, gui::theme::defaultStyle()};
         syncBody->build(dl, ctx);
         bool sawLinkDevStage = false;
         for (const auto& cmd : dl.commands())
@@ -398,31 +401,31 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
         CHECK(sawLinkDevStage);
     }
 
-    // output channel map rows: exist, stay disabled (not DEV STAGE), and remain non-selectable.
+    // PR-B4B: utility.outputMap was purged; utility.audio ROUTING retains AFS SEND/RETURN and excludes legacy output
+    // rows.
     {
-        auto body = rig.open("utility.outputMap", false);
+        auto body = rig.open("utility.audio", false);
         REQUIRE(body != nullptr);
-        const auto rows = u::buildRows("utility.outputMap", rig.settings, nullptr, false);
-        const params::SettingId outIds[] = {params::SettingId::AudioOutMain,
-                                            params::SettingId::AudioOutAssign34,
-                                            params::SettingId::AudioOutAssign56,
-                                            params::SettingId::AudioOutAssign78,
-                                            params::SettingId::AudioOutPhones};
-        for (const auto id : outIds)
+        const auto rows = u::buildRows("utility.audio", rig.settings, nullptr, false);
+        for (const auto id : {params::SettingId::AudioOutAfsSend, params::SettingId::AudioInAfsReturn})
         {
             const auto* row = findRowById(rows, id);
             REQUIRE(row != nullptr);
             CHECK(row->devStage == false);
-            CHECK(row->disabled == true);
+            CHECK(row->disabled == false);
         }
+        const params::SettingId removedIds[] = {params::SettingId::AudioOutMain, params::SettingId::AudioOutAssign34,
+                                                params::SettingId::AudioOutAssign56,
+                                                params::SettingId::AudioOutAssign78, params::SettingId::AudioOutPhones};
+        for (const auto id : removedIds)
+            CHECK(findRowById(rows, id) == nullptr);
 
-        // Render through the public Widget API: frozen/disabled rows must not report "DEV STAGE".
         gui::DrawList dl;
         gui::FocusState focus;
-        focus.screen = "utility.outputMap";
+        focus.screen = "utility.audio";
         const auto& pal = gui::theme::palette();
         const gui::TextMeasure measure = [](gui::TextStyleId, std::string_view) { return 0.0f; };
-        gui::UiContext ctx {pal, measure, 0.0, focus, gui::theme::defaultStyle()};
+        gui::UiContext ctx{pal, measure, 0.0, focus, gui::theme::defaultStyle()};
         body->build(dl, ctx);
         bool sawDevStage = false;
         for (const auto& cmd : dl.commands())
@@ -434,7 +437,8 @@ TEST_CASE("PR-F3: DEV STAGE rows exist, are greyed/non-selectable, and report ex
 
 TEST_CASE("PR-F3: plugin.rescan command is registered and invokes PluginHost::rescan()")
 {
-    auto dir = std::filesystem::path(base::os::tempDirectory()) / ("pr-f3-plugin-rescan-" + std::to_string(base::os::processId()));
+    auto dir = std::filesystem::path(base::os::tempDirectory()) /
+               ("pr-f3-plugin-rescan-" + std::to_string(base::os::processId()));
     auto clapDir = dir / "clap";
     auto bundle = dir / "Song.sixteen";
     std::filesystem::remove_all(dir);
@@ -442,7 +446,7 @@ TEST_CASE("PR-F3: plugin.rescan command is registered and invokes PluginHost::re
     std::filesystem::create_directories(bundle);
 
     plugin::clap::DsoRegistry libraries;
-    app::EngineHost engine {2, 0, 44100.0};
+    app::EngineHost engine{2, 0, 44100.0};
     edit::CommandBus bus;
 
     app::PluginHost::Options options;

@@ -29,22 +29,28 @@ void touch(snapshot::ShellFixture& fx, float x, float y)
 TEST_CASE("fx options: a list option opens its values and the choice is written", "[snapshot][fx]")
 {
     snapshot::ShellFixture fx;
-    gui::screens::FxSlotsView slots;
-    auto& s = slots.slots[0];
+    gui::screens::DeviceSlotView dv;
+    dv.scope = 2; // Track
+    dv.rack = 0;
+    dv.bus = 0;
+    dv.unit = 0;
+    dv.capacity = base::kTrackChainMax;
+    dv.activeInMode = true;
+    auto& s = dv.slot;
     s.effect = "ducker";
     s.name = "DUCKER";
     s.options[1] = {"track.output", gui::screens::FxOptionView::Control::Selector, 1};
-    slots.changes = 1;
-    fx.views["fx.slots"] = &slots;
+    dv.changes = 1;
+    fx.views["fx.deviceSlot"] = &dv;
     const auto scope = fx.shell->state().trackScope();
     fx.values.set("track.output", scope, 3.0f);
-    REQUIRE(fx.shell->open("track.fx1"));
+    REQUIRE(fx.shell->open("device.fx"));
     fx.settle();
 
-    touch(fx, 24 + 208 + 96, 280); // option cell 1 (cell(1) in EffectScreens.cpp)
+    touch(fx, 24 + 208 + 96, 270); // option cell 1 in DeviceView
     auto* list = dynamic_cast<gui::ListPopup*>(fx.shell->topPopup());
     REQUIRE(list != nullptr);
-    CHECK(list->rowCount() == 13); // every value of the parameter
+    CHECK(list->rowCount() == 13);   // every value of the parameter
     CHECK(list->focusedItem() == 3); // the current one
 
     hal::ControlEvent turn;

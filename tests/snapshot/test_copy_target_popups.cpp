@@ -36,7 +36,8 @@ struct CopyPopupFixture
         cfg.popups = &popups;
         cfg.values = &values;
         cfg.measure = &snapshot::measure;
-        cfg.commands = [this](const gui::UiCommand& c) {
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
             sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                            std::to_string(c.c));
             return true;
@@ -119,15 +120,16 @@ constexpr gui::RectF wideSceneCell(int idx0) noexcept
     return {112.0f + 268.0f * static_cast<float>(idx0 % 4), 176.0f + 100.0f * static_cast<float>(3 - idx0 / 4), 252.0f,
             88.0f};
 }
-constexpr gui::RectF kBtnAllScenes {112.0f, 616.0f, 200.0f, 56.0f};
-constexpr gui::RectF kBtnIncludeSeqDual {112.0f, 616.0f, 260.0f, 56.0f};
-constexpr gui::RectF kBtnIncludeSeqMulti {332.0f, 616.0f, 260.0f, 56.0f};
-constexpr gui::RectF kBtnCancel {804.0f, 616.0f, 172.0f, 56.0f};
-constexpr gui::RectF kBtnCommit {996.0f, 616.0f, 172.0f, 56.0f};
+constexpr gui::RectF kBtnAllScenes{112.0f, 616.0f, 200.0f, 56.0f};
+constexpr gui::RectF kBtnIncludeSeqDual{112.0f, 616.0f, 260.0f, 56.0f};
+constexpr gui::RectF kBtnIncludeSeqMulti{332.0f, 616.0f, 260.0f, 56.0f};
+constexpr gui::RectF kBtnCancel{804.0f, 616.0f, 172.0f, 56.0f};
+constexpr gui::RectF kBtnCommit{996.0f, 616.0f, 172.0f, 56.0f};
 } // namespace
 
-TEST_CASE("copy target popups: track.copyToTrack renders, picks scene/track, toggles INCLUDE SEQ, and emits track.copyTo",
-          "[snapshot][popups]")
+TEST_CASE(
+    "copy target popups: track.copyToTrack renders, picks scene/track, toggles INCLUDE SEQ, and emits track.copyTo",
+    "[snapshot][popups]")
 {
     CopyPopupFixture fx;
     fx.shell->state().focusedScene = 0;
@@ -157,7 +159,8 @@ TEST_CASE("copy target popups: track.copyToTrack renders, picks scene/track, tog
     CHECK(fx.sent[0] == "track.copyTo 0 91 0"); // 5 * 16 + 11 = 91
 }
 
-TEST_CASE("copy target popups: track.copyToScene renders, toggles cells / ALL SCENES / INCLUDE SEQ, and emits track.copyToScenes",
+TEST_CASE("copy target popups: track.copyToScene renders, toggles cells / ALL SCENES / INCLUDE SEQ, and emits "
+          "track.copyToScenes",
           "[snapshot][popups]")
 {
     CopyPopupFixture fx;
@@ -166,7 +169,7 @@ TEST_CASE("copy target popups: track.copyToScene renders, toggles cells / ALL SC
     REQUIRE(fx.shell->open("track.copyToScene"));
     fx.settle();
     REQUIRE(fx.shell->popupDepth() == 1);
-    CHECK(fx.hasText("COPY TRACK TO SCENES"));
+    CHECK(fx.hasText("COPY TRACK TO RACKS"));
     CHECK(fx.hasText("SELECTED: 0"));
     fx.checkDeterministic("copyToScene");
 
@@ -205,16 +208,16 @@ TEST_CASE("copy target popups: scene.copyToScene renders, picks target scene, an
     REQUIRE(fx.shell->open("scene.copyToScene"));
     fx.settle();
     REQUIRE(fx.shell->popupDepth() == 1);
-    CHECK(fx.hasText("COPY SCENE TO"));
-    CHECK(fx.hasText("SOURCE: SCENE 03"));
-    CHECK(fx.hasText("TARGET: SCENE 04"));
+    CHECK(fx.hasText("COPY RACK TO"));
+    CHECK(fx.hasText("SOURCE: RACK 03"));
+    CHECK(fx.hasText("TARGET: RACK 04"));
     fx.checkDeterministic("copySceneToScene");
 
     // Source scene cell (idx 2) cannot be chosen; picking R08 (idx 7) updates target.
     fx.tapRect(wideSceneCell(2));
-    CHECK(fx.hasText("TARGET: SCENE 04"));
+    CHECK(fx.hasText("TARGET: RACK 04"));
     fx.tapRect(wideSceneCell(7));
-    CHECK(fx.hasText("TARGET: SCENE 08"));
+    CHECK(fx.hasText("TARGET: RACK 08"));
     fx.tapRect(kBtnCommit);
     CHECK(fx.shell->popupDepth() == 0);
     REQUIRE(fx.sent.size() == 1);
@@ -252,7 +255,7 @@ TEST_CASE("copy target popups: confirm.deleteTrack and confirm.deleteScene honor
     REQUIRE(fx.shell->open("confirm.deleteScene"));
     fx.settle();
     REQUIRE(fx.shell->popupDepth() == 1);
-    CHECK(fx.hasText("DELETE SCENE"));
+    CHECK(fx.hasText("DELETE RACK"));
     fx.checkDeterministic("confirmDeleteScene");
     auto* msgScene = dynamic_cast<gui::Message*>(fx.shell->topPopup());
     REQUIRE(msgScene != nullptr);

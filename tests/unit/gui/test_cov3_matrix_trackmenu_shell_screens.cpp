@@ -5,7 +5,7 @@
 //   3. XyFxScreen.cpp (PERFORM & ADVANCED pages, pad drag/release, options, tracks, looper, encoders)
 //   4. ArrangerScreen.cpp (insert, reorder, repeat, copy/paste/delete/clear, loop/play, rackMask, BPM "--")
 //   5. RenderScreen.cpp (RACKS/TRACKS tabs, ALL/NONE, mode/remainder/destination, progress/cancel/fail/refuse, knobs)
-//   6. MixerScreen.cpp (header popups, FX MODE, AFS, BUS FX, OUTPUTS, pans/sends/mute/solo, non-live/live GR, knobs)
+//   6. MixerScreen.cpp (header popups, SND A/B, AFS, CLR M:x S:y, pans/sends/mute/solo, non-live/live GR, knobs)
 //   7. ShellInput.cpp (global shortcuts, shift chords, rail focus/activation, popup modal interception, touch routing)
 //   8. GlesRenderer.cpp (atlas/context/shader/link errors, damage none/partial, readPixels, partial image upload,
 //      strokes/align/missing glyph, getString null, destructor without current context)
@@ -472,10 +472,8 @@ constexpr gui::RectF segItem(const gui::RectF& seg, int n, int idx) noexcept
 // Local geometry helpers matching MixerScreen.cpp exactly.
 namespace mx_geom
 {
-constexpr gui::RectF kFxModeBtn{632.0f, L::contentTop, 180.0f, 40.0f};
-constexpr gui::RectF kAfsBtn{820.0f, L::contentTop, 172.0f, 40.0f};
-constexpr gui::RectF kBusFxBtn{1000.0f, L::contentTop, 128.0f, 40.0f};
-constexpr gui::RectF kOutputsBtn{1136.0f, L::contentTop, 128.0f, 40.0f};
+constexpr gui::RectF kAfsBtn{872.0f, L::contentTop, 200.0f, 40.0f};
+constexpr gui::RectF kClearMuteSoloBtn{1080.0f, L::contentTop, 184.0f, 40.0f};
 constexpr gui::RectF kTracksTab{180.0f, L::contentTop, 160.0f, 44.0f};
 constexpr float kStripTop = 180.0f;
 } // namespace mx_geom
@@ -1828,7 +1826,7 @@ TEST_CASE("COV3: ArrangerScreen insert, reorder, copy/dup/paste/delete/clear, pl
     rig.frame();
     CHECK(hasCommandArgs(rig.cmds, "arranger.setRackMask", 1, 0xFFFF));
 
-    // Reopen and choose SINGLE SCENE (-2 -> 0).
+    // Reopen and choose SINGLE RACK (-2 -> 0).
     rig.tap(col3X, row1Y);
     REQUIRE(rig.shell->popupDepth() == 1);
     rig.cmds.clear();
@@ -1999,16 +1997,8 @@ TEST_CASE("COV3: MixerScreen header popups, pans/sends/mute/solo, non-live GR & 
 
     REQUIRE(rig.shell->open("mixer"));
     rig.frame(2);
-    CHECK(hasText(rig.dl, "BUS FX (4)"));
+    CHECK(hasText(rig.dl, "CLR M:1 S:1"));
     CHECK(rig.shell->body()->dirty(rig.now));
-
-    // FX MODE popup.
-    rig.tapRect(mx_geom::kFxModeBtn);
-    REQUIRE(rig.shell->popupDepth() == 1);
-    rig.turn(hal::Control::Selector, 1);
-    rig.press(hal::Control::SelectorPush);
-    rig.frame();
-    CHECK(rig.values.get("routing.fxMode", rig.shell->state().trackScope()) == Catch::Approx(1.0));
 
     // AFS SettingPopup: open, edit afs.drive (row 4), commit, close.
     rig.tapRect(mx_geom::kAfsBtn);
@@ -2020,15 +2010,10 @@ TEST_CASE("COV3: MixerScreen header popups, pans/sends/mute/solo, non-live GR & 
     rig.shell->back();
     rig.frame();
 
-    // BUS FX opens device.matrix on tab 2; OUTPUTS opens mixer.output.
-    rig.tapRect(mx_geom::kBusFxBtn);
-    CHECK(rig.shell->current().id == "device.matrix");
-    CHECK(rig.shell->state().deviceMatrixTab == 2);
-    rig.shell->back();
-    rig.frame();
-    rig.tapRect(mx_geom::kOutputsBtn);
-    CHECK(rig.shell->current().id == "mixer.output");
-    rig.shell->back();
+    // CLR M:1 S:1 emits mixer.clearMuteSolo when mute or solo is active.
+    rig.cmds.clear();
+    rig.tapRect(mx_geom::kClearMuteSoloBtn);
+    CHECK(hasCommand(rig.cmds, "mixer.clearMuteSolo"));
     rig.frame();
 
     // Header taps outside meter select channel/bus without drag; dragging with no owner returns safely.
@@ -2116,7 +2101,7 @@ TEST_CASE("COV3: ShellInput shortcuts, shift chords, rail focus/activation, popu
     rig.press(hal::Control::ExtMixer);
     CHECK(rig.shell->current().id == "arranger");
     rig.press(hal::Control::ExtUtility);
-    CHECK(rig.shell->current().id == "trackSetting");
+    CHECK(rig.shell->current().id == "utility");
     rig.press(hal::Control::Home);
     CHECK(rig.shell->current().id == "utility");
     rig.release(hal::Control::Shift);
