@@ -50,6 +50,7 @@ public:
     void process(float* left, float* right, const ProcessContext& ctx) noexcept override;
     int latencySamples() const noexcept override { return 0; }
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
     std::size_t bytes() const noexcept { return bytes_; }
     std::size_t footprintBytes() const noexcept override { return bytes_; }
@@ -101,7 +102,7 @@ private:
     void initDefaults() noexcept;
     float computeTargetDelaySamples(double bpm) noexcept;
     void processBank(Bank& bank, int algo, const float* inL, const float* inR, float* outL, float* outR, int n,
-                     float targetDelaySamples) noexcept;
+                     float targetDelaySamples, std::array<float, 8>& tapPeaks) noexcept;
 
     double fs_ = 44100.0;
     float p_[base::kKnobs]{490.0f / 1990.0f, 0.45f, 0.5f, 0.25f, 0.5f, 0.35f};
@@ -124,6 +125,7 @@ private:
 
     std::array<Bank, 2> banks_{};
     std::size_t bytes_ = 0;
+    std::array<float, 8> tapLevels_{};
 
     alignas(16) float cleanL_[base::kBlockFrames]{};
     alignas(16) float cleanR_[base::kBlockFrames]{};

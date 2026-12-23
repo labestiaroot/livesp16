@@ -530,6 +530,12 @@ bool FxShell::settledRunning() const noexcept
            ! gate_.in.ramping() && ! gate_.dry.ramping() && ! gate_.wet.ramping();
 }
 
+void FxShell::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    if (effect_ != nullptr && running())
+        effect_->fillTelemetry(out);
+}
+
 void FxShell::setParam(int k, float v) noexcept
 {
     if (k < 0 || k >= base::kKnobs)

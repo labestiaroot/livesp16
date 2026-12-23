@@ -23,6 +23,7 @@ EffectsPart::EffectsPart(Shared& s) : sh(s), keys(sh), plugins(sh)
             return {};
         return {true, rack, addr};
     });
+    resetSpectrum();
 }
 
 int EffectsPart::pinnedRackState() const noexcept
@@ -137,6 +138,14 @@ void EffectsPart::resetSpectrum() noexcept
     spectrumRing.fill(0.0f);
     smoothedSpectrum.fill(0.0f);
     spectrumWrite = 0;
+    telemetrySnapshot.rtaBands.fill(0.0f);
+    telemetrySnapshot.grHistory.fill(0.0f);
+    telemetrySnapshot.inHistory.fill(-96.0f);
+    telemetrySnapshot.wavePre.fill(0.0f);
+    telemetrySnapshot.wavePost.fill(0.0f);
+    telemetrySnapshot.delayTapLevels.fill(0.0f);
+    telemetrySnapshot.historyHead = 0;
+    lastTelemetrySeq = 0;
 }
 
 void EffectsPart::ensureSpectrumPrepared(double sr) noexcept
@@ -176,20 +185,37 @@ void EffectsPart::updateSpectrum() noexcept
     auto& tap = sh.ctx.engine->engine().spectrumTap();
     ensureSpectrumPrepared(sh.ctx.engine->engine().sampleRate());
 
-    engine::fxbank::SpectrumTap::Block blk {};
+    engine::fxbank::SpectrumTap::Block preBlk{};
+    engine::fxbank::SpectrumTap::Block postBlk{};
+    engine::fxbank::SpectrumTap::Block lastPreBlk{};
+    engine::fxbank::SpectrumTap::Block lastPostBlk{};
     bool hasNewBlock = false;
-    while (tap.popBlock(blk))
+    while (tap.popPrePostBlock(preBlk, postBlk))
     {
         hasNewBlock = true;
+        lastPreBlk = preBlk;
+        lastPostBlk = postBlk;
         for (int i = 0; i < base::kBlockFrames; ++i)
         {
-            spectrumRing[spectrumWrite] = blk[static_cast<std::size_t>(i)];
+            spectrumRing[spectrumWrite] = postBlk[static_cast<std::size_t>(i)];
             spectrumWrite = (spectrumWrite + 1) & (kSpectrumWindow - 1);
         }
     }
 
     if (hasNewBlock)
     {
+        constexpr float kWaveScale = static_cast<float>(base::kBlockFrames - 1) / 47.0f;
+        for (std::size_t i = 0; i < telemetrySnapshot.wavePre.size(); ++i)
+        {
+            const float pos = static_cast<float>(i) * kWaveScale;
+            const auto idx0 = static_cast<std::size_t>(pos);
+            const auto idx1 = std::min<std::size_t>(idx0 + 1u, static_cast<std::size_t>(base::kBlockFrames - 1));
+            const float frac = pos - static_cast<float>(idx0);
+            const float preVal = lastPreBlk[idx0] + frac * (lastPreBlk[idx1] - lastPreBlk[idx0]);
+            const float postVal = lastPostBlk[idx0] + frac * (lastPostBlk[idx1] - lastPostBlk[idx0]);
+            telemetrySnapshot.wavePre[i] = std::isfinite(preVal) ? std::clamp(preVal, -1.0f, 1.0f) : 0.0f;
+            telemetrySnapshot.wavePost[i] = std::isfinite(postVal) ? std::clamp(postVal, -1.0f, 1.0f) : 0.0f;
+        }
         std::array<float, kSpectrumWindow> windowed {};
         float maxAbs = 0.0f;
         for (std::size_t n = 0; n < kSpectrumWindow; ++n)
@@ -241,6 +267,11 @@ void EffectsPart::updateSpectrum() noexcept
         smoothedSpectrum.fill(0.0f);
         live.spectrum.fill(0.0f);
         live.spectrumValid = false;
+        if (! hasNewBlock)
+        {
+            telemetrySnapshot.wavePre.fill(0.0f);
+            telemetrySnapshot.wavePost.fill(0.0f);
+        }
         return;
     }
 
@@ -340,5 +371,138 @@ const gui::screens::FxLiveView* EffectsPart::fillLive()
     live.triggerMask = feed.fx.triggerFlash;
     updateSpectrum();
     return &live;
+}
+
+const viewmodel::FxTelemetrySnapshot* EffectsPart::fillTelemetry()
+{
+    auto resetLiveScalars = [this]() noexcept
+    {
+        telemetrySnapshot.valid = 0;
+        telemetrySnapshot.active = 0;
+        telemetrySnapshot.scActive = 0;
+        telemetrySnapshot.inDb = {-96.0f, -96.0f};
+        telemetrySnapshot.outDb = {-96.0f, -96.0f};
+        telemetrySnapshot.grDb = 0.0f;
+        telemetrySnapshot.scDb = -96.0f;
+        telemetrySnapshot.lfoPhase01 = 0.0f;
+        telemetrySnapshot.envFollow01 = 0.0f;
+        telemetrySnapshot.correlation = 1.0f;
+        telemetrySnapshot.delayTapLevels.fill(0.0f);
+    };
+
+    if (sh.ctx.engine == nullptr)
+    {
+        resetLiveScalars();
+        return &telemetrySnapshot;
+    }
+
+    const std::uint64_t curEpoch = sh.ctx.engine->engine().spectrumTap().currentEpoch();
+    int curType = -1;
+    bool scOn = false;
+    if (metered >= 0 && metered < engine::fxbank::kFxSlots)
+    {
+        const int rack = (meteredRack >= 0 && meteredRack < base::kRacks) ? meteredRack : effectiveRack();
+        const auto addr = domain::fxChainAddressOfEngine(metered);
+        const auto& slotModel = domain::chainSlotOf(sh.project(), rack, addr);
+        curType = static_cast<int>(slotModel.type);
+        scOn = slotModel.sidechain.isActive();
+    }
+
+    if (lastSpectrumSlot != metered || lastSpectrumRack != meteredRack || curEpoch != lastTelemetryEpoch ||
+        curType != lastTelemetryType)
+    {
+        resetSpectrum();
+        lastSpectrumSlot = metered;
+        lastSpectrumRack = meteredRack;
+        lastTelemetryEpoch = curEpoch;
+        lastTelemetryType = curType;
+    }
+
+    const auto feed = sh.ctx.engine->feed();
+    const auto& fxFeed = feed.fx;
+    const bool valid = (metered >= 0 && fxFeed.meteredSlot == metered && fxFeed.meteredRack == meteredRack);
+
+    if (valid)
+    {
+        updateSpectrum();
+        for (std::size_t i = 0; i < telemetrySnapshot.rtaBands.size(); ++i)
+        {
+            const float v = live.spectrum[i];
+            telemetrySnapshot.rtaBands[i] = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+        }
+    }
+    else
+    {
+        engine::fxbank::SpectrumTap::Block discardPre{};
+        engine::fxbank::SpectrumTap::Block discardPost{};
+        auto& tap = sh.ctx.engine->engine().spectrumTap();
+        while (tap.popPrePostBlock(discardPre, discardPost))
+        {
+        }
+        telemetrySnapshot.rtaBands.fill(0.0f);
+        resetLiveScalars();
+        return &telemetrySnapshot;
+    }
+
+    auto linToDb = [](float v) noexcept -> float
+    {
+        const float safe = (std::isfinite(v) && v > 1e-5f) ? v : 1e-5f;
+        const float db = 20.0f * std::log10(safe);
+        return std::isfinite(db) ? std::clamp(db, -96.0f, 12.0f) : -96.0f;
+    };
+
+    float inL = fxFeed.inPeakStereo[0];
+    float inR = fxFeed.inPeakStereo[1];
+    if (inL == 0.0f && inR == 0.0f && fxFeed.inPeak > 0.0f)
+        inL = inR = fxFeed.inPeak;
+    float outL = fxFeed.outPeakStereo[0];
+    float outR = fxFeed.outPeakStereo[1];
+    if (outL == 0.0f && outR == 0.0f && fxFeed.outPeak > 0.0f)
+        outL = outR = fxFeed.outPeak;
+
+    telemetrySnapshot.valid = 1u;
+    telemetrySnapshot.inDb = {linToDb(inL), linToDb(inR)};
+    telemetrySnapshot.outDb = {linToDb(outL), linToDb(outR)};
+    telemetrySnapshot.grDb = std::isfinite(fxFeed.grDb) ? std::clamp(fxFeed.grDb, -96.0f, 0.0f) : 0.0f;
+    telemetrySnapshot.scDb = std::isfinite(fxFeed.scDb) ? std::clamp(fxFeed.scDb, -96.0f, 12.0f) : -96.0f;
+
+    float phase = std::isfinite(fxFeed.lfoPhase01) ? fxFeed.lfoPhase01 : 0.0f;
+    if (phase < 0.0f)
+        phase = 0.0f;
+    else if (phase >= 1.0f)
+        phase -= std::floor(phase);
+    telemetrySnapshot.lfoPhase01 = (std::isfinite(phase) && phase >= 0.0f && phase < 1.0f) ? phase : 0.0f;
+
+    telemetrySnapshot.envFollow01 =
+        std::isfinite(fxFeed.envFollow01) ? std::clamp(fxFeed.envFollow01, 0.0f, 1.0f) : 0.0f;
+    telemetrySnapshot.correlation =
+        std::isfinite(fxFeed.correlation) ? std::clamp(fxFeed.correlation, -1.0f, 1.0f) : 1.0f;
+    bool anyTap = false;
+    for (std::size_t i = 0; i < telemetrySnapshot.delayTapLevels.size(); ++i)
+    {
+        const float lv = fxFeed.delayTapLevels[i];
+        const float clamped = std::isfinite(lv) ? std::clamp(lv, 0.0f, 1.0f) : 0.0f;
+        telemetrySnapshot.delayTapLevels[i] = clamped;
+        if (clamped > 0.005f)
+            anyTap = true;
+    }
+
+    telemetrySnapshot.scActive = scOn ? 1u : 0u;
+    if (fxFeed.telemetrySeq != lastTelemetrySeq)
+    {
+        telemetrySnapshot.historyHead = static_cast<std::uint8_t>((telemetrySnapshot.historyHead + 1u) % 96u);
+        telemetrySnapshot.grHistory[telemetrySnapshot.historyHead] = telemetrySnapshot.grDb;
+        telemetrySnapshot.inHistory[telemetrySnapshot.historyHead] =
+            std::max(telemetrySnapshot.inDb[0], telemetrySnapshot.inDb[1]);
+        lastTelemetrySeq = fxFeed.telemetrySeq;
+        ++telemetrySnapshot.seq;
+    }
+
+    const bool isActive =
+        (std::max(telemetrySnapshot.inDb[0], telemetrySnapshot.inDb[1]) > -72.0f ||
+         std::max(telemetrySnapshot.outDb[0], telemetrySnapshot.outDb[1]) > -72.0f || telemetrySnapshot.grDb < -0.1f ||
+         telemetrySnapshot.envFollow01 > 0.005f || telemetrySnapshot.lfoPhase01 > 0.0f || anyTap);
+    telemetrySnapshot.active = isActive ? 1u : 0u;
+    return &telemetrySnapshot;
 }
 } // namespace app::track

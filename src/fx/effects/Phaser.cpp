@@ -346,6 +346,17 @@ void Phaser::process(float* left, float* right, const ProcessContext& ctx) noexc
             fb_ = fbT_;
     }
 }
+
+void Phaser::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float period = lfo_.period();
+    float phase = (period > 0.0f && std::isfinite(period)) ? (lfo_.counter() / period) : 0.0f;
+    if (! std::isfinite(phase) || phase < 0.0f)
+        phase = 0.0f;
+    else if (phase >= 1.0f)
+        phase -= std::floor(phase);
+    out.lfoPhase01 = (std::isfinite(phase) && phase >= 0.0f && phase < 1.0f) ? phase : 0.0f;
+}
 } // namespace fx
 
 const fx::EffectDescriptor fx::effects::kPhaserEffect{

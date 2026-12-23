@@ -65,6 +65,7 @@ public:
     void process(float* left, float* right, const ProcessContext&) noexcept override;
     void retrigger() noexcept override { retrig_ = true; } // FX-360
     void setQuirkProfile(std::uint32_t mask) noexcept override { quirks_ = mask; }
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
     void useScalarKernels(bool on) noexcept { scalar_ = on; } // test hook (simd_vs_scalar_phaser)
     float coefficient(int ch) const noexcept { return a_[ch]; }

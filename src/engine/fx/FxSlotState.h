@@ -179,6 +179,15 @@ struct FxMeterFeed
     std::uint32_t triggerFlash = 0;              // tracks triggered in the last block (Ducker SOURCE flash)
     std::array<std::int8_t, kFxSlots> current{}; // current type index per slot, -1 = Off
     std::array<float, base::kRacks> rackGrDb{};  // max gain reduction (dB) across each Rack's 4 FX units
+    std::array<float, 2> inPeakStereo{};
+    std::array<float, 2> outPeakStereo{};
+    float grDb = 0.0f;
+    float scDb = -96.0f;
+    float lfoPhase01 = 0.0f;
+    float envFollow01 = 0.0f;
+    float correlation = 1.0f;
+    std::array<float, 8> delayTapLevels{};
+    std::uint32_t telemetrySeq = 0;
 
     constexpr bool isRunning(int slot) const noexcept
     {

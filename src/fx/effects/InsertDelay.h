@@ -47,6 +47,7 @@
 #include "fx/EffectBase.h"
 #include "dsp/kernels/delay_kernels.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -72,6 +73,7 @@ public:
     void setOption(int which, int value) noexcept override; // kOptSync, kClearState
     void setQuirkProfile(std::uint32_t mask) noexcept override { quirks_ = mask; }
     void process(float* left, float* right, const ProcessContext&) noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
     // The two implementations (bit-equal on finite input; process() runs NEON on the device).
     void processScalar(float* left, float* right, float bpm) noexcept;
@@ -111,6 +113,7 @@ private:
     std::uint32_t quirks_ = 0;
     bool warmUp_ = false; // kDelayQuirkWarmUp as of the last reset
     std::size_t bytes_ = 0;
+    std::array<float, 8> tapLevels_{};
     alignas(16) float yL_[base::kBlockFrames]{}, yR_[base::kBlockFrames]{}, wL_[base::kBlockFrames]{}, wR_[base::kBlockFrames]{};
 };
 } // namespace fx

@@ -31,6 +31,7 @@ public:
     void process(float* left, float* right, const ProcessContext&) noexcept override;
     int latencySamples() const noexcept override { return delaySamples_; }
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
 private:
     struct Deque

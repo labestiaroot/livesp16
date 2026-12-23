@@ -3,10 +3,14 @@
 #include "base/Limits.h"
 #include "fx/effects/SendDelay.h"
 
+#include "dsp/Vec.h"
 #include "fx/EffectRegistryOrder.h"
-#include "fx/effects/Effects.h"
 #include "fx/FxShell.h"
+#include "fx/effects/Effects.h"
 #include "fx/effects/InsertDelay.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace fx
 {
@@ -92,6 +96,7 @@ void SendDelay::init() noexcept // the constructor 0x1054ac
     cross_.snap(0.0f);
     hiCut_.init();
     loCut_.init();
+    tapLevels_.fill(0.0f);
 }
 
 void SendDelay::setParam(int index, float value01) noexcept
@@ -181,6 +186,7 @@ void SendDelay::reset() noexcept // slot 27 0x1049fc → 0x104a04: slot 8, then 
         hiCut_.zeroState();
         loCut_.zeroState();
     }
+    tapLevels_.fill(0.0f);
 }
 
 template <bool Vec> void SendDelay::run(float* left, float* right, float bpm) noexcept // slot 25 0x104e90
@@ -227,6 +233,16 @@ template <bool Vec> void SendDelay::run(float* left, float* right, float bpm) no
     }
     copy<Vec>(left, s0_, n); // wet only: (L', R') after both filters
     copy<Vec>(right, s1_, n);
+    auto smoothTap = [](float prev, float cur) noexcept -> float
+    {
+        const float safe = std::isfinite(cur) ? std::clamp(cur, 0.0f, 1.0f) : 0.0f;
+        const float next = safe > prev ? (prev + 0.55f * (safe - prev)) : (prev * 0.85f);
+        return (std::isfinite(next) && next > 1e-5f) ? std::clamp(next, 0.0f, 1.0f) : 0.0f;
+    };
+    tapLevels_[0] = smoothTap(tapLevels_[0], dsp::vec::peakAbs(s0_, n));
+    tapLevels_[1] = smoothTap(tapLevels_[1], dsp::vec::peakAbs(s1_, n));
+    for (std::size_t i = 2; i < tapLevels_.size(); ++i)
+        tapLevels_[i] = 0.0f;
 }
 
 void SendDelay::processScalar(float* left, float* right, float bpm) noexcept
@@ -244,6 +260,11 @@ void SendDelay::process(float* left, float* right, const ProcessContext& ctx) no
 {
     const float bpm = static_cast<float>(ctx.bpm);
     run<true>(left, right, bpm);
+}
+
+void SendDelay::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    out.tapLevels = tapLevels_;
 }
 } // namespace fx
 

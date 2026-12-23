@@ -129,6 +129,7 @@ void AutoFilter::reset() noexcept
     prevTopo_ = topo_;
     env_ = 0.0f;
     normCutoff_ = p_[0];
+    scPeak_ = 0.0f;
     retrigger();
     zeroFilterState();
 }
@@ -177,6 +178,26 @@ float AutoFilter::telemetry(int which) const noexcept
     return which == kTelCutoffNorm ? normCutoff_ : 0.0f;
 }
 
+void AutoFilter::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    float ph = std::isfinite(lfoPhase_) ? lfoPhase_ : 0.0f;
+    if (ph < 0.0f)
+        ph = 0.0f;
+    else if (ph >= 1.0f)
+        ph -= std::floor(ph);
+    out.lfoPhase01 = (std::isfinite(ph) && ph >= 0.0f && ph < 1.0f) ? ph : 0.0f;
+    out.envFollow01 = std::isfinite(env_) ? std::clamp(env_, 0.0f, 1.0f) : 0.0f;
+    if (std::isfinite(scPeak_) && scPeak_ > 1e-5f)
+    {
+        const float scDb = 20.0f * std::log10(scPeak_);
+        out.scDb = std::isfinite(scDb) ? std::clamp(scDb, -96.0f, 12.0f) : -96.0f;
+    }
+    else
+    {
+        out.scDb = -96.0f;
+    }
+}
+
 void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
     APP_FX_NOFUSE
@@ -188,8 +209,10 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
         zeroFilterState();
     }
 
+    const bool extSc = (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr);
     const float* keyL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
     const float* keyR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
+    float blockScPeak = 0.0f;
 
     const double bpm = (std::isfinite(ctx.bpm) && ctx.bpm >= 0.5) ? (ctx.bpm <= 999.0 ? ctx.bpm : 999.0) : 0.5;
     double lfoHz = 1.0;
@@ -231,6 +254,8 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
             const float al = std::isfinite(kl) ? dsp::absf(kl) : 0.0f;
             const float ar = std::isfinite(kr) ? dsp::absf(kr) : 0.0f;
             const float pk = al > ar ? al : ar;
+            if (extSc && pk > blockScPeak)
+                blockScPeak = pk;
             const float c = pk > env_ ? att : rel;
             env_ = c * env_ + (1.0f - c) * pk;
             if (! (env_ >= 1e-24f) || ! std::isfinite(env_))
@@ -371,6 +396,7 @@ void AutoFilter::process(float* left, float* right, const ProcessContext& ctx) n
             }
         }
     }
+    scPeak_ = (extSc && std::isfinite(blockScPeak)) ? blockScPeak : 0.0f;
     (void) n;
 }
 } // namespace fx::effects

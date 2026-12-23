@@ -5,10 +5,12 @@
 #include "base/Limits.h"
 #include "fx/effects/InsertDelay.h"
 
+#include "dsp/Vec.h"
 #include "fx/EffectRegistryOrder.h"
-#include "fx/effects/Effects.h"
 #include "fx/FxShell.h"
+#include "fx/effects/Effects.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace fx
@@ -80,6 +82,7 @@ void InsertDelay::init() noexcept // the constructor 0x103488
     mod_.init();
     fb_.snap(0.0f);
     hiCut_.init();
+    tapLevels_.fill(0.0f);
 }
 
 void InsertDelay::setParam(int index, float value01) noexcept // slot 14: store only
@@ -145,6 +148,7 @@ void InsertDelay::reset() noexcept // slot 27 0x102d04: slot 32, then 0x103d20 (
         hiCut_.zeroState();
     warmUp_ = (quirks_ & kDelayQuirkWarmUp) != 0;
     fb_.snap(fb_.target());
+    tapLevels_.fill(0.0f);
 }
 
 template <bool Vec> void InsertDelay::run(float* left, float* right, float bpm) noexcept // slot 25 0x102cc0
@@ -172,6 +176,16 @@ template <bool Vec> void InsertDelay::run(float* left, float* right, float bpm) 
     }
     copy<Vec>(left, yL_, n); // wet only
     copy<Vec>(right, yR_, n);
+    auto smoothTap = [](float prev, float cur) noexcept -> float
+    {
+        const float safe = std::isfinite(cur) ? std::clamp(cur, 0.0f, 1.0f) : 0.0f;
+        const float next = safe > prev ? (prev + 0.55f * (safe - prev)) : (prev * 0.85f);
+        return (std::isfinite(next) && next > 1e-5f) ? std::clamp(next, 0.0f, 1.0f) : 0.0f;
+    };
+    tapLevels_[0] = smoothTap(tapLevels_[0], dsp::vec::peakAbs(yL_, n));
+    tapLevels_[1] = smoothTap(tapLevels_[1], dsp::vec::peakAbs(yR_, n));
+    for (std::size_t i = 2; i < tapLevels_.size(); ++i)
+        tapLevels_[i] = 0.0f;
 }
 
 void InsertDelay::processScalar(float* left, float* right, float bpm) noexcept
@@ -189,6 +203,11 @@ void InsertDelay::process(float* left, float* right, const ProcessContext& ctx) 
 {
     const float bpm = static_cast<float>(ctx.bpm);
     run<true>(left, right, bpm);
+}
+
+void InsertDelay::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    out.tapLevels = tapLevels_;
 }
 } // namespace fx
 

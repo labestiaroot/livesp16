@@ -145,6 +145,7 @@ void Compressor::clear() noexcept
     detect_ = 0;
     lookAheadParam_ = lookAhead_ = false;
     dirty_ = true;
+    scActive_ = false;
     slope_ = 1.0f;
     thrPt_ = 0.0f;
     gain_ = makeup_ = 1.0f;
@@ -191,6 +192,7 @@ void Compressor::reset() noexcept // slot 27 (0xf7fb8 → 0xf7e38), then slot 26
     for (auto& m : mtr_)
         m.reset();
     // slot 26: the mix uses make-up 1 until the next block
+    scActive_ = false;
     dry_ = 1.0f - p_[5];
     wet_ = p_[5] * makeup_;
 }
@@ -261,6 +263,16 @@ float Compressor::telemetry(int which) const noexcept
     default:
         return 0.0f;
     }
+}
+
+void Compressor::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float g = (std::isfinite(minGain_) && minGain_ > ck::kLevelFloor)
+                        ? std::min(minGain_, 1.0f)
+                        : (minGain_ <= ck::kLevelFloor ? ck::kLevelFloor : 1.0f);
+    const float db = 20.0f * std::log10(g);
+    out.grDb = std::isfinite(db) ? std::clamp(db, -96.0f, 0.0f) : 0.0f;
+    out.scDb = (scActive_ && std::isfinite(levelDb_)) ? std::clamp(levelDb_, -96.0f, 12.0f) : -96.0f;
 }
 
 // ------------------------------------------------------------------------------------------------ per block
@@ -605,16 +617,19 @@ template <bool Vec> void Compressor::run(float* left, float* right, const float*
 
 void Compressor::processScalar(float* left, float* right) noexcept
 {
+    scActive_ = false;
     run<false>(left, right, left, right);
 }
 
 void Compressor::processVector(float* left, float* right) noexcept
 {
+    scActive_ = false;
     run<true>(left, right, left, right);
 }
 
 void Compressor::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
+    scActive_ = (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr);
     const float* keyL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
     const float* keyR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
     run<true>(left, right, keyL, keyR);

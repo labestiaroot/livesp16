@@ -74,6 +74,7 @@ public:
     int latencySamples() const noexcept override; // the look-ahead delay (88 at 44.1 kHz) while Look-ahead is on
     void setQuirkProfile(std::uint32_t mask) noexcept override { quirkHoldInit_ = (mask & kQuirkHoldInit) != 0; }
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
     // The two implementations (bit-exact on finite input; process() runs the vector one).
     void processScalar(float* left, float* right) noexcept;
@@ -110,7 +111,7 @@ private:
     float knee_ = 0.0f; // type1 as stored (0 / 1)
     int detect_ = 0;    // type2 (1 = RMS)
     bool lookAheadParam_ = false, lookAhead_ = false;
-    bool dirty_ = true, quirkHoldInit_ = false;
+    bool dirty_ = true, quirkHoldInit_ = false, scActive_ = false;
 
     // derived constants (updateConstants)
     float thr_ = 0.0f, invRatio_ = 1.0f, kneeDb_ = 0.0f, makeupTarget_ = 1.0f, a_ = 0.0f, r_ = 0.0f;

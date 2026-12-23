@@ -11,6 +11,7 @@
 #include "gui/screens/effects/FxView.h"
 #include "gui/screens/home/DeviceChainView.h"
 #include "model/Project.h"
+#include "viewmodel/FeedsView.h"
 
 #include <array>
 #include <cstddef>
@@ -79,6 +80,10 @@ struct EffectsPart
     double spectrumSampleRate = 0.0;
     int lastSpectrumSlot = -1;
     int lastSpectrumRack = -1;
+    viewmodel::FxTelemetrySnapshot telemetrySnapshot{};
+    std::uint32_t lastTelemetrySeq = 0;
+    std::uint64_t lastTelemetryEpoch = 0;
+    int lastTelemetryType = -2;
 
     // EffectsSpectrum.cpp
     int pinnedRackState() const noexcept;
@@ -97,6 +102,7 @@ struct EffectsPart
     void toastError(const std::string& err);
     bool meter(const gui::UiCommand& c);
     const gui::screens::FxLiveView* fillLive();
+    const viewmodel::FxTelemetrySnapshot* fillTelemetry();
 
     // EffectsSlots.cpp
     static int kindOf(int slot) noexcept { return slot < 2 ? 0 : slot - 1; }

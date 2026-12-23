@@ -11,6 +11,30 @@
 namespace viewmodel
 {
 inline constexpr std::string_view kSystemInfoView = "system.info";
+inline constexpr std::string_view kFxTelemetryView = "fx.telemetry";
+
+struct FxTelemetrySnapshot
+{
+    std::array<float, 32> rtaBands{};
+    std::array<float, 96> grHistory{};
+    std::array<float, 96> inHistory{};
+    std::uint8_t historyHead = 0;
+    std::uint8_t scActive = 0;
+    std::uint8_t active = 0;
+    std::uint8_t valid = 0;
+    std::array<float, 2> inDb{{-96.0f, -96.0f}};
+    std::array<float, 2> outDb{{-96.0f, -96.0f}};
+    float grDb = 0.0f;
+    float scDb = -96.0f;
+    float lfoPhase01 = 0.0f;
+    float envFollow01 = 0.0f;
+    float correlation = 1.0f;
+    std::array<float, 8> delayTapLevels{};
+    std::array<float, 48> wavePre{};
+    std::array<float, 48> wavePost{};
+    std::uint32_t seq = 0;
+};
+static_assert(std::is_trivially_copyable_v<FxTelemetrySnapshot>);
 
 struct SystemInfoTelemetry
 {

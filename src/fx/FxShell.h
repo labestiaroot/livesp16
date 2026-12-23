@@ -126,6 +126,7 @@ public:
     float wet() const noexcept { return wet_; }
     float inputPeak() const noexcept { return inputPeak_; }
     EffectBase* effect() const noexcept { return effect_; }
+    void fillTelemetry(EffectTelemetry& out) const noexcept;
 
     static int shellFadeSamples(double fs) noexcept { return dsp::shellFadeSamples(fs); } // 147 / 160 / 320
     static int muteFadeSamples(double fs) noexcept { return dsp::muteFadeSamples(fs); }   // 132 / 144 / 288

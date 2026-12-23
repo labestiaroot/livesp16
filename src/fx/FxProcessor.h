@@ -125,6 +125,7 @@ public:
     FxShell* shell(int type) noexcept;
     const FxShell* shell(int type) const noexcept;
     float telemetry(int which) const noexcept; // the current effect's (0 when Off)
+    void fillTelemetry(EffectTelemetry& out) const noexcept;
     double sampleRate() const noexcept { return fs_; }
 
     // Peak meters of the last block (only computed while enabled: one panel shows them at a time).
