@@ -1366,18 +1366,35 @@ TEST_CASE("COV3 MotionScreen: multi-slot lanes, drawAt swipe/OOB, steep ramps, z
     rig.tap(100.0f, 220.0f); // row 0 name area (< kPlotX 264)
     CHECK(rig.params.lockWriteCount() == 0);
 
-    // Single-tap drawAt on lane 0 (Continuous) and lane 1 (Integer rounding).
+    // Zero-jump on kDown: clean tap selects lane/step without writing locks.
     rig.params.clearAllLocks();
+    rig.params.resetLockWriteCount();
     rig.tap(motionListStepX(5, 16), motionListY(0.75f));
+    CHECK(rig.params.lockWriteCount() == 0);
+    CHECK_FALSE(rig.params.lockOf("filter.cutoff", scope, 6, lockVal));
+
+    rig.tap(motionListStepX(2, 16), 280.0f + 0.5f * 76.0f); // lane 1 midpoint
+    CHECK(rig.params.lockWriteCount() == 0);
+    CHECK_FALSE(rig.params.lockOf("filter.reso", scope, 3, lockVal));
+
+    // Relative drag (>= 10 lpx) on lane 0 (Continuous) and lane 1 (Integer rounding).
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(5, 16), motionListY(0.25f), gui::touch::kDown), rig.now);
+    CHECK_FALSE(rig.params.lockOf("filter.cutoff", scope, 6, lockVal));
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(5, 16), motionListY(0.75f), gui::touch::kDrag), rig.now);
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(5, 16), motionListY(0.75f), gui::touch::kUp), rig.now);
     REQUIRE(rig.params.lockOf("filter.cutoff", scope, 6, lockVal));
     CHECK(lockVal == Catch::Approx(75.0f).margin(3.0f));
 
-    rig.tap(motionListStepX(2, 16), 176.0f + 96.0f + 8.0f + 0.5f * 76.0f); // lane 1 midpoint
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(2, 16), 280.0f + 0.5f * 76.0f, gui::touch::kDown), rig.now);
+    CHECK_FALSE(rig.params.lockOf("filter.reso", scope, 3, lockVal));
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(2, 16), 280.0f + 0.25f * 76.0f, gui::touch::kDrag), rig.now);
+    rig.shell->dispatch(makeCanvasTouch(motionListStepX(2, 16), 280.0f + 0.25f * 76.0f, gui::touch::kUp), rig.now);
     REQUIRE(rig.params.lockOf("filter.reso", scope, 3, lockVal));
     CHECK(lockVal == Catch::Approx(std::round(lockVal)));
 
-    // Multi-step drag swipe right (step 1 -> step 11, y01 0.05 -> 0.95) verifies lastDrawStep_ interpolation.
+    // SHIFT + multi-step drag swipe right (step 1 -> step 11, y01 0.05 -> 0.95) verifies brush interpolation.
     rig.params.clearAllLocksForKey("filter.cutoff");
+    rig.press(hal::Control::Shift);
     rig.shell->dispatch(makeCanvasTouch(motionListStepX(1, 16), motionListY(0.05f), gui::touch::kDown), rig.now);
     rig.shell->dispatch(makeCanvasTouch(motionListStepX(11, 16), motionListY(0.95f), gui::touch::kDrag), rig.now);
     float prev = -1.0f;
@@ -1395,6 +1412,7 @@ TEST_CASE("COV3 MotionScreen: multi-slot lanes, drawAt swipe/OOB, steep ramps, z
     REQUIRE(rig.params.lockOf("filter.cutoff", scope, 11, high));
     REQUIRE(rig.params.lockOf("filter.cutoff", scope, 5, low));
     CHECK(high > low);
+    rig.release(hal::Control::Shift);
 
     // P1 regression: extreme int16_t / negative-y / OOB drag coords must not crash, UB, or write outside 1..length.
     // (Note: ControlEvent::x/y are int16_t, so float NaN cannot be injected through ControlEvent.)

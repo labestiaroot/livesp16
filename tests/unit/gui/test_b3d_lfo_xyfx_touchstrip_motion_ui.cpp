@@ -342,26 +342,35 @@ TEST_CASE("b3d ui: LfoScreen 2-panel layout, T1..T4 states, bipolar depth drag, 
     CHECK(hasText(rig.dl, "BYPASS"));
     rig.values.set("lfo.bypass", rig.shell->state().trackScope(), 0.0f);
 
-    // Bipolar depth tap & drag on active slot T1 (track0 == 2), with clamping past bar edges.
+    // Bipolar depth zero-jump on kDown, clean tap no-op, relative drag on active slot T1 (track0 == 2, depth +63 ->
+    // 0.815), with clamping past bar edges.
     rig.cmds.clear();
     const float barY = lfoDepthBarRect(0).y + 22.0f;
-    rig.touchEvent(724.0f, barY, gui::touch::kDown);
-    rig.touchEvent(912.0f, barY, gui::touch::kDrag);
+    rig.tap(724.0f, barY); // clean tap: ZERO-JUMP on kDown, no depth write
+    CHECK(rig.cmds.empty());
+
+    rig.touchEvent(912.0f, barY, gui::touch::kDown);
+    rig.touchEvent(918.0f, barY, gui::touch::kDrag); // < 10 lpx threshold: ignored
+    CHECK(rig.cmds.empty());
+    rig.touchEvent(912.0f, barY, gui::touch::kUp);
+    rig.cmds.clear();
+
+    rig.touchEvent(912.0f, barY, gui::touch::kDown);
+    rig.touchEvent(724.0f, barY, gui::touch::kDrag);  // -188 lpx (-0.5): 0.815 - 0.5 = 0.315 -> -37
     rig.touchEvent(1160.0f, barY, gui::touch::kDrag); // clamped +100
     rig.touchEvent(650.0f, barY, gui::touch::kDrag);  // clamped -100
     rig.touchEvent(650.0f, barY, gui::touch::kUp);
     rig.touchEvent(1000.0f, barY, gui::touch::kDrag); // after release: ignored
-    REQUIRE(rig.cmds.size() == 4);
+    REQUIRE(rig.cmds.size() == 3);
     for (const auto& c : rig.cmds)
     {
         CHECK(c.id == gui::cmd::kLfoSetTargetDepth);
         CHECK(c.a == 2);
         CHECK(c.b == 0);
     }
-    CHECK(rig.cmds[0].c == -100);
-    CHECK(rig.cmds[1].c == 0);
-    CHECK(rig.cmds[2].c == 100);
-    CHECK(rig.cmds[3].c == -100);
+    CHECK(rig.cmds[0].c == -37);
+    CHECK(rig.cmds[1].c == 100);
+    CHECK(rig.cmds[2].c == -100);
 
     // Inactive slot T4 depth bar ignores pointer drag.
     rig.cmds.clear();
@@ -648,9 +657,14 @@ TEST_CASE("b3d ui: MotionScreen TRK/RCK/SND pills emit motion.setLayer & isolate
     CHECK(rig.cmds.empty());
     CHECK(rig.values.get("track.motionRec", rig.shell->state().trackScope()) == Catch::Approx(0.0f));
 
-    // Drawing on a non-lockable live lane writes via set() and never setLock().
+    // Zero-jump on kDown: tap on non-lockable live lane selects without writing; drag >= 10 lpx writes via set() only.
     rig.values.resetCounters();
     rig.tap(600.0f, 220.0f);
+    CHECK(rig.values.setCount() == 0);
+    CHECK(rig.values.setLockCount() == 0);
+    rig.touchEvent(600.0f, 220.0f, gui::touch::kDown);
+    rig.touchEvent(600.0f, 244.0f, gui::touch::kDrag);
+    rig.touchEvent(600.0f, 244.0f, gui::touch::kUp);
     CHECK(rig.values.setCount() == 1);
     CHECK(rig.values.setLockCount() == 0);
     CHECK(rig.values.lastSetKey() == "rack.volume");
@@ -688,6 +702,10 @@ TEST_CASE("b3d ui: MotionScreen TRK/RCK/SND pills emit motion.setLayer & isolate
     rig.frame();
     CHECK(hasText(rig.dl, "T01 MOT"));
     rig.values.resetCounters();
-    rig.tap(600.0f, 220.0f);
+    rig.tap(600.0f, 220.0f); // zero-jump on kDown: tap selects without writing a lock
+    CHECK(rig.values.setLockCount() == 0);
+    rig.touchEvent(600.0f, 220.0f, gui::touch::kDown);
+    rig.touchEvent(600.0f, 244.0f, gui::touch::kDrag);
+    rig.touchEvent(600.0f, 244.0f, gui::touch::kUp);
     CHECK(rig.values.setLockCount() == 1);
 }

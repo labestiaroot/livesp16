@@ -254,8 +254,8 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
           "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "CC RESEND", "MIDI PORTS", "CONTROLLERS"}},
         {"utility.pads",
          {"VELOCITY", "CURVE", "THRESHOLD", "SENSITIVITY", "MODE SELECT RESPONSE", "PAD/BUTTON BRIGHTNESS",
-          "MUTE LED BRIGHTNESS", "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON", "REPEAT ZONES",
-          "REPEAT PRIORITY"}},
+          "MUTE LED BRIGHTNESS", "TOUCH PICKUP", "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON",
+          "REPEAT ZONES", "REPEAT PRIORITY"}},
         {"utility.audio", // PR-C0b: ENGINE + LIMITERS (musician names) + ROUTING, always shown; ANALOG INPUT LIMITER
                           // only with the analog filter loop; MAIN..HEADPHONES shown but honestly disabled
          {"BUFFER SIZE", "AUDIO INTERFACE", "STRETCH ENGINE", "INPUT LATENCY", "MASTER LIMITER", "SOFT LIMITER",
