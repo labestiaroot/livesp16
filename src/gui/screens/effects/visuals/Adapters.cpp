@@ -28,6 +28,15 @@ void common(const VisualInputs& in, VisualModel& m) noexcept
     m.lastTriggerMs = in.lastTriggerMs;
     m.spectrumValid = in.spectrumValid;
     m.spectrum = in.spectrum;
+    m.effect = in.effect;
+    m.telemetry = in.fxTelemetry;
+    m.knob01 = in.knob01;
+    m.knobLabels = in.knobLabels;
+    m.options = in.options;
+    m.selectedBand = in.selectedBand;
+    m.activeMacro = in.activeMacro;
+    m.sidechainEnabled = in.sidechainEnabled;
+    m.mix = 1.0f;
 }
 
 // RATE · WIDTH · PHASE · DELAY · (FEEDBACK) · MIX
@@ -40,6 +49,8 @@ void lfo(const VisualInputs& in, VisualModel& m) noexcept
     m.cycles = std::clamp(m.cycles, 0.25f, 48.0f);
     m.depth = in.knob01[1];
     m.phase = in.knob01[2] * 0.5f;
+    m.modFeedback = std::clamp(in.effect == "chorus" ? in.knob01[2] : in.knob01[4], 0.0f, 1.0f);
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // eqCurve: 2 BAND EQ (B1 Q, B1 FREQ, B1 GAIN, B2 Q, B2 FREQ, B2 GAIN; BAND1 TYPE, BAND2 TYPE)
@@ -79,6 +90,7 @@ void filter(const VisualInputs& in, VisualModel& m) noexcept
     m.resonance = 0.5f + in.knob01[2] * 9.5f;
     m.filterType = static_cast<std::uint8_t>(in.options[0] >= 0 && in.options[0] <= 3 ? in.options[0] : 0);
     m.slopeDb = in.options[1] == 1 ? 24 : 12;
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // CUTOFF · RESONANCE · DRIVE · ENV AMT · LFO RATE · MIX; options TOPOLOGY (LP12 HP12 BP12 NOTCH LADDER24), LFO, SYNC
@@ -88,20 +100,28 @@ void autoFilter(const VisualInputs& in, VisualModel& m) noexcept
     m.cutoffHz = expMap(in.knob01[0], 20, 20000);
     m.resonance = 0.5f + in.knob01[1] * 9.5f;
     m.filterGainDb = in.knob01[2] * 6.0f;
+    m.drive = std::clamp(in.knob01[2], 0.0f, 1.0f);
+    m.envAmount = std::clamp(in.knob01[3] * 2.0f - 1.0f, -1.0f, 1.0f);
+    static constexpr float kLfoDepths[] = {0.0f, 0.25f, 0.60f, 0.50f, 0.50f};
+    const int lfoMode = in.options[1];
+    m.lfoDepth = (lfoMode >= 0 && lfoMode <= 4) ? kLfoDepths[lfoMode] : 0.0f;
     static constexpr std::uint8_t kFilterTypes[] = {0, 1, 2, 4, 0};
     const int topo = in.options[0];
     m.filterType = (topo >= 0 && topo <= 4) ? kFilterTypes[topo] : 0;
     m.slopeDb = (topo == 4) ? 24 : 12;
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
-// TIME · FEEDBACK · HI CUT · (LO CUT) · (SPREAD) · MIX
+// TIME · FEEDBACK · HI CUT / TONE · (LO CUT / MOD) · (SPREAD) · MIX
 void delay(const VisualInputs& in, VisualModel& m) noexcept
 {
     common(in, m);
     m.beatLines = in.sync ? 16 : 0;
     m.tapFraction = in.sync ? std::max(1.0f / 32, in.knob01[0] * 0.5f) : std::max(0.005f, in.knob01[0] * 0.5f);
     m.feedback = in.knob01[1];
+    m.delayTone01 = std::clamp(in.knob01[2], 0.0f, 1.0f);
     m.spread = in.knob01[4];
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // PRE DELAY · ROOM SIZE · TIME · DAMPING · SPREAD · MIX
@@ -111,6 +131,8 @@ void decay(const VisualInputs& in, VisualModel& m) noexcept
     m.preDelayFraction = in.knob01[0] * 0.2f;
     m.lengthFraction = 0.1f + 0.9f * in.knob01[2];
     m.damping = in.knob01[3];
+    m.spread = in.knob01[4];
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // DECAY · PRE DELAY · DAMPING · SIZE · MOD / SHIM · MIX RATIO
@@ -120,6 +142,7 @@ void multiDecay(const VisualInputs& in, VisualModel& m) noexcept
     m.preDelayFraction = in.knob01[1] * 0.2f;
     m.lengthFraction = 0.1f + 0.9f * in.knob01[0];
     m.damping = in.knob01[2];
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // meters: COMPRESSOR (RATIO, ATTACK, RELEASE, THRESHOLD, GAIN, MIX; LOOK AHEAD, PEAK|RMS, SOFT KNEE)
@@ -133,6 +156,7 @@ void meters(const VisualInputs& in, VisualModel& m) noexcept
         m.threshold = in.knob01[0];
         m.ratio = 1.0f + 19.0f * in.knob01[1];
         m.softKnee = true;
+        m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
         return;
     }
     if (in.effect == "masterLimiter")
@@ -148,6 +172,7 @@ void meters(const VisualInputs& in, VisualModel& m) noexcept
     m.ratio = 1 + 19 * in.knob01[0];
     m.threshold = in.knob01[3];
     m.softKnee = in.options[2] == 1;
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
 }
 
 // ATTACK · CURVE · RELEASE · CURVE · — · DEPTH; options SYNC, SOURCE (track 1–16 → 0–15)
@@ -174,8 +199,85 @@ void pitch(const VisualInputs& in, VisualModel& m) noexcept
     m.pitchFeedback = static_cast<float>(std::lround(in.knob01[3] * 200) - 100) / 100.0f;
     m.pitchAge = static_cast<float>(std::lround(in.knob01[4] * 100)) / 100.0f;
     m.limit = in.telemetry[0]; // VintagePitch::kTelLimit
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
+}
+
+// distortion: DRIVE · LO FREQ · HI FREQ · DYNAMICS · TONE · MIX
+// saturator:  DRIVE · TONE · OUT TRIM · BIAS · LOW CUT · MIX
+void distortion(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.drive = std::clamp(in.knob01[0], 0.0f, 1.0f);
+    if (in.effect == "saturator")
+    {
+        m.tone = std::clamp(in.knob01[1], 0.0f, 1.0f);
+        m.bias = std::clamp(in.knob01[3], 0.0f, 1.0f);
+        m.lowCut = std::clamp(in.knob01[4], 0.0f, 1.0f);
+    }
+    else
+    {
+        m.lowCut = std::clamp(in.knob01[1], 0.0f, 1.0f);
+        m.tone = std::clamp(in.knob01[4], 0.0f, 1.0f);
+        m.bias = 0.5f;
+    }
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
+}
+
+// lofi: PREAMP · REDUCTION · BIT DEPTH · CUT OFF · RESONANCE · MIX
+void lofi(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.drive = std::clamp(in.knob01[0], 0.0f, 1.0f);
+    m.sampleRateRed = std::clamp(in.knob01[1], 0.0f, 1.0f);
+    m.bitDepth = std::clamp(in.knob01[2], 0.0f, 1.0f);
+    m.lofiCutoff = std::clamp(in.knob01[3], 0.0f, 1.0f);
+    m.lofiRes = std::clamp(in.knob01[4], 0.0f, 1.0f);
+    m.mix = std::clamp(in.knob01[5], 0.0f, 1.0f);
+}
+
+// utility: GAIN · WIDTH · BASS MONO · BALANCE · DC FILTER · OUT TRIM
+void utility(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.utilGain01 = std::clamp(in.knob01[0], 0.0f, 1.0f);
+    m.utilWidth01 = std::clamp(in.knob01[1], 0.0f, 1.0f);
+    m.utilPan01 = std::clamp(in.knob01[3], 0.0f, 1.0f);
+}
+
+// plugin: six macro columns + stereo IN/OUT metering
+void plugin(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+}
+
+// gainTest: diagnostic gain + IN/OUT stereo metering
+void gainTest(const VisualInputs& in, VisualModel& m) noexcept
+{
+    common(in, m);
+    m.utilGain01 = std::clamp(in.knob01[0], 0.0f, 1.0f);
 }
 } // namespace
+
+std::string_view resolveVisualKind(std::string_view effect, std::string_view descriptorVisual) noexcept
+{
+    if (effect.empty() || effect == "none")
+        return {};
+    if (effect == "distortion" || effect == "saturator")
+        return "distortion";
+    if (effect == "lofi")
+        return "lofi";
+    if (effect == "utility")
+        return "utility";
+    if (effect == "plugin")
+        return "plugin";
+    if (effect == "gainTest")
+        return "gainTest";
+    if (effect == "compressor" || effect == "studioComp" || effect == "masterLimiter")
+        return "meters";
+    if (effect == "ducker")
+        return "duckEnvelope";
+    return descriptorVisual;
+}
 
 VisualAdapter visualAdapter(std::string_view kind) noexcept
 {
@@ -199,6 +301,16 @@ VisualAdapter visualAdapter(std::string_view kind) noexcept
         return &duck;
     if (kind == "pitchSplice")
         return &pitch;
+    if (kind == "distortion")
+        return &distortion;
+    if (kind == "lofi")
+        return &lofi;
+    if (kind == "utility")
+        return &utility;
+    if (kind == "plugin")
+        return &plugin;
+    if (kind == "gainTest")
+        return &gainTest;
     return &common;
 }
 
@@ -220,6 +332,16 @@ std::unique_ptr<FxVisual> makeFxVisual(std::string_view kind, RectF zone)
         return makeDuckEnvelope(zone);
     if (kind == "pitchSplice")
         return makePitchSplice(zone);
-    return nullptr; // "none" (DISTORTION, LO-FI), or a kind without a renderer
+    if (kind == "distortion")
+        return makeDistortionVisual(zone);
+    if (kind == "lofi")
+        return makeLofiVisual(zone);
+    if (kind == "utility")
+        return makeUtilityVisual(zone);
+    if (kind == "plugin")
+        return makePluginVisual(zone);
+    if (kind == "gainTest")
+        return makeGainTestVisual(zone);
+    return nullptr;
 }
 } // namespace gui::screens::fxvis

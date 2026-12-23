@@ -4,10 +4,12 @@
 
 #include "gui/core/Owners.h"
 #include "gui/core/ScreenHost.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/Widget.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/screens/effects/EffectScreensGeometry.h"
 #include "gui/screens/effects/FxPluginView.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <array>
@@ -193,6 +195,14 @@ private:
     bool editorInput(const hal::ControlEvent& e);
     void activate(int index, float x = -1);
 
+    // --- touch (EffectPanelTouch.cpp) ---
+    bool handleVisualTouch(const hal::ControlEvent& e, UiContext& ctx);
+    void updateVisualOverlay(float fx, float fy, std::string_view label, int colIdx, gui::touch::GesturePhase phase,
+                             float ghost01, int catchDir, RectF targetRect, bool crosshair);
+    void applyKnob01(int colIdx, float val01);
+    float readKnob01(int colIdx) const;
+    void cancelTouchGestures();
+
     ScreenHost* host_;
     FxSlot slot_;
     mutable bool sendB_ = false;
@@ -222,5 +232,27 @@ private:
     mutable bool paintedSpectrumValid_ = false;
     mutable std::array<float, FxLiveView::kSpectrumBins> paintedSpectrum_{};
     mutable bool paintedAfsActive_ = false;
+    mutable std::uint32_t paintedTelemetrySeq_ = 0;
+    mutable std::uint8_t paintedTelemetryActive_ = 0;
+    gui::touch::TouchReorder chainReorder_{};
+    int reorderSourceSlot_ = -1, reorderTargetSlot_ = -1;
+    float reorderFingerX_ = 0.0f, reorderStartX_ = 0.0f;
+    enum class VisualDragMode : std::uint8_t
+    {
+        None,
+        Pickup1D,
+        Pickup2D
+    };
+    VisualDragMode visualDragMode_ = VisualDragMode::None;
+    gui::touch::TouchPickup1D visualPickup1D_{};
+    gui::touch::TouchPickup2D visualPickup2D_{};
+    int dragColX_ = -1, dragColY_ = -1;
+    bool drag1DHorizontal_ = false;
+    RectF dragTargetRect_{};
+    mutable int selectedEqBand_ = 0;
+    mutable int activeVisualMacro_ = -1;
+    double lastVisualTapMs_ = -1e9;
+    float lastVisualTapX_ = -1e9f, lastVisualTapY_ = -1e9f;
+    int lastVisualTapTarget_ = -1;
 };
 } // namespace gui::screens::effects_detail

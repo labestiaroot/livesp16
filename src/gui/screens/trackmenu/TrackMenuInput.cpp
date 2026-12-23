@@ -39,6 +39,42 @@ bool TrackPanel::handle(const hal::ControlEvent& e, UiContext&)
         activate(focus_);
         return true;
     }
+    if (touch::isTouch(e) && reorderSourceSlot_ >= 0)
+    {
+        const float x = touch::x(e);
+        if (e.value == touch::kDrag)
+        {
+            const auto res = chainReorder_.move(x);
+            reorderFingerX_ = x;
+            reorderTargetSlot_ = res.targetSlot >= 0 ? res.targetSlot : reorderSourceSlot_;
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            const auto res = chainReorder_.end();
+            const int src = reorderSourceSlot_;
+            reorderSourceSlot_ = -1;
+            reorderTargetSlot_ = -1;
+            if (res.committed && res.sourceSlot >= 0 && res.targetSlot >= 0 && res.sourceSlot != res.targetSlot)
+            {
+                host_->command({"device.move", static_cast<int>(DeviceScope::Track), res.sourceSlot, res.targetSlot});
+            }
+            else if (res.wasCleanTap && src >= 0)
+            {
+                const int track0 = (state().selectedTrack - 1) & (base::kTracks - 1);
+                if (! host_->command({"device.matrix.open", static_cast<int>(DeviceScope::Track), track0, src}))
+                    host_->open("device.fx");
+                rememberReturnFocus(kFocusChain);
+            }
+            return true;
+        }
+        if (e.value == touch::kDown)
+        {
+            chainReorder_.cancel();
+            reorderSourceSlot_ = -1;
+            reorderTargetSlot_ = -1;
+        }
+    }
     if (! touch::isTouch(e) || e.value != touch::kDown)
         return false;
 
@@ -112,6 +148,15 @@ bool TrackPanel::handle(const hal::ControlEvent& e, UiContext&)
                 if (! host_->command({"device.matrix.toggleBypass", static_cast<int>(DeviceScope::Track), track0, u}) &&
                     u < 2)
                     host_->command({"fx.toggleBypass", u, state().activeScene(), track0});
+                return true;
+            }
+            if (slot.occupied)
+            {
+                chainReorder_.begin(x, u, 196.0f, kMaxSlots);
+                reorderSourceSlot_ = u;
+                reorderTargetSlot_ = u;
+                reorderFingerX_ = x;
+                reorderStartX_ = x;
                 return true;
             }
             if (! host_->command({"device.matrix.open", static_cast<int>(DeviceScope::Track), track0, u}))

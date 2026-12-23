@@ -1,13 +1,12 @@
 // EffectIcon (07-ui-design/components/visuals.md "Icons" — Effects, 48 lpx variants; "ModuleCard" thumbnails;
-// UID-400; UI-261): the effect icon family — NONE (⊘) and the twelve reference effects plus EXT for any effect
+// UID-400; UI-261): the effect icon family — NONE (⊘) and all 24 built-in effects plus EXT for any unknown extension
 // without its own drawing — as the app's own line drawings on the 24 lpx grid (round caps, no fills except where
-// noted). No vendor artwork: every icon is drawn from the spec's one-line description ("filter: low-pass curve" …).
+// noted). No vendor artwork: every icon is drawn from pro-audio vector geometry on the 24 lpx grid.
 //
 // v2: the drawing functions only; the TRACK MENU card thumbnail widget belongs to the screen that shows it.
 //
-// The drawings are data (IconPart lists below, in SVG path syntax: M L H V C Z, circles, discs, arcs). The published
-// files resources/icons/fx/<id>.svg are exactly effectIconSvg(id) (a unit test keeps them identical). At start-up the
-// family is flattened once into an icon atlas of draw primitives at 24, 40 and 48 lpx (the DrawList has rounded
+// The drawings are data (IconPart lists below, in SVG path syntax: M L H V C Z, circles, discs, arcs). At start-up
+// the family is flattened once into an icon atlas of draw primitives at 24, 40 and 48 lpx (the DrawList has rounded
 // rectangles only, ui/theme/Glyphs.h): drawing an icon copies its cached primitives — no parsing, no trigonometry and
 // no allocation per frame (SELECT FX opens ≤ 2 ms).
 #pragma once
@@ -48,6 +47,9 @@ const IconDef* findEffectIcon(std::string_view id) noexcept; // exact id, or nul
 // The icon id an effect draws with: the effect id when the family has it, else "ext" (NONE for an empty id or "none").
 // v1 also asked the effect's UI spec for its own icon id; in v2 that id comes with the screen's data (FxChoice::icon).
 std::string_view iconIdFor(std::string_view effectId) noexcept;
+// Resolves an effect's icon id by checking `effectId` first (returning "none" for "none"), then `iconId`, else "ext"
+// (or "none" when both inputs are empty).
+std::string_view resolveEffectIconId(std::string_view effectId, std::string_view iconId = {}) noexcept;
 // The published SVG of an icon (48 × 48, viewBox 0 0 24 24, stroke currentColor).
 std::string effectIconSvg(const IconDef&);
 

@@ -46,6 +46,8 @@ void EffectPanel::build(DrawList& dl, const UiContext& ctx) const
         paintedOut_ = {};
         paintedTelemetry_ = {};
         paintedSpectrumValid_ = false;
+        paintedTelemetrySeq_ = 0;
+        paintedTelemetryActive_ = 0;
         dl.text(640, deviceMode_ ? (kDevVisualZone.y + kDevVisualZone.h * 0.45f) : (kPanel.y + kPanel.h / 2),
                 Align::Centre, TextStyleId::Body, p.text3,
                 deviceMode_ ? "EMPTY SLOT" : "No effect in this slot. SELECT FX to choose one.");
@@ -66,6 +68,7 @@ bool EffectPanel::dirty(double nowMs) const
     const auto* pv = pluginView();
     const auto* dc = deviceChainView();
     const auto* live = host_->viewAs<FxLiveView>("fx.live");
+    const auto* tel = host_->viewAs<viewmodel::FxTelemetrySnapshot>(viewmodel::kFxTelemetryView);
     if ((v != nullptr ? v->changes : 0) != key_.changes || (dv != nullptr ? dv->changes : 0) != key_.deviceChanges ||
         (pv != nullptr ? pv->changes : 0) != key_.pluginChanges ||
         (dc != nullptr ? dc->changes : 0) != key_.chainChanges)
@@ -76,6 +79,17 @@ bool EffectPanel::dirty(double nowMs) const
         return pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_;
     if (visual_ && ! fxIsNone(slot().effect))
     {
+        if (tel != nullptr && tel->valid != 0)
+        {
+            if (tel->active != 0 && tel->seq != paintedTelemetrySeq_)
+                return true;
+            if (tel->active != paintedTelemetryActive_)
+                return true;
+        }
+        else if (paintedTelemetryActive_ != 0)
+        {
+            return true;
+        }
         const bool isEq = visual_->kind() == "eqCurve";
         if (live != nullptr)
         {
@@ -281,8 +295,13 @@ void EffectPanel::rebind(const Key& k) const
     for (std::size_t n = 0; n < strip.columns.size(); ++n)
         strip.columns[n] = columns_[n] != nullptr ? s.columns[n] : std::string_view{};
     host_->bindStrip(&strip);
+    if (k.effect != key_.effect)
+    {
+        selectedEqBand_ = 0;
+        activeVisualMacro_ = -1;
+    }
     // Visual: keep the renderer while the kind is unchanged (CHORUS → PHASER keeps the lfoCurve).
-    const std::string_view kind = fxIsNone(s.effect) ? std::string_view{} : s.visual;
+    const std::string_view kind = fxvis::resolveVisualKind(s.effect, s.visual);
     const RectF targetZone = deviceMode_ ? kDevVisualZone : fxvis::kZone;
     if (! visual_ || visual_->kind() != kind || ! sameRect(visual_->bounds(), targetZone))
         visual_ = fxvis::makeFxVisual(kind, targetZone);

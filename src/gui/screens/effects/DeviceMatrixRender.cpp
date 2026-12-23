@@ -1,4 +1,5 @@
 #include "DeviceMatrixInternal.h"
+#include "gui/widgets/EffectIcon.h"
 
 namespace gui::screens
 {
@@ -43,8 +44,15 @@ void DeviceMatrixBody::drawSlotCell(DrawList& dl, const UiContext& ctx, const Re
         rightEdge = scR.x - 4.0f;
     }
 
+    const bool showIcon = slot.occupied && ! compact && cell.w >= 110.0f && cell.h >= 28.0f;
+    if (showIcon)
+    {
+        EffectIcon::draw(dl, gui::resolveEffectIconId(slot.effect.view()), cell.x + 6.0f,
+                         cell.y + (cell.h - 16.0f) * 0.5f, 16.0f, slot.bypass ? p.text3 : p.accent);
+    }
+
     const std::string_view raw = slot.name.view().empty() ? slot.effect.view() : slot.name.view();
-    const float nameX = cell.x + 8.0f;
+    const float nameX = showIcon ? cell.x + 26.0f : cell.x + 8.0f;
     const float maxW = std::max(24.0f, rightEdge - nameX);
     char buf[32];
     const TextStyleId styleId = compact ? TextStyleId::Caption : TextStyleId::Label;
