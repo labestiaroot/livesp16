@@ -547,7 +547,12 @@ TEST_CASE("trackloop: PatternStepExtras overrides, defaults, clamping, and pruni
     extras.trackCond[3] = static_cast<StepCondition>(200);
     CHECK(extras.effectiveProb(0, 3) == 100);
     CHECK(extras.effectiveCond(0, 3) == StepCondition::Always);
-    extras.overrides.insert(extras.overrides.begin(), StepModifier{0, 3, 180, static_cast<StepCondition>(199)});
+    std::vector<StepModifier> unsorted;
+    unsorted.reserve(extras.overrides.size() + 1);
+    unsorted.push_back(StepModifier{0, 3, 180, static_cast<StepCondition>(199)});
+    for (const auto& m : extras.overrides)
+        unsorted.push_back(m);
+    extras.overrides = std::move(unsorted);
     extras.overrides.push_back(
         StepModifier{static_cast<std::uint8_t>(base::kStepsPerPattern), 0, 10, StepCondition::First});
     extras.overrides.push_back(StepModifier{static_cast<std::uint8_t>(base::kStepsPerPattern),
