@@ -7,6 +7,14 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **Hardware Surface Status Badges, Universal Pad Mute View & Two-Layer Pad/LED Coherence (`#174`):**
+  - Exposed lock-free `viewmodel::HardwareSurfaceState` (`surface.state`, `16 B` POD) published every frame before GUI render: `padMode`, `heldPadMode`, `modeHoldActive`, `modeHoldProgress`, `stripMode`, `stripTouched`, `stripPosition`, `padsCaptured`, `globalRackPads`.
+  - Added compact `PAD` and `STRIP` hardware status badges to `StatusRow` (pad-mode hold progress bar, live strip position tick, `CAP`/`R·…` states), dynamic `Toast` width so `rt-toast-long` never overlaps the badges, and immediate `Shell::dirty()` redraws (G1, G9, G12, G15, G16).
+  - Extended universal `padMuteView` (`MUTE`/`SOLO` + tap) beyond `Home` to `Mixer`, `DeviceMatrix` (`TRACKS` & `RACKS 1-16` + `M`/`S` badges), `Sequence`, `SamplingEdit`, and `LiveSampling` (G2).
+  - Fixed Two-Layer Global Rack vs Track coherence across Mixer layers (G3), `DeviceMatrix` tabs (G6), `InputRouter` Global Rack override (G4), muted/silenced pad `Flash` suppression (G11, G13), `SamplingEdit` `kCapturePads` LED lighting that turned off misleading `SLICE`/`SCALE`/`MUTE` LEDs (G7, G8), and `TRACK` `silentSelect` release behavior (G10).
+  - Eliminated 1-frame lag on `SequenceScreen` `stepHeld`/`stepHeldMask` and shared `heardPpq` `playStep` with `StepGrid` multi-step `heldMask` halo/bar (G5, G14).
+  - Added uniform `SHIFT + Encoder Push` parameter reset to `ColumnSpec.defaultValue` across screens, modals, and multi-step P-locks with toast confirmation (G17) and reinforced `Encoder 1..6` active-column highlight (G18).
+  - Certified Pass 2 QA with `22` new Catch2 suites (`2679` lines): `3314/3314` CTest PASS and `428/428` `tests/ci` PASS.
 - **PR-B4D Before/After Visual Regression Sheets, Toast & User-Workflow Matrix E2E (`#173`):**
   - Added pure-stdlib `tools/media/build-before-after-sheets.py` (`0` third-party packages): `1:1` `800x480` side-by-side PNG blits, SHA-256 equality plus pixel-diff (`changed_pixels` / `changed_pct`), deterministic `modified`/`added`/`purged`/`unchanged` classification, paginated sheets (`--rows-per-sheet`, default `4`), and machine-readable `before-after-manifest.json`.
   - Generated the complete Bloque 4 visual audit (`46/46` screens, `44/44` popups, `24/24` FX visuals, `155` shots, `11` sheets) and `42` side-by-side Before/After regression sheets against the immutable PR `#165` baseline (`145` modified including `24/24` FX visuals, `4` added RACK shots, `16` purged legacy shots, `8` unchanged).

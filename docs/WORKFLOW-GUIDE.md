@@ -242,6 +242,16 @@ Every touch target now follows one **zero-jump** gesture contract, implemented i
 
 ---
 
+## 9.2 Hardware Status Badges, Universal MUTE/SOLO View & Encoder Reset (`#174`)
+
+- **StatusRow hardware badges:** The top bar shows a compact `PAD` badge with the current pad mode (`PLAY`, `TRK`, `MUTE`, `SLICE`, `SCALE`, `CAP` while the screen captures the pads, `R·…` in Global Rack view) plus a hold-progress bar while a mode key is held, and a `STRIP` badge (`PIT`, `RPT`, `U1`, `U2`, `SCR`) with a live position tick while the touch strip is touched. Long toasts now shrink to the remaining space so they never overlap the badges.
+- **Universal MUTE/SOLO view:** While `MUTE` is active (hold `MUTE` for `SOLO`), pad/row taps toggle mutes or solos on `Mixer`, `DeviceMatrix` (`TRACKS` and `RACKS 1-16`), `Sequence`, `SamplingEdit`, and `LiveSampling` too, not only on `HOME`; the affected area is framed in accent (mute) or warn (solo).
+- **`SHIFT + Encoder Push` = Reset:** Push an encoder while holding `SHIFT` to reset that parameter to its default value (a toast confirms it); with `STEP` held, the same gesture resets the P-lock on every held step.
+- **Encoder highlight:** The active `Encoder 1..6` column is clearly highlighted, so you always see which parameter each knob controls.
+- **Two-Layer pad/LED coherence:** Pads and LEDs stay 1:1 with what you are editing: Global Rack vs Track across `Mixer` layers and `DeviceMatrix` tabs, the Global Rack override, no `Flash` on muted/silenced pads, `SamplingEdit` captured-pad lighting without misleading `SLICE`/`SCALE`/`MUTE` LEDs, and `TRACK` silent selection that restores your previous mode on release.
+
+---
+
 ## 10. MIDI Channel Map (IN & OUT) — Two-Layer
 
 MIDI channel mapping is two-layer and symmetric for IN/OUT (ADR-TWL-09):
