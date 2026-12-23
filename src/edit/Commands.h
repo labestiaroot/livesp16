@@ -242,7 +242,6 @@ private:
     int pattern_;
     model::TrackLoops value_;
     Coalesce coalesce_;
-    bool raw_ = false;
 };
 
 // Replaces a pattern's probability and trig-condition tables (project.scenes[scene].patterns[pattern].stepExtras).
@@ -269,7 +268,6 @@ private:
     int pattern_;
     model::PatternStepExtras value_;
     Coalesce coalesce_;
-    bool raw_ = false;
 };
 
 // A slot of the model a sub-tree can be exchanged with, and the change that exchanging it is.

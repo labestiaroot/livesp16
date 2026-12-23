@@ -460,7 +460,7 @@ SetTrackLoops::SetTrackLoops(int scene, int pattern, model::TrackLoops value, Co
 
 SetTrackLoops::SetTrackLoops(int scene, int pattern, model::TrackLoops value, Coalesce coalesce, bool raw) noexcept
     : Command(CommandKind::SetTrackLoops), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
-      value_(raw ? value : clampTrackLoops(value)), coalesce_(coalesce), raw_(raw)
+      value_(raw ? value : clampTrackLoops(value)), coalesce_(coalesce)
 {
 }
 
@@ -497,7 +497,7 @@ SetStepExtras::SetStepExtras(int scene, int pattern, model::PatternStepExtras va
 
 SetStepExtras::SetStepExtras(int scene, int pattern, model::PatternStepExtras value, Coalesce coalesce, bool raw)
     : Command(CommandKind::SetStepExtras), scene_(clampScene(scene)), pattern_(clampPattern(pattern)),
-      value_(raw ? std::move(value) : sanitizeStepExtras(std::move(value))), coalesce_(coalesce), raw_(raw)
+      value_(raw ? std::move(value) : sanitizeStepExtras(std::move(value))), coalesce_(coalesce)
 {
 }
 
