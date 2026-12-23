@@ -6,6 +6,7 @@
 #include "gui/screens/effects/FxView.h"
 #include "gui/screens/effects/visuals/VisualModel.h"
 #include "snapshot/Fixture.h"
+#include "viewmodel/FeedsView.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -72,13 +73,15 @@ TEST_CASE("fx visuals: each visual kind draws in the effect panel's zone", "[sna
                           {"eq2", "eqCurve", "1K"},
                           {"filter", "filterCurve", "1K"},
                           {"delay", "delayTaps", "DRY"},
-                          {"reverb", "decayCurve", "PRE DELAY"},
+                          {"reverb", "decayCurve", "PRE"},
                           {"compressor", "meters", "TRANSFER"},
                           {"ducker", "duckEnvelope", "SOURCE TRIGGER"},
-                          {"vpitch", "pitchSplice", "READ DELAY"}};
+                          {"vpitch", "pitchSplice", "READ DELAY"},
+                          {"distortion", "none", "POST"},
+                          {"lofi", "none", "BITS 1b"}};
     for (const auto& c : cases)
     {
-        INFO(c.visual);
+        INFO(c.effect << " / " << c.visual);
         Panel p(c.effect, c.visual);
         const auto& dl = p.open();
         CHECK(zoneCommands(dl) >= 4); // the box, a baseline or curve, a caption (no knob keys here: all knobs at 0)
@@ -88,8 +91,34 @@ TEST_CASE("fx visuals: each visual kind draws in the effect panel's zone", "[sna
 
 TEST_CASE("fx visuals: an effect without a visual leaves the zone empty", "[snapshot][fx]")
 {
-    Panel p("distortion", "none");
-    CHECK(zoneCommands(p.open()) == 0);
+    // PR-B4C: distortion and lofi now resolve to dedicated visuals even when descriptor visual is "none";
+    // only "none" (empty slot) resolves empty.
+    CHECK(gui::screens::fxvis::resolveVisualKind("distortion", "none") == "distortion");
+    CHECK(gui::screens::fxvis::resolveVisualKind("lofi", "none") == "lofi");
+    CHECK(gui::screens::fxvis::resolveVisualKind("none", "meters").empty());
+
+    {
+        Panel p("distortion", "none");
+        CHECK(zoneCommands(p.open()) >= 4);
+    }
+    {
+        Panel p("lofi", "none");
+        CHECK(zoneCommands(p.open()) >= 4);
+    }
+    {
+        Panel p("unknownNoVisual", "none");
+        CHECK(zoneCommands(p.open()) == 0);
+    }
+    {
+        Panel p("none", "none");
+        const auto& dl = p.open();
+        int nonText = 0;
+        for (const auto& c : dl.commands())
+            if (inZone(c) && c.op != gui::DrawCmd::Op::Text)
+                ++nonText;
+        CHECK(nonText == 0);
+        CHECK(hasText(dl, "EMPTY SLOT"));
+    }
 }
 
 TEST_CASE("fx visuals: the compressor's IN / GR bars follow view fx.live", "[snapshot][fx]")
@@ -114,5 +143,21 @@ TEST_CASE("fx visuals: the compressor's IN / GR bars follow view fx.live", "[sna
     p.fx.views["fx.live"] = &live;
     const auto& dl = p.fx.settle();
     CHECK(count(dl, pal.meterLow) == 4); // IN L/R and OUT L/R
-    CHECK(count(dl, pal.text2) >= 1);    // the GR bar (from the top, text-2)
+    CHECK(count(dl, pal.warn) >= 1);     // active GR bar (top-down, warn)
+
+    // Telemetry snapshot overrides IN / GR / OUT / SC bars inside the 3-zone dynamics layout.
+    viewmodel::FxTelemetrySnapshot tel{};
+    tel.valid = 1;
+    tel.active = 1;
+    tel.inDb = {-12.0f, -14.0f};
+    tel.outDb = {-16.0f, -18.0f};
+    tel.grDb = -9.0f;
+    tel.scDb = -20.0f;
+    tel.scActive = 1;
+    tel.seq = 1;
+    p.fx.views[std::string(viewmodel::kFxTelemetryView)] = &tel;
+    const auto& telDl = p.fx.settle();
+    CHECK(count(telDl, pal.meterLow) == 4);
+    CHECK(count(telDl, pal.warn) >= 1);
+    CHECK(count(telDl, pal.accent) >= 1);
 }
