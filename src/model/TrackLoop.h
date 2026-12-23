@@ -150,18 +150,13 @@ constexpr Grid makeGrid(const TrackLoops& loops, int track, int patLen) noexcept
     const bool isOwn =
         span.start != 0 || span.len != pLen || rate != TrackRate::Div16 || loops.reset != PhaseReset::Free;
 
-    double periodPpq = 0.0;
+    double periodPpq = static_cast<double>(span.len) * sPpq;
     int pointsPerPeriod = span.len;
     if (resetPpq > 0.0)
     {
         periodPpq = resetPpq;
         const std::int64_t pts = ceilExact(periodPpq / sPpq - 1e-9);
         pointsPerPeriod = pts < 1 ? 1 : static_cast<int>(pts);
-    }
-    else
-    {
-        periodPpq = static_cast<double>(span.len) * sPpq;
-        pointsPerPeriod = span.len;
     }
     return Grid{span.start, span.len, sPpq, periodPpq, pointsPerPeriod, trip, isOwn};
 }
