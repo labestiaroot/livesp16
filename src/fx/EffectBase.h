@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace fx
 {
@@ -31,6 +32,16 @@ struct ProcessContext {
 //   kClearState: clears internal delay/filter/reverb state to silence (FX-036); invoked before reset().
 enum ReservedOption : int { kQuirkMask = 100, kDuckTriggerOffset = 101, kClearState = 102, kRetrigger = 103 };
 
+struct EffectTelemetry
+{
+    float grDb = 0.0f;
+    float scDb = -96.0f;
+    float lfoPhase01 = 0.0f;
+    float envFollow01 = 0.0f;
+    std::array<float, 8> tapLevels{};
+};
+static_assert(std::is_trivially_copyable_v<EffectTelemetry>);
+
 class EffectBase {                                   // one instance per effect type per slot, built at start-up
 public:
     virtual ~EffectBase() = default;
@@ -45,6 +56,7 @@ public:
     virtual void setQuirkProfile(std::uint32_t mask) noexcept { (void) mask; } // FX-052…055: reference quirks on/off (parity mode)
     virtual float telemetry(int which) const noexcept { (void) which; return 0; } // UID-834: gain reduction, duck envelope (UI reads
                                                                     // via the meter feed, never directly)
+    virtual void fillTelemetry(EffectTelemetry& out) const noexcept { (void)out; }
     // Prepared-buffer heap footprint of this instance (delay / reverb / ring buffers), so the on-demand instance
     // pools account live bytes without touching effect internals (D7 budget, ADR-DSP-LIFECYCLE §6.3). Exact where the
     // class tracks its allocations; 0 = self-contained (fixed members only). Any thread, relaxed semantics.

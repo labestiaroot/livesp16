@@ -585,10 +585,11 @@ TEST_CASE("deviceView: autoFilterCurve and multiDecayCurve adapters and visual r
     {
         gui::DrawList vdl;
         afVis->build(vdl, visCtx);
-        const float x0 = gui::layout::deviceVisualZone.x + 24.0f;
-        const float x1 = gui::layout::deviceVisualZone.right() - 24.0f;
+        const auto graph = fxvis::layout::responseGraphRect(gui::layout::deviceVisualZone);
+        const float x0 = graph.x;
+        const float x1 = graph.right();
         const float targetX = fxvis::logX(freqHz, x0, x1);
-        const std::uint32_t fillArgb = fxvis::ink(vm, visCtx.palette, 0.12f);
+        const std::uint32_t fillArgb = fxvis::ink(vm, visCtx.palette, 0.14f);
         float bestDist = std::numeric_limits<float>::max();
         float bestY = std::numeric_limits<float>::quiet_NaN();
         for (const auto& c : vdl.commands())
@@ -780,7 +781,8 @@ TEST_CASE(
     {
         auto p = model::newProject();
         p->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::StudioEq;   // visual_ != nullptr
-        p->scenes[0].tracks[0].chainSlot(2).type = model::EffectType::Distortion; // visual == "none" -> !visual_
+        p->scenes[0].tracks[0].chainSlot(1).type = model::EffectType::Distortion; // PR-B4C live visual distortion
+        p->scenes[0].tracks[0].chainSlot(2).type = model::EffectType::Off;        // effect none
         p->settings.afs.enabled = false;
         bus.replaceProject(std::move(p));
     }
@@ -804,12 +806,25 @@ TEST_CASE(
     CHECK(engine.feed().fx.meteredSlot == 0);
     REQUIRE(gui.router().view("fx.live") != nullptr);
 
-    // BUG-06: Switch to non-visualized unit 2 (Distortion): EffectPanel::rebind() emits fx.meter(-1, 0, 0).
+    // PR-B4C live visual distortion: unit 1 (Distortion) is metered and keeps fx.live.
+    REQUIRE(gui.router().command({"device.selectUnit", 2, 1, 1}));
+    REQUIRE(gui.frame(surface, nowMs += 20.0));
+    pumpEngine(engine, 6);
+    CHECK(engine.feed().fx.meteredSlot == 1);
+    CHECK(gui.router().view("fx.live") != nullptr);
+
+    // BUG-06: Switch to non-visualized unit 2 (Off/none): EffectPanel::rebind() emits fx.meter(-1, 0, 0).
     REQUIRE(gui.router().command({"device.selectUnit", 2, 2, 1}));
     REQUIRE(gui.frame(surface, nowMs += 20.0));
     pumpEngine(engine, 6);
     CHECK(engine.feed().fx.meteredSlot == -1);
     CHECK(gui.router().view("fx.live") == nullptr);
+
+    namespace fxvis = gui::screens::fxvis;
+    // resolveVisualKind: distortion, lofi, none.
+    CHECK(fxvis::resolveVisualKind("distortion", "none") == "distortion");
+    CHECK(fxvis::resolveVisualKind("lofi", "none") == "lofi");
+    CHECK(fxvis::resolveVisualKind("none", "meters").empty());
 
     // Settle idle before BUG-07 AFS toggle checks.
     settleIdle(gui, engine, surface, nowMs);

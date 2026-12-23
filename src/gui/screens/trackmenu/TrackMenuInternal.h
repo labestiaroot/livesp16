@@ -4,6 +4,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/ScreenHost.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/Widget.h"
 #include "gui/popups/SourcePicker.h"
 #include "gui/screens/effects/FxView.h"
@@ -341,5 +342,11 @@ private:
     mutable FixedText<20> motionCount_;
     mutable std::array<FixedText<24>, 4> actVal_{};
     mutable std::array<FixedText<28>, 4> cardFoot_{};
+
+    gui::touch::TouchReorder chainReorder_{};
+    int reorderSourceSlot_ = -1;
+    int reorderTargetSlot_ = -1;
+    float reorderFingerX_ = 0.0f;
+    float reorderStartX_ = 0.0f;
 };
 } // namespace gui::screens::trackmenu_detail

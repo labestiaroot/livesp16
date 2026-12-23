@@ -2,6 +2,7 @@
 
 #include "base/simd/F32x4.h"
 #include "dsp/Numerics.h"
+#include "dsp/Vec.h"
 #include "dsp/stretch/StretchKernels.h"
 #include "fx/EffectRegistryOrder.h"
 #include "fx/FxShell.h"
@@ -204,6 +205,7 @@ void MultiDelay::reset() noexcept
     const float snapSamples = computeTargetDelaySamples(120.0);
     banks_[0].clear(snapSamples);
     banks_[1].clear(snapSamples);
+    tapLevels_.fill(0.0f);
 }
 
 void MultiDelay::retrigger() noexcept
@@ -258,6 +260,11 @@ float MultiDelay::telemetry(int which) const noexcept
     return 0.0f;
 }
 
+void MultiDelay::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    out.tapLevels = tapLevels_;
+}
+
 float MultiDelay::computeTargetDelaySamples(double bpm) noexcept
 {
     const float ms = sync_ ? syncMs(p_[0], bpm) : freeMs(p_[0]);
@@ -267,9 +274,10 @@ float MultiDelay::computeTargetDelaySamples(double bpm) noexcept
 }
 
 void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float* inR, float* outL, float* outR, int n,
-                             float targetDelaySamples) noexcept
+                             float targetDelaySamples, std::array<float, 8>& tapPeaks) noexcept
 {
     APP_FX_NOFUSE
+    tapPeaks.fill(0.0f);
     const int safeAlgo = std::clamp(algo, 0, static_cast<int>(kAlgoCount) - 1);
     const float maxReadAge = static_cast<float>(bank.delay.maxAge() - 4);
 
@@ -358,6 +366,11 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
     float dcIn1 = bank.dcIn[1];
     float dcOut0 = bank.dcOut[0];
     float dcOut1 = bank.dcOut[1];
+    float pkTap0 = 0.0f;
+    float pkTap1 = 0.0f;
+    float pkTap2 = 0.0f;
+    float pkTap3 = 0.0f;
+    float pkDiff[kNumDiffusers]{};
 
     for (int i = 0; i < n; ++i)
     {
@@ -494,6 +507,11 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
             readHermiteClamped(bank.delay, ageMain, maxReadAge, mainL, mainR);
             readHermiteClamped(bank.delay, ageSub, maxReadAge, subL, subR);
 
+            pkTap0 = std::max(pkTap0, dsp::absf(mainL));
+            pkTap1 = std::max(pkTap1, dsp::absf(mainR));
+            pkTap2 = std::max(pkTap2, dsp::absf(subL));
+            pkTap3 = std::max(pkTap3, dsp::absf(subR));
+
             wL = mainL + 0.30f * subR;
             wR = subR + 0.30f * mainL;
             fbL = 0.70f * mainL + 0.30f * subL;
@@ -510,9 +528,17 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
             readHermiteClamped(bank.delay, dBase + sinL * diffModSmp, maxReadAge, yL, unusedR);
             readHermiteClamped(bank.delay, dBase + mod2 * diffModSmp, maxReadAge, unusedL, yR);
 
+            pkTap0 = std::max(pkTap0, dsp::absf(yL));
+            pkTap1 = std::max(pkTap1, dsp::absf(yR));
+
             // 4-stage series Schroeder allpass diffusion + gentle 7.5 kHz damping (exact, bit-safe)
             for (int s = 0; s < kNumDiffusers; ++s)
+            {
                 bank.ap[static_cast<std::size_t>(s)].processSample(yL, yR, diffG);
+                const float stagePk = std::max(dsp::absf(yL), dsp::absf(yR));
+                if (stagePk > pkDiff[s])
+                    pkDiff[s] = stagePk;
+            }
 
             lp2_0 += diffLpCoeff_ * (yL - lp2_0);
             lp2_1 += diffLpCoeff_ * (yR - lp2_1);
@@ -576,6 +602,26 @@ void MultiDelay::processBank(Bank& bank, int algo, const float* inL, const float
     bank.dcIn[1] = flushDenormal(dcIn1);
     bank.dcOut[0] = flushDenormal(dcOut0);
     bank.dcOut[1] = flushDenormal(dcOut1);
+
+    if (safeAlgo == kDualTap)
+    {
+        tapPeaks[0] = pkTap0;
+        tapPeaks[1] = pkTap1;
+        tapPeaks[2] = pkTap2;
+        tapPeaks[3] = pkTap3;
+    }
+    else if (safeAlgo == kDiffused)
+    {
+        tapPeaks[0] = pkTap0;
+        tapPeaks[1] = pkTap1;
+        for (int s = 0; s < kNumDiffusers; ++s)
+            tapPeaks[static_cast<std::size_t>(2 + s)] = pkDiff[s];
+    }
+    else
+    {
+        tapPeaks[0] = dsp::vec::peakAbs(outL, n);
+        tapPeaks[1] = dsp::vec::peakAbs(outR, n);
+    }
 }
 
 void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) noexcept
@@ -614,15 +660,34 @@ void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) n
         fadeRemaining_ = kCrossfadeFrames;
     }
 
+    auto updateTapTelemetry = [this](const std::array<float, 8>& peaks, int algo) noexcept
+    {
+        const std::size_t activeCount = (algo == kDualTap) ? 4u : (algo == kDiffused ? 6u : 2u);
+        for (std::size_t i = 0; i < tapLevels_.size(); ++i)
+        {
+            if (i >= activeCount)
+            {
+                tapLevels_[i] = 0.0f;
+                continue;
+            }
+            const float cur = std::isfinite(peaks[i]) ? std::clamp(peaks[i], 0.0f, 1.0f) : 0.0f;
+            const float prev = tapLevels_[i];
+            const float next = cur > prev ? (prev + 0.55f * (cur - prev)) : (prev * 0.85f);
+            tapLevels_[i] = (std::isfinite(next) && next > 1e-5f) ? std::clamp(next, 0.0f, 1.0f) : 0.0f;
+        }
+    };
+
     if (fadeRemaining_ > 0)
     {
         const int outIdx = activeBank_;
         const int inIdx = 1 - activeBank_;
 
+        std::array<float, 8> outPeaks{};
+        std::array<float, 8> inPeaks{};
         processBank(banks_[static_cast<std::size_t>(outIdx)], activeAlgo_, cleanL_, cleanR_, left, right, n,
-                    targetDelaySamples);
+                    targetDelaySamples, outPeaks);
         processBank(banks_[static_cast<std::size_t>(inIdx)], incomingAlgo_, cleanL_, cleanR_, fadeBufL_, fadeBufR_, n,
-                    targetDelaySamples);
+                    targetDelaySamples, inPeaks);
 
         constexpr float kHalfPi = static_cast<float>(0.5 * kPi);
         constexpr float kInvFade = 1.0f / static_cast<float>(kCrossfadeFrames);
@@ -677,11 +742,14 @@ void MultiDelay::process(float* left, float* right, const ProcessContext& ctx) n
             activeAlgo_ = incomingAlgo_;
             banks_[static_cast<std::size_t>(outIdx)].clear(targetDelaySamples);
         }
+        updateTapTelemetry(inPeaks, incomingAlgo_);
         return;
     }
 
+    std::array<float, 8> activePeaks{};
     processBank(banks_[static_cast<std::size_t>(activeBank_)], activeAlgo_, cleanL_, cleanR_, left, right, n,
-                targetDelaySamples);
+                targetDelaySamples, activePeaks);
+    updateTapTelemetry(activePeaks, activeAlgo_);
 }
 } // namespace fx::effects
 

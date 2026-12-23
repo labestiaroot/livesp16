@@ -275,6 +275,10 @@ private:
     void recomputeOnDemandBytes() noexcept; // message thread (build/prepare): exact sum over the OnDemand slots
     void projectFocusedActiveMask() const noexcept;
     void rebuildActiveMask() noexcept;
+    void captureMeteredPre(const float* l, const float* r, std::array<float, base::kBlockFrames>& preL,
+                           std::array<float, base::kBlockFrames>& preR) noexcept;
+    void captureMeteredPost(const std::array<float, base::kBlockFrames>& preL,
+                            const std::array<float, base::kBlockFrames>& preR, const float* l, const float* r) noexcept;
     void processSlotUnit(int p, float* l, float* r, bool isSend) noexcept;
     bool rangeIdlePhysical(int firstSlot, int count) const noexcept
     {
@@ -349,6 +353,12 @@ private:
     int metered_ = -1;
     int meteredLogical_ = -1;
     int meteredRack_ = -1;
+    std::array<float, 2> meteredInPeak_{};
+    std::array<float, 2> meteredOutPeak_{};
+    float meteredCorrelation_ = 1.0f;
+    std::uint32_t meteredTelemetrySeq_ = 0;
+    std::uint64_t meteredEpoch_ = 0;
+    int meteredPhysicalSeen_ = -1;
     bool restartLfos_ = true;
     bool parallelProcessing_ = false;
     std::atomic<std::size_t> onDemandBytes_{0}; // SSOT-02: slot-held OnDemand instance footprints

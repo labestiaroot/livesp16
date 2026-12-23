@@ -151,6 +151,8 @@ void StudioComp::reset() noexcept
     inPeakL_ = 0.0f;
     inPeakR_ = 0.0f;
     outPeak_ = 0.0f;
+    scLevel_ = 0.0f;
+    scActive_ = false;
     laPos_ = 0;
     std::fill(laL_.begin(), laL_.end(), 0.0f);
     std::fill(laR_.begin(), laR_.end(), 0.0f);
@@ -220,6 +222,24 @@ float StudioComp::telemetry(int which) const noexcept
     }
 }
 
+void StudioComp::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float g = (std::isfinite(minGain_) && minGain_ > kLevelFloor)
+                        ? std::min(minGain_, 1.0f)
+                        : (minGain_ <= kLevelFloor ? kLevelFloor : 1.0f);
+    const float db = 20.0f * std::log10(g);
+    out.grDb = std::isfinite(db) ? std::clamp(db, -96.0f, 0.0f) : 0.0f;
+    if (scActive_ && std::isfinite(scLevel_) && scLevel_ > 1e-5f)
+    {
+        const float scDb = 20.0f * std::log10(scLevel_);
+        out.scDb = std::isfinite(scDb) ? std::clamp(scDb, -96.0f, 12.0f) : -96.0f;
+    }
+    else
+    {
+        out.scDb = -96.0f;
+    }
+}
+
 void StudioComp::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
     APP_FX_NOFUSE
@@ -252,6 +272,8 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
 
     alignas(16) float kL[n];
     alignas(16) float kR[n];
+    const bool extSc = (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr);
+    scActive_ = extSc;
     const float* srcL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
     const float* srcR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
     dsp::vec::copy(kL, srcL, n);
@@ -288,6 +310,17 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
             dsp::vec::copy(right, kR, n);
         }
         minGain_ = 1.0f;
+        if (extSc)
+        {
+            const float skL = dsp::vec::peakAbs(kL, n);
+            const float skR = dsp::vec::peakAbs(kR, n);
+            const float sk = skL > skR ? skL : skR;
+            scLevel_ = std::isfinite(sk) ? sk : 0.0f;
+        }
+        else
+        {
+            scLevel_ = 0.0f;
+        }
         const float oL = dsp::vec::peakAbs(left, n);
         const float oR = dsp::vec::peakAbs(right, n);
         const float oPk = oL > oR ? oL : oR;
@@ -312,6 +345,7 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
     float gr = grDb_;
     float mk = makeupCur_;
     float blockMinGain = 1.0f;
+    float blockScPeak = 0.0f;
     float* ringL = laL_.data();
     float* ringR = laR_.data();
     int pos = laPos_;
@@ -337,6 +371,8 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
         }
         if (! (level >= kLevelFloor))
             level = kLevelFloor;
+        if (extSc && level > blockScPeak)
+            blockScPeak = level;
 
         const float inDb = 6.020599913279624f * fastLog2(level);
         float outDb = inDb;
@@ -397,6 +433,7 @@ void StudioComp::process(float* left, float* right, const ProcessContext& ctx) n
     grDb_ = gr;
     makeupCur_ = makeupTarget_;
     minGain_ = blockMinGain;
+    scLevel_ = (extSc && std::isfinite(blockScPeak)) ? blockScPeak : 0.0f;
     laPos_ = pos;
 
     const float oL = dsp::vec::peakAbs(left, n);

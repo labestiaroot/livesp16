@@ -207,6 +207,12 @@ float FxProcessor::telemetry(int which) const noexcept
     return hasInstance(cur_) ? effects_[static_cast<std::size_t>(cur_)]->telemetry(which) : 0.0f;
 }
 
+void FxProcessor::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    if (cur_ >= 0 && hasInstance(cur_) && ! disabled_ && ! bypass_)
+        shells_[static_cast<std::size_t>(cur_)].fillTelemetry(out);
+}
+
 double FxProcessor::clampTempo(double bpm) noexcept // fx_processors.py clamp_tempo
 {
     const float f = static_cast<float>(bpm);

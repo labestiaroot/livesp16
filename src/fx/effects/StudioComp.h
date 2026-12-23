@@ -36,6 +36,7 @@ public:
     void process(float* left, float* right, const ProcessContext& ctx) noexcept override;
     int latencySamples() const noexcept override;
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
 private:
     void clear() noexcept;
@@ -65,6 +66,8 @@ private:
     float inPeakL_ = 0.0f;
     float inPeakR_ = 0.0f;
     float outPeak_ = 0.0f;
+    float scLevel_ = 0.0f;
+    bool scActive_ = false;
 
     dsp::Svf scHpf_{};
     std::vector<float> laL_;

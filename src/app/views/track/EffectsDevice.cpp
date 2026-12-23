@@ -217,6 +217,7 @@ void registerEffects(UiRouter& r, Shared& sh)
     r.addView(params::RouteId::FxSelect, [part] { return static_cast<const void*>(part->fillSelect()); });
     r.addView(params::RouteId::FxPresets, [part] { return static_cast<const void*>(part->fillPresets()); });
     r.addView(params::RouteId::FxLive, [part] { return static_cast<const void*>(part->fillLive()); });
+    r.addView(viewmodel::kFxTelemetryView, [part] { return static_cast<const void*>(part->fillTelemetry()); });
     r.addView(params::RouteId::DeviceChain, [part] { return static_cast<const void*>(part->fillDeviceChain()); });
     r.addView(params::RouteId::DeviceMatrix, [part] { return static_cast<const void*>(part->fillDeviceMatrix()); });
     r.addView(params::RouteId::FxDeviceSlot, [part] { return static_cast<const void*>(part->fillDeviceSlot()); });

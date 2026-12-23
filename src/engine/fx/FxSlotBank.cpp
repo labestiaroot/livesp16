@@ -1,7 +1,9 @@
 // FxSlotBank — RT hot sample loops, block lifecycle, sleep/meter queries & publish (see FxSlotBank.h).
 #include "engine/fx/FxSlotBank.h"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace engine::fxbank
@@ -369,11 +371,88 @@ const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& c
     return ctx_;
 }
 
+void FxSlotBank::captureMeteredPre(const float* l, const float* r, std::array<float, base::kBlockFrames>& preL,
+                                   std::array<float, base::kBlockFrames>& preR) noexcept
+{
+    const std::uint64_t curEpoch = spectrumTap_.currentEpoch();
+    if (curEpoch != meteredEpoch_ || metered_ != meteredPhysicalSeen_)
+    {
+        meteredInPeak_ = {};
+        meteredOutPeak_ = {};
+        meteredCorrelation_ = 1.0f;
+        meteredTelemetrySeq_ = 0;
+        meteredEpoch_ = curEpoch;
+        meteredPhysicalSeen_ = metered_;
+    }
+    float pkL = 0.0f;
+    float pkR = 0.0f;
+    for (int i = 0; i < base::kBlockFrames; ++i)
+    {
+        const float xl = l[i];
+        const float xr = r[i];
+        const auto idx = static_cast<std::size_t>(i);
+        preL[idx] = xl;
+        preR[idx] = xr;
+        if (std::isfinite(xl))
+        {
+            const float al = xl < 0.0f ? -xl : xl;
+            if (al > pkL)
+                pkL = al;
+        }
+        if (std::isfinite(xr))
+        {
+            const float ar = xr < 0.0f ? -xr : xr;
+            if (ar > pkR)
+                pkR = ar;
+        }
+    }
+    meteredInPeak_[0] = pkL;
+    meteredInPeak_[1] = pkR;
+}
+
+void FxSlotBank::captureMeteredPost(const std::array<float, base::kBlockFrames>& preL,
+                                    const std::array<float, base::kBlockFrames>& preR, const float* l,
+                                    const float* r) noexcept
+{
+    float pkL = 0.0f;
+    float pkR = 0.0f;
+    float dot = 0.0f;
+    float eL = 0.0f;
+    float eR = 0.0f;
+    for (int i = 0; i < base::kBlockFrames; ++i)
+    {
+        const float xl = std::isfinite(l[i]) ? l[i] : 0.0f;
+        const float xr = std::isfinite(r[i]) ? r[i] : 0.0f;
+        const float al = xl < 0.0f ? -xl : xl;
+        const float ar = xr < 0.0f ? -xr : xr;
+        if (al > pkL)
+            pkL = al;
+        if (ar > pkR)
+            pkR = ar;
+        dot += xl * xr;
+        eL += xl * xl;
+        eR += xr * xr;
+    }
+    meteredOutPeak_[0] = pkL;
+    meteredOutPeak_[1] = pkR;
+    spectrumTap_.pushStereoPrePost(preL.data(), preR.data(), l, r);
+    const float denomSq = eL * eR;
+    const float corr =
+        (std::isfinite(denomSq) && denomSq > 1e-24f) ? std::clamp(dot / std::sqrt(denomSq), -1.0f, 1.0f) : 1.0f;
+    meteredCorrelation_ = std::clamp(0.85f * meteredCorrelation_ + 0.15f * corr, -1.0f, 1.0f);
+    ++meteredTelemetrySeq_;
+}
+
 void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcept
 {
     auto& proc = physicalSlot(p);
     if (proc.idle())
         return;
+    std::array<float, base::kBlockFrames> preL{};
+    std::array<float, base::kBlockFrames> preR{};
+    const bool isMetered = (p == metered_);
+    if (isMetered)
+        captureMeteredPre(l, r, preL, preR);
     const auto& sc = sidechain_[static_cast<std::size_t>(p)];
     bool ran = false;
     if (sidechainGraph_ != nullptr && sc.isActive())
@@ -386,8 +465,8 @@ void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcep
     {
         ran = proc.process(l, r, ctx_);
     }
-    if (ran && p == metered_)
-        spectrumTap_.pushStereoBlock(l, r);
+    if (ran && isMetered)
+        captureMeteredPost(preL, preR, l, r);
     (void) isSend;
     if (parallelProcessing_)
     {
@@ -448,6 +527,11 @@ bool FxSlotBank::processSendChain(int bus, float* l, float* r) noexcept
         auto& proc = physicalSlot(p);
         if (proc.idle())
             continue;
+        std::array<float, base::kBlockFrames> preL{};
+        std::array<float, base::kBlockFrames> preR{};
+        const bool isMetered = (p == metered_);
+        if (isMetered)
+            captureMeteredPre(l, r, preL, preR);
         const auto& sc = sidechain_[static_cast<std::size_t>(p)];
         bool ran = false;
         if (sidechainGraph_ != nullptr && sc.isActive())
@@ -460,8 +544,8 @@ bool FxSlotBank::processSendChain(int bus, float* l, float* r) noexcept
         {
             ran = proc.process(l, r, ctx_);
         }
-        if (ran && p == metered_)
-            spectrumTap_.pushStereoBlock(l, r);
+        if (ran && isMetered)
+            captureMeteredPost(preL, preR, l, r);
         updateActiveBitPhysical(p);
         active = active || ran;
     }
@@ -524,15 +608,40 @@ void FxSlotBank::publish(FxMeterFeed& f) const noexcept
     for (int r = 0; r < base::kRacks; ++r)
         f.rackGrDb[static_cast<std::size_t>(r)] = rackGrDb(r);
 
-    if (metered_ >= 0)
+    if (metered_ >= 0 && validSparseSlot(metered_))
     {
         const auto& proc = physicalSlot(metered_);
         f.inPeak = proc.inPeak();
         f.outPeak = proc.outPeak();
         f.telemetry[0] = proc.telemetry(0);
         f.telemetry[1] = proc.telemetry(1);
+
+        ::fx::EffectTelemetry tel{};
+        slots_[static_cast<std::size_t>(metered_)]->fillTelemetry(tel);
+
+        const bool fresh = (spectrumTap_.currentEpoch() == meteredEpoch_ && metered_ == meteredPhysicalSeen_);
+        f.inPeakStereo = fresh ? meteredInPeak_ : std::array<float, 2>{};
+        f.outPeakStereo = fresh ? meteredOutPeak_ : std::array<float, 2>{};
+        f.grDb = tel.grDb;
+        f.scDb = tel.scDb;
+        f.lfoPhase01 = tel.lfoPhase01;
+        f.envFollow01 = tel.envFollow01;
+        f.correlation = fresh ? meteredCorrelation_ : 1.0f;
+        f.delayTapLevels = tel.tapLevels;
+        f.telemetrySeq = fresh ? meteredTelemetrySeq_ : 0u;
     }
     else
+    {
         f.inPeak = f.outPeak = f.telemetry[0] = f.telemetry[1] = 0.0f;
+        f.inPeakStereo = {};
+        f.outPeakStereo = {};
+        f.grDb = 0.0f;
+        f.scDb = -96.0f;
+        f.lfoPhase01 = 0.0f;
+        f.envFollow01 = 0.0f;
+        f.correlation = 1.0f;
+        f.delayTapLevels = {};
+        f.telemetrySeq = 0u;
+    }
 }
 } // namespace engine::fxbank

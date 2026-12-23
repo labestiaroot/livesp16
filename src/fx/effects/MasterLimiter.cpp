@@ -189,6 +189,15 @@ float MasterLimiter::telemetry(int which) const noexcept
     }
 }
 
+void MasterLimiter::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float g = (std::isfinite(minGain_) && minGain_ > kLevelFloor)
+                        ? std::min(minGain_, 1.0f)
+                        : (minGain_ <= kLevelFloor ? kLevelFloor : 1.0f);
+    const float db = 20.0f * std::log10(g);
+    out.grDb = std::isfinite(db) ? std::clamp(db, -96.0f, 0.0f) : 0.0f;
+}
+
 void MasterLimiter::process(float* left, float* right, const ProcessContext&) noexcept
 {
     APP_FX_NOFUSE

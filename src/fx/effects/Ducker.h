@@ -71,6 +71,7 @@ public:
         clampGain_ = (mask & kQuirkNoClamp) == 0;
     }
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
     // The block with an explicit trigger (the model's set_param(7, bpm), (8, flag), (9, offset), then process):
     // the golden subject and the tests drive it directly. Neon selects the vectorised multiply.
@@ -108,6 +109,7 @@ private:
     int source_ = 0;
     bool followMidi_ = false, edgeTrigger_ = false, clampGain_ = true;
     bool scArmed_ = true;
+    float scPeak_ = 0.0f;
 
     // ducker.py fields (+0x544 … +0x594)
     float attack_ = 0.5f, release_ = 0.5f, ca_ = 1.0f, cr_ = 1.0f, depth_ = 0.0f, bpm_ = 120.0f;

@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <bit>
-
+#include <cmath>
 
 namespace fx
 {
@@ -394,6 +394,17 @@ void Chorus::process(float* left, float* right, const ProcessContext& ctx) noexc
     else
         delayVector(left, right);
     gainStage(left, right);
+}
+
+void Chorus::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float period = osc_.period();
+    float phase = (period > 0.0f && std::isfinite(period)) ? (osc_.counter() / period) : 0.0f;
+    if (! std::isfinite(phase) || phase < 0.0f)
+        phase = 0.0f;
+    else if (phase >= 1.0f)
+        phase -= std::floor(phase);
+    out.lfoPhase01 = (std::isfinite(phase) && phase >= 0.0f && phase < 1.0f) ? phase : 0.0f;
 }
 } // namespace fx
 

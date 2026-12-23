@@ -17,7 +17,7 @@ namespace
 using Kind = hal::ControlEvent::Kind;
 } // namespace
 
-bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
+bool EffectPanel::handle(const hal::ControlEvent& e, UiContext& ctx)
 {
     if (host_ == nullptr)
         return false;
@@ -26,9 +26,9 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
     {
         const float x = touch::x(e), y = touch::y(e);
         if (contains(hitArea(presetsRect()), x, y))
-            return activateTarget(Target::Presets), true;
+            return cancelTouchGestures(), activateTarget(Target::Presets), true;
         if (plugin().screen && contains(hitArea(editorModeRect()), x, y))
-            return activateTarget(Target::Editor), true;
+            return cancelTouchGestures(), activateTarget(Target::Editor), true;
     }
     if (editing() && editorInput(e))
         return true;
@@ -43,8 +43,35 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
         activate(focus_ < 0 ? 0 : focus_);
         return true;
     }
-    if (! touch::isTouch(e) || e.value != touch::kDown)
+    if (! touch::isTouch(e))
         return false;
+    if (reorderSourceSlot_ >= 0 && (e.value == touch::kDrag || e.value == touch::kUp))
+    {
+        if (e.value == touch::kDrag)
+        {
+            const float fx = touch::x(e);
+            reorderFingerX_ = fx;
+            const auto res = chainReorder_.move(fx);
+            reorderTargetSlot_ = res.targetSlot;
+            return true;
+        }
+        const auto* dv = deviceView();
+        const auto res = chainReorder_.end();
+        reorderSourceSlot_ = -1;
+        reorderTargetSlot_ = -1;
+        reorderFingerX_ = 0.0f;
+        reorderStartX_ = 0.0f;
+        if (res.committed && dv != nullptr && res.sourceSlot != res.targetSlot)
+            host_->command({"device.move", dv->scope, res.sourceSlot, res.targetSlot});
+        else if (res.wasCleanTap && dv != nullptr && res.sourceSlot >= 0)
+            host_->command({"device.selectUnit", dv->scope, res.sourceSlot, dv->rack + 1});
+        return true;
+    }
+    if (visualDragMode_ != VisualDragMode::None && (e.value == touch::kDrag || e.value == touch::kUp))
+        return handleVisualTouch(e, ctx);
+    if (e.value != touch::kDown)
+        return false;
+    cancelTouchGestures();
     const float x = touch::x(e), y = touch::y(e);
     if (deviceMode_)
     {
@@ -115,7 +142,12 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
                     openChainSelectGrid(dv->scope, slotIdx, fxChoicesForScope(dv->scope), {});
                     return true;
                 }
-                host_->command({"device.selectUnit", dv->scope, slotIdx, dv->rack + 1});
+                const float pitch = cap <= 4 ? 312.0f : 208.0f;
+                chainReorder_.begin(x, slotIdx, pitch, cap);
+                reorderSourceSlot_ = slotIdx;
+                reorderTargetSlot_ = slotIdx;
+                reorderStartX_ = x;
+                reorderFingerX_ = x;
             }
             return true;
         }
@@ -174,6 +206,8 @@ bool EffectPanel::handle(const hal::ControlEvent& e, UiContext&)
                 return true;
             }
     }
+    if (! editing() && visual_ && ! fxIsNone(slot().effect) && contains(visual_->bounds(), x, y))
+        return handleVisualTouch(e, ctx);
     return false;
 }
 

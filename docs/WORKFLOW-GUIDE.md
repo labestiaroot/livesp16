@@ -119,11 +119,12 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 
 ### DeviceView Controls
 
-- **`<` / `>`:** Reorder the selected device earlier or later in the serial chain.
+- **`<` / `>` / Touch Reorder:** Reorder the selected device earlier or later in the serial chain (buttons or horizontal 3-slot `TouchReorder` drag in `DeviceView` and `TrackMenu` FX cards, `device.move`).
 - **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
 - **SC (Sidechain):** Two-Layer Source picker (OFF, current-rack tracks, 2-step OTHER RACK TRACK R01..R16 -> T01..T16, RACK 01..16, SEND A/B, MASTER) plus an interactive SC TAP pill (POST / PRE / POST-FX) with an enriched SC badge. Cyclic routings are automatically rejected with a cycle-rejection toast to protect audio stability.
 - **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope (strict single-owner: `MASTER`, `RACK 01..16`, or `RACK XX -> TRACK 01..16`; direct two-layer selector in `AfsProcessorScreen`).
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
+- **Animated Tactile FX Visuals:** Each of the 24 built-in FX renders a live 60 fps RT-safe visual across the full `kDevVisualZone` (`1216x308` lpx) driven by focused-slot `FxTelemetrySnapshot` (zero RT heap allocs; pre/post spectrum/RTA, phase correlation, GR/In history, oscilloscopes). All visuals are 100% tactile (`TouchPickup1D`/`TouchPickup2D`, Zero-Jump, `RELATIVE`/`CATCH`, `SHIFT+Tap` Direct Set, `+44` lpx TouchOverlay, safe double-tap reset for EQ Gain `0.0 dB` and Utility Pan `C`) and every FX shows a distinct hardware-grade pro-audio vector `EffectIcon` (0 fallback to `ext`).
 - **DSP Budget Governor:** Monitors engine load on a real wall-time budget; engages at **85%** DSP and releases at **75%**, guarding heavy additions above the engage threshold to prevent audio dropouts (`0 XRUNs`).
 
 ### Built-in Studio DSP Devices

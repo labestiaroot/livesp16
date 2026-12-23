@@ -8,6 +8,7 @@
 #include "dsp/Vec.h"
 #include "dsp/kernels/ducker_tables.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 
@@ -92,11 +93,13 @@ void Ducker::clear() noexcept // ducker.py constructor state (+ Sixteen's dirty 
     i_ = 0;
     state_ = 0;
     scArmed_ = true;
+    scPeak_ = 0.0f;
 }
 
 void Ducker::reset() noexcept // slot 27: run the parameter update only (FX-1261)
 {
     scArmed_ = true;
+    scPeak_ = 0.0f;
     update();
 }
 
@@ -139,6 +142,24 @@ float Ducker::telemetry(int which) const noexcept
     default:
         return 0.0f;
     }
+}
+
+void Ducker::fillTelemetry(EffectTelemetry& out) const noexcept
+{
+    const float g = std::isfinite(g_) ? std::clamp(g_, 0.0f, 1.0f) : 1.0f;
+    const float gSafe = g > 1e-5f ? g : 1e-5f;
+    const float db = 20.0f * std::log10(gSafe);
+    out.grDb = std::isfinite(db) ? std::clamp(db, -96.0f, 0.0f) : 0.0f;
+    if (std::isfinite(scPeak_) && scPeak_ > 1e-5f)
+    {
+        const float scDb = 20.0f * std::log10(scPeak_);
+        out.scDb = std::isfinite(scDb) ? std::clamp(scDb, -96.0f, 12.0f) : -96.0f;
+    }
+    else
+    {
+        out.scDb = -96.0f;
+    }
+    out.envFollow01 = std::clamp(1.0f - g, 0.0f, 1.0f);
 }
 
 void Ducker::update() noexcept // 0xf6630
@@ -495,11 +516,13 @@ template <bool Vec> void Ducker::run(float* left, float* right, float bpm, bool 
 
 void Ducker::processScalar(float* left, float* right, float bpm, bool trigger, int offset) noexcept
 {
+    scPeak_ = 0.0f;
     run<false>(left, right, bpm, trigger, offset);
 }
 
 void Ducker::processVector(float* left, float* right, float bpm, bool trigger, int offset) noexcept
 {
+    scPeak_ = 0.0f;
     run<true>(left, right, bpm, trigger, offset);
 }
 
@@ -516,6 +539,7 @@ void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexc
     if (ctx.sidechainL == nullptr && ctx.sidechainR == nullptr)
     {
         scArmed_ = true;
+        scPeak_ = 0.0f;
     }
     else
     {
@@ -532,6 +556,7 @@ void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexc
             if (peakR > scPeak)
                 scPeak = peakR;
         }
+        scPeak_ = std::isfinite(scPeak) ? scPeak : 0.0f;
         bool audioTrigger = false;
         if (scArmed_ && scPeak >= kScTriggerOn)
         {

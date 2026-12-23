@@ -33,10 +33,11 @@ bool hasText(const gui::DrawList& dl, std::string_view text) noexcept
 float curveYAtFreq(const gui::DrawList& dl, const fxvis::VisualModel& m, const gui::tokens::Palette& pal,
                    gui::RectF zone, float freqHz)
 {
-    const float x0 = zone.x + 24.0f;
-    const float x1 = zone.right() - 24.0f;
+    const gui::RectF g = fxvis::layout::responseGraphRect(zone);
+    const float x0 = g.x;
+    const float x1 = g.right();
     const float targetX = fxvis::logX(freqHz, x0, x1);
-    const std::uint32_t fillArgb = fxvis::ink(m, pal, 0.12f);
+    const std::uint32_t fillArgb = fxvis::ink(m, pal, 0.14f);
     float bestDist = std::numeric_limits<float>::max();
     float bestY = std::numeric_limits<float>::quiet_NaN();
     for (const auto& c : dl.commands())
@@ -60,7 +61,8 @@ float curveYAtFreq(const gui::DrawList& dl, const fxvis::VisualModel& m, const g
 bool hasCutoffVLine(const gui::DrawList& dl, const fxvis::VisualModel& m, const gui::tokens::Palette& pal,
                     gui::RectF zone) noexcept
 {
-    const float targetX = fxvis::logX(m.cutoffHz, zone.x + 24.0f, zone.right() - 24.0f);
+    const gui::RectF g = fxvis::layout::responseGraphRect(zone);
+    const float targetX = fxvis::logX(m.cutoffHz, g.x, g.right());
     const std::uint32_t lineArgb = gui::theme::withOpacity(pal.text2, m.opacity);
     for (const auto& c : dl.commands())
     {
@@ -113,7 +115,8 @@ TEST_CASE("fx visuals: StudioEq 3-band adapter, 3 handles, and 80 Hz low-cut slo
     flatIn.effect = "studioEq";
     flatIn.knob01 = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
 
-    auto evalY = [&](int lowCutOpt, float freqHz) {
+    auto evalY = [&](int lowCutOpt, float freqHz)
+    {
         flatIn.options = {0, lowCutOpt, -1, -1};
         fxvis::VisualModel vm{};
         adapter(flatIn, vm);
@@ -124,26 +127,29 @@ TEST_CASE("fx visuals: StudioEq 3-band adapter, 3 handles, and 80 Hz low-cut slo
         return curveYAtFreq(outDl, vm, ctx.palette, fxvis::kZone, freqHz);
     };
 
-    const float zeroY = fxvis::kZone.y + fxvis::kZone.h * 0.5f;
+    const gui::RectF g = fxvis::layout::responseGraphRect(fxvis::kZone);
+    const float zeroY = g.y + g.h * 0.5f;
+    const float pxPerDb = std::max(1.0f, g.h / 40.0f);
     // Flat without low-cut: 30 Hz and 1 kHz sit on 0 dB line (fill rect min(y, zeroY) == zeroY).
     const float yFlat30 = evalY(0, 30.0f);
     const float yFlat1k = evalY(0, 1000.0f);
     CHECK(yFlat30 == Catch::Approx(zeroY).margin(1.0f));
     CHECK(yFlat1k == Catch::Approx(zeroY).margin(1.0f));
 
-    // With 12 dB/oct and 24 dB/oct low-cut @ 80 Hz: below 80 Hz (30 Hz) drops below 0 dB -> larger Y (wait: fill rect
-    // goes from zeroY down to ys, so fill rect top `c.rect.y` stays zeroY and bottom `c.rect.bottom()` increases!).
-    auto fillBottomAtFreq = [&](int lowCutOpt, float freqHz) {
+    // With 12 dB/oct and 24 dB/oct low-cut @ 80 Hz: below 80 Hz (30 Hz) drops below 0 dB -> larger Y (fill rect
+    // goes from zeroY down to ys, so fill rect top `c.rect.y` stays zeroY and bottom `c.rect.bottom()` increases).
+    auto fillBottomAtFreq = [&](int lowCutOpt, float freqHz)
+    {
         flatIn.options = {0, lowCutOpt, -1, -1};
         fxvis::VisualModel vm{};
         adapter(flatIn, vm);
         vis->setModel(vm);
         gui::DrawList outDl;
         vis->build(outDl, ctx);
-        const float x0 = fxvis::kZone.x + 24.0f;
-        const float x1 = fxvis::kZone.right() - 24.0f;
+        const float x0 = g.x;
+        const float x1 = g.right();
         const float targetX = fxvis::logX(freqHz, x0, x1);
-        const std::uint32_t fillArgb = fxvis::ink(vm, ctx.palette, 0.12f);
+        const std::uint32_t fillArgb = fxvis::ink(vm, ctx.palette, 0.14f);
         float bestDist = std::numeric_limits<float>::max();
         float bestBot = 0.0f;
         for (const auto& c : outDl.commands())
@@ -167,9 +173,10 @@ TEST_CASE("fx visuals: StudioEq 3-band adapter, 3 handles, and 80 Hz low-cut slo
     const float botCut24_55 = fillBottomAtFreq(2, 55.0f);
     const float botCut24_30 = fillBottomAtFreq(2, 30.0f);
     const float botCut24_2k = fillBottomAtFreq(2, 2000.0f);
+    const float expectedClamped30 = std::min(zeroY + 20.0f * pxPerDb, g.bottom() - 2.0f);
     CHECK(botCut12_55 > botFlat55 + 15.0f);
     CHECK(botCut24_55 > botCut12_55 + 15.0f);
-    CHECK(botCut24_30 == Catch::Approx(zeroY + 20.0f * 3.2f).margin(0.5f)); // clamped at -20 dB
+    CHECK(botCut24_30 == Catch::Approx(expectedClamped30).margin(0.5f)); // clamped at -20 dB / graph bottom
     CHECK(botCut24_2k < botCut24_55 - 30.0f);
     CHECK(botCut24_2k == Catch::Approx(zeroY).margin(1.5f));
 

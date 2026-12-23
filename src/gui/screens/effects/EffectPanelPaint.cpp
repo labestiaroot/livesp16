@@ -28,6 +28,10 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
         std::clamp(scopeView != nullptr ? scopeView->capacity : (dv != nullptr ? dv->capacity : base::kTrackChainMax),
                    1, base::kTrackChainMax);
     const int activeUnit = dv != nullptr ? dv->unit : 0;
+    const bool draggingReorder = chainReorder_.isDragging() && reorderSourceSlot_ >= 0 && reorderSourceSlot_ < cap;
+    std::string_view ghostEff{};
+    std::string_view ghostName{};
+    bool ghostBypassed = false;
     int focusSub = -1;
     const bool cardFocused = focus_ >= 0 && focusTargetAt(focus_, focusSub) == Target::ChainCard;
     for (int slotIdx = 0; slotIdx < cap; ++slotIdx)
@@ -77,15 +81,31 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
                 draw::focusRing(dl, p, card, rad);
             continue;
         }
-        dl.fill(card, active ? p.surface3 : p.surface2, rad);
-        if (active)
+        const bool dimmed = draggingReorder && slotIdx == reorderSourceSlot_;
+        if (dimmed)
+        {
+            ghostEff = eff;
+            ghostName = dispName;
+            ghostBypassed = bypassed;
+        }
+        const float alpha = dimmed ? 0.35f : 1.0f;
+        const std::uint32_t cardFill = active ? p.surface3 : p.surface2;
+        dl.fill(card, dimmed ? theme::withOpacity(cardFill, alpha) : cardFill, rad);
+        if (dimmed)
+            dl.stroke({card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, theme::withOpacity(p.border, 0.45f),
+                      1.0f, rad);
+        else if (active)
             dl.stroke({card.x + 1.0f, card.y + 1.0f, card.w - 2.0f, card.h - 2.0f}, p.accent,
                       ctx.style.focusOutlineWidth, rad);
         else
             dl.stroke({card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, p.border, 1.0f, rad);
 
+        const std::uint32_t iconInk = bypassed ? p.text3 : p.accent;
+        EffectIcon::draw(dl, gui::resolveEffectIconId(eff), card.x + 8.0f, card.y + (card.h - 20.0f) * 0.5f, 20.0f,
+                         dimmed ? theme::withOpacity(iconInk, alpha) : iconInk);
+
         const RectF byp = devCardBypassRect(cap, slotIdx);
-        const float nameX = card.x + 10.0f;
+        const float nameX = card.x + 34.0f;
         const float maxNameW = std::max(24.0f, (byp.x - 6.0f) - nameX);
         std::array<char, 64> nameBuf{};
         auto shown = TrackTile::middleTruncate(dispName, maxNameW, TextStyleId::Label, ctx.measure, nameBuf.data(),
@@ -106,15 +126,43 @@ void EffectPanel::paintDeviceChain(DrawList& dl, const UiContext& ctx, const Dev
                 shown = {nameBuf.data(), keep + 3};
             }
         }
-        dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label, bypassed ? p.text2 : p.text1,
-                shown);
+        const std::uint32_t nameInk = bypassed ? p.text2 : p.text1;
+        dl.text(nameX, card.y + card.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
+                dimmed ? theme::withOpacity(nameInk, alpha) : nameInk, shown);
 
-        dl.fill(byp, bypassed ? p.surface1 : (active ? p.surface2 : p.surface3), rad);
-        dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f}, bypassed ? p.warn : p.accent, 1.2f, rad);
+        const std::uint32_t bypBg = bypassed ? p.surface1 : (active ? p.surface2 : p.surface3);
+        const std::uint32_t bypFg = bypassed ? p.warn : p.accent;
+        dl.fill(byp, dimmed ? theme::withOpacity(bypBg, alpha) : bypBg, rad);
+        dl.stroke({byp.x + 0.6f, byp.y + 0.6f, byp.w - 1.2f, byp.h - 1.2f},
+                  dimmed ? theme::withOpacity(bypFg, alpha) : bypFg, 1.2f, rad);
         dl.text(byp.x + byp.w * 0.5f, byp.y + byp.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption,
-                bypassed ? p.warn : p.accent, bypassed ? "BYP" : "ON");
+                dimmed ? theme::withOpacity(bypFg, alpha) : bypFg, bypassed ? "BYP" : "ON");
         if (cardFocused && focusSub == slotIdx)
             draw::focusRing(dl, p, card, rad);
+    }
+    if (draggingReorder)
+    {
+        const int target = std::clamp(reorderTargetSlot_, 0, cap - 1);
+        const RectF targetCard = devCardRect(cap, target);
+        const float barX = target > reorderSourceSlot_ ? (targetCard.right() - 2.0f) : (targetCard.x - 2.0f);
+        dl.fill({barX, targetCard.y - 4.0f, 4.0f, targetCard.h + 8.0f}, p.accent, 2.0f);
+        if (! fxIsNone(ghostEff))
+        {
+            const RectF srcCard = devCardRect(cap, reorderSourceSlot_);
+            const float ghostX = std::clamp(srcCard.x + (reorderFingerX_ - reorderStartX_), 24.0f, 1256.0f - srcCard.w);
+            const RectF ghost{ghostX, srcCard.y - 3.0f, srcCard.w, srcCard.h};
+            dl.fill(ghost, theme::withOpacity(p.surface3, 0.85f), rad);
+            dl.stroke(ghost, p.accent, 2.0f, rad);
+            EffectIcon::draw(dl, gui::resolveEffectIconId(ghostEff), ghost.x + 8.0f, ghost.y + (ghost.h - 20.0f) * 0.5f,
+                             20.0f, ghostBypassed ? p.text3 : p.accent);
+            const float gNameX = ghost.x + 34.0f;
+            const float gMaxW = std::max(24.0f, ghost.w - 44.0f);
+            std::array<char, 64> gBuf{};
+            const auto gShown =
+                TrackTile::middleTruncate(ghostName, gMaxW, TextStyleId::Label, ctx.measure, gBuf.data(), gBuf.size());
+            dl.text(gNameX, ghost.y + ghost.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
+                    ghostBypassed ? p.text2 : p.text1, gShown);
+        }
     }
 }
 
@@ -197,7 +245,7 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
                     Button::draw(dl, ctx, editorModeRect(), ed);
                 }
             }
-            EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(s.effect) : s.icon, 32, 308, 24, p.text1);
+            EffectIcon::draw(dl, gui::resolveEffectIconId(s.effect, s.icon), 32, 308, 24, p.text1);
             dl.text(64, 320, Align::Left, TextStyleId::Caption, (isPlugin() && ! plugin().loaded) ? p.warn : p.text2,
                     caption_.view());
             const float capW = ctx.measure ? ctx.measure(TextStyleId::Caption, caption_.view())
@@ -220,7 +268,7 @@ void EffectPanel::paintHeader(DrawList& dl, const UiContext& ctx) const
         return;
     }
     const std::string_view effect = fxIsNone(s.effect) ? std::string_view("none") : s.effect;
-    EffectIcon::draw(dl, s.icon.empty() ? iconIdFor(effect) : s.icon, 40, 168, 40, p.text1);
+    EffectIcon::draw(dl, gui::resolveEffectIconId(effect, s.icon), 40, 168, 40, p.text1);
     dl.text(96, 174, Align::Left, TextStyleId::Caption, isPlugin() && ! plugin().loaded ? p.warn : p.text2,
             caption_.view());
     std::string_view title = fxIsNone(s.effect) ? std::string_view("NONE") : (s.name.empty() ? s.effect : s.name);
@@ -396,17 +444,25 @@ void EffectPanel::paintVisual(DrawList& dl, const UiContext& ctx) const
     fxvis::VisualInputs in;
     in.effect = sv.effect;
     for (std::size_t n = 0; n < columns_.size(); ++n)
+    {
+        in.knobLabels[n] = columns_[n] != nullptr ? columns_[n]->label : std::string_view{};
         if (const auto* s = columns_[n])
         {
             float v = value(sv.columns[n]);
             lockedValue(*s, sv.columns[n], v);
             in.knob01[n] = s->normalised(v);
         }
+    }
     for (std::size_t i = 0; i < in.options.size(); ++i)
         if (const auto* s = optionSpecs_[i])
             in.options[i] = static_cast<int>(std::lround(value(sv.options[i].key) - s->minValue));
     in.sync = sv.sync;
     const auto* dvVis = deviceMode_ ? deviceView() : nullptr;
+    const auto* tel = host_->viewAs<viewmodel::FxTelemetrySnapshot>(viewmodel::kFxTelemetryView);
+    in.fxTelemetry = tel;
+    in.sidechainEnabled = (dvVis != nullptr && dvVis->sidechainKind != 0);
+    in.selectedBand = selectedEqBand_;
+    in.activeMacro = activeVisualMacro_;
     in.bus = deviceMode_ ? (dvVis != nullptr && dvVis->scope != 2) : ! fxIsInsert(slot_);
     in.bpm = std::strtod(st.bpm.text, nullptr);
     if (in.bpm <= 0)
@@ -432,6 +488,8 @@ void EffectPanel::paintVisual(DrawList& dl, const UiContext& ctx) const
     paintedTelemetry_ = in.telemetry;
     paintedSpectrumValid_ = in.spectrumValid;
     paintedSpectrum_ = in.spectrum;
+    paintedTelemetrySeq_ = (tel != nullptr ? tel->seq : 0u);
+    paintedTelemetryActive_ = (tel != nullptr ? tel->active : 0u);
     in.lastTriggerMs = lastTriggerMs_;
     if (st.playing && ! wasPlaying_)
         lfoOriginMs_ = ctx.nowMs; // the LFO scroll restarts when the transport starts

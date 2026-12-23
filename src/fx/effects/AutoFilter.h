@@ -31,6 +31,7 @@ public:
     void process(float* left, float* right, const ProcessContext& ctx) noexcept override;
     int latencySamples() const noexcept override { return 0; }
     float telemetry(int which) const noexcept override;
+    void fillTelemetry(EffectTelemetry& out) const noexcept override;
 
 private:
     void clear() noexcept;
@@ -51,6 +52,7 @@ private:
     std::uint32_t shRng_ = 0x5EED1600u;
     float shVal_ = 0.0f;
     float normCutoff_ = 0.926f;
+    float scPeak_ = 0.0f;
 
     // ZDF SVF state (L/R)
     float ic1_[2]{};

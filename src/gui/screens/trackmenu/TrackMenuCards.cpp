@@ -206,9 +206,17 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
     const auto& trackLvl = host_->feeds().track(state().selectedTrack);
     paintedMeterDb_ = std::max(trackLvl.db[0], trackLvl.db[1]);
 
+    const bool reordering = chainReorder_.isDragging() && reorderSourceSlot_ >= 0 && reorderSourceSlot_ < kMaxSlots;
+
     for (int u = 0; u < kMaxSlots; ++u)
     {
         const RectF sr = fxSlotRect(u);
+        if (reordering && u == reorderSourceSlot_)
+        {
+            dl.fill(sr, p.bg, rad);
+            ModuleCard::dashedRect(dl, sr, p.border);
+            continue;
+        }
         const auto& sl = slots[static_cast<std::size_t>(u)];
         dl.fill(sr, sl.occupied ? p.surface1 : p.bg, rad);
         dl.stroke(sr, sl.occupied ? (sl.bypass ? p.warn : p.borderStrong) : p.border, 1.0f, rad);
@@ -239,7 +247,7 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
             const RectF iconFrame{cx - 38.0f, sr.y + 60.0f, 76.0f, 76.0f};
             dl.fill(iconFrame, p.surface2, rad);
             dl.stroke(iconFrame, sl.bypass ? p.border : p.borderStrong, 1.0f, rad);
-            const auto iconId = gui::iconIdFor(sl.icon.empty() ? sl.effect : sl.icon);
+            const auto iconId = gui::iconIdFor(sl.effect.empty() ? sl.icon : sl.effect);
             EffectIcon::draw(dl, iconId, cx - 24.0f, sr.y + 74.0f, 48.0f, sl.bypass ? p.text3 : p.accent);
 
             const std::string_view rawName = sl.name.empty() ? sl.effect : sl.name;
@@ -280,6 +288,33 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
                 }
             }
         }
+    }
+
+    if (reordering)
+    {
+        const int target = std::clamp(reorderTargetSlot_, 0, kMaxSlots - 1);
+        const RectF tr = fxSlotRect(target);
+        const float insX = (target <= reorderSourceSlot_) ? (tr.x - 8.0f) : (tr.right() + 4.0f);
+        dl.fill({insX, tr.y, 4.0f, tr.h}, p.accent, 2.0f);
+
+        const auto& dragSlot = slots[static_cast<std::size_t>(reorderSourceSlot_)];
+        const RectF baseRect = fxSlotRect(reorderSourceSlot_);
+        const float ghostX = std::clamp(baseRect.x + (reorderFingerX_ - reorderStartX_), kDeviceChainBox.x + 8.0f,
+                                        kDeviceChainBox.right() - 192.0f);
+        const RectF ghost{ghostX, baseRect.y - 4.0f, baseRect.w, baseRect.h};
+        dl.fill(ghost, theme::withOpacity(p.surface2, 0.90f), rad);
+        dl.stroke(ghost, p.accent, 2.0f, rad);
+
+        const float gcx = ghost.x + ghost.w * 0.5f;
+        const auto ghostIconId = gui::iconIdFor(dragSlot.effect.empty() ? dragSlot.icon : dragSlot.effect);
+        EffectIcon::draw(dl, ghostIconId, gcx - 24.0f, ghost.y + 74.0f, 48.0f, dragSlot.bypass ? p.text3 : p.accent);
+
+        const std::string_view dragName = dragSlot.name.empty() ? dragSlot.effect : dragSlot.name;
+        char gBuf[32];
+        const auto dragShown = TrackTile::middleTruncate(dragName, ghost.w - 20.0f, TextStyleId::BodyStrong,
+                                                         ctx.measure, gBuf, sizeof gBuf);
+        dl.text(gcx, ghost.y + 164.0f, Align::Centre, TextStyleId::BodyStrong, dragSlot.bypass ? p.text3 : p.text1,
+                dragShown);
     }
 
     dl.stroke(kDeviceChainBox, focused ? p.accent : p.borderStrong, focused ? ctx.style.focusOutlineWidth : 1.0f, rad);
