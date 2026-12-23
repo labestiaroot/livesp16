@@ -699,7 +699,7 @@ void PluginFx::frame(double now)
     // to no track, editorOf()).
     const auto* host = sh_.ctx.host;
     const auto page = host != nullptr ? host->current().id : std::string_view{};
-    const bool fxPage = page == "track.fx1" || page == "track.fx2" || page == "mixer.busFx" || page == "device.fx";
+    const bool fxPage = page == "device.fx";
     if (host != nullptr && ! fxPage)
     {
         closeEditor();

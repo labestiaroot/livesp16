@@ -3,13 +3,10 @@
 
 #include "app/EngineHost.h"
 #include "app/MidiHost.h"
-#include "app/SettingsValues.h"
 #include "engine/Engine.h"
 #include "engine/fx/XyFx.h"
-#include "viewmodel/TransportView.h"
 
 #include <algorithm>
-#include <cmath>
 #include <memory>
 
 namespace app
@@ -47,22 +44,6 @@ private:
 } // namespace
 
 FrameState::FrameState(AppContext& c) : ctx(c), afs(c), rackValues(c) {}
-
-viewmodel::SceneBpmPrompt FrameState::bpmPrompt() const noexcept
-{
-    return ctx.host != nullptr ? ctx.host->state().sceneBpmPrompt : viewmodel::SceneBpmPrompt{};
-}
-
-void FrameState::setBpmPrompt(const viewmodel::SceneBpmPrompt& p) noexcept
-{
-    if (ctx.host != nullptr)
-        ctx.host->state().sceneBpmPrompt = p;
-}
-
-void FrameState::clearBpmPrompt() noexcept
-{
-    setBpmPrompt({});
-}
 
 const model::Project& FrameState::project() const
 {
@@ -118,34 +99,6 @@ bool FrameState::queue(int scene, int pattern)
 {
     scene &= base::kScenes - 1;
     pattern &= base::kPatterns - 1;
-    if (ctx.settings != nullptr)
-    {
-        const int policy = std::clamp(static_cast<int>(std::lround(ctx.settings->get("scene.bpmPolicy", 0))), 0, 2);
-        if (policy == 1) // ASK (SCN-004/SCN-005)
-        {
-            const int curScene = playing() ? (ctx.engine->feed().scene & (base::kScenes - 1))
-                                           : (project().settings.currentScene & (base::kScenes - 1));
-            const auto& sbpm = project().scenes[frameAt(scene)].bpm;
-            const auto bpmView = [&]() noexcept
-            {
-                if (ctx.engine == nullptr)
-                    return viewmodel::projectTransportBpm(project().settings.tempo, 0.0f, 0, 0.0f, false);
-                const auto feed = ctx.engine->feed();
-                return viewmodel::projectTransportBpm(project().settings.tempo, feed.bpm,
-                                                      static_cast<int>(feed.syncSource), feed.syncBpm, feed.syncLost);
-            }();
-            const double curBpm = bpmView.effectiveBpm;
-            if (scene != curScene && sbpm.has_value() && std::isfinite(*sbpm) && *sbpm > 0.0 &&
-                std::fabs(*sbpm - curBpm) >= 0.05)
-            {
-                setBpmPrompt({true, static_cast<std::int8_t>(scene), static_cast<std::int8_t>(pattern),
-                              static_cast<float>(*sbpm)});
-                return true;
-            }
-        }
-    }
-    if (bpmPrompt().pending)
-        clearBpmPrompt();
     return queueDirect(scene, pattern, false);
 }
 
@@ -181,11 +134,7 @@ void FrameState::follow()
 void FrameState::opened_(const edit::ChangeSet& changes)
 {
     if (changes.touches(edit::Structure::Project))
-    {
-        if (bpmPrompt().pending)
-            clearBpmPrompt();
         selectSaved();
-    }
 }
 
 void FrameState::selectSaved()
@@ -234,53 +183,6 @@ const gui::screens::ArrangerView* FrameState::arrangerView()
     }
     arranger.clipboardHasRow = rows.hasRow();
     return &arranger;
-}
-
-const gui::screens::SceneManagerView* FrameState::sceneManagerView()
-{
-    const auto& p = project();
-    const auto state = ctx.bus->history().state();
-    if (state != cachedState || &p != cachedProject)
-    {
-        cachedState = state;
-        cachedProject = &p;
-        ++sceneManager.revision;
-        for (int s = 0; s < base::kScenes; ++s)
-        {
-            const auto& scene = p.scenes[frameAt(s)];
-            auto& slot = slots[frameAt(s)];
-            slot.name = scene.name;
-            slot.hasContent = sc::hasContent(p, s);
-            for (int pat = 0; pat < base::kPatterns; ++pat)
-            {
-                const auto& src = scene.patterns[frameAt(pat)];
-                auto& dst = slot.patterns[frameAt(pat)];
-                dst.length = src.length;
-                dst.hasContent = false;
-                for (int t = 0; t < base::kTracks; ++t)
-                {
-                    std::uint64_t bits = 0;
-                    const auto& cells = src.cells[frameAt(t)];
-                    for (int st = 0; st < base::kStepsPerPattern; ++st)
-                        if (cells[frameAt(st)].trig == model::Trig::Full ||
-                            cells[frameAt(st)].trig == model::Trig::Half)
-                            bits |= std::uint64_t{1} << st;
-                    dst.triggers[frameAt(t)] = bits;
-                    dst.hasContent = dst.hasContent || bits != 0;
-                }
-            }
-        }
-    }
-    sceneManager.scenes = slots;
-    sceneManager.pendingScene = sceneManager.pendingPattern = -1;
-    sceneManager.queueHandled = ctx.engine != nullptr;
-    if (ctx.engine != nullptr)
-    {
-        const auto feed = ctx.engine->feed();
-        sceneManager.pendingScene = feed.pendingScene;
-        sceneManager.pendingPattern = feed.pendingPattern;
-    }
-    return &sceneManager;
 }
 
 const gui::screens::MixerView* FrameState::mixerView()

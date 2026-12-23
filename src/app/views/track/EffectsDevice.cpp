@@ -185,66 +185,26 @@ bool EffectsPart::openDeviceSlot(const gui::UiCommand& c)
     if (sh.ctx.host == nullptr)
         return false;
     const auto scope = static_cast<gui::screens::DeviceScope>(scopeVal);
-    switch (scope)
+    activeScope = scope;
+    setPinnedRack(pinnedRack);
+    activeBus = (scope == gui::screens::DeviceScope::Track) ? pinnedBus : -1;
+    activeUnit = static_cast<int>(addr.unitIndex);
+    if (scope == gui::screens::DeviceScope::SendA)
     {
-    case gui::screens::DeviceScope::Track:
-        if (unitIndex == 0)
-            return sh.ctx.host->open("track.fx1");
-        if (unitIndex == 1)
-            return sh.ctx.host->open("track.fx2");
-        activeScope = scope;
-        setPinnedRack(pinnedRack);
-        activeBus = pinnedBus;
-        activeUnit = unitIndex;
-        return sh.ctx.host->open("device.fx");
-    case gui::screens::DeviceScope::Scene:
-        // Rack Bus (96..159): open Rack Bus Device Chain, never Send.
-        activeScope = gui::screens::DeviceScope::Scene;
-        setPinnedRack(pinnedRack);
-        activeBus = -1;
-        activeUnit = unitIndex;
-        return sh.ctx.host->open("device.fx");
-    case gui::screens::DeviceScope::SendA:
-        if (unitIndex == 0)
-        {
-            busPage = gui::popups::FxSlot::Send;
-            busPageIdx = 0;
-            sh.ctx.host->command({"mixer.busPage", 0});
-            return sh.ctx.host->open("mixer.busFx");
-        }
-        activeScope = scope;
-        setPinnedRack(pinnedRack);
-        activeBus = -1;
-        activeUnit = unitIndex;
-        return sh.ctx.host->open("device.fx");
-    case gui::screens::DeviceScope::SendB:
-        if (unitIndex == 0)
-        {
-            busPage = gui::popups::FxSlot::Send;
-            busPageIdx = 2;
-            sh.ctx.host->command({"mixer.busPage", 2});
-            return sh.ctx.host->open("mixer.busFx");
-        }
-        activeScope = scope;
-        setPinnedRack(pinnedRack);
-        activeBus = -1;
-        activeUnit = unitIndex;
-        return sh.ctx.host->open("device.fx");
-    case gui::screens::DeviceScope::Master:
-        if (unitIndex == 0)
-        {
-            busPage = gui::popups::FxSlot::Master;
-            busPageIdx = 1;
-            sh.ctx.host->command({"mixer.busPage", 1});
-            return sh.ctx.host->open("mixer.busFx");
-        }
-        activeScope = scope;
-        setPinnedRack(pinnedRack);
-        activeBus = -1;
-        activeUnit = unitIndex;
-        return sh.ctx.host->open("device.fx");
+        busPage = gui::popups::FxSlot::Send;
+        busPageIdx = 0;
     }
-    return false;
+    else if (scope == gui::screens::DeviceScope::Master)
+    {
+        busPage = gui::popups::FxSlot::Master;
+        busPageIdx = 1;
+    }
+    else if (scope == gui::screens::DeviceScope::SendB)
+    {
+        busPage = gui::popups::FxSlot::Send;
+        busPageIdx = 2;
+    }
+    return sh.ctx.host->open("device.fx");
 }
 
 void registerEffects(UiRouter& r, Shared& sh)

@@ -31,7 +31,6 @@ constexpr ScreenCapture kCaptures[] = {
     {"sampling.edit", surface::kCapturePads | surface::kCaptureRec}, // pads audition / mark, REC records
     {"sampling.live", surface::kCaptureRec},
     {"track.sequence", surface::kCaptureSteps | surface::kCaptureBars}, // its step editor and BAR selection
-    {"sceneManager", surface::kSharePads},                             // the track tab follows the pads
 };
 
 constexpr double kSettingsEveryMs = 250.0;
@@ -239,8 +238,10 @@ private:
     {
         switch (d)
         {
-        case Destination::SceneManager: return "sceneManager";
-        case Destination::SetScale: return noteTrack() ? "track.setScaleMidi" : "track.playback.setScale";
+        case Destination::SceneManager:
+            return "home";
+        case Destination::SetScale:
+            return noteTrack() ? "track.setScaleMidi" : "track.playback.setScale";
         case Destination::SetSlice: return "track.playback.setSlice";
         case Destination::LiveSampling: return "sampling.live";
         }

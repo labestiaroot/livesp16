@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <system_error>
@@ -227,7 +228,11 @@ public:
         const auto& p = doc_.bus().project();
         const int s = currentScene();
         const auto& name = p.scenes[static_cast<std::size_t>(s)].name;
-        return name.empty() ? "SCENE " + std::to_string(s + 1) : name;
+        if (! name.empty())
+            return name;
+        char buf[24]{};
+        std::snprintf(buf, sizeof buf, "R%02d", s + 1);
+        return std::string(buf);
     }
     void exportScene(const std::string& name, std::function<void(bool, std::string)> done) override
     {
@@ -257,9 +262,11 @@ public:
         if (! im)
             return done(false, im.error().message);
         const int scene = currentScene();
+        char rackTag[24]{};
+        std::snprintf(rackTag, sizeof rackTag, "R%02d", scene + 1);
         if (! domain::packages::importScene(doc_.bus(), scene, *im.value().project))
-            return done(true, "SCENE " + std::to_string(scene + 1) + " already holds " + entry.name);
-        done(true, "Imported " + im.value().folder + " into SCENE " + std::to_string(scene + 1));
+            return done(true, std::string(rackTag) + " already holds " + entry.name);
+        done(true, "Imported " + im.value().folder + " into " + std::string(rackTag));
     }
 
     bool remove(const ProjectEntry& entry, std::string& error) override

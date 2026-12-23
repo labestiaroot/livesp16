@@ -86,6 +86,42 @@ void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameStat
                          s->ctx.host->state().mixerLayer = c.a != 0 ? 1 : 0;
                      return true;
                  });
+    r.addCommand("mixer.clearMuteSolo",
+                 [s](const UiCommand&)
+                 {
+                     const auto& p = s->project();
+                     const int activeRack = s->current().first & (base::kRacks - 1);
+                     auto group = std::make_unique<edit::CommandGroup>("CLEAR MUTE/SOLO");
+                     for (int t = 0; t < base::kTracks; ++t)
+                     {
+                         const auto& tr = p.scenes[frameAt(activeRack)].tracks[frameAt(t)];
+                         const auto scope = base::Scope::ofTrack(base::SceneIndex{activeRack}, base::TrackIndex{t});
+                         if (tr.mute)
+                             group->add(std::make_unique<edit::SetParam>(params::ParamId::TrackMute, scope, 0.0,
+                                                                         edit::Coalesce::No));
+                         if (tr.solo)
+                             group->add(std::make_unique<edit::SetParam>(params::ParamId::TrackSolo, scope, 0.0,
+                                                                         edit::Coalesce::No));
+                     }
+                     for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+                     {
+                         const auto& rb = p.scenes[frameAt(rIdx)].bus;
+                         if (rb.mute || rb.solo)
+                         {
+                             model::RackBus next = rb;
+                             next.mute = false;
+                             next.solo = false;
+                             group->add(std::make_unique<edit::SetRackBus>(rIdx, next, edit::Coalesce::No));
+                         }
+                     }
+                     if (group->empty())
+                         return false;
+                     if (! s->run(std::move(group)))
+                         return false;
+                     if (s->ctx.host != nullptr)
+                         s->ctx.host->showToast("MUTE / SOLO CLEARED");
+                     return true;
+                 });
     const auto updateRack = [s](int rack0, auto&& fn, edit::Coalesce col)
     {
         const int rack = rack0 & (base::kRacks - 1);

@@ -12,6 +12,7 @@
 //             ribbon.selectPlace / assignItem / deleteItem / pitchRange
 //
 // The values of the pages are the settings layer's (app/SettingsValues, domain/SystemSettings), not served here.
+#include "app/EngineHost.h"
 #include "app/ExtAudioHost.h"
 #include "app/MidiHost.h"
 #include "app/PluginHost.h"
@@ -36,6 +37,7 @@
 #include "model/Project.h"
 #include "params/Params.h"
 #include "plugin/clap/RemoteControls.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <array>
@@ -59,8 +61,41 @@ namespace touchstrip = gui::screens::touchstrip;
 namespace calibration = gui::screens::touchcal;
 
 constexpr std::string_view kLocationsPref = "library.locations";
-constexpr std::int64_t kRefreshNs = 250'000'000, kDiskNs = 5'000'000'000, kVolumesNs = 2'000'000'000;
+constexpr std::int64_t kRefreshNs = 250'000'000, kDiskNs = 5'000'000'000, kVolumesNs = 2'000'000'000,
+                       kInfoRefreshNs = 1'000'000'000;
 constexpr int kMaxRibbonMidiCc = 119;
+
+void readLinuxRamBytes(std::uint64_t& freeOut, std::uint64_t& totalOut) noexcept
+{
+    freeOut = 0;
+    totalOut = 0;
+#if defined(__linux__) // lint-ok: read /proc/meminfo on Linux only
+    std::FILE* fp = std::fopen("/proc/meminfo", "r");
+    if (fp == nullptr)
+        return;
+    std::uint64_t totalKb = 0;
+    std::uint64_t availKb = 0;
+    std::uint64_t freeKb = 0;
+    bool hasAvail = false;
+    char line[128]{};
+    while (std::fgets(line, static_cast<int>(sizeof line), fp) != nullptr)
+    {
+        unsigned long long kb = 0;
+        if (std::sscanf(line, "MemTotal: %llu kB", &kb) == 1)
+            totalKb = static_cast<std::uint64_t>(kb);
+        else if (std::sscanf(line, "MemAvailable: %llu kB", &kb) == 1)
+        {
+            availKb = static_cast<std::uint64_t>(kb);
+            hasAvail = true;
+        }
+        else if (std::sscanf(line, "MemFree: %llu kB", &kb) == 1)
+            freeKb = static_cast<std::uint64_t>(kb);
+    }
+    std::fclose(fp);
+    totalOut = totalKb * 1024ull;
+    freeOut = (hasAvail ? availKb : freeKb) * 1024ull;
+#endif
+}
 constexpr int kRelevantFxSlots = engine::fxbank::kInsertUnits + engine::fxbank::kRackUnits +
                                  engine::fxbank::kSendBuses * engine::fxbank::kSendUnits + engine::fxbank::kMasterUnits;
 
@@ -199,6 +234,76 @@ public:
         if (! v.addLocation && ctx_.settings != nullptr)
             v.addLocation = [this](std::string_view folder) { addLocation(folder); };
         return &v;
+    }
+
+    const viewmodel::SystemInfoTelemetry* systemInfoView()
+    {
+        systemInfo_.maxVoices = static_cast<std::uint16_t>(base::kGlobalVoices);
+        systemInfo_.maxChains = static_cast<std::uint16_t>(base::kMaxActiveTrackChains);
+        if (ctx_.engine != nullptr)
+        {
+            const auto f = ctx_.engine->feed();
+            systemInfo_.activeVoices = f.activeVoices;
+            systemInfo_.activeChains = f.activeChains;
+            systemInfo_.dspLoadPct = std::isfinite(f.dspLoad) ? std::max(0.0f, f.dspLoad * 100.0f) : 0.0f;
+        }
+        else
+        {
+            systemInfo_.activeVoices = 0;
+            systemInfo_.activeChains = 0;
+            systemInfo_.dspLoadPct = 0.0f;
+        }
+        const auto now = base::os::monotonicNs();
+        if (now - infoAt_ >= kInfoRefreshNs)
+        {
+            infoAt_ = now;
+            const auto root = ctx_.platform != nullptr ? ctx_.platform->storage().paths().data : std::string{};
+            if (! root.empty())
+            {
+                std::error_code ec;
+                const auto sp = std::filesystem::space(root, ec);
+                if (! ec)
+                {
+                    systemInfo_.internalFreeBytes = static_cast<std::uint64_t>(sp.available);
+                    systemInfo_.internalTotalBytes = static_cast<std::uint64_t>(sp.capacity);
+                }
+                else
+                {
+                    systemInfo_.internalFreeBytes = 0;
+                    systemInfo_.internalTotalBytes = 0;
+                }
+            }
+            else
+            {
+                systemInfo_.internalFreeBytes = 0;
+                systemInfo_.internalTotalBytes = 0;
+            }
+            if (ctx_.platform != nullptr && now - volumesAt_ >= kVolumesNs)
+            {
+                volumesAt_ = now;
+                volumes_ = ctx_.platform->storage().volumes();
+            }
+            systemInfo_.usbMounted = false;
+            systemInfo_.usbFreeBytes = 0;
+            systemInfo_.usbTotalBytes = 0;
+            for (const auto& vol : volumes_)
+            {
+                if (vol.removable && ! vol.mountPoint.empty())
+                {
+                    std::error_code ec;
+                    const auto sp = std::filesystem::space(vol.mountPoint, ec);
+                    if (! ec)
+                    {
+                        systemInfo_.usbMounted = true;
+                        systemInfo_.usbFreeBytes = static_cast<std::uint64_t>(sp.available);
+                        systemInfo_.usbTotalBytes = static_cast<std::uint64_t>(sp.capacity);
+                    }
+                    break;
+                }
+            }
+            readLinuxRamBytes(systemInfo_.ramFreeBytes, systemInfo_.ramTotalBytes);
+        }
+        return &systemInfo_;
     }
 
     const gui::popups::InputSourcesView* inputsView()
@@ -691,6 +796,8 @@ private:
 
     AppContext& ctx_;
     utility::UtilityView utility_;
+    viewmodel::SystemInfoTelemetry systemInfo_{};
+    std::int64_t infoAt_ = -kInfoRefreshNs - 1;
     gui::popups::InputSourcesView inputs_;
     std::int64_t inputsAt_ = 0;
     std::int64_t utilityAt_ = 0, diskAt_ = -kDiskNs - 1, volumesAt_ = -kVolumesNs - 1;
@@ -711,6 +818,7 @@ void registerSystemArea(UiRouter& router, AppContext& context)
 {
     auto area = std::make_shared<SystemArea>(context);
     router.addView(params::RouteId::Utility, [area] { return static_cast<const void*>(area->utilityView()); });
+    router.addView(viewmodel::kSystemInfoView, [area] { return static_cast<const void*>(area->systemInfoView()); });
     router.addView(params::RouteId::UtilityTouchStrip, [area] { return static_cast<const void*>(area->stripView()); });
     router.addView(params::RouteId::AudioInputs, [area] { return static_cast<const void*>(area->inputsView()); });
     const auto cmd = [area](const gui::UiCommand& c) { return area->command(c); };
