@@ -5,8 +5,10 @@
 #include "gui/core/UiState.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/ListRow.h"
+#include "gui/widgets/Scrollbar.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace gui
 {
@@ -21,11 +23,28 @@ SettingPopup::SettingPopup(SettingRequest request) : PopupWidget(PopupSpec::Kind
 {
     while (focus_ < static_cast<int>(req_.rows.size()) - 1 && req_.rows[static_cast<std::size_t>(focus_)].disabled)
         ++focus_;
+    scrollToFocus();
 }
 
 RectF SettingPopup::bounds() const noexcept
 {
-    return place(L::centred(L::popupW, L::popupTitleH + L::rowH * static_cast<float>(req_.rows.size())));
+    const int n = std::min(static_cast<int>(req_.rows.size()), L::listVisibleRows);
+    return place(L::centred(L::popupW, L::popupTitleH + L::rowH * static_cast<float>(n)));
+}
+
+void SettingPopup::scrollToFocus()
+{
+    const int total = static_cast<int>(req_.rows.size());
+    const int visible = L::listVisibleRows;
+    if (total <= visible || focus_ < 0)
+    {
+        first_ = 0;
+        return;
+    }
+    if (focus_ - 1 < first_)
+        first_ = std::max(0, focus_ - 1);
+    if (focus_ + 1 >= first_ + visible)
+        first_ = std::min(total - visible, focus_ + 2 - visible);
 }
 
 std::string_view SettingPopup::valueText(const SettingRow& r, char* buf, int n) const
@@ -115,6 +134,7 @@ void SettingPopup::turn(int d, bool fine)
             t = u;
         }
         focus_ = t;
+        scrollToFocus();
         return;
     }
     auto& r = req_.rows[static_cast<std::size_t>(focus_)];
@@ -141,33 +161,74 @@ bool SettingPopup::handle(const hal::ControlEvent& e, UiContext&)
         back();
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        const auto b = bounds();
-        if (! contains(b, x, y))
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            closed = true; // click outside: close, no change
+            const auto b = bounds();
+            if (! contains(b, x, y))
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                closed = true; // click outside: close, no change
+                return true;
+            }
+            if (y < b.y + L::popupTitleH)
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                if (x >= b.x + b.w - 28 - L::rowH / 2)
+                    closed = true;
+                return true;
+            }
+            touchScroll_.begin(y, L::rowH);
+            const int r = first_ + static_cast<int>((y - b.y - L::popupTitleH) / L::rowH);
+            touchRow_ =
+                (r >= 0 && r < static_cast<int>(req_.rows.size()) && ! req_.rows[static_cast<std::size_t>(r)].disabled)
+                    ? r
+                    : -1;
+            touchDownX_ = x;
             return true;
         }
-        if (y < b.y + L::popupTitleH)
+        if (e.value == touch::kDrag)
         {
-            if (x >= b.x + b.w - 28 - L::rowH / 2)
-                closed = true;
+            if (! touchScroll_.active())
+                return false;
+            const bool shift = state != nullptr && state->shift;
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const int maxFirst = std::max(0, static_cast<int>(req_.rows.size()) - L::listVisibleRows);
+                first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+            }
             return true;
         }
-        const int r = static_cast<int>((y - b.y - L::popupTitleH) / L::rowH);
-        if (r < 0 || r >= static_cast<int>(req_.rows.size()) || req_.rows[static_cast<std::size_t>(r)].disabled)
-            return true;
-        if (r != focus_)
+        if (e.value == touch::kUp)
         {
-            if (editing_)
-                back();
-            focus_ = r;
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int r = touchRow_;
+            const float downX = touchDownX_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && r >= 0 && r < static_cast<int>(req_.rows.size()) &&
+                ! req_.rows[static_cast<std::size_t>(r)].disabled)
+            {
+                const auto b = bounds();
+                if (r != focus_)
+                {
+                    if (editing_)
+                        back();
+                    focus_ = r;
+                }
+                else if (downX >= b.x + b.w / 2)
+                    push(); // focused value cell → enter / confirm
+            }
+            return true;
         }
-        else if (x >= b.x + b.w / 2)
-            push(); // focused value cell → enter / confirm
-        return true;
     }
     return false;
 }
@@ -215,10 +276,13 @@ void SettingPopup::build(DrawList& dl, const UiContext& ctx) const
     draw::titleBand(dl, p, b, L::popupTitleH, req_.title, false, true, false);
     const float half = b.w / 2;
     char buf[32];
-    for (int i = 0; i < static_cast<int>(req_.rows.size()); ++i)
+    const int total = static_cast<int>(req_.rows.size());
+    const int shown = std::min(total - first_, L::listVisibleRows);
+    for (int slot = 0; slot < shown; ++slot)
     {
+        const int i = first_ + slot;
         const auto& r = req_.rows[static_cast<std::size_t>(i)];
-        const RectF rr{b.x, b.y + L::popupTitleH + L::rowH * static_cast<float>(i), b.w, L::rowH};
+        const RectF rr{b.x, b.y + L::popupTitleH + L::rowH * static_cast<float>(slot), b.w, L::rowH};
         const bool f = i == focus_;
         ListRowModel m;
         m.label = r.label;
@@ -247,5 +311,9 @@ void SettingPopup::build(DrawList& dl, const UiContext& ctx) const
                 dl.text(b.x + b.w - 28, rr.y + L::rowH / 2, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xBA");
         }
     }
+    if (total > L::listVisibleRows)
+        Scrollbar::draw(
+            dl, ctx, {b.x + b.w - 8, b.y + L::popupTitleH + 4, 4, b.h - L::popupTitleH - 8},
+            {static_cast<float>(total), static_cast<float>(L::listVisibleRows), static_cast<float>(first_)});
 }
 } // namespace gui

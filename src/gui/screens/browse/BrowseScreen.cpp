@@ -17,6 +17,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/widgets/Button.h"
@@ -208,23 +209,56 @@ public:
             activate(focus_);
             return true;
         }
-        if (! touch::isTouch(e) || e.value != touch::kDown)
+        if (! touch::isTouch(e))
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
         constexpr float kListRowY0 = kModalList.y + ListTable::kHeaderH;
-        if (contains({kModalList.x, kListRowY0, kModalList.w, ListTable::kRowH * static_cast<float>(ListTable::kVisible)},
-                     x, y))
+        const RectF listRows{kModalList.x, kListRowY0, kModalList.w,
+                             ListTable::kRowH * static_cast<float>(ListTable::kVisible)};
+        if (e.value == touch::kDown)
         {
-            const int row = first_ + static_cast<int>((y - kListRowY0) / ListTable::kRowH);
-            if (row >= rowCount())
+            if (contains(listRows, x, y))
+            {
+                touchScroll_.begin(y, ListTable::kRowH);
+                const int row = first_ + static_cast<int>((y - kListRowY0) / ListTable::kRowH);
+                touchRow_ = (row >= 0 && row < rowCount()) ? row : -1;
                 return true;
-            if (row == focus_)
-                activate(row); // click the focused row = load / expand (UI-341)
-            else
-                setFocus(row);
+            }
+            touchScroll_.cancel();
+            touchRow_ = -1;
+            return contains(bounds(), x, y);
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.move(y, host_->state().shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const int maxFirst = std::max(0, rowCount() - ListTable::kVisible);
+                first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+            }
             return true;
         }
-        return contains(bounds(), x, y);
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int row = touchRow_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && row >= 0 && row < rowCount())
+            {
+                if (row == focus_)
+                    activate(row); // click the focused row = load / expand (UI-341)
+                else
+                    setFocus(row);
+            }
+            return true;
+        }
+        return false;
     }
 
     // --- RailOwner: every item is this screen's action inside the floating modal ---
@@ -490,6 +524,8 @@ private:
     std::uint32_t focusSerial_ = 0;
     std::array<float, kSettings> settings_ {};
     mutable std::array<std::array<char, 32>, kSettings> columnText_ {};
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
 };
 
 std::unique_ptr<Widget> makeListTable(const ScreenSpec&, const BodyArgs& a)

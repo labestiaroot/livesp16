@@ -268,7 +268,7 @@ constexpr RectF dialogButton(int i) noexcept
 inline constexpr RectF keyboard{0, 512, canvasW, 256};
 inline constexpr float keyH = 52, keyGap = 8, keyRowPitch = 60, keyRow0 = 528;
 inline constexpr float messageMinButtonW = 144, buttonH = 48;
-inline constexpr float toastX = notifyX0, toastY = 2, toastH = 28, toastMaxW = 480;
+inline constexpr float toastX = notifyX0, toastY = 2, toastH = 28, toastMaxW = 480, toastMinPad = gap;
 inline constexpr float chipH = 24, chipY = 4;
 inline constexpr float nestedOffset = tk::space[5]; // 24: a nested ListPopup sits 24 lpx lower and right
 inline constexpr float popupRise = tk::space[2];    // 8: popup open "fade + 8 lpx rise"

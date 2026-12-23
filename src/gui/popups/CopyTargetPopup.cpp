@@ -10,6 +10,7 @@
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/Popups.h"
 #include "gui/theme/Draw.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -253,40 +255,74 @@ public:
             activateFocus();
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
+        if (touch::isTouch(e))
         {
             const float tx = touch::x(e), ty = touch::y(e);
-            if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
+            if (! std::isfinite(tx) || ! std::isfinite(ty))
+                return false;
+            if (e.value == touch::kDown)
             {
-                cancel();
-                return true;
-            }
-            if (contains(place(kBtnIncludeSeqDual), tx, ty))
-            {
-                withSeq_ = ! withSeq_;
-                focus_ = kFocusIncludeSeq;
-                return true;
-            }
-            if (contains(place(kBtnCommit), tx, ty))
-            {
-                commit();
-                return true;
-            }
-            for (int i = 0; i < base::kScenes; ++i)
-                if (contains(place(dualSceneCellRect(i)), tx, ty))
+                touchScroll_.cancel();
+                touchKind_ = 0;
+                touchIdx_ = -1;
+                if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
                 {
-                    dstScene_ = i;
-                    focus_ = i;
+                    cancel();
                     return true;
                 }
-            for (int i = 0; i < base::kTracks; ++i)
-                if (contains(place(dualTrackCellRect(i)), tx, ty))
+                if (contains(place(kBtnIncludeSeqDual), tx, ty))
                 {
-                    dstTrack_ = i;
-                    focus_ = base::kScenes + i;
+                    withSeq_ = ! withSeq_;
+                    focus_ = kFocusIncludeSeq;
                     return true;
                 }
-            return true;
+                if (contains(place(kBtnCommit), tx, ty))
+                {
+                    commit();
+                    return true;
+                }
+                for (int i = 0; i < base::kScenes; ++i)
+                    if (contains(place(dualSceneCellRect(i)), tx, ty))
+                    {
+                        touchScroll_.begin(ty, 96.0f);
+                        touchKind_ = 1;
+                        touchIdx_ = i;
+                        return true;
+                    }
+                for (int i = 0; i < base::kTracks; ++i)
+                    if (contains(place(dualTrackCellRect(i)), tx, ty))
+                    {
+                        touchScroll_.begin(ty, 96.0f);
+                        touchKind_ = 2;
+                        touchIdx_ = i;
+                        return true;
+                    }
+                return true;
+            }
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                touchScroll_.move(ty, state != nullptr && state->shift);
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int kind = touchKind_, idx = touchIdx_;
+                touchKind_ = 0;
+                touchIdx_ = -1;
+                if (sr.wasCleanTap && idx >= 0)
+                {
+                    if (kind == 1 && idx < base::kScenes)
+                        dstScene_ = idx, focus_ = idx;
+                    else if (kind == 2 && idx < base::kTracks)
+                        dstTrack_ = idx, focus_ = base::kScenes + idx;
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -324,6 +360,9 @@ private:
     int dstScene_ = 0, dstTrack_ = 0;
     bool withSeq_ = true;
     int focus_ = kFocusCopy;
+    touch::TouchScroll touchScroll_{};
+    int touchKind_ = 0;
+    int touchIdx_ = -1;
 };
 
 // --- track.copyToScene -----------------------------------------------------------------------------------------------
@@ -397,40 +436,68 @@ public:
             activateFocus();
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
+        if (touch::isTouch(e))
         {
             const float tx = touch::x(e), ty = touch::y(e);
-            if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
+            if (! std::isfinite(tx) || ! std::isfinite(ty))
+                return false;
+            if (e.value == touch::kDown)
             {
-                cancel();
-                return true;
-            }
-            if (contains(place(kBtnAllScenes), tx, ty))
-            {
-                toggleAllScenes();
-                focus_ = kFocusAll;
-                return true;
-            }
-            if (contains(place(kBtnIncludeSeqMulti), tx, ty))
-            {
-                withSeq_ = ! withSeq_;
-                focus_ = kFocusIncludeSeq;
-                return true;
-            }
-            if (contains(place(kBtnCommit), tx, ty))
-            {
-                if (sceneMask_ != 0)
-                    commit();
-                return true;
-            }
-            for (int i = 0; i < base::kScenes; ++i)
-                if (contains(place(wideSceneCellRect(i)), tx, ty))
+                touchScroll_.cancel();
+                touchScene_ = -1;
+                if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
                 {
-                    toggleScene(i);
-                    focus_ = i;
+                    cancel();
                     return true;
                 }
-            return true;
+                if (contains(place(kBtnAllScenes), tx, ty))
+                {
+                    toggleAllScenes();
+                    focus_ = kFocusAll;
+                    return true;
+                }
+                if (contains(place(kBtnIncludeSeqMulti), tx, ty))
+                {
+                    withSeq_ = ! withSeq_;
+                    focus_ = kFocusIncludeSeq;
+                    return true;
+                }
+                if (contains(place(kBtnCommit), tx, ty))
+                {
+                    if (sceneMask_ != 0)
+                        commit();
+                    return true;
+                }
+                for (int i = 0; i < base::kScenes; ++i)
+                    if (contains(place(wideSceneCellRect(i)), tx, ty))
+                    {
+                        touchScroll_.begin(ty, 100.0f);
+                        touchScene_ = i;
+                        return true;
+                    }
+                return true;
+            }
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                touchScroll_.move(ty, state != nullptr && state->shift);
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int idx = touchScene_;
+                touchScene_ = -1;
+                if (sr.wasCleanTap && idx >= 0 && idx < base::kScenes)
+                {
+                    toggleScene(idx);
+                    focus_ = idx;
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -488,6 +555,8 @@ private:
     std::uint16_t sceneMask_ = 0;
     bool withSeq_ = true;
     int focus_ = kFocusAll;
+    touch::TouchScroll touchScroll_{};
+    int touchScene_ = -1;
 };
 
 // --- scene.copyToScene -----------------------------------------------------------------------------------------------
@@ -553,29 +622,57 @@ public:
             activateFocus();
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
+        if (touch::isTouch(e))
         {
             const float tx = touch::x(e), ty = touch::y(e);
-            if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
+            if (! std::isfinite(tx) || ! std::isfinite(ty))
+                return false;
+            if (e.value == touch::kDown)
             {
-                cancel();
-                return true;
-            }
-            if (contains(place(kBtnCommit), tx, ty))
-            {
-                if (dstScene_ != srcScene_)
-                    commit();
-                return true;
-            }
-            for (int i = 0; i < base::kScenes; ++i)
-                if (contains(place(wideSceneCellRect(i)), tx, ty))
+                touchScroll_.cancel();
+                touchScene_ = -1;
+                if (contains(place(kCloseHit), tx, ty) || contains(place(kBtnCancel), tx, ty))
                 {
-                    if (i != srcScene_)
-                        dstScene_ = i;
-                    focus_ = i;
+                    cancel();
                     return true;
                 }
-            return true;
+                if (contains(place(kBtnCommit), tx, ty))
+                {
+                    if (dstScene_ != srcScene_)
+                        commit();
+                    return true;
+                }
+                for (int i = 0; i < base::kScenes; ++i)
+                    if (contains(place(wideSceneCellRect(i)), tx, ty))
+                    {
+                        touchScroll_.begin(ty, 100.0f);
+                        touchScene_ = i;
+                        return true;
+                    }
+                return true;
+            }
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                touchScroll_.move(ty, state != nullptr && state->shift);
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int idx = touchScene_;
+                touchScene_ = -1;
+                if (sr.wasCleanTap && idx >= 0 && idx < base::kScenes)
+                {
+                    if (idx != srcScene_)
+                        dstScene_ = idx;
+                    focus_ = idx;
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -608,6 +705,8 @@ private:
 
     int srcScene_ = 0, dstScene_ = 1;
     int focus_ = kFocusCopy;
+    touch::TouchScroll touchScroll_{};
+    int touchScene_ = -1;
 };
 
 // --- Factories -------------------------------------------------------------------------------------------------------

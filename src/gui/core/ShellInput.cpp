@@ -167,6 +167,29 @@ void Shell::contextAction(ContextBar::Item item)
     }
 }
 
+void Shell::updateStripDragOverlay(float x, float y)
+{
+    if (dragColumn_ < 0 || dragColumn_ >= base::kKnobs)
+        return;
+    const auto colIdx = static_cast<std::size_t>(dragColumn_);
+    const auto* spec = bound_[colIdx];
+    if (spec == nullptr)
+        return;
+    const auto& col = strip_.model().columns[colIdx];
+    if (col.disabled || col.readOnly)
+        return;
+    char buf[32]{};
+    const int len = std::clamp(spec->formatValue(col.value, buf, sizeof buf), 0, static_cast<int>(sizeof buf) - 1);
+    touch::TouchOverlayState ov{};
+    ov.active = true;
+    ov.fingerX = x;
+    ov.fingerY = y;
+    ov.phase = touch::GesturePhase::Dragging;
+    ov.targetRect = L::column(dragColumn_);
+    ov.setText(spec->label, std::string_view(buf, static_cast<std::size_t>(len)));
+    setTouchOverlay(ov);
+}
+
 void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
 {
     float x = touch::x(e), y = touch::y(e);
@@ -177,7 +200,7 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
     if (e.value == touch::kDrag)
     {
         ++touchDrags_;
-        if (dragColumn_ >= 0) // vertical drag on a column = turning, 8 lpx per detent (UI-123)
+        if (dragColumn_ >= 0) // vertical drag on a column = turning, 8 lpx per detent (UI-123), SHIFT = 10x fine
         {
             const float pixels = (dragY_ - y) / touch::kToCanvas; // logical px; ±1e-3 absorbs the ×1.6 rounding
             const int detents = static_cast<int>(pixels / 8 + (pixels > 0 ? 1e-3f : -1e-3f));
@@ -185,11 +208,20 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
             {
                 updateStripModel(nowMs_);
                 turnEncoder(dragColumn_, detents, nowMs_);
+                updateStripModel(nowMs_);
                 dragY_ -= static_cast<float>(detents) * 8 * touch::kToCanvas;
+                updateStripDragOverlay(x, y);
+            }
+            else if (touchOverlay_.active || std::fabs(y - dragStartY_) >= touch::kDragThresholdLpx)
+            {
+                updateStripModel(nowMs_);
+                updateStripDragOverlay(x, y);
             }
             return;
         }
-        if (touchOwner_ == TouchOwner::Body && body_) // the body that took the down follows the finger (UI-209)
+        if (touchOwner_ == TouchOwner::Strip)
+            return;                                   // sticky pointer capture keeps strip drags off the body
+        if (touchOwner_ == TouchOwner::Body && body_) // sticky pointer capture: body follows finger even outside bounds
             body_->handle(e, ctx);
         return;
     }
@@ -199,10 +231,12 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         if (touchDrags_ > 0)
             log("INPUT touch up %.0f,%.0f (%s, %d drags%s)", static_cast<double>(x), static_cast<double>(y),
                 owners[static_cast<int>(touchOwner_)], touchDrags_, dragColumn_ >= 0 ? ", column" : "");
+        const TouchOwner prevOwner = touchOwner_;
         touchDrags_ = 0;
         dragColumn_ = -1;
         touchOwner_ = TouchOwner::None;
-        if (body_)
+        clearTouchOverlay();
+        if ((prevOwner == TouchOwner::Body || prevOwner == TouchOwner::None) && body_)
             body_->handle(e, ctx);
         return;
     }
@@ -210,18 +244,46 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         return;
     touchOwner_ = TouchOwner::Frame;
     touchY_ = y;
+    dragStartY_ = y;
     touchDrags_ = 0;
     dragColumn_ = -1;
-    if (y < L::statusH && cautionCount_ > 0 && x >= L::notifyX0 && x < L::notifyX1)
+    if (y < L::statusH)
     {
-        showCautions();
-        return;
+        if (cautionCount_ > 0 && x >= L::notifyX0 && x < L::notifyX1)
+        {
+            showCautions();
+            return;
+        }
+        if (statusRow_.hitDsp(x, y, measure_))
+        {
+            if (nav_.current().id != "utility.info")
+                open("utility.info");
+            return;
+        }
+        const int crumb = statusRow_.hitBreadcrumb(x, y, measure_);
+        const auto path = nav_.path();
+        if (crumb >= 0 && static_cast<std::size_t>(crumb + 1) < path.size())
+        {
+            if (crumb == 0 && path[0] == Navigator::kRoot)
+                home();
+            else
+                open(path[static_cast<std::size_t>(crumb)]);
+            return;
+        }
+        if (! nav_.current().modal)
+            return;
     }
     if (! stripCollapsed() && y >= L::stripY)
     {
         touchOwner_ = TouchOwner::Strip;
         dragColumn_ = strip_.columnAt(x, y);
         dragY_ = y;
+        dragStartY_ = y;
+        if (dragColumn_ >= 0 && dragColumn_ < base::kKnobs)
+        {
+            touchedMs_[static_cast<std::size_t>(dragColumn_)] = nowMs_;
+            strip_.lastTouchMs = nowMs_;
+        }
         return;
     }
     if (nav_.current().modal)

@@ -11,16 +11,79 @@ namespace
 {
 namespace tk = ::gui::tokens;
 namespace L = layout;
+
+float textWidth(const TextMeasure& m, std::string_view s)
+{
+    return m ? m(TextStyleId::Label, s) : 8.0f * static_cast<float>(s.size());
+}
+
+std::string truncateWithEllipsis(std::string_view text, float maxW, const TextMeasure& m)
+{
+    if (textWidth(m, text) <= maxW)
+        return std::string(text);
+    constexpr std::string_view kDots = "...";
+    const float dotsW = textWidth(m, kDots);
+    if (maxW < dotsW)
+        return {};
+    std::size_t bestLen = 0;
+    std::size_t i = 0;
+    while (i < text.size())
+    {
+        (void)nextCodepoint(text, i);
+        if (textWidth(m, text.substr(0, i)) + dotsW <= maxW)
+            bestLen = i;
+        else
+            break;
+    }
+    std::string out;
+    out.reserve(bestLen + kDots.size());
+    out.append(text.data(), bestLen);
+    out.append(kDots);
+    return out;
+}
 } // namespace
 
-Toast::Toast(ToastRequest request) : PopupWidget(PopupSpec::Kind::Toast), req_(std::move(request)) {}
-
-void Toast::tick(double nowMs, const TextMeasure& m)
+Toast::Toast(ToastRequest request)
+    : PopupWidget(PopupSpec::Kind::Toast), req_(std::move(request)), displayText_(req_.text)
 {
-    if (rect_.w == 0)
+}
+
+void Toast::tick(double nowMs, const TextMeasure& m, float availLeft, float availRight)
+{
+    const bool dynamic = availLeft >= 0.0f && availRight >= 0.0f;
+    const float leftLimit = dynamic ? (availLeft + L::toastMinPad) : L::toastX;
+    const float rightLimit = dynamic ? (availRight - L::toastMinPad) : (L::toastX + L::toastMaxW);
+    if (rect_.w == 0 || leftLimit != lastLeft_ || rightLimit != lastRight_)
     {
-        const float tw = m ? m(TextStyleId::Body, req_.text) : 8.0f * static_cast<float>(req_.text.size());
-        rect_ = {L::toastX, L::toastY, std::min(L::toastMaxW, tw + (req_.hasGlyph ? 64.0f : 32.0f)), L::toastH};
+        lastLeft_ = leftLimit;
+        lastRight_ = rightLimit;
+        const float padLeft = req_.hasGlyph ? 36.0f : static_cast<float>(tk::space[4]);
+        const float padRight = static_cast<float>(tk::space[4]);
+        const float padTotal = padLeft + padRight;
+        const float fullW = textWidth(m, req_.text) + padTotal;
+        const float availW = std::max(0.0f, rightLimit - leftLimit);
+        if (availW <= 0.0f)
+        {
+            rect_ = {leftLimit, L::toastY, 0.0f, L::toastH};
+            displayText_.clear();
+        }
+        else if (dynamic)
+        {
+            const float w = std::min(availW, fullW);
+            float x0 = L::toastX;
+            if (x0 < leftLimit)
+                x0 = leftLimit;
+            if (x0 + w > rightLimit)
+                x0 = std::max(leftLimit, rightLimit - w);
+            rect_ = {x0, L::toastY, w, L::toastH};
+            displayText_ = truncateWithEllipsis(req_.text, std::max(0.0f, w - padTotal), m);
+        }
+        else
+        {
+            const float w = std::min(L::toastMaxW, fullW);
+            rect_ = {L::toastX, L::toastY, w, L::toastH};
+            displayText_ = truncateWithEllipsis(req_.text, std::max(0.0f, w - padTotal), m);
+        }
     }
     if (req_.progress >= 0 && req_.progress < 1)
         return; // a running job keeps its toast
@@ -45,7 +108,7 @@ bool Toast::dirty(double nowMs) const
 
 bool Toast::handle(const hal::ControlEvent& e, UiContext&)
 {
-    if (! touch::isTouch(e) || e.value != touch::kDown || ! contains(rect_, touch::x(e), touch::y(e)))
+    if (! touch::isTouch(e) || e.value != touch::kDown || ! hitTest(touch::x(e), touch::y(e)))
         return false; // never takes focus: everything else passes through
     closed = true;
     if (req_.onClick)
@@ -55,6 +118,8 @@ bool Toast::handle(const hal::ControlEvent& e, UiContext&)
 
 void Toast::build(DrawList& dl, const UiContext& ctx) const
 {
+    if (rect_.w <= 0.0f)
+        return;
     const auto p = theme::faded(ctx.palette, opacity(ctx.nowMs));
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
     const auto& r = rect_;
@@ -68,7 +133,7 @@ void Toast::build(DrawList& dl, const UiContext& ctx) const
         glyph::draw(dl, req_.glyph, r.x + 12, r.y + (r.h - tk::sizeIconS) / 2, tk::sizeIconS, ink);
         tx = r.x + 36;
     }
-    dl.text(tx, r.y + r.h / 2, Align::Left, TextStyleId::Label, p.text1, req_.text);
+    dl.text(tx, r.y + r.h / 2, Align::Left, TextStyleId::Label, p.text1, displayText_);
     if (req_.progress >= 0)
     {
         dl.fill({r.x + 16, r.y + r.h - 4, r.w - 32, 2}, p.border, 0);

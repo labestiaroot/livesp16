@@ -18,6 +18,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
@@ -187,24 +188,57 @@ public:
             openSelect();
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
+        if (touch::isTouch(e))
         {
             const float x = touch::x(e), y = touch::y(e);
-            for (int i = 0; i < kLayerCount; ++i)
-                if (contains(layerPillRect(i), x, y))
-                {
-                    layer_ = i;
-                    return true;
-                }
-            if (x < kListX || x >= kListX + kListW || y < kRowsY || y >= kRowsY + kPlaces * kRowH)
+            if (! std::isfinite(x) || ! std::isfinite(y))
                 return false;
-            const int i = static_cast<int>((y - kRowsY) / kRowH);
-            ctx.focus.focused = -1;
-            if (i == place_)
-                openSelect(); // a tap on the focused place = push
-            place_ = i;
-            bind();
-            return true;
+            if (e.value == touch::kDown)
+            {
+                for (int i = 0; i < kLayerCount; ++i)
+                    if (contains(layerPillRect(i), x, y))
+                    {
+                        touchScroll_.cancel();
+                        touchPlace_ = -1;
+                        layer_ = i;
+                        return true;
+                    }
+                if (x < kListX || x >= kListX + kListW || y < kRowsY || y >= kRowsY + kPlaces * kRowH)
+                    return false;
+                touchScroll_.begin(y, kRowH);
+                touchPlace_ = static_cast<int>((y - kRowsY) / kRowH);
+                return true;
+            }
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.move(y, host_->state().shift);
+                if (sr.dragging && sr.deltaRows != 0)
+                {
+                    ctx.focus.focused = -1;
+                    place_ = std::clamp(place_ + sr.deltaRows, 0, kPlaces - 1);
+                    bind();
+                }
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int i = touchPlace_;
+                touchPlace_ = -1;
+                if (sr.wasCleanTap && i >= 0 && i < kPlaces)
+                {
+                    ctx.focus.focused = -1;
+                    if (i == place_)
+                        openSelect(); // a tap on the focused place = push
+                    place_ = i;
+                    bind();
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -448,6 +482,8 @@ private:
     int set_ = 0, place_ = 0, layer_ = 0;
     mutable char colText_[2][24]{};
     mutable bool shownContact_ = false; // the last frame drew a finger (one more frame after release clears it)
+    touch::TouchScroll touchScroll_{};
+    int touchPlace_ = -1;
 };
 
 std::unique_ptr<Widget> makeTouchStrip(const ScreenSpec& s, const BodyArgs& a)

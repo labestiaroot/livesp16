@@ -84,6 +84,7 @@ constexpr RowSpec kPadRows[] = {
     {kValue, "MODE SELECT RESPONSE", "pads.modeSelectResponse"},
     {kValue, "PAD/BUTTON BRIGHTNESS", "lamps.brightness"},
     {kValue, "MUTE LED BRIGHTNESS", "lamps.mutedBrightness"}, // own: how bright a muted pad stays (OFF = dark)
+    {kValue, "TOUCH PICKUP", "touch.pickupMode"},
 };
 constexpr RowSpec kStripRows[] = {
     {kAction, "USER1 SETTING", {}, "utility.touchStrip.user1"},
@@ -244,6 +245,7 @@ bool isProjectSettingId(params::SettingId id) noexcept
     case params::SettingId::UiScale:
     case params::SettingId::UiEnvAutoZoom:
     case params::SettingId::UiShowDsp:
+    case params::SettingId::TouchPickupMode:
     case params::SettingId::SceneSwitchMode:
     case params::SettingId::ArrangementLoop:
     case params::SettingId::RibbonApplyTo:

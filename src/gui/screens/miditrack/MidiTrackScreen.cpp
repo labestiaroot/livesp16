@@ -16,6 +16,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/widgets/Button.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 
 namespace gui::screens
 {
@@ -75,6 +77,14 @@ class MidiNoteBody final : public Widget
 {
 public:
     explicit MidiNoteBody(const BodyArgs& a) : host_(a.host) {}
+    ~MidiNoteBody() override
+    {
+        if (host_ != nullptr && (activeNote_ >= 0 || dragKeys_ || dragOverview_))
+        {
+            releaseActiveNote();
+            host_->clearTouchOverlay();
+        }
+    }
     RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
 
     PianoKeyboardModel model() const
@@ -88,8 +98,9 @@ public:
             m.notes[static_cast<std::size_t>(k)] = offset != 0 && note >= 0 && note <= 127 ? note : -1;
         }
         const int octave = m.notes[0] / 12; // C0 = 0
-        if (window_ < 0 || octave < window_ || octave > window_ + 1) // the window follows NOTE
+        if (window_ < 0 || (m.notes[0] != lastNote_ && (octave < window_ || octave > window_ + 1)))
             window_ = std::clamp(octave - 1, 0, 8);
+        lastNote_ = m.notes[0];
         m.firstOctave = window_;
         m.focusedNote = m.notes[0];
         m.colour = theme::trackColour(padColour(*host_, host_->state().selectedTrack));
@@ -119,14 +130,61 @@ public:
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
             return true;
-        if (! touch::isTouch(e) || e.value != touch::kDown)
+        if (! touch::isTouch(e))
             return false;
+        const float x = touch::x(e), y = touch::y(e);
+        if (e.value == touch::kUp)
+        {
+            if (dragKeys_ || dragOverview_ || activeNote_ >= 0)
+            {
+                releaseActiveNote();
+                dragKeys_ = false;
+                dragOverview_ = false;
+                host_->clearTouchOverlay();
+                return true;
+            }
+            return false;
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (dragOverview_)
+            {
+                window_ = PianoKeyboard::octaveForOverviewX(x);
+                publishOctaveOverlay(x, y);
+                return true;
+            }
+            if (dragKeys_)
+            {
+                const auto m = model();
+                const int note = PianoKeyboard::noteAt(m, x, y);
+                if (note >= 0 && note != activeNote_)
+                    triggerNote(note, x, y);
+                else if (activeNote_ >= 0)
+                    publishNoteOverlay(activeNote_, x, y);
+                return true;
+            }
+            return false;
+        }
+        if (e.value != touch::kDown)
+            return false;
+        if (PianoKeyboard::inOverview(x, y))
+        {
+            dragOverview_ = true;
+            dragKeys_ = false;
+            window_ = PianoKeyboard::octaveForOverviewX(x);
+            publishOctaveOverlay(x, y);
+            return true;
+        }
         const auto m = model();
-        const int note = PianoKeyboard::noteAt(m, touch::x(e), touch::y(e));
+        const int note = PianoKeyboard::noteAt(m, x, y);
         if (note < 0)
             return false;
         if (! host_->state().shift)
-            setValue(*host_, kNoteIds[0], static_cast<float>(note));
+        {
+            dragKeys_ = true;
+            dragOverview_ = false;
+            triggerNote(note, x, y);
+        }
         else if (note != m.notes[0] && ! as1()) // SHIFT + tap: the first free chord note (UID-802), its offset
             for (int k = 1; k < kChordNotes; ++k)
                 if (m.notes[static_cast<std::size_t>(k)] < 0)
@@ -139,8 +197,56 @@ public:
 
 private:
     bool as1() const { return trackMode(*host_, host_->state().selectedTrack) == kAs1; }
+    void triggerNote(int note, float x, float y)
+    {
+        const int clamped = std::clamp(note, 0, 119);
+        const int t0 = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
+        if (activeNote_ >= 0 && activeNote_ != clamped)
+            host_->command({"midi.noteOff", t0, activeNote_, 0});
+        setValue(*host_, kNoteIds[0], static_cast<float>(clamped));
+        const int vel = std::clamp(static_cast<int>(std::lround(value(*host_, "midi.velocity", 100.0f))), 1, 127);
+        host_->command({"midi.noteOn", t0, clamped, vel});
+        activeNote_ = clamped;
+        publishNoteOverlay(clamped, x, y);
+    }
+    void releaseActiveNote()
+    {
+        if (activeNote_ < 0 || host_ == nullptr)
+            return;
+        const int t0 = (host_->state().selectedTrack - 1) & (base::kTracks - 1);
+        host_->command({"midi.noteOff", t0, activeNote_, 0});
+        activeNote_ = -1;
+    }
+    void publishNoteOverlay(int note, float x, float y) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = touch::GesturePhase::Dragging;
+        char name[12]{}, val[24]{};
+        PianoKeyboard::formatNote(note, name, sizeof name);
+        std::snprintf(val, sizeof val, "%s (%d)", name, note);
+        ov.setText("MIDI NOTE", val);
+        host_->setTouchOverlay(ov);
+    }
+    void publishOctaveOverlay(float x, float y) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = touch::GesturePhase::Dragging;
+        char val[24]{};
+        std::snprintf(val, sizeof val, "C%d \xE2\x80\x93 B%d", window_, window_ + 1);
+        ov.setText("OCTAVE", val);
+        host_->setTouchOverlay(ov);
+    }
+
     ScreenHost* host_;
-    mutable int window_ = -1;
+    int activeNote_ = -1;
+    bool dragKeys_ = false, dragOverview_ = false;
+    mutable int window_ = -1, lastNote_ = -1;
     mutable bool bound_ = false, as1Bound_ = false;
 };
 
@@ -153,6 +259,11 @@ class MidiCcBody final : public Widget, public StripOwner
 {
 public:
     MidiCcBody(const BodyArgs& a, int page) : host_(a.host), page_(page) {}
+    ~MidiCcBody() override
+    {
+        if (host_ != nullptr && ccPickup_.active())
+            host_->clearTouchOverlay();
+    }
     RectF bounds() const noexcept override { return kCcModalArea; }
 
     int ccOf(int i) const
@@ -204,9 +315,46 @@ public:
                 toggleActive(focus_);
             return true;
         }
-        if (! touch::isTouch(e) || e.value != touch::kDown)
+        if (! touch::isTouch(e))
             return false;
         const float x = touch::x(e), y = touch::y(e);
+        if (e.value == touch::kUp)
+        {
+            if (dragCard_ >= 0 || ccPickup_.active())
+            {
+                const int card = dragCard_;
+                const bool openList = wasFocused_;
+                dragCard_ = -1;
+                wasFocused_ = false;
+                const auto res = ccPickup_.end();
+                host_->clearTouchOverlay();
+                if (res.wasCleanTap && openList && ! host_->state().shift && card >= 0)
+                    ccList(card); // the second clean tap: CC NUMBER (UID-806)
+                return true;
+            }
+            return false;
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (dragCard_ < 0)
+                return false;
+            float lo = 0.0f, hi = 127.0f;
+            valueRange(dragCard_, lo, hi);
+            const auto res = ccPickup_.move(y, host_->state().shift);
+            if (res.valueChanged)
+            {
+                const float nv = std::round(lo + res.value01 * (hi - lo));
+                setValue(*host_, valueKey(dragCard_), nv);
+                publishCcOverlay(dragCard_, x, y, nv, res);
+            }
+            else if (res.phase == touch::GesturePhase::Catching)
+            {
+                publishCcOverlay(dragCard_, x, y, value(*host_, valueKey(dragCard_), 0.0f), res);
+            }
+            return true;
+        }
+        if (e.value != touch::kDown)
+            return false;
         for (int i = 0; i < kCards; ++i)
         {
             if (contains(CcCard::toggleIn(kCcModalArea, i), x, y))
@@ -214,11 +362,25 @@ public:
                 toggleActive(i);
                 return true;
             }
-            if (contains(CcCard::cardIn(kCcModalArea, i), x, y))
+            const RectF cardR = CcCard::cardIn(kCcModalArea, i);
+            if (contains(cardR, x, y))
             {
-                if (focus_ == i)
-                    ccList(i); // the second tap: CC NUMBER (UID-806)
+                wasFocused_ = (focus_ == i);
                 focus_ = i;
+                dragCard_ = i;
+                dragCardRect_ = cardR;
+                float lo = 0.0f, hi = 127.0f;
+                valueRange(i, lo, hi);
+                const float cur = value(*host_, valueKey(i), 0.0f);
+                const float curNorm = std::clamp((cur - lo) / std::max(1.0f, hi - lo), 0.0f, 1.0f);
+                const auto res = ccPickup_.begin(y, curNorm, cardR.y + 16.0f, cardR.bottom() - 16.0f, true,
+                                                 host_->touchPickupMode(), host_->state().shift);
+                if (res.valueChanged)
+                {
+                    const float nv = std::round(lo + res.value01 * (hi - lo));
+                    setValue(*host_, valueKey(i), nv);
+                    publishCcOverlay(i, x, y, nv, res);
+                }
                 return true;
             }
         }
@@ -246,6 +408,52 @@ public:
 private:
     const std::array<std::string_view, kCards>& numbers() const noexcept { return page_ == 1 ? kCc1Num : kCc2Num; }
     const std::array<std::string_view, kCards>& actives() const noexcept { return page_ == 1 ? kCc1Act : kCc2Act; }
+    std::string_view valueKey(int i) const noexcept
+    {
+        return (page_ == 1 ? kCc1Strip : kCc2Strip).columns[static_cast<std::size_t>(std::clamp(i, 0, kCards - 1))];
+    }
+    void valueRange(int i, float& lo, float& hi) const noexcept
+    {
+        if (const auto* sp = host_->values().spec(valueKey(i)); sp != nullptr && sp->maxValue > sp->minValue)
+        {
+            lo = sp->minValue;
+            hi = sp->maxValue;
+            return;
+        }
+        if (page_ == 1 && i == 0)
+        {
+            lo = -8192.0f;
+            hi = 8191.0f;
+            return;
+        }
+        lo = 0.0f;
+        hi = 127.0f;
+    }
+    void publishCcOverlay(int i, float x, float y, float val, const touch::PickupResult& res) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = ccPickup_.startValue01();
+        ov.catchDir = ccPickup_.catchDirection();
+        ov.targetRect = dragCardRect_;
+        const int cc = ccOf(i);
+        std::string_view n1{}, n2{};
+        CcCard::nameOf(cc, n1, n2);
+        char lbl[32]{}, valBuf[24]{};
+        if (cc >= 0)
+            std::snprintf(lbl, sizeof lbl, "CC#%d %.*s", cc & 127, static_cast<int>(n1.size()), n1.data());
+        else if (! n2.empty())
+            std::snprintf(lbl, sizeof lbl, "%.*s %.*s", static_cast<int>(n1.size()), n1.data(),
+                          static_cast<int>(n2.size()), n2.data());
+        else
+            std::snprintf(lbl, sizeof lbl, "%.*s", static_cast<int>(n1.size()), n1.data());
+        std::snprintf(valBuf, sizeof valBuf, "%d", static_cast<int>(std::lround(val)));
+        ov.setText(lbl, valBuf);
+        host_->setTouchOverlay(ov);
+    }
     void toggleActive(int i)
     {
         setValue(*host_, actives()[static_cast<std::size_t>(i)], activeOf(i) ? 0.0f : 1.0f);
@@ -261,6 +469,10 @@ private:
     ScreenHost* host_;
     int page_;
     int focus_ = 0;
+    int dragCard_ = -1;
+    bool wasFocused_ = false;
+    RectF dragCardRect_{};
+    touch::TouchPickup1D ccPickup_{};
     mutable bool bound_ = false;
 };
 

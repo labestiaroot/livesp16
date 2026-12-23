@@ -5,13 +5,23 @@
 #include "gui/widgets/Button.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <string_view>
 
 namespace gui::screens::utility
 {
 namespace
 {
 using Kind = hal::ControlEvent::Kind;
+
+bool deferDragWrite(const SettingsRow& row) noexcept
+{
+    return row.bind.store == Binding::Store::Interface || row.bind.store == Binding::Store::Pitch ||
+           row.bind.store == Binding::Store::Sync || row.bind.store == Binding::Store::MidiRack ||
+           row.bind.key == "midi.in.mapMode" || row.bind.key == "midi.out.mapMode" ||
+           projectStored(row.bind.settingId, row.bind.key);
+}
 } // namespace
 
 bool SettingsBody::handle(const hal::ControlEvent& e, UiContext&)
@@ -21,6 +31,7 @@ bool SettingsBody::handle(const hal::ControlEvent& e, UiContext&)
     const bool shift = host_->state().shift;
     if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
     {
+        resetTouchGesture();
         if (editing_)
             editTurn(e.value, shift);
         else if (shift)
@@ -31,15 +42,21 @@ bool SettingsBody::handle(const hal::ControlEvent& e, UiContext&)
     }
     if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
     {
+        resetTouchGesture();
         if (editing_)
             editCommit();
         else
             push();
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (! touch::isTouch(e))
+        return false;
+    const float x = touch::x(e), y = touch::y(e);
+    if (! std::isfinite(x) || ! std::isfinite(y))
+        return false;
+    if (e.value == touch::kDown)
     {
-        const float x = touch::x(e), y = touch::y(e);
+        resetTouchGesture();
         if (drawSidebar_)
         {
             if (const int cat = hitCategorySidebar(x, y); cat >= 0)
@@ -67,14 +84,118 @@ bool SettingsBody::handle(const hal::ControlEvent& e, UiContext&)
         if (! contains(kPaneRect, x, y))
             return false;
         const int i = rowAt(y);
-        if (i < 0 || ! focusable(i))
+        const bool validRow = i >= 0 && focusable(i);
+        if (! validRow && maxFirst() == 0)
             return false;
-        if (i == focus_)
-            push(); // a tap on the focused row = push (on its value: enter editing)
-        else
+        touchInPane_ = true;
+        touchRow_ = validRow ? i : -1;
+        touchStartX_ = x;
+        touchHorizDrag_ = false;
+        touchScroll_.begin(y, kRowH);
+        return true;
+    }
+    if (e.value == touch::kDrag)
+    {
+        if (! touchInPane_)
+            return false;
+        if (! touchHorizDrag_)
         {
-            focus_ = i;
-            scroll();
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging)
+            {
+                touchDrag_.cancel();
+                if (sr.deltaRows != 0)
+                    scrollByRows(sr.deltaRows);
+                return true;
+            }
+            if (touchRow_ >= 0 && focusable(touchRow_) && std::fabs(x - touchStartX_) >= touch::kDragThresholdLpx)
+            {
+                const auto& row = rows_[static_cast<std::size_t>(touchRow_)];
+                float lo = 0.0f, hi = 1.0f;
+                if (isDragEditableRow(row) && rowBounds(row, lo, hi))
+                {
+                    touchHorizDrag_ = true;
+                    touchScroll_.cancel();
+                    focus_ = touchRow_;
+                    scroll();
+                    const float cur = std::clamp(currentValue(row), lo, hi);
+                    touchDragValue_ = cur;
+                    const float cur01 = (cur - lo) / (hi - lo);
+                    touchDrag_.begin(touchStartX_, cur01, kCellX, kCellX + kCellW, false, host_->touchPickupMode(),
+                                     shift);
+                    const auto res = touchDrag_.move(x, shift);
+                    if (res.valueChanged)
+                    {
+                        const float nextVal = snapRowValue(row, lo + res.value01 * (hi - lo), lo, hi);
+                        touchDragValue_ = nextVal;
+                        if (! deferDragWrite(row))
+                            write(row, nextVal);
+                    }
+                    updateTouchOverlay(row, touchDragValue_, x, y, touchRow_);
+                }
+            }
+            return true;
+        }
+        if (touchRow_ >= 0 && focusable(touchRow_))
+        {
+            const auto& row = rows_[static_cast<std::size_t>(touchRow_)];
+            float lo = 0.0f, hi = 1.0f;
+            if (rowBounds(row, lo, hi))
+            {
+                const auto res = touchDrag_.move(x, shift);
+                if (res.valueChanged)
+                {
+                    const float nextVal = snapRowValue(row, lo + res.value01 * (hi - lo), lo, hi);
+                    touchDragValue_ = nextVal;
+                    if (! deferDragWrite(row))
+                        write(row, nextVal);
+                }
+                updateTouchOverlay(row, touchDragValue_, x, y, touchRow_);
+            }
+        }
+        return true;
+    }
+    if (e.value == touch::kUp)
+    {
+        if (! touchInPane_)
+            return false;
+        const int rowIdx = touchRow_;
+        const bool wasHoriz = touchHorizDrag_;
+        const float startX = touchStartX_;
+        const auto sr = touchScroll_.end();
+        touchDrag_.end();
+        host_->clearTouchOverlay();
+        touchInPane_ = false;
+        touchHorizDrag_ = false;
+        touchRow_ = -1;
+        if (wasHoriz)
+        {
+            if (rowIdx >= 0 && focusable(rowIdx))
+            {
+                const auto& row = rows_[static_cast<std::size_t>(rowIdx)];
+                if (deferDragWrite(row))
+                    write(row, touchDragValue_);
+            }
+            return true;
+        }
+        if (sr.wasCleanTap && rowIdx >= 0 && focusable(rowIdx))
+        {
+            const auto& row = rows_[static_cast<std::size_t>(rowIdx)];
+            if (isBoolRow(row) && startX >= kDividerX)
+            {
+                focus_ = rowIdx;
+                scroll();
+                const float nextVal = currentValue(row) >= 0.5f ? 0.0f : 1.0f;
+                write(row, nextVal);
+                return true;
+            }
+            if (rowIdx == focus_)
+                push(); // a tap on the focused row = push (on its value: enter editing)
+            else
+            {
+                focus_ = rowIdx;
+                scroll();
+            }
         }
         return true;
     }
@@ -116,6 +237,121 @@ void SettingsBody::editTouch(float x, float y)
         editTurn(1, false);
     else
         editCommit();
+}
+
+bool SettingsBody::isBoolRow(const SettingsRow& row) const
+{
+    if (row.kind != SettingsRow::Kind::Value || ! available(row))
+        return false;
+    if (row.bind.store != Binding::Store::Param || row.bind.spec == nullptr)
+        return false;
+    if (row.bind.spec->kind == ColumnSpec::Kind::Bool)
+        return true;
+    if (row.bind.spec->kind == ColumnSpec::Kind::Enum && optionCount(row) == 2)
+    {
+        char b0[24]{};
+        char b1[24]{};
+        const int l0 = valueText(row, row.bind.spec->minValue, b0, static_cast<int>(sizeof b0));
+        const int l1 = valueText(row, row.bind.spec->maxValue, b1, static_cast<int>(sizeof b1));
+        const std::string_view s0(b0, static_cast<std::size_t>(std::clamp(l0, 0, static_cast<int>(sizeof b0) - 1)));
+        const std::string_view s1(b1, static_cast<std::size_t>(std::clamp(l1, 0, static_cast<int>(sizeof b1) - 1)));
+        return (s0 == "OFF" && s1 == "ON") || (s0 == "DISABLE" && s1 == "ENABLE");
+    }
+    return false;
+}
+
+bool SettingsBody::rowBounds(const SettingsRow& row, float& lo, float& hi) const
+{
+    if (row.kind != SettingsRow::Kind::Value || ! available(row))
+        return false;
+    const auto& b = row.bind;
+    if (b.store == Binding::Store::Param)
+    {
+        if (b.spec == nullptr || ! (b.spec->maxValue > b.spec->minValue))
+            return false;
+        lo = b.spec->minValue;
+        hi = b.spec->maxValue;
+        return true;
+    }
+    const int cnt = optionCount(row);
+    if (cnt <= 1)
+        return false;
+    lo = 0.0f;
+    hi = static_cast<float>(cnt - 1);
+    return true;
+}
+
+bool SettingsBody::isDragEditableRow(const SettingsRow& row) const
+{
+    float lo = 0.0f, hi = 0.0f;
+    return ! isBoolRow(row) && rowBounds(row, lo, hi);
+}
+
+float SettingsBody::snapRowValue(const SettingsRow& row, float raw, float lo, float hi) const
+{
+    if (row.bind.store == Binding::Store::Param && row.bind.spec != nullptr)
+    {
+        if (row.bind.spec->kind == ColumnSpec::Kind::Continuous)
+            return row.bind.spec->clamp(raw);
+        const float step = row.bind.spec->coarseStep > 0.0f ? row.bind.spec->coarseStep : 1.0f;
+        return row.bind.spec->clamp(lo + std::round((raw - lo) / step) * step);
+    }
+    return std::clamp(std::round(raw), lo, hi);
+}
+
+int SettingsBody::maxFirst() const
+{
+    const int n = static_cast<int>(rows_.size());
+    if (n == 0)
+        return 0;
+    float used = 0.0f;
+    int first = n;
+    const float avail = kListBottom - kListY + 0.5f;
+    for (int i = n - 1; i >= 0; --i)
+    {
+        const float h = heightOf(i);
+        if (used + h > avail && first < n)
+            break;
+        used += h;
+        first = i;
+    }
+    return std::clamp(first, 0, n - 1);
+}
+
+void SettingsBody::scrollByRows(int deltaRows)
+{
+    first_ = std::clamp(first_ + deltaRows, 0, maxFirst());
+}
+
+void SettingsBody::updateTouchOverlay(const SettingsRow& row, float val, float x, float y, int rowIdx)
+{
+    char buf[kTextN]{};
+    const int len = valueText(row, val, buf, kTextN);
+    const std::string_view valView(buf, static_cast<std::size_t>(std::clamp(len, 0, kTextN - 1)));
+    touch::TouchOverlayState ov{};
+    ov.active = true;
+    ov.fingerX = x;
+    ov.fingerY = y;
+    ov.phase = touchDrag_.phase();
+    ov.ghostValue01 = touchDrag_.startValue01();
+    ov.catchDir = touchDrag_.catchDirection();
+    float top = kListY;
+    for (int i = first_; i < rowIdx && i < static_cast<int>(rows_.size()); ++i)
+        top += heightOf(i);
+    ov.targetRect = {kCellX, top, kCellW, heightOf(rowIdx)};
+    ov.setText(row.label, valView);
+    host_->setTouchOverlay(ov);
+}
+
+void SettingsBody::resetTouchGesture()
+{
+    if (touchHorizDrag_ && host_ != nullptr)
+        host_->clearTouchOverlay();
+    touchScroll_.cancel();
+    touchDrag_.cancel();
+    touchInPane_ = false;
+    touchHorizDrag_ = false;
+    touchRow_ = -1;
 }
 
 // ---- navigation ----

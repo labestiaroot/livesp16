@@ -20,6 +20,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/theme/Draw.h"
@@ -47,8 +48,15 @@ using Kind = hal::ControlEvent::Kind;
 constexpr float kRowY = L::contentBottom - 64; // y = 592..656
 constexpr RectF kTriggerType {16, kRowY, 480, 64}, kBarReadout {512, kRowY, 224, 64}, kClear {752, kRowY, 248, 64},
     kQuantize {1016, kRowY, 248, 64};
+constexpr RectF kRulerLane{StepRuler::kX0, StepRuler::kTop - 16.0f, StepRuler::kW,
+                           (StepRuler::kBase + 32.0f) - (StepRuler::kTop - 16.0f)};
 static_assert(L::onGrid(kTriggerType) && L::onGrid(kBarReadout) && L::onGrid(kClear) && L::onGrid(kQuantize));
 static_assert(L::insideTemplate(BodyTemplate::Grid, kTriggerType) && L::insideTemplate(BodyTemplate::Grid, kQuantize));
+
+int rulerStepAt(float x) noexcept
+{
+    return std::clamp(static_cast<int>((x - StepRuler::kX0) / StepGrid::kPitch) + 1, 1, kStepsPerBar);
+}
 constexpr std::string_view kTypes[] = {"FULL", "HALF", "PARAM"};
 constexpr std::string_view kColumnIds[3] = {"seq.offset", "seq.retriggerCount", "seq.retriggerSpeed"};
 constexpr int kTargetColumns = 3, kColShift = 3, kBarsMax = base::kStepsPerPattern / kStepsPerBar;
@@ -83,6 +91,8 @@ public:
     explicit SequenceBody(const BodyArgs& a) noexcept : host_(a.host) {}
     ~SequenceBody() override
     {
+        if (host_ != nullptr && rulerPickup_.active())
+            host_->clearTouchOverlay();
         if (heldByTouch_ && touchStep_ > 0 && host_ != nullptr)
             releaseTouchHold(touchStep_);
     }
@@ -388,11 +398,73 @@ private:
             st.stepHeld = std::countr_zero(st.stepHeldMask) + 1;
     }
 
+    void offsetRange(float& lo, float& hi) const noexcept
+    {
+        if (const auto* sp = host_->values().spec("seq.offset"); sp != nullptr && sp->maxValue > sp->minValue)
+        {
+            lo = sp->minValue;
+            hi = sp->maxValue;
+            return;
+        }
+        lo = -24.0f;
+        hi = 24.0f;
+    }
+
+    void publishRulerOverlay(int stepInBar, float x, float y, float offsetVal, const touch::PickupResult& res) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = rulerPickup_.startValue01();
+        ov.catchDir = rulerPickup_.catchDirection();
+        ov.targetRect = kRulerLane;
+        char lbl[24]{}, val[24]{};
+        std::snprintf(lbl, sizeof lbl, "STEP %d OFFSET", firstStep() + stepInBar);
+        const int iv = static_cast<int>(std::lround(offsetVal));
+        if (iv > 0)
+            std::snprintf(val, sizeof val, "+%d/24", iv);
+        else
+            std::snprintf(val, sizeof val, "%d/24", iv);
+        ov.setText(lbl, val);
+        host_->setTouchOverlay(ov);
+    }
+
     bool touchAt(const hal::ControlEvent& e, UiContext& ctx)
     {
         const float x = touch::x(e), y = touch::y(e);
         if (e.value == touch::kDrag)
         {
+            if (rulerStep_ > 0)
+            {
+                float lo = -24.0f, hi = 24.0f;
+                offsetRange(lo, hi);
+                if (host_->state().shift)
+                {
+                    const int n = rulerStepAt(x);
+                    const float y01 = std::clamp(1.0f - (y - kRulerLane.y) / kRulerLane.h, 0.0f, 1.0f);
+                    const float val = std::round(lo + y01 * (hi - lo));
+                    host_->values().setLock("seq.offset", host_->state().trackScope(), firstStep() + n, val);
+                    (void)rulerPickup_.move(y, true);
+                    rulerStep_ = n;
+                    publishRulerOverlay(n, x, y, val, {touch::GesturePhase::DirectSet, true, false, false, y01});
+                    return true;
+                }
+                const auto res = rulerPickup_.move(y, false);
+                const int patStep = firstStep() + rulerStep_;
+                if (res.valueChanged)
+                {
+                    const float val = std::round(lo + res.value01 * (hi - lo));
+                    host_->values().setLock("seq.offset", host_->state().trackScope(), patStep, val);
+                    publishRulerOverlay(rulerStep_, x, y, val, res);
+                }
+                else if (res.phase == touch::GesturePhase::Catching)
+                {
+                    publishRulerOverlay(rulerStep_, x, y, targetValue(0, patStep - 1), res);
+                }
+                return true;
+            }
             if (touchStep_ <= 0 || heldByTouch_)
                 return false;
             const int n = StepGrid::stepAt(x, y);
@@ -417,6 +489,16 @@ private:
         }
         if (e.value == touch::kUp)
         {
+            if (rulerStep_ > 0 || rulerPickup_.active())
+            {
+                const int step = rulerStep_;
+                rulerStep_ = 0;
+                const auto res = rulerPickup_.end();
+                host_->clearTouchOverlay();
+                if (res.wasCleanTap && step > 0)
+                    toggleTarget(step);
+                return true;
+            }
             if (touchStep_ > 0)
             {
                 if (heldByTouch_)
@@ -442,8 +524,33 @@ private:
             touchSwipedMask_ = 0;
             return true;
         }
+        if (contains(kRulerLane, x, y))
+        {
+            const int n = rulerStepAt(x);
+            const int patStep = firstStep() + n;
+            rulerStep_ = n;
+            float lo = -24.0f, hi = 24.0f;
+            offsetRange(lo, hi);
+            const float cur = targetValue(0, patStep - 1);
+            const float curNorm = std::clamp((cur - lo) / std::max(1.0f, hi - lo), 0.0f, 1.0f);
+            const auto res = rulerPickup_.begin(y, curNorm, kRulerLane.y, kRulerLane.bottom(), true,
+                                                host_->touchPickupMode(), host_->state().shift);
+            if (res.valueChanged)
+            {
+                const float val = std::round(lo + res.value01 * (hi - lo));
+                host_->values().setLock("seq.offset", host_->state().trackScope(), patStep, val);
+                publishRulerOverlay(n, x, y, val, res);
+            }
+            return true;
+        }
         if (const int seg = segmentAt(kTriggerType, 3, x, y); seg >= 0)
             activate(0, seg);
+        else if (contains(kBarReadout, x, y))
+        {
+            const int bars = barCount();
+            if (bars > 1)
+                selectBar((bar() % bars) + 1);
+        }
         else if (contains(kClear, x, y))
         {
             pressed_ = 1;
@@ -491,6 +598,8 @@ private:
     std::uint16_t pressMask_ = 0;
     std::array<std::array<bool, kTargetColumns>, kStepsPerBar> pressLocked_ {};
     std::array<std::array<float, kTargetColumns>, kStepsPerBar> pressLock_ {};
+    touch::TouchPickup1D rulerPickup_{};
+    int rulerStep_ = 0;
     int touchStep_ = 0;
     double touchAtMs_ = 0;
     bool heldByTouch_ = false;

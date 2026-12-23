@@ -8,6 +8,7 @@
 #pragma once
 
 #include "gui/core/Popup.h"
+#include "gui/core/TouchGesture.h"
 
 namespace gui
 {
@@ -36,12 +37,17 @@ private:
     void push();
     void back();
     void turn(int detents, bool fine);
+    void scrollToFocus();
     std::string_view valueText(const SettingRow&, char* buf, int n) const;
 
     SettingRequest req_;
     int focus_ = 0;
+    int first_ = 0;
     bool editing_ = false;
     int savedOption_ = 0;
     float savedValue_ = 0;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
+    float touchDownX_ = 0.0f;
 };
 } // namespace gui

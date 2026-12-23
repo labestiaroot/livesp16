@@ -8,6 +8,7 @@
 #pragma once
 
 #include "gui/core/Popup.h"
+#include "gui/core/TouchGesture.h"
 
 namespace gui
 {
@@ -32,5 +33,7 @@ private:
     GridRequest req_;
     std::vector<int> visible_; // indices of the available items
     int focus_ = 0;            // index into visible_
+    touch::TouchScroll touchScroll_{};
+    int touchIdx_ = -1;
 };
 } // namespace gui

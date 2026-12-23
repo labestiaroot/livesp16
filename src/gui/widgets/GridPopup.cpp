@@ -5,6 +5,7 @@
 #include "gui/theme/Draw.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace gui
 {
@@ -72,31 +73,65 @@ bool GridPopup::handle(const hal::ControlEvent& e, UiContext&)
         cancel();
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        const auto b = bounds();
-        if (! contains(b, x, y))
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            cancel();
+            const auto b = bounds();
+            if (! contains(b, x, y))
+            {
+                touchScroll_.cancel();
+                touchIdx_ = -1;
+                cancel();
+                return true;
+            }
+            if (y < b.y + L::gridTitleH && x >= b.x + b.w - 28 - L::rowH / 2)
+            {
+                touchScroll_.cancel();
+                touchIdx_ = -1;
+                cancel();
+                return true;
+            }
+            touchScroll_.begin(y, 88.0f);
+            touchIdx_ = -1;
+            for (int s = 0; s < kPerPage; ++s)
+            {
+                const int idx = page() * kPerPage + s;
+                if (idx < n && contains(cell(s), x, y))
+                {
+                    touchIdx_ = idx;
+                    break;
+                }
+            }
             return true;
         }
-        if (y < b.y + L::gridTitleH && x >= b.x + b.w - 28 - L::rowH / 2)
+        if (e.value == touch::kDrag)
         {
-            cancel();
+            if (! touchScroll_.active())
+                return false;
+            const bool shift = state != nullptr && state->shift;
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging && sr.deltaRows != 0 && n > 0)
+                focus_ = std::clamp(focus_ + sr.deltaRows * kColumns, 0, n - 1);
             return true;
         }
-        for (int s = 0; s < kPerPage; ++s)
+        if (e.value == touch::kUp)
         {
-            const int idx = page() * kPerPage + s;
-            if (idx < n && contains(cell(s), x, y))
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int idx = touchIdx_;
+            touchIdx_ = -1;
+            if (sr.wasCleanTap && idx >= 0 && idx < n)
             {
                 focus_ = idx; // one tap selects (UI-262)
                 choose();
-                return true;
             }
+            return true;
         }
-        return true;
     }
     return false;
 }

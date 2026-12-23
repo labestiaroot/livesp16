@@ -8,6 +8,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/mixer/Afs.h"
@@ -111,10 +112,29 @@ int volumeIndexAtYInRange(float y, float top, float bottom) noexcept
     return std::clamp(best, 0, 127);
 }
 
+float volToNorm(int vol, float top, float bottom) noexcept
+{
+    const float span = std::max(1.0f, bottom - top);
+    const float my =
+        gui::meterY(volumeDb(static_cast<float>(std::clamp(vol, 0, 127))), top, bottom, ChannelStrip::kMeterTopDb);
+    return std::clamp((bottom - my) / span, 0.0f, 1.0f);
+}
+
+int normToVol(float norm01, float top, float bottom) noexcept
+{
+    const float y = bottom - std::clamp(norm01, 0.0f, 1.0f) * std::max(1.0f, bottom - top);
+    return volumeIndexAtYInRange(y, top, bottom);
+}
+
 class MixerBody final : public Widget, public StripOwner
 {
 public:
     explicit MixerBody(const BodyArgs& a) noexcept : host_(a.host) {}
+    ~MixerBody() override
+    {
+        if (host_ != nullptr && faderPickup_.active())
+            host_->clearTouchOverlay();
+    }
     RectF bounds() const noexcept override { return kTabsContainer; }
 
     bool isRackLayer() const noexcept { return host_ == nullptr || host_->state().mixerLayer == 0; }
@@ -328,29 +348,19 @@ public:
         drawnSendAPre_ = sendAPre;
         drawnSendBPre_ = sendBPre;
 
-        ButtonModel preABtn;
-        preABtn.label = sendAPre ? "SND A: PRE" : "SND A: POST";
-        preABtn.style = sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain;
-        Button::draw(dl, ctx, kSendAPreBtn, preABtn);
-
-        ButtonModel preBBtn;
-        preBBtn.label = sendBPre ? "SND B: PRE" : "SND B: POST";
-        preBBtn.style = sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain;
-        Button::draw(dl, ctx, kSendBPreBtn, preBBtn);
+        Button::draw(dl, ctx, kSendAPreBtn,
+                     {sendAPre ? "SND A: PRE" : "SND A: POST", sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain});
+        Button::draw(dl, ctx, kSendBPreBtn,
+                     {sendBPre ? "SND B: PRE" : "SND B: POST", sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain});
 
         const int mode = fxMode();
         fxModeLabel_.format("FX MODE: %.*s", static_cast<int>(kFxModes[mode].size()), kFxModes[mode].data());
-        ButtonModel fxBtn;
-        fxBtn.label = fxModeLabel_.view();
-        Button::draw(dl, ctx, kFxModeBtn, fxBtn);
+        Button::draw(dl, ctx, kFxModeBtn, {fxModeLabel_.view()});
 
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
         const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
-        ButtonModel afsBtn;
-        afsBtn.label = afsLabel_.view();
-        afsBtn.style = afsOn ? ButtonStyle::Primary : ButtonStyle::Plain;
-        Button::draw(dl, ctx, kAfsBtn, afsBtn);
+        Button::draw(dl, ctx, kAfsBtn, {afsLabel_.view(), afsOn ? ButtonStyle::Primary : ButtonStyle::Plain});
 
         const auto* mv = host_ != nullptr ? host_->viewAs<MixerView>("mixer") : nullptr;
         const int busDevs = mv != nullptr ? (mv->sendADevices + mv->sendBDevices + mv->masterDevices) : 0;
@@ -358,14 +368,8 @@ public:
             busFxLabel_.format("BUS FX (%d)", busDevs);
         else
             busFxLabel_.set("BUS FX");
-        ButtonModel busBtn;
-        busBtn.label = busFxLabel_.view();
-        busBtn.style = busDevs > 0 ? ButtonStyle::Primary : ButtonStyle::Plain;
-        Button::draw(dl, ctx, kBusFxBtn, busBtn);
-
-        ButtonModel outBtn;
-        outBtn.label = "OUTPUTS";
-        Button::draw(dl, ctx, kOutputsBtn, outBtn);
+        Button::draw(dl, ctx, kBusFxBtn, {busFxLabel_.view(), busDevs > 0 ? ButtonStyle::Primary : ButtonStyle::Plain});
+        Button::draw(dl, ctx, kOutputsBtn, {"OUTPUTS"});
     }
 
     void build(DrawList& dl, const UiContext& ctx) const override
@@ -561,23 +565,32 @@ private:
         if (e.value == touch::kUp)
         {
             pressedTab_ = -1;
+            if (dragTrack_ > 0 || dragBus_ > 0 || faderPickup_.active())
+            {
+                faderPickup_.end();
+                host_->clearTouchOverlay();
+            }
             dragTrack_ = 0;
             dragBus_ = 0;
             return true;
         }
         if (e.value == touch::kDrag)
         {
-            if (dragBus_ > 0)
+            if (dragBus_ <= 0 && dragTrack_ <= 0)
+                return false;
+            const auto res = faderPickup_.move(y, host_->state().shift);
+            if (res.valueChanged)
             {
-                setBusFaderFromY(dragBus_, y);
-                return true;
+                const int vol = normToVol(res.value01, dragMeterRect_.y, dragMeterRect_.bottom());
+                if (dragBus_ > 0)
+                    applyBusVol(dragBus_, vol);
+                else
+                    applyChannelVol(dragTrack_, vol);
+                publishOverlay(x, y, vol, res);
             }
-            if (dragTrack_ > 0)
-            {
-                setFaderFromY(dragTrack_, y);
-                return true;
-            }
-            return false;
+            else if (res.phase == touch::GesturePhase::Catching)
+                publishOverlay(x, y, dragBus_ > 0 ? currentBusVol(dragBus_) : currentChannelVol(dragTrack_), res);
+            return true;
         }
         if (e.value != touch::kDown)
             return false;
@@ -591,41 +604,21 @@ private:
             return true;
         }
 
-        // 2. Right-slot rigid header actions ([SND A PRE/POST], [SND B PRE/POST], [FX MODE], [AFS], [BUS FX],
-        // [OUTPUTS]).
+        // 2. Right-slot rigid header actions.
         if (contains(hitArea(kSendAPreBtn), x, y))
-        {
-            toggleCurrentSendPreFader(0);
-            return true;
-        }
+            return toggleCurrentSendPreFader(0), true;
         if (contains(hitArea(kSendBPreBtn), x, y))
-        {
-            toggleCurrentSendPreFader(1);
-            return true;
-        }
+            return toggleCurrentSendPreFader(1), true;
         if (contains(hitArea(kFxModeBtn), x, y))
-        {
-            openFxModePopup();
-            return true;
-        }
+            return openFxModePopup(), true;
         if (contains(hitArea(kAfsBtn), x, y))
-        {
-            openAnalogFilterPopup(host_);
-            return true;
-        }
+            return openAnalogFilterPopup(host_), true;
         if (contains(hitArea(kBusFxBtn), x, y))
-        {
-            host_->state().deviceMatrixTab = 2; // Global Buses tab
-            host_->open("device.matrix");
-            return true;
-        }
+            return host_->state().deviceMatrixTab = 2, host_->open("device.matrix"), true;
         if (contains(hitArea(kOutputsBtn), x, y))
-        {
-            host_->open("mixer.output");
-            return true;
-        }
+            return host_->open("mixer.output"), true;
 
-        // 3. Widened global bus return strips (SND A, SND B, MST) — direct-over-VU fader drag, zero FX chips.
+        // 3. Widened global bus return strips (SND A, SND B, MST) — zero-jump TouchPickup1D over VU.
         for (int b = 0; b < 3; ++b)
         {
             const RectF br = ChannelStrip::d2BusRect(b, kStripTop, kStripH);
@@ -634,14 +627,11 @@ private:
             selectedBus_ = b;
             const RectF mr = Meter::busStripMeterRect(br);
             if (y >= mr.y && y <= mr.bottom())
-            {
-                dragBus_ = b + 1;
-                setBusFaderFromY(dragBus_, y);
-            }
+                beginFader(0, b + 1, mr, x, y);
             return true;
         }
 
-        // 4. 16 channel strips (Racks or Tracks) — direct-over-VU fader drag, passive M/S badges (zero touch M/S).
+        // 4. 16 channel strips (Racks or Tracks) — zero-jump TouchPickup1D over VU (zero double-tap reset).
         for (int ch = 1; ch <= kTracks; ++ch)
         {
             const RectF sr = ChannelStrip::d2Rect(ch, kStripTop, kStripH);
@@ -661,47 +651,108 @@ private:
             }
             const RectF mr = ChannelStrip::d2MeterRect(sr);
             if (y >= mr.y && y <= mr.bottom())
-            {
-                dragTrack_ = ch;
-                setFaderFromY(ch, y);
-            }
+                beginFader(ch, 0, mr, x, y);
             return true;
         }
         return false;
     }
 
-    void setFaderFromY(int ch1Based, float y)
+    static std::string_view busKey(int busId1Based) noexcept
     {
-        if (host_ == nullptr || ch1Based < 1 || ch1Based > kTracks || ! std::isfinite(y))
+        return busId1Based == 1   ? std::string_view("project.sendVolume")
+               : busId1Based == 2 ? std::string_view("project.sendBVolume")
+                                  : std::string_view("project.masterVolume");
+    }
+
+    int currentChannelVol(int ch1Based) const noexcept
+    {
+        if (host_ == nullptr || ch1Based < 1 || ch1Based > kTracks)
+            return 100;
+        if (isRackLayer())
+            return std::clamp(
+                host_->state().racks[static_cast<std::size_t>((ch1Based - 1) & (base::kRackBuses - 1))].volume, 0, 127);
+        return std::clamp(static_cast<int>(std::lround(trackParam(*host_, "track.volume", ch1Based, 100.0f))), 0, 127);
+    }
+
+    int currentBusVol(int busId1Based) const noexcept
+    {
+        if (host_ == nullptr || busId1Based < 1 || busId1Based > 3)
+            return 100;
+        return std::clamp(static_cast<int>(std::lround(trackParam(*host_, busKey(busId1Based), 1, 100.0f))), 0, 127);
+    }
+
+    void applyChannelVol(int ch1Based, int vol)
+    {
+        if (host_ == nullptr || ch1Based < 1 || ch1Based > kTracks)
             return;
-        const RectF sr = ChannelStrip::d2Rect(ch1Based, kStripTop, kStripH);
-        const RectF mr = ChannelStrip::d2MeterRect(sr);
-        const int vol = volumeIndexAtYInRange(y, mr.y + 4.0f, mr.bottom() - 4.0f);
+        const int clamped = std::clamp(vol, 0, 127);
         if (isRackLayer())
         {
             const int r0 = (ch1Based - 1) & (base::kRackBuses - 1);
-            host_->state().racks[static_cast<std::size_t>(r0)].volume = vol;
-            host_->command({cmd::kRackSetVolume, r0, vol});
+            host_->state().racks[static_cast<std::size_t>(r0)].volume = clamped;
+            host_->command({cmd::kRackSetVolume, r0, clamped});
             return;
         }
-        setTrackParam(*host_, "track.volume", ch1Based, static_cast<float>(vol));
+        setTrackParam(*host_, "track.volume", ch1Based, static_cast<float>(clamped));
     }
 
-    void setBusFaderFromY(int busId1Based, float y)
+    void applyBusVol(int busId1Based, int vol)
     {
-        if (host_ == nullptr || busId1Based < 1 || busId1Based > 3 || ! std::isfinite(y))
-            return;
-        const RectF br = ChannelStrip::d2BusRect(busId1Based - 1, kStripTop, kStripH);
-        const RectF mr = Meter::busStripMeterRect(br);
-        const int vol = volumeIndexAtYInRange(y, mr.y + 4.0f, mr.bottom() - 4.0f);
-        const std::string_view key = busId1Based == 1   ? std::string_view("project.sendVolume")
-                                     : busId1Based == 2 ? std::string_view("project.sendBVolume")
-                                                        : std::string_view("project.masterVolume");
-        setTrackParam(*host_, key, 1, static_cast<float>(vol));
+        if (host_ != nullptr && busId1Based >= 1 && busId1Based <= 3)
+            setTrackParam(*host_, busKey(busId1Based), 1, static_cast<float>(std::clamp(vol, 0, 127)));
+    }
+
+    void beginFader(int ch1Based, int busId1Based, RectF mr, float x, float y)
+    {
+        dragTrack_ = ch1Based;
+        dragBus_ = busId1Based;
+        const float top = mr.y + 4.0f, bot = mr.bottom() - 4.0f;
+        dragMeterRect_ = {mr.x, top, mr.w, std::max(1.0f, bot - top)};
+        const int cur = busId1Based > 0 ? currentBusVol(busId1Based) : currentChannelVol(ch1Based);
+        const auto res = faderPickup_.begin(y, volToNorm(cur, top, bot), top, bot, true, host_->touchPickupMode(),
+                                            host_->state().shift);
+        if (res.valueChanged)
+        {
+            const int nv = normToVol(res.value01, top, bot);
+            if (busId1Based > 0)
+                applyBusVol(busId1Based, nv);
+            else
+                applyChannelVol(ch1Based, nv);
+            publishOverlay(x, y, nv, res);
+        }
+    }
+
+    void publishOverlay(float x, float y, int vol, const touch::PickupResult& res)
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = faderPickup_.startValue01();
+        ov.catchDir = faderPickup_.catchDirection();
+        ov.targetRect = dragMeterRect_;
+        char lbl[24]{}, val[24]{};
+        if (dragBus_ > 0)
+        {
+            const auto bf = kBusFooters[static_cast<std::size_t>(dragBus_ - 1)];
+            std::snprintf(lbl, sizeof lbl, "%.*s", static_cast<int>(bf.size()), bf.data());
+        }
+        else
+            std::snprintf(lbl, sizeof lbl, isRackLayer() ? "RACK %d" : "TRK %d", dragTrack_);
+        const float db = volumeDb(static_cast<float>(std::clamp(vol, 0, 127)));
+        if (vol <= 0 || db <= -119.0f)
+            std::snprintf(val, sizeof val, "-INF dB");
+        else
+            std::snprintf(val, sizeof val, "%+.1f dB", static_cast<double>(db));
+        ov.setText(lbl, val);
+        host_->setTouchOverlay(ov);
     }
 
     ScreenHost* host_;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+    touch::TouchPickup1D faderPickup_{};
+    RectF dragMeterRect_{};
     int dragTrack_ = 0;
     int dragBus_ = 0;
     int selectedBus_ = -1;

@@ -45,14 +45,51 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
     const float x = touch::x(e), y = touch::y(e);
     if (e.value == touch::kUp)
     {
+        const bool wasDrawing = drawing_ || lanePickup_.active();
+        if (wasDrawing)
+        {
+            lanePickup_.end();
+            host_->clearTouchOverlay();
+        }
         drawLane_ = -1;
-        return drawing_ ? (drawing_ = false, true) : false;
+        drawStep_ = -1;
+        drawing_ = false;
+        return wasDrawing;
     }
     if (e.value == touch::kDrag)
     {
-        if (! drawing_ || drawLane_ < 0)
+        if (! drawing_ || drawLane_ < 0 || drawLane_ >= laneCount_ || lane(drawLane_).spec == nullptr || length_ <= 0)
             return false;
-        drawAt(drawLane_, x, y);
+        const bool shiftHeld = host_->state().shift;
+        if (shiftHeld)
+        {
+            drawAt(drawLane_, x, y);
+            (void)lanePickup_.move(y, true);
+            const auto plot = plotOf(drawLane_);
+            const int step = stepAtX(plot, x);
+            float curVal = 0.0f;
+            if (! lockAt(drawLane_, step, curVal))
+                curVal = base(drawLane_);
+            publishMotionOverlay(drawLane_, step, x, y, curVal,
+                                 {touch::GesturePhase::DirectSet, true, false, false, lastDrawY_});
+            return true;
+        }
+        const auto res = lanePickup_.move(y, false);
+        const int step = std::clamp(drawStep_, 0, length_ - 1);
+        if (res.valueChanged)
+        {
+            const float v = valueAt(*lane(drawLane_).spec, res.value01);
+            write(drawLane_, step, v);
+            cursor_ = step;
+            publishMotionOverlay(drawLane_, step, x, y, v, res);
+        }
+        else if (res.phase == touch::GesturePhase::Catching)
+        {
+            float curVal = 0.0f;
+            if (! lockAt(drawLane_, step, curVal))
+                curVal = base(drawLane_);
+            publishMotionOverlay(drawLane_, step, x, y, curVal, res);
+        }
         return true;
     }
     // Down.
@@ -66,6 +103,9 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
                 fresh_ = true;
                 drawing_ = false;
                 drawLane_ = -1;
+                drawStep_ = -1;
+                lanePickup_.cancel();
+                host_->clearTouchOverlay();
                 host_->command({cmd::kMotionSetLayer, i, 0, 0});
                 refresh();
             }
@@ -98,14 +138,11 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
                 activate(buttonItem(i));
             return true;
         }
-    if (zoom >= 0) // the zoomed lane: a touch on it draws
+    if (zoom >= 0) // the zoomed lane: zero-jump TouchPickup1D (SHIFT+Tap/Drag = brush)
     {
         if (! contains(kZoomRect, x, y))
             return contains(bounds(), x, y);
-        drawing_ = true;
-        drawLane_ = zoom;
-        lastDrawStep_ = -1;
-        drawAt(zoom, x, y);
+        beginLaneTouch(zoom, x, y);
         return true;
     }
     for (int row = 0; row < kVisibleLanes && top_ + row < laneCount_; ++row)
@@ -113,15 +150,10 @@ bool MotionBody::handle(const hal::ControlEvent& e, UiContext&)
         const auto r = laneRect(row);
         if (! contains(r, x, y))
             continue;
-        const int lane = top_ + row;
-        focus_ = lane;
+        const int laneIdx = top_ + row;
+        focus_ = laneIdx;
         if (x >= kPlotX)
-        {
-            drawing_ = true;
-            drawLane_ = lane;
-            lastDrawStep_ = -1;
-            drawAt(lane, x, y);
-        }
+            beginLaneTouch(laneIdx, x, y);
         return true;
     }
     return contains(bounds(), x, y);
@@ -174,11 +206,18 @@ bool MotionBody::stripTurn(int column, const ColumnSpec& spec, int detents, bool
 
 bool MotionBody::mayLeave(std::string_view target)
 {
+    if (lanePickup_.active() || drawing_)
+    {
+        lanePickup_.cancel();
+        if (host_ != nullptr)
+            host_->clearTouchOverlay();
+    }
     if (! target.empty() || zoomSlot_ < 0)
         return true;
     zoomSlot_ = -1;
     drawing_ = false;
     drawLane_ = -1;
+    drawStep_ = -1;
     return false;
 }
 
@@ -347,6 +386,65 @@ void MotionBody::drawAt(int i, float x, float y)
     }
     cursor_ = lastDrawStep_ = step;
     lastDrawY_ = y01;
+}
+
+float MotionBody::stepNorm(int i, int step) const
+{
+    if (i < 0 || i >= laneCount_ || lane(i).spec == nullptr)
+        return 0.0f;
+    const auto& spec = *lane(i).spec;
+    float v = 0.0f;
+    if (! lockAt(i, step, v))
+        v = base(i);
+    const float span = spec.maxValue - spec.minValue;
+    return std::fabs(span) > 1e-6f ? std::clamp((v - spec.minValue) / span, 0.0f, 1.0f) : 0.0f;
+}
+
+void MotionBody::beginLaneTouch(int i, float x, float y)
+{
+    if (i < 0 || i >= laneCount_ || length_ <= 0 || lane(i).spec == nullptr)
+        return;
+    const auto plot = plotOf(i);
+    if (plot.h <= 0.0f)
+        return;
+    const int step = stepAtX(plot, x);
+    cursor_ = step;
+    drawing_ = true;
+    drawLane_ = i;
+    drawStep_ = step;
+    lastDrawStep_ = -1;
+    drawPlot_ = plot;
+    const bool shiftHeld = host_->state().shift;
+    const auto res =
+        lanePickup_.begin(y, stepNorm(i, step), plot.y, plot.bottom(), true, host_->touchPickupMode(), shiftHeld);
+    if (res.valueChanged)
+    {
+        drawAt(i, x, y);
+        float v = 0.0f;
+        if (! lockAt(i, step, v))
+            v = base(i);
+        publishMotionOverlay(i, step, x, y, v, res);
+    }
+}
+
+void MotionBody::publishMotionOverlay(int i, int step, float x, float y, float val,
+                                      const touch::PickupResult& res) const
+{
+    if (host_ == nullptr || i < 0 || i >= laneCount_ || lane(i).spec == nullptr)
+        return;
+    touch::TouchOverlayState ov{};
+    ov.active = true;
+    ov.fingerX = x;
+    ov.fingerY = y;
+    ov.phase = res.phase;
+    ov.ghostValue01 = lanePickup_.startValue01();
+    ov.catchDir = lanePickup_.catchDirection();
+    ov.targetRect = drawPlot_;
+    char fmt[24]{}, valBuf[32]{};
+    const int n = lane(i).spec->formatValue(val, fmt, static_cast<int>(sizeof fmt));
+    std::snprintf(valBuf, sizeof valBuf, "S%d  %.*s", step + 1, std::max(0, n), fmt);
+    ov.setText(lane(i).label, valBuf);
+    host_->setTouchOverlay(ov);
 }
 } // namespace motion_detail
 } // namespace gui::screens

@@ -29,6 +29,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "gui/popups/Popups.h"
@@ -123,44 +124,91 @@ public:
             cancel();
             return true;
         }
-        if (! touch::isTouch(e) || e.value != touch::kDown)
+        if (! touch::isTouch(e))
             return false;
         const float x = touch::x(e), y = touch::y(e);
-        const auto b = bounds();
-        if (! contains(b, x, y))
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            cancel();
-            return true;
-        }
-        if (y < b.y + L::popupTitleH)
-        {
-            if (x >= b.x + b.w - 28 - L::rowH / 2) // ✕ (44 × 44 hit)
-                cancel();
-            return true;
-        }
-        for (int d = 0; d < kDevices; ++d)
-            if (contains(tileRect(d), x, y))
+            const auto b = bounds();
+            if (! contains(b, x, y))
             {
-                if (shown() == d && stops_[static_cast<std::size_t>(focus_)].row < 0)
-                    push(); // a second tap on the device enters its channels
-                else
-                    focus_ = stopOf(d, -1);
+                touchScroll_.cancel();
+                touchDevice_ = -1;
+                touchStop_ = -1;
+                cancel();
                 return true;
             }
-        if (x >= b.x + kLeftW)
-        {
-            const int d = shown();
-            const int r = first_[d] + static_cast<int>((y - b.y - L::popupTitleH) / L::rowH);
-            if (r < static_cast<int>(rows_[d].size()) && ! rows_[d][static_cast<std::size_t>(r)].header)
+            if (y < b.y + L::popupTitleH)
             {
-                const int s = stopOf(d, r);
+                touchScroll_.cancel();
+                touchDevice_ = -1;
+                touchStop_ = -1;
+                if (x >= b.x + b.w - 28 - L::rowH / 2) // ✕ (44 × 44 hit)
+                    cancel();
+                return true;
+            }
+            for (int d = 0; d < kDevices; ++d)
+                if (contains(tileRect(d), x, y))
+                {
+                    touchScroll_.cancel();
+                    touchDevice_ = -1;
+                    touchStop_ = -1;
+                    if (shown() == d && stops_[static_cast<std::size_t>(focus_)].row < 0)
+                        push(); // a second tap on the device enters its channels
+                    else
+                        focus_ = stopOf(d, -1);
+                    return true;
+                }
+            if (x >= b.x + kLeftW)
+            {
+                const int d = shown();
+                touchScroll_.begin(y, L::rowH);
+                touchDevice_ = d;
+                const int r = first_[d] + static_cast<int>((y - b.y - L::popupTitleH) / L::rowH);
+                touchStop_ =
+                    (r >= 0 && r < static_cast<int>(rows_[d].size()) && ! rows_[d][static_cast<std::size_t>(r)].header)
+                        ? stopOf(d, r)
+                        : -1;
+                return true;
+            }
+            touchScroll_.cancel();
+            touchDevice_ = -1;
+            touchStop_ = -1;
+            return true;
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging && sr.deltaRows != 0 && touchDevice_ >= 0 && touchDevice_ < kDevices)
+            {
+                const int d = touchDevice_;
+                const int maxFirst = std::max(0, static_cast<int>(rows_[d].size()) - kVisibleRows);
+                first_[d] = std::clamp(first_[d] + sr.deltaRows, 0, maxFirst);
+            }
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int s = touchStop_;
+            touchDevice_ = -1;
+            touchStop_ = -1;
+            if (sr.wasCleanTap && s >= 0 && s < static_cast<int>(stops_.size()))
+            {
                 if (s == focus_)
                     choose();
                 else
                     focus_ = s;
             }
+            return true;
         }
-        return true;
+        return false;
     }
 
     bool textKey(TextKey k) override
@@ -455,6 +503,9 @@ private:
     std::array<int, kDevices> first_ {};
     std::vector<Stop> stops_;
     std::array<char, 40> title_ {};
+    touch::TouchScroll touchScroll_{};
+    int touchDevice_ = -1;
+    int touchStop_ = -1;
 };
 
 // THRU: the selected track's track.input.

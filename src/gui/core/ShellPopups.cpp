@@ -31,8 +31,19 @@ using namespace shell_detail;
 bool Shell::popupHandle(const hal::ControlEvent& e, UiContext& ctx)
 {
     // The top popup first (UID-913: what it does not consume still reaches the screen).
-    if (toast_ && touch::isTouch(e) && toast_->handle(e, ctx))
-        return true;
+    if (toast_ && touch::isTouch(e))
+    {
+        if (e.value == touch::kDown && toast_->rect().w == 0.0f)
+            toast_->tick(nowMs_, measure_, statusRow_.breadcrumbEndX(measure_),
+                         statusRow_.rightIndicatorsLeftX(measure_));
+        if (toast_->handle(e, ctx))
+        {
+            if (toast_ && toast_->closed)
+                toast_.reset();
+            changedSinceFrame_ = true;
+            return true;
+        }
+    }
     auto* top = topPopup();
     if (top == nullptr)
         return false;
@@ -58,10 +69,16 @@ bool Shell::popupHandle(const hal::ControlEvent& e, UiContext& ctx)
             touchOwner_ = TouchOwner::Strip;
             dragColumn_ = strip_.columnAt(touch::x(e), touch::y(e));
             dragY_ = touch::y(e);
+            dragStartY_ = touch::y(e);
             touchDrags_ = 0;
+            if (dragColumn_ >= 0 && dragColumn_ < base::kKnobs)
+            {
+                touchedMs_[static_cast<std::size_t>(dragColumn_)] = nowMs_;
+                strip_.lastTouchMs = nowMs_;
+            }
             return true;
         }
-        if (dragColumn_ >= 0 && (e.value == touch::kDrag || e.value == touch::kUp))
+        if (touchOwner_ == TouchOwner::Strip && (e.value == touch::kDrag || e.value == touch::kUp))
         {
             handleTouch(e, ctx);
             return true;

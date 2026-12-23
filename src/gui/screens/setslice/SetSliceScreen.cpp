@@ -20,6 +20,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/widgets/Button.h"
@@ -76,6 +77,11 @@ class SetSliceBody final : public Widget, public RailOwner, public StripOwner
 {
 public:
     explicit SetSliceBody(const BodyArgs& a) noexcept : host_(a.host) {}
+    ~SetSliceBody() override
+    {
+        if (host_ != nullptr && markerPickup_.active())
+            host_->clearTouchOverlay();
+    }
     RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     void build(DrawList& dl, const UiContext& ctx) const override
@@ -111,9 +117,9 @@ public:
             zoom(e.value, host_->state().shift);
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
-            return tap(touch::x(e), touch::y(e));
-        return touch::isTouch(e) && contains(WaveformEditor::kEditor, touch::x(e), touch::y(e));
+        if (touch::isTouch(e))
+            return touchAt(e);
+        return false;
     }
 
     // ---- rail ----
@@ -397,30 +403,138 @@ private:
         if (v.frames > 0 && ! v.starts.empty()) // about the current slice's start (SLC-006)
             centre_ = static_cast<double>(v.starts[static_cast<std::size_t>(v.selected)]) / static_cast<double>(v.frames);
     }
-    bool tap(float x, float y)
+    bool touchAt(const hal::ControlEvent& e)
     {
+        const float x = touch::x(e), y = touch::y(e);
         const auto v = view();
         const auto ov = WaveformEditor::kOverview;
+        if (e.value == touch::kUp)
+        {
+            if (dragSlice_ >= 0 || markerPickup_.active())
+            {
+                markerPickup_.end();
+                host_->clearTouchOverlay();
+            }
+            dragSlice_ = -1;
+            dragOverview_ = false;
+            return true;
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (dragOverview_)
+            {
+                if (v.frames > 0)
+                    centre_ = static_cast<double>(std::clamp((x - ov.x - 24.0f) / (ov.w - 48.0f), 0.0f, 1.0f));
+                return true;
+            }
+            if (dragSlice_ >= 0 && v.frames > 0 && dragSlice_ < static_cast<int>(v.starts.size()))
+            {
+                const bool fine = host_->state().shift;
+                const auto res = markerPickup_.move(x, fine);
+                if (res.valueChanged)
+                {
+                    const auto target =
+                        std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                     dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                                 0, v.frames);
+                    host_->command(
+                        {fine ? "slice.moveFine" : "slice.move", v.track, dragSlice_, static_cast<int>(target)});
+                    publishSliceOverlay(x, y, dragSlice_, target, v.rate, res);
+                }
+                else if (res.phase == touch::GesturePhase::Catching)
+                {
+                    publishSliceOverlay(x, y, dragSlice_, v.starts[static_cast<std::size_t>(dragSlice_)], v.rate, res);
+                }
+                return true;
+            }
+            return contains(WaveformEditor::kEditor, x, y);
+        }
+        if (e.value != touch::kDown)
+            return false;
         if (contains(ov, x, y) && v.frames > 0)
         {
-            centre_ = static_cast<double>(std::clamp((x - ov.x - 24) / (ov.w - 48), 0.0f, 1.0f));
+            dragOverview_ = true;
+            dragSlice_ = -1;
+            centre_ = static_cast<double>(std::clamp((x - ov.x - 24.0f) / (ov.w - 48.0f), 0.0f, 1.0f));
             return true;
         }
         if (! contains(WaveformEditor::kEditor, x, y))
             return false;
-        if (v.frames <= 0)
+        if (v.frames <= 0 || v.starts.empty())
             return true;
-        const std::int64_t f = WaveformEditor::frameAt(model(), kPlot, x);
-        for (int k = static_cast<int>(v.starts.size()) - 1; k >= 0; --k)
-            if (f >= v.starts[static_cast<std::size_t>(k)])
+        const auto m = model();
+        const int count = static_cast<int>(v.starts.size());
+        int bestSlice = -1;
+        float bestD = 28.0f;
+        for (int k = 0; k < count; ++k)
+        {
+            const float sx = WaveformEditor::xOf(m, kPlot, v.starts[static_cast<std::size_t>(k)]);
+            const float d = std::fabs(sx - x);
+            if (d < bestD)
+                bestD = d, bestSlice = k;
+        }
+        if (bestSlice >= 0)
+        {
+            selected_ = bestSlice;
+            dragSlice_ = bestSlice;
+        }
+        else
+        {
+            const std::int64_t f = WaveformEditor::frameAt(m, kPlot, x);
+            for (int k = count - 1; k >= 0; --k)
+                if (f >= v.starts[static_cast<std::size_t>(k)])
+                {
+                    selected_ = k;
+                    break;
+                }
+            dragSlice_ = host_->state().shift ? std::clamp(selected_, 0, count - 1) : -1;
+        }
+        if (dragSlice_ >= 0)
+        {
+            dragWinStart_ = WaveformEditor::windowStart(m);
+            dragWinLen_ = std::max(1.0, WaveformEditor::windowLength(m));
+            const std::int64_t curFrame = v.starts[static_cast<std::size_t>(dragSlice_)];
+            const float curNorm =
+                static_cast<float>(std::clamp((static_cast<double>(curFrame) - dragWinStart_) / dragWinLen_, 0.0, 1.0));
+            const auto res = markerPickup_.begin(x, curNorm, kPlot.x, kPlot.right(), false, host_->touchPickupMode(),
+                                                 host_->state().shift);
+            if (res.valueChanged)
             {
-                selected_ = k;
-                break;
+                const auto target =
+                    std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                 dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                             0, v.frames);
+                host_->command({"slice.moveFine", v.track, dragSlice_, static_cast<int>(target)});
+                publishSliceOverlay(x, y, dragSlice_, target, v.rate, res);
             }
+        }
         return true;
     }
 
+    void publishSliceOverlay(float x, float y, int sliceIdx, std::int64_t frame, double rate,
+                             const touch::PickupResult& res) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = markerPickup_.startValue01();
+        ov.catchDir = markerPickup_.catchDirection();
+        ov.targetRect = kPlot;
+        char lbl[24]{}, val[32]{};
+        std::snprintf(lbl, sizeof lbl, "SLICE %d", sliceIdx + 1);
+        const double ms = rate > 0.0 ? static_cast<double>(frame) * 1000.0 / rate : 0.0;
+        std::snprintf(val, sizeof val, "%lld (%.0fms)", static_cast<long long>(frame), ms);
+        ov.setText(lbl, val);
+        host_->setTouchOverlay(ov);
+    }
+
     ScreenHost* host_;
+    touch::TouchPickup1D markerPickup_{};
+    int dragSlice_ = -1;
+    bool dragOverview_ = false;
+    double dragWinStart_ = 0.0, dragWinLen_ = 1.0;
     double zoomX_ = 1, zoomY_ = 1, centre_ = 0.5;
     mutable int selected_ = 0, lastCount_ = 0;
     mutable bool selectNext_ = false;

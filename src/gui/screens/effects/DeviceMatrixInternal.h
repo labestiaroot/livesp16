@@ -10,6 +10,7 @@
 //                          ([MST/RACK] [3-4] [5-6] [7-8]) with live row meters (USB columns only when hasUsbOutputs).
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/home/DeviceChainView.h"
@@ -265,11 +266,8 @@ private:
     int pressedTab_ = -1;
     int outputLayer_ = 0; // 0 = RACKS, 1 = TRACKS, 2 = BUSES
     float outputScroll_ = 0.0f;
-    bool touchDownInScrollVp_ = false;
     bool dragging_ = false;
-    float dragStartX_ = 0.0f;
-    float dragStartY_ = 0.0f;
-    float dragStartScroll_ = 0.0f;
+    touch::TouchScroll touchScroll_{};
     mutable std::uint32_t paintedChanges_ = 0;
     mutable bool hadOutputMeterActivity_ = false;
     mutable FixedText<32> rackTitle_{};

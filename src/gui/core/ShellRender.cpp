@@ -242,11 +242,36 @@ void Shell::frame(DrawList& dl, double nowMs)
     // When a Modal popup owns the KnobStrip (D-13 1:1 binding), draw the strip above the scrim so it stays crisp.
     if (! covered && ! collapsed && popupStrip_)
         strip_.build(dl, ctx);
+    // Global touch overlay (tooltip pill, crosshair, catch ghost) above popups & strip, below cautions & toasts.
+    touch::buildTouchOverlay(dl, base, touchOverlay_, measure_);
+    // Caution chips and the toast above the scrim & touch overlay (UID-916): at most two chips, then newest + "+n".
+    float toastRightLimit = statusRow_.rightIndicatorsLeftX(measure_);
+    if (cautionCount_ > 0)
+    {
+        float right = std::min(L::notifyX1, toastRightLimit - L::toastMinPad);
+        if (cautionCount_ > 2)
+        {
+            moreText_.format("+%d", static_cast<int>(cautionCount_ - 1));
+            right = Toast::drawCautionChip(dl, ctx, right, moreText_.view()) - tk::space[2];
+            right = Toast::drawCautionChip(dl, ctx, right, cautions_[cautionCount_ - 1].text);
+        }
+        else
+            for (std::size_t i = cautionCount_; i-- > 0;)
+                right = Toast::drawCautionChip(dl, ctx, right, cautions_[i].text) - tk::space[2];
+        toastRightLimit = std::min(toastRightLimit, right);
+    }
+    if (toast_)
+    {
+        toast_->tick(nowMs, measure_, statusRow_.breadcrumbEndX(measure_), toastRightLimit);
+        if (! toast_->closed)
+            toast_->build(dl, ctx);
+    }
     changedSinceFrame_ = false;
 }
 
 void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ctx, double nowMs)
 {
+    (void)ctx;
     // A scrim under each modal level (a nested popup dims its parent with a second scrim, UID-914).
     const double baseMs = state_.reduceMotion ? 0 : tk::motionBaseMs;
     int level = 0;
@@ -277,26 +302,6 @@ void Shell::buildPopups(DrawList& dl, const tokens::Palette& base, UiContext& ct
     closing_.erase(
         std::remove_if(closing_.begin(), closing_.end(), [&](const auto& p) { return nowMs - p->closedMs >= baseMs; }),
         closing_.end());
-    // Caution chips and the toast above the scrim (UID-916): at most two chips, then the newest plus "+n" (UID-909).
-    if (cautionCount_ > 0)
-    {
-        float right = L::notifyX1;
-        if (cautionCount_ > 2)
-        {
-            moreText_.format("+%d", static_cast<int>(cautionCount_ - 1));
-            right = Toast::drawCautionChip(dl, ctx, right, moreText_.view()) - tk::space[2];
-            Toast::drawCautionChip(dl, ctx, right, cautions_[cautionCount_ - 1].text);
-        }
-        else
-            for (std::size_t i = cautionCount_; i-- > 0;)
-                right = Toast::drawCautionChip(dl, ctx, right, cautions_[i].text) - tk::space[2];
-    }
-    if (toast_)
-    {
-        toast_->tick(nowMs, measure_);
-        if (! toast_->closed)
-            toast_->build(dl, ctx);
-    }
 }
 
 bool Shell::dirty(double nowMs) const
