@@ -128,7 +128,9 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     }
     case ChordAction::PatternLength:
         steps_.patternKey(true, true);
-        trace("SURFACE chord shift+pattern -> length mode %s", steps_.mode() == KeyMode::Length ? "on" : "off");
+        trace("SURFACE chord shift+pattern -> %s", steps_.mode() == KeyMode::Length        ? "length"
+                                                   : steps_.mode() == KeyMode::TrackLength ? "track-length"
+                                                                                           : "off");
         return true;
     case ChordAction::ClearTriggers:
     {
@@ -150,8 +152,16 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     case ChordAction::MuteOthers:
         if (padsCaptured)
             return false;
-        pads_.muteOthers(pad, nowMs);
-        trace("SURFACE chord shift+pad%d -> mute others", pad + 1);
+        if (pads_.armMuteMode())
+        {
+            pads_.armMute(pad);
+            trace("SURFACE chord shift+mute+pad%d -> arm mute", pad + 1);
+        }
+        else
+        {
+            pads_.muteOthers(pad, nowMs);
+            trace("SURFACE chord shift+pad%d -> mute others", pad + 1);
+        }
         return true;
     case ChordAction::PauseTrack:
         if (padsCaptured)
@@ -172,6 +182,27 @@ bool InputRouter::chord(const Chord& ch, const hal::ControlEvent& e, double nowM
     case ChordAction::SafeEject:
         usbStopDownMs_ = nowMs;
         ejected_ = false;
+        return true;
+    case ChordAction::Undo:
+    {
+        const std::string label(perf_.undoLabel());
+        const bool ok = perf_.undo();
+        if (ok)
+        {
+            if (label.empty())
+                shell_.showToast("Undo");
+            else
+                shell_.showToast("Undo: " + label);
+        }
+        else
+            shell_.showToast("Nothing to undo");
+        trace("SURFACE chord shift+back -> undo %s", ok ? "ok" : "(none)");
+        return true;
+    }
+    case ChordAction::RedoOrUtility:
+        shiftHomeDown_ = true;
+        shiftHomePressMs_ = nowMs;
+        shiftHomeUtilityFired_ = false;
         return true;
     case ChordAction::Shell:
         shell_.forward(e, nowMs);
@@ -402,16 +433,45 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     case Control::PadModeSlice:
     case Control::PadModeScale:
         if (press || release)
-            pads_.modeKey(c, press, nowMs);
+            pads_.modeKey(c, press, nowMs, shift_);
         return;
+    case Control::Back:
+        if (press && ! shift_ && steps_.mode() != KeyMode::Off)
+        {
+            steps_.exitMode();
+            trace("SURFACE back -> exit step key mode");
+            return;
+        }
+        break;
     case Control::Home:
+        if (release && shiftHomeDown_)
+        {
+            shiftHomeDown_ = false;
+            if (! shiftHomeUtilityFired_)
+            {
+                const std::string label(perf_.redoLabel());
+                const bool ok = perf_.redo();
+                if (ok)
+                {
+                    if (label.empty())
+                        shell_.showToast("Redo");
+                    else
+                        shell_.showToast("Redo: " + label);
+                }
+                else
+                    shell_.showToast("Nothing to redo");
+                trace("SURFACE chord shift+home -> redo %s", ok ? "ok" : "(none)");
+            }
+            shiftHomeUtilityFired_ = false;
+            return;
+        }
         if (! shift_)
         {
             if (press)
                 shell_.openMixerOrToggleLayer();
             return;
         }
-        break;
+        return;
     case Control::Scene:
         if (press)
         {
@@ -453,7 +513,7 @@ void InputRouter::route(const hal::ControlEvent& e, double nowMs)
     case Control::Pattern:
         if (press)
         {
-            if (steps_.mode() == KeyMode::Length)
+            if (steps_.mode() == KeyMode::Length || steps_.mode() == KeyMode::TrackLength)
             {
                 steps_.patternKey(true, false);
                 patternExitLength_ = true;
@@ -619,6 +679,12 @@ void InputRouter::frame(double nowMs)
         bootmenuExited_ = true;
         trace("SURFACE shift+usb.stop held -> exit to bootmenu");
         shell_.exitToBootmenu();
+    }
+    if (shiftHomeDown_ && ! shiftHomeUtilityFired_ && (nowMs - shiftHomePressMs_) >= kShiftHomeUtilityHoldMs)
+    {
+        shiftHomeUtilityFired_ = true;
+        trace("SURFACE shift+home held -> utility");
+        shell_.openUtility();
     }
 }
 } // namespace surface

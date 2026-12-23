@@ -11,14 +11,16 @@
 //   InstallMsg   an object swap: the engine takes the pointer at the block start and retires the old one (≥ 2 blocks
 //                grace) through the bridge's retire queue, or releases a sample reference
 //
-// Trivially copyable, ≤ 32 bytes; no allocation anywhere.
+// Trivially copyable, ≤ 48 bytes; no allocation anywhere.
 #pragma once
 
+#include "base/Limits.h"
 #include "base/Types.h"
 #include "engine/BlockContext.h"
 #include "model/Enums.h"
 #include "params/Params.h"
 
+#include <array>
 #include <cstdint>
 #include <type_traits>
 #include <variant>
@@ -239,8 +241,15 @@ struct RibbonTargetMsg
 static_assert(sizeof(RibbonTargetMsg) == 16); // lint-ok: struct ABI size (16 bytes)
 static_assert(std::is_trivially_copyable_v<RibbonTargetMsg>);
 
+struct MuteLatchMsg
+{
+    std::uint16_t armedRackMask = 0;
+    std::array<std::uint16_t, base::kRacks> armedTrackMask{};
+};
+static_assert(std::is_trivially_copyable_v<MuteLatchMsg>);
+
 using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg,
-                               RibbonTargetMsg>;
+                               RibbonTargetMsg, MuteLatchMsg>;
 static_assert(std::is_trivially_copyable_v<EngineMsg>);
-static_assert(sizeof(EngineMsg) <= 32);
+static_assert(sizeof(EngineMsg) <= 48);
 } // namespace engine::bridge

@@ -6,6 +6,7 @@
 #include "model/Project.h"
 #include "params/Params.h"
 
+#include <cmath>
 #include <memory>
 
 namespace app
@@ -106,5 +107,53 @@ void ModelParamSource::setLock(std::string_view key, std::uint16_t scope, int st
     edit::SetStepLock::Lock lock;
     lock.value = p->clamp(static_cast<double>(value));
     bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock));
+}
+
+bool ModelParamSource::setLockMulti(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, float value)
+{
+    if (key.empty() || stepMask == 0u || ! std::isfinite(value))
+        return false;
+    const auto* p = params::find(key);
+    if (p == nullptr)
+    {
+        if (fallback_ == nullptr)
+            return false;
+        const auto* sp = fallback_->spec(key);
+        if (sp == nullptr || ! sp->lockable)
+            return false;
+        const bool ownGroup = ! bus_.inGroup();
+        if (ownGroup)
+            bus_.beginGroup("MULTI-STEP LOCK");
+        for (int step0 = 0; step0 < base::kStepsPerPattern; ++step0)
+            if (((stepMask >> step0) & std::uint64_t{1}) != 0u)
+                fallback_->setLock(key, scope, step0 + 1, value);
+        if (ownGroup)
+            bus_.endGroup();
+        return true;
+    }
+    if (! p->lockSlot || pattern_ == nullptr)
+        return false;
+    const auto s = scopeOf(*p, scope);
+    if (! s.isTrack())
+        return false;
+    const base::PatternIndex patIdx{*pattern_ & (base::kPatterns - 1)};
+    const double clamped = p->clamp(static_cast<double>(value));
+    const bool ownGroup = ! bus_.inGroup();
+    if (ownGroup)
+        bus_.beginGroup("MULTI-STEP LOCK");
+    bool wrote = false;
+    for (int step0 = 0; step0 < base::kStepsPerPattern; ++step0)
+    {
+        if (((stepMask >> step0) & std::uint64_t{1}) == 0u)
+            continue;
+        edit::StepAt at{s.scene, patIdx, s.track, step0};
+        edit::SetStepLock::Lock lock;
+        lock.value = clamped;
+        if (bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock)))
+            wrote = true;
+    }
+    if (ownGroup)
+        bus_.endGroup();
+    return wrote;
 }
 } // namespace app

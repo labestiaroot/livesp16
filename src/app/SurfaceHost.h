@@ -83,5 +83,6 @@ private:
     bool changed_ = true;
     bool hadSurfaceStepHold_ = false;
     std::uint64_t projectGeneration_ = 0;
+    std::uint32_t lastMuteLatchCommitSeq_ = 0;
 };
 } // namespace app

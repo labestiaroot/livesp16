@@ -40,8 +40,8 @@ namespace domain::slice
 inline constexpr int kMaxSlices = model::slice::kTableSlices;
 inline constexpr int kDefaultCount = base::kPads;
 using model::slice::kAddedTag;
-inline constexpr std::array<int, 6> kGridCounts {2, 4, 8, 16, 32, 64}; // lint-ok: GRID SLICE's rows (SLC-001)
-inline constexpr double kZeroCrossingWindowMs = 5.0;                   // SLC-006: ±5 ms
+inline constexpr std::array<int, 6> kGridCounts{2, 4, 8, 16, 32, 64}; // lint-ok: GRID SLICE's rows (SLC-001)
+inline constexpr double kZeroCrossingWindowMs = 5.0;                  // SLC-006: ±5 ms
 
 struct SlicePoint
 {
@@ -52,7 +52,7 @@ struct SlicePoint
 
 struct SlicePoints
 {
-    std::array<SlicePoint, kMaxSlices> point {};
+    std::array<SlicePoint, kMaxSlices> point{};
     int count = 0;           // slices (= points); 0 without a sample
     std::int64_t frames = 0; // the sample end (point `count`)
     std::int64_t start(int slice) const noexcept { return point[static_cast<std::size_t>(slice)].frame; }
@@ -95,7 +95,7 @@ std::int64_t nearestZeroCrossing(const dsp::SampleBuffer&, std::int64_t frame, i
 int windowFrames(const dsp::SampleBuffer&, double ms = kZeroCrossingWindowMs) noexcept;
 
 // The edits (scene, track 0-based; `frames` = the track's sample length). False / 0 = nothing changed (no command).
-bool setCount(edit::CommandBus&, int scene, int track, int count);
+bool setCount(edit::CommandBus&, int scene, int track, int count, std::int64_t frames = 0);
 // Moves point `slice` to `frame`, clamped between its neighbours; `buffer` (optional, of `frames` frames): snap to a
 // zero crossing within ±5 ms first (a coarse move, SLC-006). Consecutive moves of a track coalesce.
 bool movePoint(edit::CommandBus&, int scene, int track, int slice, std::int64_t frame, std::int64_t frames,

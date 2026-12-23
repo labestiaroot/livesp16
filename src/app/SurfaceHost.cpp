@@ -232,6 +232,12 @@ public:
         }
         shell_.open("mixer");
     }
+    void openUtility() override
+    {
+        if (shell_.current().id != params::routeName(params::RouteId::Utility))
+            shell_.open(params::RouteId::Utility);
+    }
+    void showToast(std::string_view text) override { shell_.showToast(text); }
 
 private:
     // PR-B: inspect the edit scene (focused rack when >= 0, else the playing scene), not just the playing scene,
@@ -353,6 +359,12 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     {
         perf_.observe(feed->playing, feed->scene, feed->pattern, feed->blocks, feed->transportSeq);
         perf_.observeQueued(feed->pendingScene, feed->pendingPattern);
+        if (feed->muteLatchCommitSeq != lastMuteLatchCommitSeq_)
+        {
+            lastMuteLatchCommitSeq_ = feed->muteLatchCommitSeq;
+            if (perf_.applyCommittedMuteLatch(feed->muteLatchCommittedRackMask, feed->muteLatchCommittedTrackMask))
+                changed_ = true;
+        }
     }
     if (engine_ != nullptr)
     {
@@ -409,6 +421,9 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
                      : router_.pads().muteHeld()                      ? gui::UiState::PadMuteView::Solo
                      : router_.pads().mode() == domain::PadMode::Mute ? gui::UiState::PadMuteView::Mute
                                                                       : gui::UiState::PadMuteView::None;
+    st.armMuteMode = router_.pads().armMuteMode();
+    st.armedRackMuteMask = perf_.armedRackMuteMask();
+    st.armedTrackMuteMask = perf_.armedTrackMuteMasks();
     // Single writer for step-hold state: StepKeys owns it, mirrored here once per frame before router_.frame() and
     // shell_->frame() (Shell::dispatch also mirrors keys it receives directly, e.g. on kCaptureSteps screens or in
     // tests without a SurfaceHost; control() does not duplicate it).
@@ -479,6 +494,8 @@ void SurfaceHost::paintLamps(double nowMs, const engine::UiFeed* feed)
         lf.activeRacksMask = feed->activeRacksMask;
         lf.playingRacksMask = feed->playingRacksMask;
         lf.sceneTriggeredMask = feed->sceneTriggeredMask;
+        lf.heardPpq = (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0) ? feed->heardPpq : feed->ppq;
+        lf.focusedTrackOriginPpq = feed->focusedTrackOriginPpq;
     }
     lf.afsActive = feed != nullptr && feed->afsLooping;
     surface::LampFrame f;

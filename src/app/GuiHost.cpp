@@ -109,6 +109,7 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     shell_ = std::make_unique<gui::Shell>(std::move(cfg));
     context_.host = shell_.get();
     surface_ = std::make_unique<SurfaceHost>(*shell_, bus, engine, context_.settings, context_.platform);
+    context_.surface = surface_.get();
     surface_->exitToBootmenu = context_.exitToBootmenu;
     router_.addView(viewmodel::kSurfaceStateView, [this] { return &surface_->hardwareState(); });
     context_.setParamInterceptor = [this](std::function<bool(std::string_view, std::uint16_t)> fn)

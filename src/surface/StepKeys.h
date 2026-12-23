@@ -29,7 +29,13 @@ namespace surface
 class ShellPort;
 struct LampFrame;
 
-enum class KeyMode : std::uint8_t { Off, Pattern, Length };
+enum class KeyMode : std::uint8_t
+{
+    Off,
+    Pattern,
+    Length,
+    TrackLength
+};
 
 class StepKeys
 {
@@ -40,6 +46,7 @@ public:
     StepKeys(domain::Performer& perf, ShellPort& shell) noexcept;
 
     void patternKey(bool pressed, bool shift);
+    void exitMode() noexcept;
     void setSceneHeld(bool held) noexcept { sceneDown_ = held; }
     void setPatternHeld(bool held) noexcept { patternDown_ = held; }
     void padWhilePatternHeld() noexcept { patternUsed_ = true; }
@@ -70,8 +77,8 @@ public:
     int shownScene() const noexcept;
 
     // The step, SCENE / PATTERN and BAR key lamps (playStep: 0-based step of the current pattern, −1 = not playing).
-    void lamps(LampFrame&, int playStep, double beatPhase, bool playing, bool sliceMode = false,
-               int activeSlice = -1) const noexcept;
+    void lamps(LampFrame&, int playStep, double beatPhase, bool playing, bool sliceMode = false, int activeSlice = -1,
+               double heardPpq = 0.0, double focusedTrackOriginPpq = 0.0) const noexcept;
 
 private:
     void select(int scene, int pattern);
@@ -87,10 +94,15 @@ private:
     int heldScene_ = -1;
     int heldTrack_ = -1;
     int heldPattern_ = -1;
+    int trackLenAnchor_ = -1;
+    int trackLenAnchorKey_ = 0;
+    int trackLenScene_ = -1;
+    int trackLenTrack_ = -1;
+    int trackLenPattern_ = -1;
     std::uint16_t heldMask_ = 0;   // bit (key - 1): step keys currently held
     std::uint16_t addedMask_ = 0;  // bit (key - 1): press set/updated the trigger (do not clear on release)
     std::uint16_t lockedMask_ = 0; // bit (key - 1): lockable knob turned while held (do not clear on release)
     static constexpr double kDebounceMs = 10.0; // 8–12 ms switch debounce on real clocks; < 0 = test clock
-    std::array<double, kKeys> lastChangeMs_ {}; // last accepted press/release per step key
+    std::array<double, kKeys> lastChangeMs_{};  // last accepted press/release per step key
 };
 } // namespace surface

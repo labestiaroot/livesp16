@@ -702,6 +702,93 @@ bool Performer::setRackVolume(int scene, int rack, int volume)
     return commitRackBus(scene, rack, next, true);
 }
 
+// ---- mute latch (2-layer 16x16) -----------------------------------------------------------------------------------
+
+bool Performer::toggleArmRackMute(int rack)
+{
+    if (rack < 0 || rack >= base::kRacks)
+        return false;
+    const auto bit = static_cast<std::uint16_t>(1u << rack);
+    armedRackMuteMask_ = static_cast<std::uint16_t>(armedRackMuteMask_ ^ bit);
+    if (bridge_ != nullptr)
+        bridge_->setArmedMutes(armedRackMuteMask_, armedTrackMuteMask_);
+    return (armedRackMuteMask_ & bit) != 0u;
+}
+
+bool Performer::toggleArmTrackMute(int rack, int track)
+{
+    if (rack < 0 || rack >= base::kRacks || track < 0 || track >= base::kTracks)
+        return false;
+    const auto bit = static_cast<std::uint16_t>(1u << track);
+    auto& mask = armedTrackMuteMask_[static_cast<std::size_t>(rack)];
+    mask = static_cast<std::uint16_t>(mask ^ bit);
+    if (bridge_ != nullptr)
+        bridge_->setArmedMutes(armedRackMuteMask_, armedTrackMuteMask_);
+    return (mask & bit) != 0u;
+}
+
+void Performer::clearArmedMutes()
+{
+    bool any = armedRackMuteMask_ != 0u;
+    if (! any)
+    {
+        for (const auto m : armedTrackMuteMask_)
+            if (m != 0u)
+            {
+                any = true;
+                break;
+            }
+    }
+    if (! any)
+        return;
+    armedRackMuteMask_ = 0;
+    armedTrackMuteMask_.fill(0);
+    if (bridge_ != nullptr)
+        bridge_->setArmedMutes(armedRackMuteMask_, armedTrackMuteMask_);
+}
+
+std::uint16_t Performer::armedTrackMuteMask(int rack) const noexcept
+{
+    if (rack < 0 || rack >= base::kRacks)
+        return 0;
+    return armedTrackMuteMask_[static_cast<std::size_t>(rack)];
+}
+
+bool Performer::applyCommittedMuteLatch(std::uint16_t committedRackMask,
+                                        const std::array<std::uint16_t, base::kRacks>& committedTrackMask)
+{
+    bool any = committedRackMask != 0u;
+    if (! any)
+    {
+        for (const auto m : committedTrackMask)
+            if (m != 0u)
+            {
+                any = true;
+                break;
+            }
+    }
+    if (! any)
+        return false;
+    bus_.beginGroup("MUTE LATCH");
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        if ((committedRackMask & (1u << r)) != 0u)
+            toggleRackMute(r, r);
+        const std::uint16_t tm = committedTrackMask[static_cast<std::size_t>(r)];
+        for (int t = 0; t < base::kTracks; ++t)
+            if ((tm & (1u << t)) != 0u)
+                toggleMute(r, t);
+    }
+    bus_.endGroup();
+    armedRackMuteMask_ = static_cast<std::uint16_t>(armedRackMuteMask_ & ~committedRackMask);
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        armedTrackMuteMask_[ri] = static_cast<std::uint16_t>(armedTrackMuteMask_[ri] & ~committedTrackMask[ri]);
+    }
+    return true;
+}
+
 // ---- edits --------------------------------------------------------------------------------------------------------
 
 bool Performer::toggleMute(int scene, int track)
@@ -836,6 +923,40 @@ bool Performer::toggleSliceStep(int scene, int pattern, int track, int step, int
     return true;
 }
 
+int Performer::randomizeSlices(int scene, int pattern, int track)
+{
+    if (! canRandomizeSlices(scene, pattern, track))
+        return 0;
+    const int count = sliceCount(scene, track);
+    const int patLen = std::clamp(patternLength(scene, pattern), 0, base::kStepsPerPattern);
+    auto nextSplitMix32 = [](std::uint32_t& state) noexcept -> std::uint32_t
+    {
+        state += 0x9E3779B9u;
+        std::uint32_t z = state;
+        z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
+        z = (z ^ (z >> 13)) * 0xC2B2AE35u;
+        return z ^ (z >> 16);
+    };
+    const std::uint32_t seq = ++sliceRngCounter_;
+    std::uint32_t rng = (seq * 0x9E3779B9u) ^ (static_cast<std::uint32_t>(scene) << 24) ^
+                        (static_cast<std::uint32_t>(pattern) << 16) ^ (static_cast<std::uint32_t>(track) << 8) ^
+                        0x6D2B79F5u;
+    bus_.beginGroup("RANDOMIZE SLICES");
+    int randomized = 0;
+    for (int s = 0; s < patLen; ++s)
+    {
+        if (stepTrig(scene, pattern, track, s) != 1)
+            continue;
+        const int sliceIdx = static_cast<int>(nextSplitMix32(rng) % static_cast<std::uint32_t>(count));
+        const edit::StepAt at{sceneOf(scene), patternOf(pattern), trackOf(track), s};
+        bus_.execute(std::make_unique<edit::SetStepLock>(
+            at, model::LockSlot::Slice, edit::SetStepLock::Lock{static_cast<double>(sliceIdx)}, edit::Coalesce::No));
+        ++randomized;
+    }
+    bus_.endGroup();
+    return randomized;
+}
+
 bool Performer::setTrackLoop(int scene, int pattern, int track, int start, int length)
 {
     const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
@@ -954,6 +1075,16 @@ bool Performer::undoRecordingPass()
     if (bus_.undoLabel() != kRecordLabel)
         return false;
     return bus_.undo();
+}
+
+std::string_view Performer::undoLabel() const noexcept
+{
+    return bus_.undoLabel();
+}
+
+std::string_view Performer::redoLabel() const noexcept
+{
+    return bus_.redoLabel();
 }
 
 // ---- queries ------------------------------------------------------------------------------------------------------
@@ -1080,6 +1211,22 @@ int Performer::sliceCount(int scene, int track) const noexcept
     return domain::slice::sliceCount(trackAt(bus_.project(), scene, track).slices);
 }
 
+bool Performer::canRandomizeSlices(int scene, int pattern, int track) const noexcept
+{
+    if (scene < 0 || scene >= base::kScenes || pattern < 0 || pattern >= base::kPatterns || track < 0 ||
+        track >= base::kTracks)
+        return false;
+    if (trackAt(bus_.project(), scene, track).type != model::TrackType::Sample)
+        return false;
+    if (sliceCount(scene, track) < 2)
+        return false;
+    const int patLen = std::clamp(patternLength(scene, pattern), 0, base::kStepsPerPattern);
+    for (int s = 0; s < patLen; ++s)
+        if (stepTrig(scene, pattern, track, s) == 1)
+            return true;
+    return false;
+}
+
 int Performer::sliceForPad(int scene, int track, int pad) const noexcept
 {
     if (pad < 0 || pad >= base::kPads)
@@ -1107,6 +1254,31 @@ int Performer::stepSlice(int scene, int pattern, int track, int step) const noex
 model::TrackLoops Performer::trackLoops(int scene, int pattern) const noexcept
 {
     return patternAt(bus_.project(), scene, pattern).trackLoops;
+}
+
+model::trackloop::LoopSpan Performer::trackLoop(int scene, int pattern, int track) const noexcept
+{
+    const auto& pat = patternAt(bus_.project(), scene, pattern);
+    const auto ti = static_cast<std::size_t>(wrap(track, base::kTracks));
+    return model::trackloop::effectiveLoop(static_cast<int>(pat.trackLoops.start[ti]),
+                                           static_cast<int>(pat.trackLoops.length[ti]), pat.length);
+}
+
+model::TrackRate Performer::trackRate(int scene, int pattern, int track) const noexcept
+{
+    const auto rate =
+        patternAt(bus_.project(), scene, pattern).trackLoops.rate[static_cast<std::size_t>(wrap(track, base::kTracks))];
+    return static_cast<std::uint8_t>(rate) <= static_cast<std::uint8_t>(model::TrackRate::Div4)
+               ? rate
+               : model::TrackRate::Div16;
+}
+
+model::PhaseReset Performer::phaseReset(int scene, int pattern) const noexcept
+{
+    const auto reset = patternAt(bus_.project(), scene, pattern).trackLoops.reset;
+    return static_cast<std::uint8_t>(reset) <= static_cast<std::uint8_t>(model::PhaseReset::Bars16)
+               ? reset
+               : model::PhaseReset::Free;
 }
 
 model::StepCondition Performer::stepCondition(int scene, int pattern, int track, int step) const noexcept
