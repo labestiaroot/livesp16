@@ -163,6 +163,11 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **XY FX end-to-end (`PR #99`, `src/gui/widgets/ContextBar.cpp`, `src/gui/screens/xyfx/XyFxScreen.cpp`, `src/model/Project.h`):** Interactive `ContextBar::Item::XyFx`, pure GUI 2D `XyFxScreen` with 22 effects (Hold/Latch/Mix/Output/Strip/Bypass), Touch Strip binding, and `model::Project` tag 16 persistence with silent-restore.
 - **XyFx off-RT supervisor (`#128`):** XyFx ring install/reclaim runs on an off-RT supervisor thread; 8 advanced XyFx fields (`#146`) exposed in the advanced strip (`xyfx.advanced`).
 
+### 3.9 PR-B4C Focused FX Telemetry & Visual Data Plane (`#172`)
+
+- **Lock-free `viewmodel::FxTelemetrySnapshot` (`fx.telemetry`):** Computed exclusively for the focused FX slot (`p == metered_`) with zero RT heap allocations, keeping `UiFeed` lightweight. The pipeline instruments 11 DSPs (Compressor, StudioComp, MasterLimiter, Ducker, AutoFilter, Chorus, Flanger, Phaser, InsertDelay, SendDelay, MultiDelay) and publishes wait-free pre/post `SpectrumTap`, stereo phase correlation, 32-band RTA, 96-sample GR/In history rings, and 48-sample pre/post oscilloscopes for the active `EffectPanel` visual.
+- **RT-safety contract:** telemetry capture is RT-safe (no heap allocation on the audio path) and scoped to the focused slot only, so inactive FX chains pay no telemetry copy cost.
+
 ---
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)
