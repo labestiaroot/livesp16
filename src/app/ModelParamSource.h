@@ -38,11 +38,7 @@ public:
     bool lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const override;
     void setLock(std::string_view key, std::uint16_t scope, int step, float value) override;
     // Writes a parameter lock across every active bit (0..63) in `stepMask` inside a single atomic undo group.
-    bool setLockMulti(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, float value);
-    bool setLockMulti(const char* key, std::uint16_t scope, std::uint64_t stepMask, float value)
-    {
-        return key != nullptr && setLockMulti(std::string_view{key}, scope, stepMask, value);
-    }
+    bool setLockMulti(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, float value) override;
 
 private:
     edit::CommandBus& bus_;

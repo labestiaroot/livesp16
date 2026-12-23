@@ -39,17 +39,25 @@ public:
     // The step lock of `step` (1–16) on the scope's track: false = not locked.
     virtual bool lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const
     {
-        (void) key, (void) scope, (void) step, (void) value;
+        (void)key, (void)scope, (void)step, (void)value;
         return false;
     }
     virtual void setLock(std::string_view key, std::uint16_t scope, int step, float value)
     {
-        (void) key, (void) scope, (void) step, (void) value;
+        (void)key, (void)scope, (void)step, (void)value;
+    }
+    virtual bool setLockMulti(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, float value)
+    {
+        (void)key;
+        (void)scope;
+        (void)stepMask;
+        (void)value;
+        return false;
     }
     // A column greyed by a rule of the current values (v1 ColumnRules: e.g. LOOP while TRIGGER MODE is GATE).
     virtual bool columnDisabled(std::string_view key, std::uint16_t scope) const
     {
-        (void) key, (void) scope;
+        (void)key, (void)scope;
         return false;
     }
     // An enum's label (rail options, tile badges); empty when the value has none.
@@ -76,7 +84,7 @@ public:
     virtual void selectTrack(int track1Based) = 0;
     virtual void bindStrip(const StripSpec*) = 0; // null = the screen's own strip
     virtual void showToast(std::string_view text) = 0;
-    virtual void dragColumn(int column0) = 0; // the running touch turns the column (UID-163)
+    virtual void dragColumn(int column0) = 0;   // the running touch turns the column (UID-163)
     virtual bool command(const UiCommand&) = 0; // false: no domain to take it (tests, or unknown)
     // Read-only data a screen shows that is not a parameter value (scene lists, arranger rows, file lists, effect
     // slots): a plain struct the domain / viewmodel layer keeps current, named by the screen that reads it (the
@@ -104,12 +112,12 @@ public:
     // built-in ones. Returns it (valid until it closes) or null when the nesting depth refuses it (UID-914).
     virtual PopupWidget* showPopup(std::unique_ptr<PopupWidget> popup)
     {
-        (void) popup;
+        (void)popup;
         return nullptr;
     }
     // Persistent caution chips in the status row (UI-299, UID-909): one per cause id; `text` must outlive it.
-    virtual void setCaution(std::string_view id, std::string_view text) { (void) id, (void) text; }
-    virtual void clearCaution(std::string_view id) { (void) id; }
+    virtual void setCaution(std::string_view id, std::string_view text) { (void)id, (void)text; }
+    virtual void clearCaution(std::string_view id) { (void)id; }
 
     // Touch gesture pickup mode and global touch overlay (PR-B4A).
     virtual touch::PickupMode touchPickupMode() const { return touch::PickupMode::Relative; }
@@ -119,8 +127,8 @@ public:
 
 struct BodyArgs
 {
-    RectF bounds {};          // canvas lpx, the template's content (or meter) rect
-    std::string_view binds {}; // the meter's bus ("master", "send") / popup id
+    RectF bounds{};           // canvas lpx, the template's content (or meter) rect
+    std::string_view binds{}; // the meter's bus ("master", "send") / popup id
     ScreenHost* host = nullptr;
 };
 using BodyFactory = std::unique_ptr<Widget> (*)(const ScreenSpec&, const BodyArgs&);
