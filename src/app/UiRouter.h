@@ -29,6 +29,10 @@ namespace edit
 {
 class CommandBus;
 }
+namespace engine
+{
+struct UiFeed;
+}
 
 namespace hal
 {
@@ -62,6 +66,7 @@ struct AppContext
 {
     edit::CommandBus* bus = nullptr; // never null once the GUI runs
     EngineHost* engine = nullptr;
+    const engine::UiFeed* frameFeed = nullptr; // current UI frame's engine feed snapshot (0-frame lag SSOT)
     SampleHost* samples = nullptr;
     Document* document = nullptr;
     SettingsValues* settings = nullptr;

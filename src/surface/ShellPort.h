@@ -58,7 +58,7 @@ public:
     // True when turning `knobIndex0To5` (0–5) while a step is held can write a parameter lock.
     virtual bool knobLockable(int knobIndex0To5) const
     {
-        (void) knobIndex0To5;
+        (void)knobIndex0To5;
         return true;
     }
     // USB STOP held: safely eject the removable media (BM; needs the platform's safeEject capability).
@@ -72,6 +72,8 @@ public:
     virtual bool inSceneView() const { return false; }
     virtual bool inTrackView() const { return false; }
     virtual bool inMixer() const { return false; }
+    virtual bool inGlobalMixerLayer() const { return inMixer(); }
+    virtual bool inDeviceMatrixRackLayer() const { return false; }
     virtual void openSceneView() {}
     virtual void openSceneInMixerOrSceneView(int /*scene0*/) {}
     virtual void openTrackView(int /*scene0*/, int /*track0*/) {}
@@ -95,12 +97,13 @@ inline int editScene(const ShellPort& shell, int fallbackScene) noexcept
 }
 
 // PR-SSOT-RACK (SSOT-08) canonical Global Rack View predicate: focused < 0 AND an actual Global surface — the Home
-// scene grid or the Mixer's Global layer. Every rack/scene pad paint and open decision (LampModel's paintScenePads,
-// InputRouter's TRACK-held open) resolves through this ONE predicate so LCD and pads never disagree on what Global
-// is. A bare focusedScene < 0 outside it (the default shell, a popup, a track screen) is the PR-B Rack = pad action
-// contract above, never Global Rack View: those surfaces keep track/slice lamps on the edit scene.
+// scene grid, the Mixer's Global Racks layer, or Device Matrix's Rack/Outputs tabs. Every rack/scene pad paint and
+// open decision (LampModel's paintScenePads, InputRouter's TRACK-held open) resolves through this ONE predicate so LCD
+// and pads never disagree on what Global is. A bare focusedScene < 0 outside it (the default shell, a popup, a track
+// screen, Mixer Tracks layer, Device Matrix Tracks tab) is the PR-B Rack = pad action contract above, never Global
+// Rack View: those surfaces keep track/slice lamps on the edit scene.
 inline bool isGlobalRackView(const ShellPort& s) noexcept
 {
-    return s.focusedScene() < 0 && (s.inSceneView() || s.inMixer());
+    return s.focusedScene() < 0 && (s.inSceneView() || s.inGlobalMixerLayer() || s.inDeviceMatrixRackLayer());
 }
 } // namespace surface

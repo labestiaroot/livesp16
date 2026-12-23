@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace surface
 {
@@ -15,11 +16,16 @@ PadMode modeOf(hal::Control key) noexcept
 {
     switch (key)
     {
-    case hal::Control::PadModeTrack: return PadMode::Track;
-    case hal::Control::PadModeMute: return PadMode::Mute;
-    case hal::Control::PadModeSlice: return PadMode::Slice;
-    case hal::Control::PadModeScale: return PadMode::Scale;
-    default: return PadMode::Play;
+    case hal::Control::PadModeTrack:
+        return PadMode::Track;
+    case hal::Control::PadModeMute:
+        return PadMode::Mute;
+    case hal::Control::PadModeSlice:
+        return PadMode::Slice;
+    case hal::Control::PadModeScale:
+        return PadMode::Scale;
+    default:
+        return PadMode::Play;
     }
 }
 } // namespace
@@ -32,10 +38,19 @@ PadModes::PadModes(domain::Performer& perf, ShellPort& shell) noexcept : perf_(p
 
 void PadModes::setModeHoldMs(double ms) noexcept
 {
-    if (ms == holdMs_)
+    const double clamped = (! std::isfinite(ms) || ms < 0.0) ? 0.0 : ms;
+    if (clamped == holdMs_)
         return;
-    holdMs_ = ms < 0 ? 0 : ms;
+    holdMs_ = clamped;
     heldMode_ = PadMode::Play;
+    heldSinceMs_ = -1.0;
+}
+
+float PadModes::modeHoldProgress(double nowMs) const noexcept
+{
+    if (! modeHoldActive() || ! std::isfinite(nowMs))
+        return 0.0f;
+    return std::clamp(static_cast<float>((nowMs - heldSinceMs_) / holdMs_), 0.0f, 1.0f);
 }
 
 void PadModes::post()
@@ -50,7 +65,8 @@ bool PadModes::selectedIsNoteTrack() const noexcept
 
 void PadModes::clampSelectedSlice() noexcept
 {
-    const int maxSlice = std::max(0, perf_.sliceCount(editScene(shell_, perf_.currentScene()), shell_.selectedTrack()) - 1);
+    const int maxSlice =
+        std::max(0, perf_.sliceCount(editScene(shell_, perf_.currentScene()), shell_.selectedTrack()) - 1);
     selectedSlice_ = std::clamp(selectedSlice_, 0, maxSlice);
 }
 
@@ -70,7 +86,8 @@ int PadModes::activeSlice() const noexcept
         return -1;
     if (mode_ == PadMode::Slice && heldSliceMask_ != 0 && activeSlicePad_ >= 0)
     {
-        const int sl = perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), activeSlicePad_);
+        const int sl =
+            perf_.sliceForPad(editScene(shell_, perf_.currentScene()), shell_.selectedTrack(), activeSlicePad_);
         if (sl >= 0)
             return sl;
     }
@@ -80,12 +97,16 @@ int PadModes::activeSlice() const noexcept
 void PadModes::sync()
 {
     // "SLICE mode cannot be used for MIDI tracks" (manual p.49): a note track selected while it is on ends it.
-    if ((mode_ == PadMode::Slice || (muteDown_ && modeBeforeMute_ == PadMode::Slice)) && selectedIsNoteTrack())
+    if ((mode_ == PadMode::Slice || (muteDown_ && modeBeforeMute_ == PadMode::Slice) ||
+         (trackDown_ && modeBeforeTrack_ == PadMode::Slice)) &&
+        selectedIsNoteTrack())
     {
         if (mode_ == PadMode::Slice)
             mode_ = PadMode::Play;
         if (modeBeforeMute_ == PadMode::Slice)
             modeBeforeMute_ = PadMode::Play;
+        if (modeBeforeTrack_ == PadMode::Slice)
+            modeBeforeTrack_ = PadMode::Play;
         heldSliceMask_ = 0;
         activeSlicePad_ = -1;
         post();
@@ -113,7 +134,10 @@ void PadModes::silentSelect(int pad)
         return;
     trackUsed_ = true;
     if (heldMode_ == PadMode::Track)
+    {
         heldMode_ = PadMode::Play;
+        heldSinceMs_ = -1.0;
+    }
     if (trackDown_ && mode_ != modeBeforeTrack_)
     {
         mode_ = modeBeforeTrack_;
@@ -125,7 +149,7 @@ void PadModes::silentSelect(int pad)
 void PadModes::onModeKey(PadMode m)
 {
     if (m == PadMode::Slice && mode_ != PadMode::Slice && selectedIsNoteTrack())
-        return; // manual p.49
+        return;                                                     // manual p.49
     mode_ = (m == mode_ || m == PadMode::Play) ? PadMode::Play : m; // UI-104: the lit key turns its mode off
     if (mode_ != PadMode::Slice)
     {
@@ -135,6 +159,8 @@ void PadModes::onModeKey(PadMode m)
     clampSelectedSlice();
     if (muteDown_ && m != PadMode::Mute)
         modeBeforeMute_ = mode_; // another mode key while MUTE is held: the release keeps it
+    if (trackDown_ && m != PadMode::Track)
+        modeBeforeTrack_ = mode_; // another mode key while TRACK is held: the release keeps it
     post();
 }
 
@@ -156,7 +182,10 @@ bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs)
     if (! pressed)
     {
         if (heldMode_ == m)
+        {
             heldMode_ = PadMode::Play; // let go before the hold time: no change
+            heldSinceMs_ = -1.0;
+        }
         return true;
     }
     if (holdMs_ > 0)
@@ -193,7 +222,10 @@ void PadModes::onMuteKey(bool pressed, double nowMs)
         return;
     muteDown_ = false;
     if (heldMode_ == PadMode::Mute)
+    {
         heldMode_ = PadMode::Play;
+        heldSinceMs_ = -1.0;
+    }
     if (soloUsed_)
         mode_ = modeBeforeMute_; // a solo gesture, not a mode change
     post();
@@ -219,8 +251,24 @@ void PadModes::onTrackKey(bool pressed, double nowMs)
         return;
     trackDown_ = false;
     if (heldMode_ == PadMode::Track)
+    {
         heldMode_ = PadMode::Play;
-    if (holdMs_ <= 0 && ! trackUsed_)
+        heldSinceMs_ = -1.0;
+    }
+    if (trackUsed_)
+    {
+        trackUsed_ = false;
+        mode_ = modeBeforeTrack_;
+        if (mode_ != PadMode::Slice)
+        {
+            heldSliceMask_ = 0;
+            activeSlicePad_ = -1;
+        }
+        post();
+        sync();
+        return;
+    }
+    if (holdMs_ <= 0)
         onModeKey(PadMode::Track);
 }
 
@@ -230,6 +278,7 @@ void PadModes::tick(double nowMs)
     {
         const auto m = heldMode_;
         heldMode_ = PadMode::Play;
+        heldSinceMs_ = -1.0;
         onModeKey(m);
     }
     sync();
@@ -251,7 +300,7 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
     {
         if (heldSliceMask_ != 0)
         {
-            heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ & ~(std::uint16_t {1} << pad));
+            heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ & ~(std::uint16_t{1} << pad));
             if (heldSliceMask_ == 0)
                 activeSlicePad_ = -1;
             else if (activeSlicePad_ == pad)
@@ -300,7 +349,7 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
                 sl >= 0)
             {
                 selectedSlice_ = sl;
-                heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t {1} << pad));
+                heldSliceMask_ = static_cast<std::uint16_t>(heldSliceMask_ | (std::uint16_t{1} << pad));
                 activeSlicePad_ = pad;
             }
             if (perf_.padPress(pad, velocity) > 0)
@@ -323,12 +372,15 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
 
 void PadModes::solo(int pad, double nowMs)
 {
-    (void) nowMs;
+    (void)nowMs;
     if (pad < 0 || pad >= base::kPads)
         return;
     soloUsed_ = true;
     if (heldMode_ == PadMode::Mute)
+    {
         heldMode_ = PadMode::Play; // OVER 1sec: the held key no longer switches the mode
+        heldSinceMs_ = -1.0;
+    }
     if (isGlobalRackView(shell_))
         // Rack = pad on the rackBus(s, s) diagonal — the rack LampModel's solo lamps pulse.
         perf_.toggleRackSolo(pad, pad);
@@ -338,14 +390,17 @@ void PadModes::solo(int pad, double nowMs)
 
 void PadModes::muteOthers(int pad, double nowMs)
 {
-    (void) nowMs;
+    (void)nowMs;
     if (pad < 0 || pad >= base::kPads)
         return;
     if (muteDown_)
     {
         soloUsed_ = true;
         if (heldMode_ == PadMode::Mute)
+        {
             heldMode_ = PadMode::Play;
+            heldSinceMs_ = -1.0;
+        }
     }
     if (isGlobalRackView(shell_))
         perf_.muteOtherRacks(pad);
@@ -355,7 +410,7 @@ void PadModes::muteOthers(int pad, double nowMs)
 
 void PadModes::pause(int pad, int velocity, double nowMs)
 {
-    (void) nowMs;
+    (void)nowMs;
     sync();
     if (isGlobalRackView(shell_))
         perf_.padPressForRack(pad, pad, static_cast<float>(velocity)); // Global: choke explicit Rack = pad

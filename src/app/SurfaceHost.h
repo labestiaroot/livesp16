@@ -14,6 +14,7 @@
 #include "domain/Recorder.h"
 #include "surface/InputRouter.h"
 #include "surface/ShellPort.h"
+#include "viewmodel/FeedsView.h"
 
 #include <cstdint>
 #include <functional>
@@ -27,7 +28,7 @@ namespace engine
 {
 struct EngineEvent;
 struct UiFeed;
-}
+} // namespace engine
 namespace gui
 {
 class Shell;
@@ -57,6 +58,7 @@ public:
     domain::Performer& performer() noexcept { return perf_; }
     surface::InputRouter& router() noexcept { return router_; }
     domain::Recorder& recorder() noexcept { return recorder_; }
+    const viewmodel::HardwareSurfaceState& hardwareState() const noexcept { return hardwareState_; }
 
     // The engine events that are not the recorder's (scene switches, MIDI, overloads …).
     std::function<void(const engine::EngineEvent&)> engineEvent;
@@ -76,8 +78,10 @@ private:
     domain::Recorder recorder_;
     std::unique_ptr<Port> port_;
     surface::InputRouter router_;
+    viewmodel::HardwareSurfaceState hardwareState_{};
     double settingsReadMs_ = -1e12, lampsMs_ = -1e12;
     bool changed_ = true;
+    bool hadSurfaceStepHold_ = false;
     std::uint64_t projectGeneration_ = 0;
 };
 } // namespace app

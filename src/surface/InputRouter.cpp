@@ -199,7 +199,7 @@ void InputRouter::updateSilence()
     const bool wantPlayOverride = (isGlobalRackView(shell_) || (shell_.inSceneView() && shift_)) &&
                                   ! pads_.muteHeld() &&
                                   (pads_.mode() == domain::PadMode::Slice || pads_.mode() == domain::PadMode::Scale);
-    if (wantPlayOverride != sceneViewPlayOverride_)
+    if (wantPlayOverride != sceneViewPlayOverride_ || (wantPlayOverride && perf_.padMode() != domain::PadMode::Play))
     {
         sceneViewPlayOverride_ = wantPlayOverride;
         perf_.setPadMode(wantPlayOverride ? domain::PadMode::Play

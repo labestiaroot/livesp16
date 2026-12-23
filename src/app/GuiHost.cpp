@@ -11,6 +11,7 @@
 #include "gui/popups/InputSourcesView.h"
 #include "gui/render/GlesRenderer.h"
 #include "gui/screens/Screens.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -109,6 +110,7 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     context_.host = shell_.get();
     surface_ = std::make_unique<SurfaceHost>(*shell_, bus, engine, context_.settings, context_.platform);
     surface_->exitToBootmenu = context_.exitToBootmenu;
+    router_.addView(viewmodel::kSurfaceStateView, [this] { return &surface_->hardwareState(); });
     context_.setParamInterceptor = [this](std::function<bool(std::string_view, std::uint16_t)> fn)
     { values_.setParamInterceptor(std::move(fn)); };
     registerAreas(router_, context_);
@@ -222,13 +224,18 @@ bool GuiHost::ensureRenderer(hal::RenderSurface& surface, std::string& error)
 bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
 {
     auto& state = shell_->state();
-    engine::UiFeed feed{};
     const bool live = engine_ != nullptr;
     if (live)
     {
         engine_->collect();
-        feed = engine_->feed();
-        supplyFeeds(shell_->feeds(), feed);
+        frameFeed_ = engine_->feed();
+        context_.frameFeed = &frameFeed_;
+        supplyFeeds(shell_->feeds(), frameFeed_);
+    }
+    else
+    {
+        frameFeed_ = {};
+        context_.frameFeed = nullptr;
     }
     if (context_.settings != nullptr)
     {
@@ -237,15 +244,15 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         state.developerMode = context_.settings->developerMode();
         state.dark = true; // PR-D2 D-19: canonical TORAIZ PRO STUDIO dark palette
     }
-    fillUiState(state, bus_.project(), live ? &feed : nullptr,
+    fillUiState(state, bus_.project(), live ? &frameFeed_ : nullptr,
                 static_cast<const gui::popups::InputSourcesView*>(router_.view(params::RouteId::AudioInputs)),
                 &uiSyncCache_, bus_.revision(), &bus_);
     pattern_ = state.pattern - 1;
     const bool cpuChanged = state.cpu.view() != lastCpu_.view() || state.cpuHigh != lastCpuHigh_;
-    const bool input = surface_->frame(nowMs, live ? &feed : nullptr);
+    const bool input = surface_->frame(nowMs, live ? &frameFeed_ : nullptr);
     router_.frame(nowMs);
     if (context_.power != nullptr)
-        context_.power->frame(nowMs, live ? &feed : nullptr);
+        context_.power->frame(nowMs, live ? &frameFeed_ : nullptr);
     // SCREEN SAVER: one dark frame, then nothing until an operation wakes the screen (redrawn in full).
     const bool blank = context_.power != nullptr && context_.power->dimmed();
     if (blank && blanked_)
@@ -254,7 +261,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         return false;
     }
     const bool unblank = ! blank && blanked_;
-    const bool moving = live && feed.playing;
+    const bool moving = live && frameFeed_.playing;
     if (! blank && ! unblank && ! shell_->dirty(nowMs) && ! moving && ! input && ! cpuChanged && drawn_ > 0)
     {
         idle_ = true;
