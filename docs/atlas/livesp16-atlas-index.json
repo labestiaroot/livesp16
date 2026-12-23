@@ -32,9 +32,9 @@
     "realtimeFiles": 333,
     "realtimeLines": 68433,
     "rtLintFindings": 0,
-    "screensCount": 61,
-    "uniqueScreenIds": 53,
-    "registeredPopups": 43,
+    "screensCount": 53,
+    "uniqueScreenIds": 45,
+    "registeredPopups": 42,
     "registeredParams": 95,
     "hwXrefsCount": 403,
     "parseErrors": 0,
@@ -269,7 +269,7 @@
     {
       "id": "developer-ssot-guide",
       "path": "../DEVELOPER-SSOT-GUIDE.md",
-      "title": "SP16:LIVE Developer SSOT Guide — Maintaining the Engine Without Shadow States or Patches",
+      "title": "SP16:LIVE Developer SSOT Guide \u2014 Maintaining the Engine Without Shadow States or Patches",
       "topics": [
         "SSOT",
         "anti-patch",
@@ -476,17 +476,17 @@
       "p0GapsRemaining": 0,
       "verdict": "ECO-Go: 0 P0 SSOT gaps remaining across all 9 partitions",
       "lateralBugBacklog": [
-        "BL-01 (W4) Arranger::afterSwitch() timing — src/engine/seq/Arranger.h:87, probe tests/unit/domain/test_render.cpp:434",
-        "BL-02 (W3) Scanner.cpp probe .log leak — src/plugin/scan/Scanner.cpp:268",
-        "BL-03 (W3) Events.cpp:236 NoteOff velocity semantics — src/plugin/clap/Events.cpp:233-236",
-        "BL-04 (W3) ~DeviceManager retire-grace bypass — src/audio/DeviceManager.cpp:14,300-306",
-        "BL-05 (W5) swing unit semantics 0..75 vs 50..75 — src/model/Project.h:26, src/services/store/Bundle.cpp:576-577",
-        "BL-06 (W5) sanitizeProject afs.sendMode normalization — src/services/store/ModelCodec.h:366",
-        "BL-07 (W6) MidiStage nudge rate double-count — src/engine/midi_rt/MidiStage.cpp:160-163 vs src/engine/transport/Transport.h:83",
-        "BL-08 (W7) browse.* persistence split — src/app/views/track/Browse.cpp:361",
-        "BL-09 (W8) MixerScreen [this] popup lambdas — src/gui/screens/mixer/MixerScreen.cpp:466,500",
-        "BL-10 (W8) LfoGraph::bpm_ shadow — src/gui/widgets/LfoGraph.cpp:93",
-        "BL-11 (W9) stuck sceneHeld_/patternHeld_ watchdog — src/surface/InputRouter.cpp:396-460",
+        "BL-01 (W4) Arranger::afterSwitch() timing \u2014 src/engine/seq/Arranger.h:87, probe tests/unit/domain/test_render.cpp:434",
+        "BL-02 (W3) Scanner.cpp probe .log leak \u2014 src/plugin/scan/Scanner.cpp:268",
+        "BL-03 (W3) Events.cpp:236 NoteOff velocity semantics \u2014 src/plugin/clap/Events.cpp:233-236",
+        "BL-04 (W3) ~DeviceManager retire-grace bypass \u2014 src/audio/DeviceManager.cpp:14,300-306",
+        "BL-05 (W5) swing unit semantics 0..75 vs 50..75 \u2014 src/model/Project.h:26, src/services/store/Bundle.cpp:576-577",
+        "BL-06 (W5) sanitizeProject afs.sendMode normalization \u2014 src/services/store/ModelCodec.h:366",
+        "BL-07 (W6) MidiStage nudge rate double-count \u2014 src/engine/midi_rt/MidiStage.cpp:160-163 vs src/engine/transport/Transport.h:83",
+        "BL-08 (W7) browse.* persistence split \u2014 src/app/views/track/Browse.cpp:361",
+        "BL-09 (W8) MixerScreen [this] popup lambdas \u2014 src/gui/screens/mixer/MixerScreen.cpp:466,500",
+        "BL-10 (W8) LfoGraph::bpm_ shadow \u2014 src/gui/widgets/LfoGraph.cpp:93",
+        "BL-11 (W9) stuck sceneHeld_/patternHeld_ watchdog \u2014 src/surface/InputRouter.cpp:396-460",
         "(deferred, W9) PR-UX-MIXER-NAV deferred UX follow-up (not a bug)"
       ],
       "developerGuide": "../DEVELOPER-SSOT-GUIDE.md"
@@ -1093,22 +1093,6 @@
       "source": "src/gui/screens/mixer/AfsProcessorScreen.cpp:152"
     },
     {
-      "id": "mixer.busFx",
-      "title": "MASTER/SEND FX",
-      "parent": "mixer",
-      "body": "Full",
-      "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:57"
-    },
-    {
-      "id": "mixer.output",
-      "title": "OUTPUT SETTING",
-      "parent": "mixer",
-      "body": "RailContentMeters2",
-      "component": "OutputStrips",
-      "source": "src/gui/screens/output/OutputScreen.cpp:368"
-    },
-    {
       "id": "project",
       "title": "PROJECT",
       "parent": "home",
@@ -1165,14 +1149,6 @@
       "source": "src/gui/screens/sampling/LiveSamplingScreen.cpp:443"
     },
     {
-      "id": "sceneManager",
-      "title": "SCENE MANAGER",
-      "parent": "home",
-      "body": "RailContent",
-      "component": "SceneManager",
-      "source": "src/gui/screens/scenemanager/SceneManagerScreen.cpp:393"
-    },
-    {
       "id": "track.ampEnvelope",
       "title": "AMP ENVELOPE",
       "parent": "track.menu",
@@ -1203,22 +1179,6 @@
       "body": "Full",
       "component": "CcCards",
       "source": "src/gui/screens/miditrack/MidiTrackScreen.cpp:298"
-    },
-    {
-      "id": "track.fx1",
-      "title": "FX1",
-      "parent": "track.menu",
-      "body": "Full",
-      "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:41"
-    },
-    {
-      "id": "track.fx2",
-      "title": "FX2",
-      "parent": "track.menu",
-      "body": "Full",
-      "component": "EffectPanel",
-      "source": "src/gui/screens/effects/EffectScreensRegistration.cpp:49"
     },
     {
       "id": "track.lfo",
@@ -1301,14 +1261,6 @@
       "source": "src/gui/screens/setscale/SetScaleScreen.cpp:155"
     },
     {
-      "id": "trackSetting",
-      "title": "TRACK SETTING",
-      "parent": "home",
-      "body": "ContentMeter",
-      "component": "TrackTile",
-      "source": "src/gui/screens/tracksetting/TrackSettingScreen.cpp:20"
-    },
-    {
       "id": "utility.audio",
       "title": "AUDIO",
       "parent": "utility",
@@ -1323,14 +1275,6 @@
       "body": "Full",
       "component": "SettingsList",
       "source": "src/gui/screens/utility/SettingsBodyCore.cpp:280"
-    },
-    {
-      "id": "utility.audioDevice",
-      "title": "AUDIO DEVICE",
-      "parent": "utility.audio",
-      "body": "Full",
-      "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:285"
     },
     {
       "id": "utility.channelMapIn",
@@ -1427,14 +1371,6 @@
       "body": "Full",
       "component": "SettingsList",
       "source": "src/gui/screens/utility/SettingsBodyCore.cpp:284"
-    },
-    {
-      "id": "utility.outputMap",
-      "title": "OUTPUT CHANNEL MAP",
-      "parent": "utility.audio",
-      "body": "Full",
-      "component": "SettingsList",
-      "source": "src/gui/screens/utility/SettingsBodyCore.cpp:286"
     },
     {
       "id": "utility.pads",
@@ -1744,11 +1680,6 @@
       "id": "utility.touchStrip.select",
       "title": "SELECT PARAMETER",
       "source": "src/gui/popups/UtilityPopups.cpp:221"
-    },
-    {
-      "id": "scene.bpmPrompt",
-      "title": "SCENE BPM",
-      "source": "src/gui/popups/SceneBpmPromptPopup.cpp:50"
     }
   ],
   "fileFormats": [

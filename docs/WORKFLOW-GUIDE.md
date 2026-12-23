@@ -34,7 +34,7 @@ Across all main views, the top ContextBar gives direct touch access to:
 5. **`BUSES (N)`** — Shows active non-bypassed devices on the project and opens the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), jumping directly into **`DeviceView`** FX chains.
 6. **`XY FX`** — Interactive touch pad and FX controller screen (highlighted when active).
 7. **`SONG`** — Opens the **Arranger**.
-8. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**).
+8. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**). Note: `THEME` in DISPLAY and `SCENE BPM` in PLAYBACK rows are no longer present; `CHANNEL MAPPING RESET` rows in MIDI are stripped to the active scope only.
 
 *(On Track sub-screens, the right ContextBar slot shows Track Context or the unified **`PRESET`** card with `‹`/`›` steppers and unsaved `*` indicator.)*
 
@@ -162,7 +162,7 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
 - **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader with **zero-jump pickup** (PR `#170`: a tap only selects the strip, never jumps the level; double-tapping no longer resets volume). Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
 - **Pre/Post Sends (ADR-TWL-09):** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) can select **pre-fader** (post-FX/pre-fader, still gated by Rack Mute) or **post-fader** (default).
-- **Top-Right Header Controls:** `FX MODE` (`BOTH` / `SEND` / `MASTER`), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `BUS FX` (jump straight to `SEND A` / `SEND B` / `MASTER` chains), and `OUTPUTS` (`OUTPUT SETTING`).
+- **Top-Right Header Controls:** `[SND A/B PRE/POST]` (Track pre/post-fader send selection), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `[CLR M:x S:y]` (undoable clear mute/solo backed by `mixer.clearMuteSolo`), and `OUTPUTS` (`OUTPUT SETTING`).
 
 ---
 
