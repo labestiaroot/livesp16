@@ -155,7 +155,7 @@ endif()
 file(GLOB APP_INTEGRATION_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/integration/*.cpp)
 if(APP_INTEGRATION_SOURCES)
     add_executable(tests_integration ${APP_INTEGRATION_SOURCES})
-    target_link_libraries(tests_integration PRIVATE app::services Catch2::Catch2WithMain)
+    target_link_libraries(tests_integration PRIVATE app::app app::gui app::fx app::services app::plugin Catch2::Catch2WithMain)
     target_include_directories(tests_integration PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}
                                                           ${CMAKE_CURRENT_SOURCE_DIR}/unit/services)
     target_compile_definitions(tests_integration PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
