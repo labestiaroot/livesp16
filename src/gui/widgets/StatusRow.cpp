@@ -151,7 +151,6 @@ StatusMetrics computeMetrics(const StatusRowModel& model, const TextMeasure& mea
         const auto padLbl = padModeLabel(model);
         const float pw = std::max(46.0f, captionW(padLbl) + 2.0f * static_cast<float>(tk::space[2]));
         leftEdge = std::min(leftEdge, ix - pw);
-        ix -= pw + static_cast<float>(tk::space[3]);
     }
     out.rightIndicatorsLeftX = leftEdge;
     return out;
@@ -384,7 +383,6 @@ void StatusRow::build(DrawList& dl, const UiContext& ctx) const
             dl.fill({pr.x + 3.0f, pr.bottom() - 3.0f, pr.w - 6.0f, 2.0f}, p.border);
             dl.fill({pr.x + 3.0f, pr.bottom() - 3.0f, std::max(2.0f, (pr.w - 6.0f) * prog), 2.0f}, p.accent);
         }
-        ix -= pw + static_cast<float>(tk::space[3]);
     }
 }
 
