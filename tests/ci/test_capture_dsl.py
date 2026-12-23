@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Capture DSL audit for tools/media/all-screens-and-bars.capture (PR-B2 Pass 2).
 
 Static-but-executable tooling checks (allowed under the Zero Static-String rule: this is a
@@ -7,7 +7,7 @@ Python tooling test, not a C++ behaviour test):
 * every verb is a documented capture-media verb with its required arguments;
 * shot names are unique and well formed;
 * ``catalog`` is invoked;
-* every ScreenSpec in ALL_54_SCREENS (including xyfx) is covered;
+* every ScreenSpec in ALL_46_SCREENS (including xyfx and device.fx) is covered;
 * every shot referenced by SHEETS is emitted by the capture or rendered by sp16live-ui-sheet.
 """
 
@@ -123,24 +123,23 @@ class TestCaptureDsl(unittest.TestCase):
         for name in self.shots:
             self.assertRegex(name, SHOT_NAME)
 
-    def test_every_54_screen_is_covered_and_xyfx_is_opened(self) -> None:
+    def test_every_46_screen_is_covered_and_xyfx_is_opened(self) -> None:
         text = CAPTURE_PATH.read_text(encoding="utf-8")
         shots, covered, _popups, _effects = self.mod.parse_capture_details(CAPTURE_PATH)
         self.assertTrue(shots)
-        self.assertEqual(set(self.mod.ALL_54_SCREENS) - covered, set())
+        self.assertEqual(set(self.mod.ALL_46_SCREENS) - covered, set())
         opened = {words[1] for _number, words in self.lines if words[0] == "open"}
         self.assertIn("xyfx", opened)
         self.assertIn("open xyfx", text)
+        self.assertIn("device.fx", opened)
         # No screen id outside the catalogue (typo gate).
-        self.assertEqual(opened - set(self.mod.ALL_54_SCREENS), set())
+        self.assertEqual(opened - set(self.mod.ALL_46_SCREENS), set())
 
     def test_every_screen_context_is_a_known_screen(self) -> None:
         current = "home"
-        known = set(self.mod.ALL_54_SCREENS)
+        known = set(self.mod.ALL_46_SCREENS)
         for number, words in self.lines:
-            if words[0] == "open":
-                current = words[1]
-            elif words[0] == "expect" and len(words) >= 2 and words[1] != "popup":
+            if words[0] == "open" or (words[0] == "expect" and len(words) >= 2 and words[1] != "popup"):
                 current = words[1]
             elif words[0] == "home":
                 current = "home"
@@ -161,14 +160,15 @@ class TestCaptureDsl(unittest.TestCase):
         effect_ids = [words[2] for _number, words in self.lines if words[0] == "effect"]
         self.assertGreaterEqual(len(effect_ids), 24)
         self.assertEqual(len(set(effect_ids)), 24)
-        sheet10 = set(self.mod.SHEETS[9][3])
+        sheet9 = set(self.mod.SHEETS[8][3])
         for effect_id in set(effect_ids):
-            self.assertIn(f"fx-{effect_id}", sheet10)
+            self.assertIn(f"fx-{effect_id}", sheet9)
 
     def test_popup_and_effect_coverage_parse(self) -> None:
         _shots, _screens, popups, effects = self.mod.parse_capture_details(CAPTURE_PATH)
-        self.assertGreaterEqual(len(popups), 45)
+        self.assertEqual(len(popups), 44)
         self.assertEqual(len(effects), 24)
+        self.assertNotIn("scene.bpmPrompt", popups)
 
 
 if __name__ == "__main__":

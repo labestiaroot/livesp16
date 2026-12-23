@@ -15,6 +15,6 @@ void registerSourcePopup(PopupRegistry&); // track.source (THRU SOURCE), samplin
 // browse.filterType / setting, sampling.discard / editList / saveSelection
 void registerTrackScreenPopups(PopupRegistry&);
 void registerUtilityPopups(PopupRegistry&); // utility.channelMapReset.*, utility.library.*, utility.touchStrip.*
-void registerCopyTargetPopups(PopupRegistry&); // track.copyToTrack, track.copyToScene, scene.copyToScene, confirm.delete*
-void registerSceneBpmPromptPopup(PopupRegistry&); // scene.bpmPrompt (scene.bpmPolicy == ASK confirmation)
+void registerCopyTargetPopups(
+    PopupRegistry&); // track.copyToTrack, track.copyToScene, scene.copyToScene, confirm.delete*
 } // namespace gui::popups

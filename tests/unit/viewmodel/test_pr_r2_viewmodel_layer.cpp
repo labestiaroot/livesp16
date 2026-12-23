@@ -1,8 +1,8 @@
 // PR-R2 forensic: viewmodel layer type identity, boundary fuzzing, and EngineFeeds/UiState integration.
-#include "viewmodel/FeedsView.h"
-#include "viewmodel/UiStateView.h"
 #include "gui/core/Feeds.h"
 #include "gui/core/UiState.h"
+#include "viewmodel/FeedsView.h"
+#include "viewmodel/UiStateView.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -15,8 +15,7 @@
 
 namespace
 {
-template <std::size_t N>
-void verifyFixedTextBoundaries()
+template <std::size_t N> void verifyFixedTextBoundaries()
 {
     viewmodel::FixedText<N> ft;
     REQUIRE(ft.length == 0);
@@ -90,8 +89,6 @@ TEST_CASE("pr_r2: std::is_same_v type identity between gui and viewmodel", "[pr_
     STATIC_REQUIRE(std::is_same_v<gui::PlayheadSnapshot, viewmodel::PlayheadSnapshot>);
     STATIC_REQUIRE(std::is_same_v<gui::TrackSummary, viewmodel::TrackSummary>);
     STATIC_REQUIRE(std::is_same_v<gui::RackSummary, viewmodel::RackSummary>);
-    STATIC_REQUIRE(std::is_same_v<gui::SceneBpmPrompt, viewmodel::SceneBpmPrompt>);
-    STATIC_REQUIRE(std::is_same_v<gui::UiState::SceneBpmPrompt, viewmodel::SceneBpmPrompt>);
 
     STATIC_REQUIRE(std::is_default_constructible_v<viewmodel::MeterSnapshot>);
     STATIC_REQUIRE(std::is_default_constructible_v<viewmodel::PlayheadSnapshot>);
@@ -217,11 +214,11 @@ TEST_CASE("pr_r2: TrackSummary default invariants", "[pr_r2][viewmodel][snapshot
     REQUIRE(s.typeBadge == "SMPL");
     REQUIRE(s.stretchBadge == "OFF");
     REQUIRE(s.loopGlyph == "\xE2\x86\x92");
-    REQUIRE(!s.hasContent);
-    REQUIRE(!s.muted);
-    REQUIRE(!s.soloed);
-    REQUIRE(!s.missing);
-    REQUIRE(!s.unsavedTake);
+    REQUIRE(! s.hasContent);
+    REQUIRE(! s.muted);
+    REQUIRE(! s.soloed);
+    REQUIRE(! s.missing);
+    REQUIRE(! s.unsavedTake);
     REQUIRE(s.lastHitMs == -1e9);
     REQUIRE(s.scaleKey == viewmodel::TrackSummary::kNoKey);
     REQUIRE(s.levelDb == -120.0f);
@@ -241,9 +238,9 @@ TEST_CASE("pr_r2: RackSummary default invariants", "[pr_r2][viewmodel][snapshot]
     REQUIRE(s.pan == 0);
     REQUIRE(s.sendA == 0);
     REQUIRE(s.sendB == 0);
-    REQUIRE(!s.mute);
-    REQUIRE(!s.solo);
-    REQUIRE(!s.hasContent);
+    REQUIRE(! s.mute);
+    REQUIRE(! s.solo);
+    REQUIRE(! s.hasContent);
     REQUIRE(s.assignedTrackCount == 0);
     REQUIRE(s.deviceCount == 0);
     REQUIRE(s.levelDb == -120.0f);
@@ -255,7 +252,7 @@ TEST_CASE("pr_r2: SceneBpmPrompt default invariants", "[pr_r2][viewmodel][snapsh
 {
     viewmodel::SceneBpmPrompt s;
 
-    REQUIRE(!s.pending);
+    REQUIRE(! s.pending);
     REQUIRE(s.scene == -1);
     REQUIRE(s.pattern == -1);
     REQUIRE(s.bpm == 0.0f);
@@ -306,8 +303,7 @@ TEST_CASE("pr_r2: sameSceneBpmPrompt boundary cases", "[pr_r2][viewmodel][snapsh
         REQUIRE_FALSE(sameSceneBpmPrompt({true, 0, 0, kLowestFloat}, {true, 0, 0, kMaxFloat}));
         REQUIRE(sameSceneBpmPrompt({true, 0, 0, kInf}, {true, 0, 0, kInf}));
         REQUIRE_FALSE(sameSceneBpmPrompt({true, 0, 0, kInf}, {true, 0, 0, -kInf}));
-        REQUIRE_FALSE(sameSceneBpmPrompt({true, 0, 0, 120.0f},
-                                         {true, 0, 0, std::nextafter(120.0f, 121.0f)}));
+        REQUIRE_FALSE(sameSceneBpmPrompt({true, 0, 0, 120.0f}, {true, 0, 0, std::nextafter(120.0f, 121.0f)}));
     }
 
     SECTION("formatted BPM text consistency")
@@ -435,11 +431,11 @@ TEST_CASE("pr_r2: UiState summary fields consistency with viewmodel types", "[pr
     REQUIRE(firstTrack.typeBadge == "SMPL");
     REQUIRE(firstTrack.stretchBadge == "OFF");
     REQUIRE(firstTrack.loopGlyph == "\xE2\x86\x92");
-    REQUIRE(!firstTrack.hasContent);
-    REQUIRE(!firstTrack.muted);
-    REQUIRE(!firstTrack.soloed);
-    REQUIRE(!firstTrack.missing);
-    REQUIRE(!firstTrack.unsavedTake);
+    REQUIRE(! firstTrack.hasContent);
+    REQUIRE(! firstTrack.muted);
+    REQUIRE(! firstTrack.soloed);
+    REQUIRE(! firstTrack.missing);
+    REQUIRE(! firstTrack.unsavedTake);
     REQUIRE(firstTrack.lastHitMs == -1e9);
     REQUIRE(firstTrack.scaleKey == viewmodel::TrackSummary::kNoKey);
     REQUIRE(firstTrack.levelDb == -120.0f);
@@ -455,25 +451,19 @@ TEST_CASE("pr_r2: UiState summary fields consistency with viewmodel types", "[pr
     REQUIRE(firstRack.pan == 0);
     REQUIRE(firstRack.sendA == 0);
     REQUIRE(firstRack.sendB == 0);
-    REQUIRE(!firstRack.mute);
-    REQUIRE(!firstRack.solo);
-    REQUIRE(!firstRack.hasContent);
+    REQUIRE(! firstRack.mute);
+    REQUIRE(! firstRack.solo);
+    REQUIRE(! firstRack.hasContent);
     REQUIRE(firstRack.assignedTrackCount == 0);
     REQUIRE(firstRack.deviceCount == 0);
     REQUIRE(firstRack.levelDb == -120.0f);
     REQUIRE(firstRack.peakDb == -120.0f);
     REQUIRE(firstRack.grDb == 0.0f);
 
-    const auto& sbp = state.sceneBpmPrompt;
-    REQUIRE(!sbp.pending);
-    REQUIRE(sbp.scene == -1);
-    REQUIRE(sbp.pattern == -1);
-    REQUIRE(sbp.bpm == 0.0f);
-
     REQUIRE(state.masterDb[0] == -120.0f);
     REQUIRE(state.masterDb[1] == -120.0f);
     REQUIRE(state.masterPeakDb[0] == -120.0f);
     REQUIRE(state.masterPeakDb[1] == -120.0f);
-    REQUIRE(!state.xyFxActive);
+    REQUIRE(! state.xyFxActive);
 }
 } // namespace

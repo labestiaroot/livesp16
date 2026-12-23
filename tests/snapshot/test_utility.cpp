@@ -35,10 +35,6 @@ void checkPage(std::string_view id, std::string_view golden)
 }
 } // namespace
 
-TEST_CASE("snapshot.utility: AUDIO DEVICE is v1's frame below the breadcrumb", "[snapshot]")
-{
-    checkPage("utility.audioDevice", "utility_audioDevice");
-}
 TEST_CASE("snapshot.utility: CHANNEL MAPPING (MIDI IN) renders PR-B3B Two-Layer rows deterministically",
           "[snapshot][b3b]")
 {
@@ -86,10 +82,6 @@ TEST_CASE("snapshot.utility: CHANNEL MAPPING (MIDI OUT) renders PR-B3B Two-Layer
 TEST_CASE("snapshot.utility: MIDI PORTS is v1's frame below the breadcrumb", "[snapshot]")
 {
     checkPage("utility.midiPorts", "utility_midiPorts");
-}
-TEST_CASE("snapshot.utility: OUTPUT CHANNEL MAP is v1's frame below the breadcrumb", "[snapshot]")
-{
-    checkPage("utility.outputMap", "utility_outputMap");
 }
 TEST_CASE("snapshot.utility: LIBRARY LOCATIONS is v1's frame below the breadcrumb", "[snapshot]")
 {
@@ -176,7 +168,7 @@ TEST_CASE(
     CHECK(drew("VELOCITY"));
     for (int i = 0; i < 6; ++i)
         shiftTurn(fx, 1); // steps through AUDIO -> DISPLAY -> SYSTEM -> INFO and clamps at category 7 (INFO)
-    CHECK(drew("Version No."));
+    CHECK(drew("VERSION"));
 }
 
 TEST_CASE("snapshot.utility: a tap on a sidebar category switches the right pane live without leaving utility",
@@ -196,7 +188,7 @@ TEST_CASE("snapshot.utility: a tap on a sidebar category switches the right pane
     // Sidebar item 5 (DISPLAY): {104, 136 + 68*5 = 476, 240, 64} -> center (224, 508).
     tap(fx, 224, 508);
     CHECK(fx.shell->current().id == "utility");
-    CHECK(drew("THEME"));
+    CHECK(drew("AMP ENV AUTO ZOOM"));
     // Sidebar item 2 (MIDI): {104, 136 + 68*2 = 272, 240, 64} -> center (224, 304).
     tap(fx, 224, 304);
     CHECK(fx.shell->current().id == "utility");
@@ -243,28 +235,29 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     // PR-D2 D-16 Plug-and-Play defaults (developerMode == false): dev/desktop rows hidden.
     const std::pair<std::string_view, List> pages[] = {
         {"utility.playback",
-         {"SEQUENCE FOLLOW", "PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SCENE BPM", "SONG END",
+         {"SEQUENCE FOLLOW", "PATTERN QUANTIZE", "PAD STARTS SEQUENCE", "PATTERN SWITCH", "SONG END",
           "RESTART FX LFOS ON PLAY", "NUDGE AMOUNT", "MONITOR", "VOLUME",
           "COUNT IN"}}, // PR-C0b: MASTER LIMITER moved to AUDIO
         // PRO DJ LINK's and AUDIO IN OFFSET: only while it is the source; AUDIO IN SOURCE (AUDIO INPUT BPM too) always
         {"utility.sync", {"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "LINK SETTING"}},
         {"utility.midi",
-         {"CLOCK", "START/STOP/CONTINUE", "NOTE/CC", "CHANNEL MAPPING", "CHANNEL MAPPING RESET", "SONG POSITION",
-          "CLOCK", "START/STOP/CONTINUE", "NOTE/CC", "CHANNEL MAPPING RESET", "SONG POSITION", "CHANNEL MAPPING",
-          "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "CC RESEND", "MIDI PORTS", "CONTROLLERS"}},
+         {"CLOCK", "START/STOP/CONTINUE", "NOTE/CC", "CHANNEL MAPPING", "SONG POSITION", "CLOCK", "START/STOP/CONTINUE",
+          "NOTE/CC", "SONG POSITION", "CHANNEL MAPPING", "MIDI OUT MODE (DIN)", "MIDI OUT MODE (USB)", "CC RESEND",
+          "MIDI PORTS", "CONTROLLERS"}},
         {"utility.pads",
          {"VELOCITY", "CURVE", "THRESHOLD", "SENSITIVITY", "MODE SELECT RESPONSE", "PAD/BUTTON BRIGHTNESS",
           "MUTE LED BRIGHTNESS", "TOUCH PICKUP", "USER1 SETTING", "USER2 SETTING", "PITCH RANGE", "STRIP ACTS ON",
           "REPEAT ZONES", "REPEAT PRIORITY"}},
         {"utility.audio", // PR-C0b: ENGINE + LIMITERS (musician names) + ROUTING, always shown; ANALOG INPUT LIMITER
-                          // only with the analog filter loop; MAIN..HEADPHONES shown but honestly disabled
+                          // only with the analog filter loop
          {"BUFFER SIZE", "AUDIO INTERFACE", "STRETCH ENGINE", "INPUT LATENCY", "MASTER LIMITER", "SOFT LIMITER",
-          "AFS SEND", "AFS RETURN", "MAIN", "ASSIGN 3/4", "ASSIGN 5/6", "ASSIGN 7/8", "HEADPHONES"}},
+          "AFS SEND", "AFS RETURN", "OUTPUTS MATRIX"}},
         {"utility.display",
-         {"LCD BRIGHTNESS", "SCREEN SAVER", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "TOUCH PANEL CALIBRATION",
-          "THEME"}},
+         {"LCD BRIGHTNESS", "SCREEN SAVER", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "TOUCH PANEL CALIBRATION"}},
         {"utility.system", {"AUTO STANDBY", "LIBRARY LOCATIONS", "DEVELOPER MODE", "RESUME", "AUTOSAVE"}},
-        {"utility.info", {"Version No.", "DISK SPACE"}},
+        {"utility.info",
+         {"VERSION", "INTERNAL STORAGE", "USB STORAGE", "MEMORY (RAM)", "DSP LOAD", "ACTIVE VOICES",
+          "ACTIVE FX CHAINS"}},
     };
     for (const auto& [page, labels] : pages)
     {
@@ -279,11 +272,11 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     CHECK(u::rowLabels("utility.sync", values, &view) ==
           List{"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "AUDIO IN OFFSET", "LINK SETTING"});
     const u::UtilityView desktop{}; // no backlight, standby or touch panel
-    CHECK(u::rowLabels("utility.display", values, &desktop) == List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "THEME"});
+    CHECK(u::rowLabels("utility.display", values, &desktop) == List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
 
     // PR-C0b: ANALOG INPUT LIMITER (formerly "HW LIMITER (IC5202)", developer-gated) is promoted out of Developer
-    // Mode: it appears on utility.audio / utility.audioDevice whenever filter == "ANALOG (filter loop)", even with
-    // developerMode == false, and never without the analog loop. The old names are gone for good.
+    // Mode: it appears on utility.audio whenever filter == "ANALOG (filter loop)", even with developerMode == false,
+    // and never without the analog loop. The old names are gone for good.
     u::UtilityView unitAudio;
     unitAudio.filter = "ANALOG (filter loop)";
     const auto unitAudioRowsNoDev = u::rowLabels("utility.audio", values, &unitAudio);
@@ -293,9 +286,6 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
           unitAudioRowsNoDev.end());
     CHECK(std::find(unitAudioRowsNoDev.begin(), unitAudioRowsNoDev.end(), "ANALOG LIMITER") ==
           unitAudioRowsNoDev.end());
-    const auto unitDeviceRowsNoDev = u::rowLabels("utility.audioDevice", values, &unitAudio);
-    CHECK(std::find(unitDeviceRowsNoDev.begin(), unitDeviceRowsNoDev.end(), "ANALOG INPUT LIMITER") !=
-          unitDeviceRowsNoDev.end());
     const auto desktopAudioRowsNoDev = u::rowLabels("utility.audio", values, &desktop);
     CHECK(std::find(desktopAudioRowsNoDev.begin(), desktopAudioRowsNoDev.end(), "ANALOG INPUT LIMITER") ==
           desktopAudioRowsNoDev.end());
@@ -304,14 +294,11 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     // SIXTEEN EXTENSIONS & the audio dev rows (HYBRID / PARITY MODE under DEVELOPER, also disabled).
     values.set("system.developerMode", 0, 1.0f);
     CHECK(u::rowLabels("utility.display", values, &desktop) ==
-          List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "THEME", "UI SCALE"});
+          List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "UI SCALE"});
     const auto unitAudioRows = u::rowLabels("utility.audio", values, &unitAudio);
     CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "ANALOG INPUT LIMITER") != unitAudioRows.end());
     CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "HYBRID") != unitAudioRows.end());
     CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "PARITY MODE") != unitAudioRows.end());
-    const auto unitDeviceRows = u::rowLabels("utility.audioDevice", values, &unitAudio);
-    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "ANALOG INPUT LIMITER") != unitDeviceRows.end());
-    CHECK(std::find(unitDeviceRows.begin(), unitDeviceRows.end(), "HYBRID") != unitDeviceRows.end());
 
     const auto desktopAudioRows = u::rowLabels("utility.audio", values, &desktop);
     CHECK(std::find(desktopAudioRows.begin(), desktopAudioRows.end(), "ANALOG INPUT LIMITER") ==
@@ -325,16 +312,16 @@ TEST_CASE("snapshot.utility: a preference edits live, BACK restores it and stays
     snapshot::ShellFixture fx;
     fx.shell->state().developerMode = true;
     fx.values.set("system.developerMode", 0, 1.0f);
-    REQUIRE(fx.shell->open("utility.outputMap"));
+    REQUIRE(fx.shell->open("utility.audio"));
     fx.settle();
-    // PR-C0b: MAIN..HEADPHONES are honestly disabled now; the live preference exercised here is the enabled
-    // first row, AFS SEND (audio.out.afsSend, default OFF).
+    turn(fx, 6); // AFS SEND
+    // PR-C0b: the live preference exercised here is AFS SEND (audio.out.afsSend, default OFF).
     CHECK(fx.values.get("audio.out.afsSend", 0) == 0); // OFF
     push(fx);                                          // AFS SEND: edit
     turn(fx, 2);
     CHECK(fx.values.get("audio.out.afsSend", 0) == 2); // 3/4, live
     back(fx);
-    CHECK(fx.shell->current().id == "utility.outputMap");
+    CHECK(fx.shell->current().id == "utility.audio");
     CHECK(fx.values.get("audio.out.afsSend", 0) == 0);
     push(fx);
     turn(fx, 1);
@@ -393,12 +380,12 @@ TEST_CASE("snapshot.utility: EXPERIMENTAL tags AUDIO IN sync, an external AUDIO 
     u::UtilityView view;
     view.interfaces = {{"Scarlett 8i6 USB", "usb:Scarlett 8i6 USB|1235:8213", "", true}};
     fx.views[std::string(u::kUtilityView)] = &view;
-    REQUIRE(fx.shell->open("utility.audioDevice"));
+    REQUIRE(fx.shell->open("utility.audio"));
     CHECK(tags(fx) == 0); // INTERNAL, HYBRID off
     view.interfaceKey = view.interfaces[0].key;
     CHECK(tags(fx) == 1);
     // PR-C0b: HYBRID moved under the DEVELOPER section (and is honestly disabled): its row sits below the first
-    // screenful of AUDIO DEVICE, so turning it on no longer adds a drawn EXPERIMENTAL tag on the opening screen.
+    // screenful of AUDIO, so turning it on no longer adds a drawn EXPERIMENTAL tag on the opening screen.
     // (Its presence under DEVELOPER is asserted via rowLabels in the category-page case above.)
     fx.values.set("audio.hybrid", 0, 1);
     CHECK(tags(fx) == 1);

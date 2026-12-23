@@ -1,5 +1,5 @@
 // The Frame area with a running engine: scene.queue switches at once while stopped and at the pattern boundary while
-// playing (the SCENE MANAGER shows the pending switch, the model's selection follows the engine), an opened project's
+// playing (the engine feed reports the pending switch, the model's selection follows the engine), an opened project's
 // saved selection reaches the engine, the ARRANGER shows the row the song plays, nudge / metronome reach the engine.
 #include "app/EngineHost.h"
 #include "app/UiRouter.h"
@@ -10,7 +10,6 @@
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "gui/screens/arranger/ArrangerView.h"
-#include "gui/screens/scenemanager/SceneManagerView.h"
 #include "model/Project.h"
 
 #include <catch_amalgamated.hpp>
@@ -22,15 +21,15 @@ namespace
 {
 struct Rig
 {
-    app::EngineHost host {2, 0, 44100.0};
+    app::EngineHost host{2, 0, 44100.0};
     edit::CommandBus bus;
     app::AppContext context;
     app::UiRouter router;
-    std::vector<std::vector<float>> bufs = std::vector<std::vector<float>>(engine::Engine::kOutputs,
-                                                                           std::vector<float>(engine::kBlockFrames));
-    std::array<float*, engine::Engine::kOutputs> out {};
+    std::vector<std::vector<float>> bufs =
+        std::vector<std::vector<float>>(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
+    std::array<float*, engine::Engine::kOutputs> out{};
     std::vector<float> silence = std::vector<float>(engine::kBlockFrames);
-    std::array<const float*, engine::Engine::kInputs> in {};
+    std::array<const float*, engine::Engine::kInputs> in{};
     double now = 0;
 
     explicit Rig(std::unique_ptr<model::Project> p = nullptr)
@@ -95,11 +94,9 @@ TEST_CASE("Frame area + engine: scene / pattern switches and the selection")
     REQUIRE(r.host.feed().playing);
     REQUIRE(r.cmd("scene.queue", 5, 1));
     r.run(4);
-    const auto* v = static_cast<const gui::screens::SceneManagerView*>(r.router.view("sceneManager"));
-    REQUIRE(v != nullptr);
-    CHECK(v->queueHandled);
-    CHECK(v->pendingScene == 5);
-    CHECK(v->pendingPattern == 1);
+    CHECK(r.router.view("sceneManager") == nullptr);
+    CHECK(r.host.feed().pendingScene == 5);
+    CHECK(r.host.feed().pendingPattern == 1);
     CHECK(r.settings().currentScene == 3); // queued: still the old one
     for (int i = 0; i < 200 && r.host.feed().scene != 5; ++i)
         r.run(16);
@@ -127,7 +124,8 @@ TEST_CASE("Frame area + engine: the saved selection and the arrangement")
     CHECK(r.settings().currentScene == 7);
 
     // Song mode: the arranger owns the switches (a manual one is refused), the selection follows the song.
-    r.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::ProjectPlayArrangement, base::Scope::project(), 1.0));
+    r.bus.execute(
+        std::make_unique<edit::SetParam>(params::ParamId::ProjectPlayArrangement, base::Scope::project(), 1.0));
     REQUIRE(r.cmd("arranger.start", 1));
     CHECK_FALSE(r.cmd("arranger.start", 5));
     r.host.bridge().transport(engine::TransportCmd::Play);
@@ -142,13 +140,13 @@ TEST_CASE("Frame area + engine: the saved selection and the arrangement")
 
 TEST_CASE("EngineHost: the unit's codec group maps PHONES, FILTER SEND and the filter's return", "[app][engine]")
 {
-    const app::EngineHost desktop {12, 4, 44100.0};
+    const app::EngineHost desktop{12, 4, 44100.0};
     CHECK(desktop.outputPairs() == 4); // a 12-channel interface: MAIN … OUT 7/8, the rest silent
     CHECK(desktop.inputChannels() == 2);
-    const app::EngineHost unit {12, 4, 44100.0, app::EngineHost::ChannelMap::UnitCodecs};
+    const app::EngineHost unit{12, 4, 44100.0, app::EngineHost::ChannelMap::UnitCodecs};
     CHECK(unit.outputPairs() == 6);
     CHECK(unit.inputChannels() == 4);
-    const app::EngineHost partial {10, 2, 44100.0, app::EngineHost::ChannelMap::UnitCodecs}; // no loop PCM
+    const app::EngineHost partial{10, 2, 44100.0, app::EngineHost::ChannelMap::UnitCodecs}; // no loop PCM
     CHECK(partial.outputPairs() == 5);
     CHECK(partial.inputChannels() == 2);
 }
@@ -160,7 +158,7 @@ TEST_CASE("EngineHost: startDspHelper lifecycle, idempotency, repeated start/sto
 
     // 1. Destruction immediately after startDspHelper with zero blocks rendered must never hang or crash.
     {
-        app::EngineHost host {2, 0, 44100.0};
+        app::EngineHost host{2, 0, 44100.0};
         CHECK_FALSE(host.dspHelperActive());
         REQUIRE(host.startDspHelper(map));
         CHECK(host.dspHelperActive());
@@ -171,7 +169,7 @@ TEST_CASE("EngineHost: startDspHelper lifecycle, idempotency, repeated start/sto
 
     // 2. Repeated startDspHelper / stopDspHelper cycles with and without rendering blocks.
     {
-        app::EngineHost host {2, 0, 44100.0};
+        app::EngineHost host{2, 0, 44100.0};
         for (int cycle = 0; cycle < 4; ++cycle)
         {
             CHECK_FALSE(host.dspHelperActive());
@@ -183,8 +181,8 @@ TEST_CASE("EngineHost: startDspHelper lifecycle, idempotency, repeated start/sto
             {
                 std::vector<float> outL(engine::kBlockFrames, 1.0f);
                 std::vector<float> outR(engine::kBlockFrames, 1.0f);
-                std::array<float*, 2> outs {outL.data(), outR.data()};
-                hal::AudioIO io {};
+                std::array<float*, 2> outs{outL.data(), outR.data()};
+                hal::AudioIO io{};
                 io.outputs = outs;
                 io.frames = engine::kBlockFrames;
                 io.periodIndex = static_cast<std::uint64_t>(cycle);
@@ -212,14 +210,14 @@ TEST_CASE("EngineHost: OnDemand FX instance policy, AllTypes compatibility, and 
 {
     // Default EngineHost constructs in OnDemand mode with zero resident FX instances.
     {
-        const app::EngineHost defHost {2, 0, 44100.0};
+        const app::EngineHost defHost{2, 0, 44100.0};
         CHECK(defHost.fxInstancesMode() == ::fx::Instances::OnDemand);
         CHECK(defHost.residentFxInstances() == 0);
     }
 
     // Explicit AllTypes trailing argument remains supported and pre-allocates every slot's types.
     {
-        const app::EngineHost allHost {2, 0, 44100.0, app::EngineHost::ChannelMap::Desktop, ::fx::Instances::AllTypes};
+        const app::EngineHost allHost{2, 0, 44100.0, app::EngineHost::ChannelMap::Desktop, ::fx::Instances::AllTypes};
         CHECK(allHost.fxInstancesMode() == ::fx::Instances::AllTypes);
         CHECK(allHost.residentFxInstances() > engine::fxbank::kFxSlots);
     }

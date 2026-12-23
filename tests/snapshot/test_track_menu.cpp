@@ -134,7 +134,7 @@ TEST_CASE("snapshot.track_menu: Live Device Chain Preview Strip renders, bypasse
     CHECK(sent[1] == "device.matrix.open 2 0 1");
 }
 
-TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO TRACK, COPY TO SCENE, DELETE TRACK",
+TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO TRACK, COPY TO RACK, DELETE TRACK",
           "[snapshot]")
 {
     gui::ScreenRegistry screens;
@@ -188,14 +188,14 @@ TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO T
     REQUIRE(shell.open("track.menu"));
     settle();
     CHECK_FALSE(has("COPY TO TRACK"));
-    CHECK_FALSE(has("COPY TO SCENE"));
+    CHECK_FALSE(has("COPY TO RACK"));
     CHECK_FALSE(has("DELETE TRACK"));
     const auto nonShift = snapshot::render(dl, 1280, 768);
 
     shell.state().shift = true;
     settle();
     CHECK(has("COPY TO TRACK"));
-    CHECK(has("COPY TO SCENE"));
+    CHECK(has("COPY TO RACK"));
     CHECK(has("DELETE TRACK"));
     const auto shift1280 = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(nonShift, shift1280, "track-menu-shift-diff").differing > 0);
@@ -211,7 +211,7 @@ TEST_CASE("snapshot.track_menu: SHIFT contextual bar renders and opens COPY TO T
 
     tap(640.0f, 592.0f);
     REQUIRE(shell.popupDepth() == 1);
-    CHECK(has("COPY TRACK TO SCENES"));
+    CHECK(has("COPY TRACK TO RACKS"));
     shell.back();
     settle();
     CHECK(shell.popupDepth() == 0);

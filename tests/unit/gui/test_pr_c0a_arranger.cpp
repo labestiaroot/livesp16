@@ -42,10 +42,7 @@ public:
             return s->defaultAt(scope);
         return 0.0f;
     }
-    void set(std::string_view key, std::uint16_t scope, float v) override
-    {
-        vals_[{std::string(key), scope}] = v;
-    }
+    void set(std::string_view key, std::uint16_t scope, float v) override { vals_[{std::string(key), scope}] = v; }
 
 private:
     std::map<std::pair<std::string, std::uint16_t>, float> vals_;
@@ -62,10 +59,9 @@ struct ArrangerRig
     double now = 10000.0;
     std::vector<std::string> commands;
     std::vector<gui::screens::ArrangerRow> rows; // non-empty: the view the screen edits
-    gui::screens::ArrangerView view {};
+    gui::screens::ArrangerView view{};
 
-    explicit ArrangerRig(std::vector<gui::screens::ArrangerRow> withRows = {})
-        : rows(std::move(withRows))
+    explicit ArrangerRig(std::vector<gui::screens::ArrangerRow> withRows = {}) : rows(std::move(withRows))
     {
         view.rows = rows;
         gui::screens::registerAll(screens, bodies);
@@ -75,7 +71,8 @@ struct ArrangerRig
         cfg.bodies = &bodies;
         cfg.popups = &popups;
         cfg.values = &values;
-        cfg.commands = [this](const gui::UiCommand& c) {
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
             commands.emplace_back(c.id);
             return true;
         };
@@ -92,7 +89,7 @@ struct ArrangerRig
 
     void turn(int knob1Based, int detents)
     {
-        hal::ControlEvent ev {};
+        hal::ControlEvent ev{};
         ev.kind = Kind::Turn;
         ev.control = static_cast<hal::Control>(static_cast<int>(hal::Control::Knob1) + (knob1Based - 1));
         ev.value = detents;
@@ -133,7 +130,7 @@ TEST_CASE("PR-C0a: ArrangerScreen stripSpec serves valid arrangement.row.* specs
         gui::ColumnSpec::Kind kind;
     };
     const RowSpec kRowColumns[] = {
-        {"arrangement.row.scene", "SCENE", gui::ColumnSpec::Kind::Integer},
+        {"arrangement.row.scene", "RACK", gui::ColumnSpec::Kind::Integer},
         {"arrangement.row.pattern", "PATTERN", gui::ColumnSpec::Kind::Integer},
         {"arrangement.row.repeat", "REPEAT", gui::ColumnSpec::Kind::Integer},
         {"arrangement.row.bpm", "BPM", gui::ColumnSpec::Kind::Continuous},
@@ -170,7 +167,7 @@ TEST_CASE("PR-C0a: knobs 1..4 turn on a focused row dispatch arranger.edit and d
     rig.frame();
     rig.frame();
 
-    // Focus starts on row 0: every knob edits that row (stepped SCENE / PATTERN / REPEAT and BPM's law).
+    // Focus starts on row 0: every knob edits that row (stepped RACK / PATTERN / REPEAT and BPM's law).
     checkKnobsDispatch(rig, "arranger.edit");
 }
 

@@ -454,7 +454,7 @@ TEST_CASE("b4a TouchScroll: TouchStripScreen moves place on swipe without popup,
           "[gui][touchscroll][touchstrip]")
 {
     gui::screens::touchstrip::TouchStripView tv{};
-    tv.targets = {{"playback.pitch", "PITCH", "PLAYBACK", 0}};
+    tv.targets.push_back({"playback.pitch", "PITCH", "PLAYBACK", 0});
 
     UiRig rig;
     rig.views[std::string(gui::screens::touchstrip::kTouchStripView)] = &tv;

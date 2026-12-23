@@ -57,7 +57,8 @@ public:
     void set(std::string_view key, std::uint16_t scope, float v) override
     {
         if (const auto* param = params::find(key))
-            store_[{std::string(key), scopeOf(*param, scope)}] = static_cast<float>(param->clamp(static_cast<double>(v)));
+            store_[{std::string(key), scopeOf(*param, scope)}] =
+                static_cast<float>(param->clamp(static_cast<double>(v)));
         else if (const auto* setting = u::findSetting(key))
             store_[{std::string(key), scope}] = setting->column.clamp(v);
     }
@@ -98,7 +99,8 @@ struct Rig
         cfg.bodies = &bodies;
         cfg.popups = &popups;
         cfg.values = &source;
-        cfg.views = [this](std::string_view name) -> const void* {
+        cfg.views = [this](std::string_view name) -> const void*
+        {
             const auto it = views.find(std::string(name));
             return it == views.end() ? nullptr : it->second;
         };
@@ -237,7 +239,7 @@ TEST_CASE("PR-C0b: AUDIO groups the three limiters with musician names and promo
     SECTION("rows: MASTER/SOFT together, ANALOG INPUT LIMITER only with the analog loop, no developer gate")
     {
         Rig rig;
-        const u::UtilityView desktop {}; // no analog filter loop
+        const u::UtilityView desktop{}; // no analog filter loop
         u::UtilityView unitAnalog;
         unitAnalog.filter = "ANALOG (filter loop)";
 
@@ -254,16 +256,6 @@ TEST_CASE("PR-C0b: AUDIO groups the three limiters with musician names and promo
         const auto audioAnalog = u::rowLabels("utility.audio", rig.source, &unitAnalog);
         CHECK(contains(audioAnalog, "ANALOG INPUT LIMITER")); // visible without developerMode
         CHECK(indexOf(audioAnalog, "SOFT LIMITER") + 1 == indexOf(audioAnalog, "ANALOG INPUT LIMITER"));
-
-        const auto deviceAnalog = u::rowLabels("utility.audioDevice", rig.source, &unitAnalog);
-        CHECK(contains(deviceAnalog, "MASTER LIMITER"));
-        CHECK(contains(deviceAnalog, "SOFT LIMITER"));
-        CHECK(contains(deviceAnalog, "ANALOG INPUT LIMITER"));
-        CHECK(indexOf(deviceAnalog, "MASTER LIMITER") + 1 == indexOf(deviceAnalog, "SOFT LIMITER"));
-        CHECK(indexOf(deviceAnalog, "SOFT LIMITER") + 1 == indexOf(deviceAnalog, "ANALOG INPUT LIMITER"));
-
-        const auto deviceNoLoop = u::rowLabels("utility.audioDevice", rig.source, &desktop);
-        CHECK_FALSE(contains(deviceNoLoop, "ANALOG INPUT LIMITER"));
 
         REQUIRE(u::findSetting("audio.masterLimiter") != nullptr);
         CHECK(u::findSetting("audio.masterLimiter")->column.label == "MASTER LIMITER");
@@ -411,9 +403,9 @@ TEST_CASE("PR-C0b: MIDI holds CC RESEND (EVERY TRIGGER / ON CHANGE)", "[gui][pr-
         Rig rig;
         REQUIRE(rig.openPage("utility.midi"));
         CHECK(rig.source.get("midi.ccResend", 0) == 0.0f);
-        // CC RESEND sits below the first screenful: walk the focus to it (it is the 15th focusable row:
-        // 6 MIDI IN + 6 MIDI OUT + MIDI OUT MODE (DIN), (USB), then CC RESEND) and edit with the rotary.
-        turn(rig, 14);
+        // CC RESEND sits below the first screenful: walk the focus to it (it is the 13th focusable row:
+        // 5 MIDI IN + 5 MIDI OUT + MIDI OUT MODE (DIN), (USB), then CC RESEND) and edit with the rotary.
+        turn(rig, 12);
         CHECK(rig.hasText("EVERY TRIGGER")); // the focused row is drawn with its current value
         push(rig);                           // enter editing
         turn(rig, 1);                        // EVERY TRIGGER -> ON CHANGE
@@ -434,13 +426,12 @@ TEST_CASE("PR-C0b: honestly disabled rows stay visible but touch, push and turns
         tapDisabled(rig, "RESUME", "project.resume", "utility.system");
         tapDisabled(rig, "AUTOSAVE", "settings.autosave", "utility.system");
     }
-    SECTION("DISPLAY: THEME, and UI SCALE under DEVELOPER")
+    SECTION("DISPLAY: UI SCALE under DEVELOPER")
     {
         u::forgetUtilityFocus();
         Rig rig;
         rig.developer(true);
         REQUIRE(rig.openPage("utility.display"));
-        tapDisabled(rig, "THEME", "ui.theme", "utility.display");
         tapDisabled(rig, "UI SCALE", "ui.scale", "utility.display");
     }
     SECTION("SYNC: LINK SETTING")
@@ -463,66 +454,5 @@ TEST_CASE("PR-C0b: honestly disabled rows stay visible but touch, push and turns
         Rig rig;
         REQUIRE(rig.openPage("utility.pads"));
         tapDisabled(rig, "SENSITIVITY", "pads.sensitivity", "utility.pads");
-    }
-    SECTION("OUTPUT CHANNEL MAP: MAIN, ASSIGN 3/4, ASSIGN 5/6, ASSIGN 7/8, HEADPHONES")
-    {
-        u::forgetUtilityFocus();
-        Rig rig;
-        REQUIRE(rig.openPage("utility.outputMap"));
-        tapDisabled(rig, "MAIN", "audio.out.main", "utility.outputMap");
-        tapDisabled(rig, "ASSIGN 3/4", "audio.out.assign34", "utility.outputMap");
-        tapDisabled(rig, "ASSIGN 5/6", "audio.out.assign56", "utility.outputMap");
-        tapDisabled(rig, "ASSIGN 7/8", "audio.out.assign78", "utility.outputMap");
-        tapDisabled(rig, "HEADPHONES", "audio.out.phones", "utility.outputMap");
-    }
-    SECTION("OUTPUT CHANNEL MAP: turning past the last enabled row edits AFS RETURN, never the disabled ports")
-    {
-        u::forgetUtilityFocus();
-        Rig rig;
-        REQUIRE(rig.openPage("utility.outputMap"));
-        const float mainBefore = rig.source.get("audio.out.main", 0);
-        const float assign34Before = rig.source.get("audio.out.assign34", 0);
-        const float assign56Before = rig.source.get("audio.out.assign56", 0);
-        const float assign78Before = rig.source.get("audio.out.assign78", 0);
-        const float phonesBefore = rig.source.get("audio.out.phones", 0);
-        turn(rig, 100); // to AFS RETURN, the last focusable row (the ports below it are disabled)
-        turn(rig, 5);   // would walk into MAIN..HEADPHONES if they were focusable
-        push(rig);      // edits the focused row: AFS RETURN in the correct build
-        turn(rig, 1);
-        push(rig);      // commit
-        CHECK(rig.source.get("audio.in.afsReturn", 0) == 1.0f); // positive control: the enabled row took the edit
-        CHECK(rig.source.get("audio.out.main", 0) == mainBefore);
-        CHECK(rig.source.get("audio.out.assign34", 0) == assign34Before);
-        CHECK(rig.source.get("audio.out.assign56", 0) == assign56Before);
-        CHECK(rig.source.get("audio.out.assign78", 0) == assign78Before);
-        CHECK(rig.source.get("audio.out.phones", 0) == phonesBefore);
-    }
-    SECTION("AUDIO DEVICE DEVELOPER: HYBRID and PARITY MODE are listed only under DEVELOPER and never edit")
-    {
-        u::forgetUtilityFocus();
-        Rig rig;
-        const auto noDev = u::rowLabels("utility.audioDevice", rig.source, nullptr);
-        CHECK_FALSE(contains(noDev, "HYBRID"));
-        CHECK_FALSE(contains(noDev, "PARITY MODE"));
-        rig.developer(true);
-        const auto dev = u::rowLabels("utility.audioDevice", rig.source, nullptr);
-        CHECK(contains(dev, "HYBRID"));
-        CHECK(contains(dev, "PARITY MODE"));
-
-        REQUIRE(rig.openPage("utility.audioDevice"));
-        const float hybridBefore = rig.source.get("audio.hybrid", 0);
-        const float parityBefore = rig.source.get("audio.parityMode", 0);
-        turn(rig, 100); // to FILTER, the last focusable DEVELOPER row (HYBRID/PARITY below it are disabled)
-        turn(rig, 1);   // would focus HYBRID if it were enabled
-        push(rig);
-        turn(rig, 1);
-        push(rig);
-        CHECK(rig.source.get("audio.hybrid", 0) == hybridBefore);
-        turn(rig, 1); // would focus PARITY MODE if HYBRID+PARITY were enabled
-        push(rig);
-        turn(rig, 1);
-        push(rig);
-        CHECK(rig.source.get("audio.parityMode", 0) == parityBefore);
-        CHECK(rig.shell->current().id == "utility.audioDevice");
     }
 }

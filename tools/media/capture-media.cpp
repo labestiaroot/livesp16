@@ -288,12 +288,8 @@ private:
             if (pv != nullptr)
             {
                 const auto cur = gui_->shell().current().id;
-                if (cur == "device.fx")
+                if (cur == "device.fx" && pv->device != nullptr)
                     src = pv->device;
-                else if (cur == "track.fx2")
-                    src = pv->slots[1];
-                else if (cur == "mixer.busFx")
-                    src = pv->slots[2];
                 else
                     src = pv->slots[0];
             }
@@ -361,8 +357,6 @@ private:
             std::string id;
             if (! (words >> id))
                 return false;
-            if (id == "scene.bpmPrompt" && ! gui_->shell().state().sceneBpmPrompt.pending)
-                gui_->shell().state().sceneBpmPrompt = {true, 1, 0, 132.0f};
             if (! gui_->shell().open(id))
                 return false;
             advance(260);
@@ -377,7 +371,6 @@ private:
                 control(hal::ControlEvent::Kind::Release, hal::Control::Back, 0);
                 advance(260);
             }
-            gui_->shell().state().sceneBpmPrompt = {};
             advance(260);
             return gui_->shell().popupDepth() == 0;
         }

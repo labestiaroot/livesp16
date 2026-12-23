@@ -13,7 +13,6 @@
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/bpmquantize/BpmQuantizeView.h"
 #include "gui/screens/mixer/MixerView.h"
-#include "gui/screens/scenemanager/SceneManagerView.h"
 #include "model/Project.h"
 #include "viewmodel/UiStateView.h"
 #include "viewmodel/XyFxView.h"
@@ -81,10 +80,6 @@ struct FrameState
     gui::screens::ArrangerView arranger;
 
     domain::scenes::Clipboard clip;
-    std::array<gui::screens::SceneSlot, base::kScenes> slots{};
-    gui::screens::SceneManagerView sceneManager;
-    std::uint64_t cachedState = ~0ull;
-    const model::Project* cachedProject = nullptr;
     std::uint64_t seenBlocks = 0;
     int requestedScene = -1, requestedPattern = -1; // a switch posted to the engine, not yet seen in its feed
     edit::Subscription opened;
@@ -100,10 +95,6 @@ struct FrameState
     AfsValues afs;
     RackValues rackValues;
 
-    viewmodel::SceneBpmPrompt bpmPrompt() const noexcept;
-    void setBpmPrompt(const viewmodel::SceneBpmPrompt& p) noexcept;
-    void clearBpmPrompt() noexcept;
-
     const model::Project& project() const;
     bool run(std::unique_ptr<edit::Command> c);
     std::pair<int, int> current() const;
@@ -116,7 +107,6 @@ struct FrameState
     void selectSaved();
 
     const gui::screens::ArrangerView* arrangerView();
-    const gui::screens::SceneManagerView* sceneManagerView();
     const gui::screens::MixerView* mixerView();
     const gui::screens::BpmQuantizeView* bpmView();
     const viewmodel::XyFxView* xyFxView();

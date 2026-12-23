@@ -170,6 +170,7 @@ void Engine::publishFeed() noexcept
         feedAcc_.busSleepMask = busSleep;
     }
     feedAcc_.activeVoices = static_cast<std::uint16_t>(voicePool_.activeCount());
+    feedAcc_.activeChains = static_cast<std::uint16_t>(fx_.allocatedChainCount());
     feedAcc_.voiceDroppedEvents = voicePool_.droppedVoiceEvents();     // SSOT-05: the real 64-lane pool
     feedAcc_.stretchLaneFallbacks = voicePool_.stretchLaneFallbacks(); // SSOT-05: lane pressure telemetry
     feedAcc_.focusedRack = static_cast<std::uint8_t>(focusedRack());

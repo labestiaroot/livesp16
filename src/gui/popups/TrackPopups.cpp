@@ -44,7 +44,7 @@ void trackTypes(std::string_view, std::vector<ListItem>& out)
     out.push_back({"TORAIZ AS-1", {}, {}, 3});
     out.push_back({"PLUGIN", {}, {}, 4});
 }
-constexpr ListSpec kTrackTypeList {
+constexpr ListSpec kTrackTypeList{
     .id = "track.type", .title = "TRACK TYPE", .source = &trackTypes, .binds = "track.type"};
 
 // ---- the AS-1 preset names (plan Appendix A.4: BANK U1–U5, F1–F5 → CC32 LSB 0–9 with MSB 0; PROG P01–P99 → 0–98)
@@ -63,7 +63,7 @@ std::string_view as1ProgramText(int shown) noexcept
 {
     static const auto table = [] // rt-ok: message thread, built once
     {
-        std::array<std::array<char, 4>, kAs1Programs + 1> t {};
+        std::array<std::array<char, 4>, kAs1Programs + 1> t{};
         std::snprintf(t[0].data(), 4, "---");
         for (int p = 1; p <= kAs1Programs; ++p)
             std::snprintf(t[static_cast<std::size_t>(p)].data(), 4, "P%02d", p);
@@ -81,7 +81,7 @@ void store(ScreenHost& h, std::string_view key, int v)
     setTrackParam(h, key, h.state().selectedTrack, static_cast<float>(v));
 }
 
-// "BANK SELECT · SCENE 01" … per scene (static storage: the popup's title is a view).
+// "BANK SELECT · RACK 01" … per rack (static storage: the popup's title is a view).
 std::string_view sceneTitle(bool bank, int scene0)
 {
     static const auto titles = [] // rt-ok: message thread, built once
@@ -90,9 +90,9 @@ std::string_view sceneTitle(bool bank, int scene0)
         for (int s = 0; s < base::kScenes; ++s)
         {
             char b[48];
-            std::snprintf(b, sizeof b, "BANK SELECT \xC2\xB7 SCENE %02d", s + 1);
+            std::snprintf(b, sizeof b, "BANK SELECT \xC2\xB7 RACK %02d", s + 1);
             t[0][static_cast<std::size_t>(s)] = b;
-            std::snprintf(b, sizeof b, "PROG CHANGE \xC2\xB7 SCENE %02d", s + 1);
+            std::snprintf(b, sizeof b, "PROG CHANGE \xC2\xB7 RACK %02d", s + 1);
             t[1][static_cast<std::size_t>(s)] = b;
         }
         return t;
@@ -151,7 +151,7 @@ const std::vector<std::string_view>& byteOptions()
 {
     static const auto table = [] // rt-ok: message thread, built once
     {
-        static std::array<char[4], 128> text {};
+        static std::array<char[4], 128> text{};
         std::vector<std::string_view> out;
         for (int v = 0; v < 128; ++v)
         {
@@ -169,8 +169,8 @@ std::unique_ptr<PopupWidget> settingFor(ScreenHost& h, bool bank)
     req.title = sceneTitle(bank, h.state().activeScene());
     static constexpr std::string_view kBank[] = {"midi.bankMsb", "midi.bankLsb"}, kProg[] = {"midi.program"};
     static constexpr std::string_view kBankLabels[] = {"BANK MSB", "BANK LSB"}, kProgLabels[] = {"PROG CHANGE"};
-    const std::span<const std::string_view> keys = bank ? std::span<const std::string_view>(kBank)
-                                                        : std::span<const std::string_view>(kProg);
+    const std::span<const std::string_view> keys =
+        bank ? std::span<const std::string_view>(kBank) : std::span<const std::string_view>(kProg);
     for (std::size_t i = 0; i < keys.size(); ++i)
     {
         SettingRow r;
@@ -196,8 +196,8 @@ std::unique_ptr<PopupWidget> makeProgChange(const PopupSpec&, ScreenHost& h)
 }
 } // namespace
 
-// ---- PLUGIN track (PR #16's plugin.select): NONE, then the scanned instruments ("name · vendor"); a row while the scan
-// runs (the list is built again when it has finished: ScanList) or finds nothing. The labels are owned by the
+// ---- PLUGIN track (PR #16's plugin.select): NONE, then the scanned instruments ("name · vendor"); a row while the
+// scan runs (the list is built again when it has finished: ScanList) or finds nothing. The labels are owned by the
 // request's onChoose (it lives as long as the list).
 ListRequest selectPluginList(ScreenHost& h)
 {

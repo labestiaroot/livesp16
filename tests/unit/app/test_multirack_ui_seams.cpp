@@ -231,31 +231,34 @@ TEST_CASE("P1-3: Effects.cpp fx.meter reads non-focused Rack meter and openDevic
         CHECK(dv->globalSlot == rackBusSlot);
     }
 
-    // Send A unit 0 -> mixer.busFx (busPage 0); Send A unit 1 -> device.fx
+    // Send A unit 0 -> device.fx (busPage 0); Send A unit 1 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendASlot(0), 0, 0}));
-    CHECK(host.lastOpened == "mixer.busFx");
-    CHECK(host.lastCmd.id == "mixer.busPage");
-    CHECK(host.lastCmd.a == 0);
+    CHECK(host.lastOpened == "device.fx");
+    CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
+          engine::fxbank::sendASlot(0));
+    CHECK(static_cast<const gui::screens::FxSlotsView*>(router.view("fx.slots"))->busPage == 0);
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendASlot(1), 0, 0}));
     CHECK(host.lastOpened == "device.fx");
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
           engine::fxbank::sendASlot(1));
 
-    // Send B unit 0 -> mixer.busFx (busPage 2); Send B unit 1 -> device.fx
+    // Send B unit 0 -> device.fx (busPage 2); Send B unit 1 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(0), 0, 0}));
-    CHECK(host.lastOpened == "mixer.busFx");
-    CHECK(host.lastCmd.id == "mixer.busPage");
-    CHECK(host.lastCmd.a == 2);
+    CHECK(host.lastOpened == "device.fx");
+    CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
+          engine::fxbank::sendBSlot(0));
+    CHECK(static_cast<const gui::screens::FxSlotsView*>(router.view("fx.slots"))->busPage == 2);
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(1), 0, 0}));
     CHECK(host.lastOpened == "device.fx");
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
           engine::fxbank::sendBSlot(1));
 
-    // Master unit 0 -> mixer.busFx (busPage 1); Master unit 2 -> device.fx
+    // Master unit 0 -> device.fx (busPage 1); Master unit 2 -> device.fx
     REQUIRE(router.command({"device.openSlot", engine::fxbank::masterSlot(0), 0, 0}));
-    CHECK(host.lastOpened == "mixer.busFx");
-    CHECK(host.lastCmd.id == "mixer.busPage");
-    CHECK(host.lastCmd.a == 1);
+    CHECK(host.lastOpened == "device.fx");
+    CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
+          engine::fxbank::masterSlot(0));
+    CHECK(static_cast<const gui::screens::FxSlotsView*>(router.view("fx.slots"))->busPage == 1);
     REQUIRE(router.command({"device.openSlot", engine::fxbank::masterSlot(base::kMasterChainMax - 1), 0, 0}));
     CHECK(host.lastOpened == "device.fx");
     CHECK(static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"))->globalSlot ==
@@ -445,29 +448,22 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
         return drawTexts(dl);
     };
 
-    // 1. Open MIXER and verify PR-D2 D-07 Send B UI elements (pure SND A / SND B / MST footers, zero FX B chip,
-    //    and BUS FX (4) header button).
+    // 1. Open MIXER and verify PR-B4B header controls (pure SND A / SND B / MST footers, CLR M:0 S:0, zero legacy FX
+    //    B / BUS FX / OUTPUTS buttons).
     REQUIRE(shell->open("mixer"));
     const auto mixerTexts = renderFrames();
     CHECK(hasText(mixerTexts, "SND A"));
     CHECK(hasText(mixerTexts, "SND B"));
     CHECK(hasText(mixerTexts, "MST"));
-    CHECK(hasText(mixerTexts, "BUS FX (4)"));
+    CHECK(hasText(mixerTexts, "CLR M:0 S:0"));
     CHECK_FALSE(hasText(mixerTexts, "FX B"));
+    CHECK_FALSE(hasText(mixerTexts, "BUS FX"));
+    CHECK_FALSE(hasText(mixerTexts, "OUTPUTS"));
 
-    // 2. Tap BUS FX header button ({1000, 128, 128, 40} -> center 1064, 148) -> opens device.matrix on Global Buses tab
-    // (2).
+    // 2. Open device.matrix on Global Buses tab (2).
     emittedCmds.clear();
-    hal::ControlEvent tap{};
-    tap.kind = hal::ControlEvent::Kind::Touch;
-    tap.control = hal::Control::Screen;
-    tap.x = static_cast<std::int16_t>(std::lround(1064.0f / gui::touch::kToCanvas));
-    tap.y = static_cast<std::int16_t>(std::lround(148.0f / gui::touch::kToCanvas));
-    tap.value = gui::touch::kDown;
-    shell->dispatch(tap, nowMs);
-    tap.value = gui::touch::kUp;
-    shell->dispatch(tap, nowMs);
-
+    shell->state().deviceMatrixTab = 2;
+    REQUIRE(shell->open("device.matrix"));
     CHECK(shell->current().id == "device.matrix");
     CHECK(shell->state().deviceMatrixTab == 2);
     const auto matrixTexts = renderFrames();
@@ -479,33 +475,21 @@ TEST_CASE("WF-MR-14: MixerScreen (FX B / SND B / SNB / busPage=2) & EffectScreen
     CHECK(mv->sendBFx == "CHORUS");
     CHECK(mv->sendBDevices == 2);
 
-    // 3. Open legacy mixer.busFx on busPage=2 -> EffectScreens::busSendB() draws SEND B FX & SEND B segment, meters
-    // slot 164.
-    REQUIRE(router.command({"mixer.busPage", 2, 0, 0}));
-    REQUIRE(shell->open("mixer.busFx"));
-    const auto* mvAfter = static_cast<const gui::screens::MixerView*>(router.view("mixer"));
-    REQUIRE(mvAfter != nullptr);
-    CHECK(mvAfter->busPage == 2);
-    const auto busFxTexts = renderFrames();
-    CHECK(hasText(busFxTexts, "SEND B FX"));
-    CHECK(hasText(busFxTexts, "SEND B"));
-    CHECK(hasText(busFxTexts, "MASTER"));
-    CHECK(hasText(busFxTexts, "CHORUS"));
-
-    const bool meteredSendB0 =
-        std::any_of(emittedCmds.begin(), emittedCmds.end(),
-                    [](const gui::UiCommand& c)
-                    {
-                        return c.id == "fx.meter" && c.a == engine::fxbank::sendBSlot(0); // slot 164
-                    });
-    CHECK(meteredSendB0);
-
-    // device.openSlot on Send B unit 0 (164) syncs FxSlotsView::busPage == 2 and opens mixer.busFx on Send B.
+    // 3. device.openSlot on Send B unit 0 (164) opens unified device.fx, syncs FxSlotsView::busPage == 2,
+    //    and renders CHORUS on Send B.
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(0), 0, 0}));
+    CHECK(shell->current().id == "device.fx");
     const auto* fv = static_cast<const gui::screens::FxSlotsView*>(router.view("fx.slots"));
     REQUIRE(fv != nullptr);
     CHECK(fv->busPage == 2);
     CHECK(fv->sendB.effect == "chorus");
+    const auto sendB0Texts = renderFrames();
+    CHECK(hasText(sendB0Texts, "CHORUS"));
+    const auto* dv0 = static_cast<const gui::screens::DeviceSlotView*>(router.view("fx.deviceSlot"));
+    REQUIRE(dv0 != nullptr);
+    CHECK(dv0->scope == static_cast<int>(gui::screens::DeviceScope::SendB));
+    CHECK(dv0->unit == 0);
+    CHECK(dv0->globalSlot == engine::fxbank::sendBSlot(0));
 
     // 4. Open device.fx on Send B unit 1 (Reverb, max valid slot for kSendChainMax == 2).
     REQUIRE(router.command({"device.openSlot", engine::fxbank::sendBSlot(1), 0, 0}));

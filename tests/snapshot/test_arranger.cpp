@@ -35,12 +35,12 @@ TEST_CASE("WF-MR-08: ArrangerScreen renders Multi-Rack rackMask pills with SoftR
           "[snapshot][multirack][wf08]")
 {
     snapshot::LocalFixture fx(&rowColumn);
-    const std::array<gui::screens::ArrangerRow, 3> rows {{
+    const std::array<gui::screens::ArrangerRow, 3> rows{{
         {0, 0, 4, 120.0f, 64, 0x0005u},
         {1, 1, 2, 132.0f, 32, 0u},
         {2, 0, 8, 0.0f, 128, 0xFFFFu},
     }};
-    const gui::screens::ArrangerView view {rows, 0, 3, false};
+    const gui::screens::ArrangerView view{rows, 0, 3, false};
     fx.base.views["arranger"] = &view;
 
     REQUIRE(fx.shell->open("arranger"));
@@ -69,7 +69,7 @@ TEST_CASE("WF-MR-08: ArrangerScreen renders Multi-Rack rackMask pills with SoftR
     const float tapY = gui::layout::contentTop + 48.0f + 22.0f;
     for (int tap = 0; tap < 2; ++tap)
     {
-        hal::ControlEvent e {};
+        hal::ControlEvent e{};
         e.kind = hal::ControlEvent::Kind::Touch;
         e.control = hal::Control::Screen;
         e.x = static_cast<std::int16_t>(std::lround(tapX / gui::touch::kToCanvas));
@@ -86,12 +86,11 @@ TEST_CASE("WF-MR-08: ArrangerScreen renders Multi-Rack rackMask pills with SoftR
     for (const auto& c : popDl.commands())
         if (c.op == gui::DrawCmd::Op::Text)
             popTexts.emplace_back(popDl.textOf(c));
-    const auto hasPop = [&](std::string_view t) {
-        return std::find(popTexts.begin(), popTexts.end(), t) != popTexts.end();
-    };
+    const auto hasPop = [&](std::string_view t)
+    { return std::find(popTexts.begin(), popTexts.end(), t) != popTexts.end(); };
     CHECK(hasPop("ROW RACKS"));
     CHECK(hasPop("ALL RACKS"));
-    CHECK(hasPop("SINGLE SCENE"));
+    CHECK(hasPop("SINGLE RACK"));
     CHECK(hasPop("R01"));
     const auto popImg = snapshot::render(popDl, 1280, 768);
     CHECK(snapshot::compare(popImg, snapshot::render(popDl, 1280, 768), "arranger-row-racks-popup").same());
@@ -101,7 +100,7 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
           "[snapshot][arranger][t4-4a]")
 {
     // formatRackMask coverage for 0, 1-bit, 2-bit, 3-bit, 4+-bit, and ALL masks.
-    char buf[32] {};
+    char buf[32]{};
     CHECK(gui::screens::formatRackMask(0u, buf, sizeof buf) == "--");
     CHECK(gui::screens::formatRackMask(0x0001u, buf, sizeof buf) == "R01");
     CHECK(gui::screens::formatRackMask(0x0008u, buf, sizeof buf) == "R04");
@@ -110,12 +109,12 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
     CHECK(gui::screens::formatRackMask(0x0055u, buf, sizeof buf) == "R01+R03+2");
     CHECK(gui::screens::formatRackMask(0xFFFFu, buf, sizeof buf) == "ALL");
 
-    // editRackMaskPopup onChoose: verify choosing ALL RACKS (-1), SINGLE SCENE (-2), and toggling R02 (bit 1).
+    // editRackMaskPopup onChoose: verify choosing ALL RACKS (-1), SINGLE RACK (-2), and toggling R02 (bit 1).
     snapshot::ShellFixture base;
     snapshot::LocalSource localValues(base.values, &rowColumn);
     std::vector<gui::UiCommand> cmds;
-    const std::array<gui::screens::ArrangerRow, 1> rows {{{0, 0, 4, 120.0f, 64, 0x0005u}}};
-    const gui::screens::ArrangerView view {rows, 0, 1, false};
+    const std::array<gui::screens::ArrangerRow, 1> rows{{{0, 0, 4, 120.0f, 64, 0x0005u}}};
+    const gui::screens::ArrangerView view{rows, 0, 1, false};
 
     gui::ShellConfig cfg;
     cfg.screens = &base.screens;
@@ -124,14 +123,16 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
     cfg.values = &localValues;
     cfg.measure = &snapshot::measure;
     cfg.views = [&view](std::string_view n) -> const void* { return n == "arranger" ? &view : nullptr; };
-    cfg.commands = [&cmds](const gui::UiCommand& c) {
+    cfg.commands = [&cmds](const gui::UiCommand& c)
+    {
         cmds.push_back(c);
         return true;
     };
     auto shell = std::make_unique<gui::Shell>(std::move(cfg));
     gui::DrawList dl;
     double now = 10000.0;
-    const auto settle = [&]() {
+    const auto settle = [&]()
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -143,15 +144,17 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
     REQUIRE(shell->open("arranger"));
     settle();
 
-    const auto selectorTurn = [&](int detents) {
-        hal::ControlEvent e {};
+    const auto selectorTurn = [&](int detents)
+    {
+        hal::ControlEvent e{};
         e.kind = hal::ControlEvent::Kind::Turn;
         e.control = hal::Control::Selector;
         e.value = static_cast<std::int16_t>(detents);
         shell->dispatch(e, now);
     };
-    const auto selectorPush = [&]() {
-        hal::ControlEvent e {};
+    const auto selectorPush = [&]()
+    {
+        hal::ControlEvent e{};
         e.kind = hal::ControlEvent::Kind::Press;
         e.control = hal::Control::SelectorPush;
         e.value = 100;
@@ -161,12 +164,13 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
         shell->dispatch(e, now);
         settle();
     };
-    const auto openRowRacks = [&]() {
+    const auto openRowRacks = [&]()
+    {
         constexpr float tapX = 676.0f;
         const float tapY = gui::layout::contentTop + 48.0f + 22.0f;
         for (int tap = 0; tap < 2; ++tap)
         {
-            hal::ControlEvent e {};
+            hal::ControlEvent e{};
             e.kind = hal::ControlEvent::Kind::Touch;
             e.control = hal::Control::Screen;
             e.x = static_cast<std::int16_t>(std::lround(tapX / gui::touch::kToCanvas));
@@ -188,7 +192,7 @@ TEST_CASE("T4.4a: ArrangerScreen formatRackMask (1/3/4+ bits) and editRackMaskPo
     CHECK(cmds.back().a == 0);
     CHECK(cmds.back().b == 0xFFFF);
 
-    // Re-open ROW RACKS popup -> navigate to "SINGLE SCENE" (item 1, value = -2).
+    // Re-open ROW RACKS popup -> navigate to "SINGLE RACK" (item 1, value = -2).
     cmds.clear();
     openRowRacks();
     selectorTurn(1);

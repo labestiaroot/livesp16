@@ -41,24 +41,24 @@ namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr DataColumn kColumns[] = {{0, 80, "NO.", {}},          {80, 152, "POSITION", "BAR.STEP"},
-                                   {232, 152, "LENGTH", "BAR.STEP"}, {384, 136, "SCENE", {}},
-                                   {520, 136, "PATTERN", {}},   {656, 136, "REPEAT", {}},
-                                   {792, 144, "BPM", {}}};
+constexpr DataColumn kColumns[] = {
+    {0, 80, "NO.", {}},     {80, 152, "POSITION", "BAR.STEP"}, {232, 152, "LENGTH", "BAR.STEP"},
+    {384, 136, "RACK", {}}, {520, 136, "PATTERN", {}},         {656, 136, "REPEAT", {}},
+    {792, 144, "BPM", {}}};
 constexpr bool checkArrangerColumnsOnGrid() noexcept
 {
     for (const auto& c : kColumns)
         if (! L::onGrid(c.x) || ! L::onGrid(c.w))
             return false;
-    return L::onGrid(RectF {224, L::contentTop, 936, L::contentH}) &&
-           L::insideTemplate(BodyTemplate::RailContentMeter, RectF {224, L::contentTop, 936, L::contentH});
+    return L::onGrid(RectF{224, L::contentTop, 936, L::contentH}) &&
+           L::insideTemplate(BodyTemplate::RailContentMeter, RectF{224, L::contentTop, 936, L::contentH});
 }
 static_assert(checkArrangerColumnsOnGrid(), "Arranger columns must lie on 4 lpx grid");
 constexpr double kFollowAfterMs = 4000; // UID-583
 constexpr int kRailPlay = 0, kRailCopy = 1, kRailPaste = 2, kRailDelete = 3;
 constexpr int kMaxRepeats = 99;
 constexpr std::size_t kCells = std::size(kColumns), kBpmCell = kCells - 1; // the BPM column is the last
-constexpr int kLast = base::kTracks - 1; // scene / pattern indices 0–15
+constexpr int kLast = base::kTracks - 1;                                   // scene / pattern indices 0–15
 enum Field : int
 {
     Scene = 0,
@@ -86,8 +86,8 @@ int formatRowRackMask(const void*, float v, char* buf, int n) noexcept
     const auto mask = static_cast<std::uint16_t>(std::clamp(std::lround(v), 0L, 65535L));
     return static_cast<int>(formatRackMask(mask, buf, n).size());
 }
-constexpr ColumnSpec column(std::string_view label, ColumnSpec::Kind kind, float lo, float hi, float coarse,
-                            float fine, int (*format)(const void*, float, char*, int) noexcept) noexcept
+constexpr ColumnSpec column(std::string_view label, ColumnSpec::Kind kind, float lo, float hi, float coarse, float fine,
+                            int (*format)(const void*, float, char*, int) noexcept) noexcept
 {
     ColumnSpec c;
     c.label = label;
@@ -106,7 +106,7 @@ struct RowColumn
     float defaultValue;
 };
 const RowColumn kRowColumns[] = {
-    {"arrangement.row.scene", column("SCENE", ColumnSpec::Kind::Integer, 0, 15, 1, 1, &formatOneBased), 0},
+    {"arrangement.row.scene", column("RACK", ColumnSpec::Kind::Integer, 0, 15, 1, 1, &formatOneBased), 0},
     {"arrangement.row.pattern", column("PATTERN", ColumnSpec::Kind::Integer, 0, 15, 1, 1, &formatOneBased), 0},
     {"arrangement.row.repeat", column("REPEAT", ColumnSpec::Kind::Integer, 1, 99, 1, 1, &formatInt), 1},
     {"arrangement.row.bpm", column("BPM", ColumnSpec::Kind::Continuous, 0, 300, 1, 0.1f, &formatRowBpm), 0},
@@ -183,7 +183,8 @@ public:
             DataTable::cell(dl, m, pal, rr, 1, t[1].view(), 0, strong);
             t[2].format("%03d.%02d", static_cast<int>(len / 16), static_cast<int>(len % 16));
             DataTable::cell(dl, m, pal, rr, 2, t[2].view(), 0, strong);
-            const auto singleColIdx = [&]() -> int {
+            const auto singleColIdx = [&]() -> int
+            {
                 if (sec.rackMask != 0 && std::popcount(sec.rackMask) == 1)
                     return std::countr_zero(sec.rackMask) & kLast;
                 return sec.scene & kLast;
@@ -327,7 +328,7 @@ public:
             const auto* v = view();
             st.disabled = v == nullptr || ! v->clipboardHasRow;
         }
-            break;
+        break;
         default:
             break;
         }
@@ -407,7 +408,7 @@ private:
     std::span<const ArrangerRow> rows() const noexcept
     {
         const auto* v = view();
-        return v != nullptr ? v->rows : std::span<const ArrangerRow> {};
+        return v != nullptr ? v->rows : std::span<const ArrangerRow>{};
     }
     int rowCount() const noexcept { return static_cast<int>(rows().size()); }
     int playingRow() const noexcept
@@ -622,10 +623,10 @@ private:
         ListRequest req;
         req.title = "ROW RACKS";
         req.items.push_back({"ALL RACKS", sec.rackMask == 0xFFFFu ? "ON" : "", {}, -1});
-        req.items.push_back({"SINGLE SCENE", sec.rackMask == 0 ? "ON" : "", {}, -2});
+        req.items.push_back({"SINGLE RACK", sec.rackMask == 0 ? "ON" : "", {}, -2});
         req.chips.push_back({});
         req.chips.push_back({});
-        static constexpr std::array<std::string_view, base::kRacks> kRackLabels {
+        static constexpr std::array<std::string_view, base::kRacks> kRackLabels{
             "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08",
             "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16"};
         for (int r = 0; r < base::kRacks; ++r)
@@ -645,7 +646,7 @@ private:
             else if (it.value == -2)
                 nextMask = 0u;
             else if (it.value >= 0 && it.value < base::kRacks)
-                nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t {1} << it.value));
+                nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t{1} << it.value));
             host_->command({"arranger.setRackMask", row, static_cast<int>(nextMask)});
         };
         host_->showList(std::move(req));
@@ -653,17 +654,17 @@ private:
 
     struct RowStrip
     {
-        std::array<char, 20> text {};
-        StripSpec spec {};
+        std::array<char, 20> text{};
+        StripSpec spec{};
     };
 
     ScreenHost* host_;
     mutable int focus_ = 0, first_ = 0;
     mutable bool manualScroll_ = false;
     double focusMovedMs_ = -1e12, lastNowMs_ = 0;
-    mutable std::array<FixedText<20>, kCells> cells_ {};
-    mutable std::array<FixedText<12>, 4> strip_ {};
-    mutable std::array<RowStrip, 2> strips_ {};
+    mutable std::array<FixedText<20>, kCells> cells_{};
+    mutable std::array<FixedText<12>, 4> strip_{};
+    mutable std::array<RowStrip, 2> strips_{};
     mutable int tabShown_ = -1, tabSlot_ = 0;
     touch::TouchScroll touchScroll_{};
     int touchRow_ = -1;
@@ -707,7 +708,7 @@ std::string_view formatRackMask(std::uint16_t mask, char* buf, int size) noexcep
         n = std::snprintf(buf, static_cast<std::size_t>(size), "ALL");
     else
     {
-        std::array<int, 3> first {};
+        std::array<int, 3> first{};
         int found = 0;
         for (int r = 0; r < base::kRacks && found < 3; ++r)
             if (((mask >> r) & 1u) != 0)
@@ -721,23 +722,23 @@ std::string_view formatRackMask(std::uint16_t mask, char* buf, int size) noexcep
         else
             n = std::snprintf(buf, static_cast<std::size_t>(size), "R%02d+R%02d+%d", first[0], first[1], pop - 2);
     }
-    return n > 0 ? std::string_view(buf, static_cast<std::size_t>(std::min(n, size - 1))) : std::string_view {};
+    return n > 0 ? std::string_view(buf, static_cast<std::size_t>(std::min(n, size - 1))) : std::string_view{};
 }
 
 void registerArranger(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("DataTable", &makeArranger);
-    screens.add(ScreenSpec {.id = "arranger",
-                            .title = "ARRANGER",
-                            .parent = "home",
-                            .body = BodyTemplate::RailContentMeter,
-                            .contextBar = ContextBarKind::Menu,
-                            .rail = kRail,
-                            .bodyComponent = "DataTable",
-                            .strip = {"ROW 001",
-                                      {"arrangement.row.scene", "arrangement.row.pattern", "arrangement.row.repeat",
-                                       "arrangement.row.bpm", "project.headphoneVolume", "project.masterVolume"},
-                                      1u << 4},
-                            .meter = params::MeterBusId::Master});
+    screens.add(ScreenSpec{.id = "arranger",
+                           .title = "ARRANGER",
+                           .parent = "home",
+                           .body = BodyTemplate::RailContentMeter,
+                           .contextBar = ContextBarKind::Menu,
+                           .rail = kRail,
+                           .bodyComponent = "DataTable",
+                           .strip = {"ROW 001",
+                                     {"arrangement.row.scene", "arrangement.row.pattern", "arrangement.row.repeat",
+                                      "arrangement.row.bpm", "project.headphoneVolume", "project.masterVolume"},
+                                     1u << 4},
+                           .meter = params::MeterBusId::Master});
 }
 } // namespace gui::screens

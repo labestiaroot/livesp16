@@ -130,10 +130,9 @@ void TrackGrid::swapSelection(int picked)
     host_->selectTrack(picked);
 }
 
-std::unique_ptr<Widget> makeTrackTileGrid(const ScreenSpec& s, const BodyArgs& a)
+std::unique_ptr<Widget> makeTrackTileGrid(const ScreenSpec&, const BodyArgs& a)
 {
-    return std::make_unique<TrackGrid>(a, s.id == "trackSetting" ? TrackTileModel::Variant::Setting
-                                                                 : TrackTileModel::Variant::Home);
+    return std::make_unique<TrackGrid>(a, TrackTileModel::Variant::Home);
 }
 
 void registerHome(ScreenRegistry& screens, BodyRegistry& bodies)

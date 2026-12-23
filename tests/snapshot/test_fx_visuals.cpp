@@ -1,6 +1,8 @@
 // The EffectPanel's visual zone (UID-834/835; v1 screens/effects/visuals): every visual kind an effect names draws in
-// the zone (fxvis::kZone: 1216 × 152 at x 32, centred above the knob row); "none" leaves it empty; the live parts read view "fx.live". The renderers are v1's
-// (their DrawLists are v1's command for command); this checks the panel feeds them.
+// the zone (fxvis::kZone: 1216 × 152 at x 32, centred above the knob row); "none" leaves it empty; the live parts read
+// view "fx.live". The renderers are v1's (their DrawLists are v1's command for command); this checks the panel feeds
+// them.
+#include "gui/screens/effects/EffectScreensGeometry.h"
 #include "gui/screens/effects/FxView.h"
 #include "gui/screens/effects/visuals/VisualModel.h"
 #include "snapshot/Fixture.h"
@@ -11,7 +13,7 @@
 
 namespace
 {
-constexpr gui::RectF kZone = gui::screens::fxvis::kZone;
+constexpr gui::RectF kZone = gui::screens::effects_detail::kDevVisualZone;
 
 bool inZone(const gui::DrawCmd& c) noexcept
 {
@@ -36,19 +38,25 @@ bool hasText(const gui::DrawList& dl, std::string_view text)
 struct Panel
 {
     snapshot::ShellFixture fx;
-    gui::screens::FxSlotsView slots;
+    gui::screens::DeviceSlotView dv;
     explicit Panel(std::string_view effect, std::string_view visual)
     {
-        auto& s = slots.slots[0];
+        dv.scope = 2; // Track
+        dv.rack = 0;
+        dv.bus = 0;
+        dv.unit = 0;
+        dv.capacity = base::kTrackChainMax;
+        dv.activeInMode = true;
+        auto& s = dv.slot;
         s.effect = effect;
         s.name = effect;
         s.visual = visual;
-        slots.changes = 1;
-        fx.views["fx.slots"] = &slots;
+        dv.changes = 1;
+        fx.views["fx.deviceSlot"] = &dv;
     }
     const gui::DrawList& open()
     {
-        REQUIRE(fx.shell->open("track.fx1"));
+        REQUIRE(fx.shell->open("device.fx"));
         return fx.settle();
     }
 };
@@ -60,10 +68,14 @@ TEST_CASE("fx visuals: each visual kind draws in the effect panel's zone", "[sna
     {
         std::string_view effect, visual, text; // text: a caption the kind draws ("" = none)
     };
-    const Case cases[] = {{"chorus", "lfoCurve", "L"},        {"eq2", "eqCurve", "1K"},
-                          {"filter", "filterCurve", "1K"},    {"delay", "delayTaps", "DRY"},
-                          {"reverb", "decayCurve", "PRE DELAY"}, {"compressor", "meters", "TRANSFER"},
-                          {"ducker", "duckEnvelope", "SOURCE TRIGGER"}, {"vpitch", "pitchSplice", "READ DELAY"}};
+    const Case cases[] = {{"chorus", "lfoCurve", "L"},
+                          {"eq2", "eqCurve", "1K"},
+                          {"filter", "filterCurve", "1K"},
+                          {"delay", "delayTaps", "DRY"},
+                          {"reverb", "decayCurve", "PRE DELAY"},
+                          {"compressor", "meters", "TRANSFER"},
+                          {"ducker", "duckEnvelope", "SOURCE TRIGGER"},
+                          {"vpitch", "pitchSplice", "READ DELAY"}};
     for (const auto& c : cases)
     {
         INFO(c.visual);
@@ -83,7 +95,8 @@ TEST_CASE("fx visuals: an effect without a visual leaves the zone empty", "[snap
 TEST_CASE("fx visuals: the compressor's IN / GR bars follow view fx.live", "[snapshot][fx]")
 {
     Panel p("compressor", "meters");
-    const auto count = [](const gui::DrawList& dl, std::uint32_t colour) {
+    const auto count = [](const gui::DrawList& dl, std::uint32_t colour)
+    {
         int n = 0;
         for (const auto& c : dl.commands())
             n += c.op == gui::DrawCmd::Op::Fill && inZone(c) && c.argb == colour ? 1 : 0;

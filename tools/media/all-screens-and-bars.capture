@@ -1,6 +1,6 @@
-# Full PR-B2 Compiled Visual Capture at 800x480
-# Covers 100% of registered ScreenSpec IDs (54/54 incl. xyfx & device.matrix tabs), 45/45 PopupSpecs, 24/24 FX
-# EffectPanel visuals, runtime modals/toasts/PresetBrowser, and bar/chrome/KnobStrip states.
+# Full PR-B4B Compiled Visual Capture at 800x480
+# Covers 100% of registered ScreenSpec IDs (46/46 incl. xyfx, device.fx & device.matrix tabs), 44/44 PopupSpecs,
+# 24/24 FX EffectPanel visuals, runtime modals/toasts/PresetBrowser, and bar/chrome/KnobStrip states.
 # Run via sp16live-media-capture --size 800x480 --resources resources --script tools/media/all-screens-and-bars.capture
 
 catalog
@@ -10,7 +10,7 @@ press play
 wait 1800
 level
 
-# ---- 1. Core Performance & BUSES Matrix (15 shots) --------------------------------------------------------------------
+# ---- 1. Core Performance, BUSES Matrix & Mixer (16 shots) ------------------------------------------------------------
 shot core-home-global
 
 # Focus rack 4 (ACID, bottom-up Dual 4x4 left grid col=3 visualRow=3 center 486,580) -> switches focus to right TRACKS grid.
@@ -68,43 +68,10 @@ wait 200
 shot core-mixer-tracks
 cmd mixer.toggleLayer 0
 wait 120
-
-# ---- 2. Unused / Legacy & Mixer Sub-Screens (10 shots) ---------------------------------------------------------------
-open trackSetting
-shot unused-track-setting
-
-open sceneManager
-tap 112 206
-wait 200
-shot unused-scene-manager-pattern
-tap 112 330
-wait 200
-shot unused-scene-manager-seq
-tap 112 454
-wait 200
-shot unused-scene-manager-track
-
-home
-tap 486 580
-wait 300
-open track.fx1
-shot unused-track-fx1
-open track.fx2
-shot unused-track-fx2
-
-cmd mixer.busPage 0
-open mixer.busFx
-shot unused-mixer-busfx-send
-tap 700 188
-wait 200
-shot unused-mixer-busfx-master
-
-open mixer.output
-shot mixer-output
 open mixer.afs
 shot mixer-afs
 
-# ---- 3. Track Menu (ALL 7 states) ------------------------------------------------------------------------------------
+# ---- 2. Track Menu (ALL 7 states) ------------------------------------------------------------------------------------
 home
 tap 90 580
 wait 300
@@ -123,7 +90,7 @@ shot track-menu-bypass
 tap 1064 72
 wait 80
 
-# Temporarily cycle empty track 16 (Scene 1 scope = 15) across MIDI / THRU / AS-1 / PLUGIN
+# Temporarily cycle empty track 16 (Rack 1 scope = 15) across MIDI / THRU / AS-1 / PLUGIN
 track 16
 param track.type 15 2
 wait 120
@@ -141,7 +108,7 @@ param track.type 15 4
 wait 120
 shot track-menu-plugin
 
-# ---- 4. All 13 Track Module Screens & Sampling (15 shots) ------------------------------------------------------------
+# ---- 3. All 13 Track Module Screens & Sampling (15 shots) ------------------------------------------------------------
 # MIDI / Plugin module screens while track 16 is configured
 param track.type 15 2
 wait 80
@@ -189,7 +156,7 @@ shot sampling-edit
 open sampling.live
 shot sampling-live
 
-# ---- 5. Project & Render (5 shots) -----------------------------------------------------------------------------------
+# ---- 4. Project & Render (5 shots) -----------------------------------------------------------------------------------
 open project
 shot proj-main
 open project.open
@@ -197,11 +164,11 @@ shot proj-open
 open project.delete
 shot proj-delete
 open project.importScene
-shot proj-import-scene
+shot proj-import-rack
 open project.renderAudio
 shot proj-render-audio
 
-# ---- 6. Utility Hub, 8 Categories & 11 Sub-Pages (ALL 20 Utility IDs) ------------------------------------------------
+# ---- 5. Utility Hub, 8 Categories & 9 Sub-Pages (ALL 18 Utility IDs) -------------------------------------------------
 open utility
 shot util-hub
 open utility.playback
@@ -236,14 +203,10 @@ open utility.touchCalibration
 shot util-touch-cal
 open utility.library
 shot util-library
-open utility.audioDevice
-shot util-audio-device
-open utility.outputMap
-shot util-output-map
 open utility.keyboardMap
 shot util-keyboard-map
 
-# ---- 7. Bars & Chrome Specific State Shots (10 shots) ----------------------------------------------------------------
+# ---- 6. Bars & Chrome Specific State Shots (10 shots) ----------------------------------------------------------------
 home
 dspload 0.37 0
 toast Pattern 01 queued
@@ -285,7 +248,9 @@ wait 80
 home
 tap 90 580
 wait 300
-open track.fx1
+open device.fx
+cmd device.setScope 2
+wait 200
 shot bar-context-preset-card
 
 home
@@ -295,7 +260,7 @@ shot bar-strip-plock-step
 up step.1
 wait 60
 
-# ---- 8. ALL 45 Registered PopupSpecs (45 shots) ----------------------------------------------------------------------
+# ---- 7. ALL 44 Registered PopupSpecs (44 shots) ----------------------------------------------------------------------
 home
 popup bpmQuantize
 expect popup bpmQuantize
@@ -315,7 +280,7 @@ dismiss
 
 popup track.copyToScene
 expect popup track.copyToScene
-shot pop-copy-to-scene
+shot pop-copy-to-rack
 dismiss
 
 popup confirm.deleteTrack
@@ -323,15 +288,15 @@ expect popup confirm.deleteTrack
 shot pop-confirm-delete-track
 dismiss
 
-open sceneManager
+home
 popup scene.copyToScene
 expect popup scene.copyToScene
-shot pop-copy-scene-to-scene
+shot pop-copy-rack-to-rack
 dismiss
 
 popup confirm.deleteScene
 expect popup confirm.deleteScene
-shot pop-confirm-delete-scene
+shot pop-confirm-delete-rack
 dismiss
 
 open track.menu
@@ -378,7 +343,9 @@ expect popup plugin.presets
 shot pop-plugin-presets
 dismiss
 
-open track.fx1
+open device.fx
+cmd device.setScope 2
+wait 120
 effect 0 ducker
 effect 1 ducker
 popup fx1.ducker.type1
@@ -540,14 +507,10 @@ expect popup utility.confirm.massStorage
 shot pop-confirm-mass-storage
 dismiss
 
-home
-popup scene.bpmPrompt
-expect popup scene.bpmPrompt
-shot pop-scene-bpm-prompt
-dismiss
-
-# ---- 9. ALL 24 FX EffectPanel Visuals (24 shots) ---------------------------------------------------------------------
-open track.fx1
+# ---- 8. ALL 24 FX EffectPanel Visuals (24 shots) ---------------------------------------------------------------------
+open device.fx
+cmd device.setScope 2
+wait 120
 effect 0 autoFilter
 shot fx-autoFilter
 effect 0 chorus
@@ -586,11 +549,12 @@ effect 0 reverb
 shot fx-reverb
 effect 0 saturator
 shot fx-saturator
-cmd mixer.busPage 0
-open mixer.busFx
+cmd device.setScope 3
+wait 120
 effect 2 delayBus
 shot fx-delayBus
-open track.fx1
+cmd device.setScope 2
+wait 120
 effect 0 studioComp
 shot fx-studioComp
 effect 0 studioEq
@@ -600,7 +564,7 @@ shot fx-utility
 effect 0 vpitch
 shot fx-vpitch
 
-# ---- 10. Runtime Modals, Dialogs, Keyboard, Progress, Toasts & PresetBrowser (16 shots) -------------------------------
+# ---- 9. Runtime Modals, Dialogs, Keyboard, Progress, Toasts & PresetBrowser (16 shots) -------------------------------
 home
 dialog RENAME TRACK
 shot rt-dialog-keyboard
@@ -655,7 +619,9 @@ shot rt-toast-progress
 toast Long: Writing the project to the internal drive; do not switch the unit off while the indicator is on
 shot rt-toast-long
 
-open track.fx1
+open device.fx
+cmd device.setScope 2
+wait 120
 effect 0 multiDelay
 presetbrowser
 shot rt-preset-browser

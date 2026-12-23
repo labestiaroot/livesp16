@@ -3,7 +3,6 @@
 #include "gui/core/Timing.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/Toast.h"
-#include "viewmodel/UiStateView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -84,8 +83,7 @@ void Shell::updateFrameModels(double nowMs)
     {
         if (id == kMixer)
             cb.menuSelected = 0;
-        else if (id == kDeviceMatrix || id == kDeviceFx || id == "track.fx1" || id == "track.fx2" ||
-                 id == "mixer.busFx" || id == "mixer.output")
+        else if (id == kDeviceMatrix || id == kDeviceFx)
             cb.menuSelected = 1;
         else if (id == kArranger)
             cb.menuSelected = 2;
@@ -159,11 +157,10 @@ void Shell::frame(DrawList& dl, double nowMs)
         enterScreen(nowMs);
     if (! nav_.hasCurrent())
         return;
-    syncSceneBpmPrompt();
     std::uint16_t silencedMask = 0;
     for (std::size_t r = 0; r < base::kRacks; ++r)
         if (state_.racks[r].mute)
-            silencedMask = static_cast<std::uint16_t>(silencedMask | (std::uint16_t {1} << r));
+            silencedMask = static_cast<std::uint16_t>(silencedMask | (std::uint16_t{1} << r));
     feeds_.poll(nowMs, &state_, silencedMask);
     updateFrameModels(nowMs);
 
@@ -309,8 +306,7 @@ bool Shell::dirty(double nowMs) const
     const bool idleSleepNow = idleSleepActive(state_);
     if (changedSinceFrame_ || nav_.changes() != seenChanges_ || nowMs - screenSinceMs_ < tk::motionSlowMs + 20 ||
         strip_.dirty(nowMs) || statusRow_.dirty(nowMs) || state_.padMuteView != drawnPadMuteView_ ||
-        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_ ||
-        ! viewmodel::sameSceneBpmPrompt(state_.sceneBpmPrompt, drawnSceneBpmPrompt_))
+        state_.cpu.view() != drawnCpu_.view() || state_.cpuHigh != drawnCpuHigh_ || idleSleepNow != drawnIdleSleep_)
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))

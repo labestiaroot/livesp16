@@ -1,8 +1,8 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Executable tests for tools/media/build-ui-audit-sheets.py (PR-B2 Pass 2).
 
-Covers the pure-stdlib pipeline (PNG encoder, 5x7 font, nearest-neighbour scaler), the 54-screen /
-12-sheet layout and the dynamic --catalog coverage gate. No Pillow is required for any test here.
+Covers the pure-stdlib pipeline (PNG encoder, 5x7 font, nearest-neighbour scaler), the 46-screen /
+11-sheet layout and the dynamic --catalog coverage gate. No Pillow is required for any test here.
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ class _SheetsBase(unittest.TestCase):
 
     def full_capture_text(self, skip_screen: str | None = None, drop_shot: str | None = None) -> str:
         lines = ["catalog"]
-        for idx, screen_id in enumerate(self.mod.ALL_54_SCREENS):
+        for idx, screen_id in enumerate(self.mod.ALL_46_SCREENS):
             if screen_id == skip_screen:
                 continue
             lines.append(f"open {screen_id}")
@@ -144,25 +144,37 @@ class _SheetsBase(unittest.TestCase):
 
 
 class TestConstants(_SheetsBase):
-    def test_all_54_screens_is_complete_and_unique(self) -> None:
-        screens = self.mod.ALL_54_SCREENS
-        self.assertEqual(len(screens), 54)
-        self.assertEqual(len(set(screens)), 54)
+    def test_all_46_screens_is_complete_and_unique(self) -> None:
+        screens = self.mod.ALL_46_SCREENS
+        self.assertEqual(len(screens), 46)
+        self.assertEqual(len(set(screens)), 46)
         self.assertEqual(screens[0], "home")
         self.assertIn("xyfx", screens)
+        self.assertIn("device.fx", screens)
         self.assertIn("device.matrix", screens)
         self.assertIn("utility.keyboardMap", screens)
+        for purged in (
+            "track.fx1",
+            "track.fx2",
+            "mixer.busFx",
+            "mixer.output",
+            "utility.audioDevice",
+            "utility.outputMap",
+            "trackSetting",
+            "sceneManager",
+        ):
+            self.assertNotIn(purged, screens)
         for screen_id in screens:
             self.assertIsInstance(screen_id, str)
             self.assertTrue(screen_id)
             self.assertNotIn(" ", screen_id)
 
-    def test_twelve_contact_sheets_are_unique_and_well_formed(self) -> None:
-        self.assertEqual(len(self.mod.SHEETS), 12)
+    def test_eleven_contact_sheets_are_unique_and_well_formed(self) -> None:
+        self.assertEqual(len(self.mod.SHEETS), 11)
         filenames = [entry[0] for entry in self.mod.SHEETS]
-        self.assertEqual(len(set(filenames)), 12)
+        self.assertEqual(len(set(filenames)), 11)
         self.assertEqual(filenames[0], "sheet-01-core-performance.png")
-        self.assertEqual(filenames[-1], "sheet-12-icons-glyphs-atlas.png")
+        self.assertEqual(filenames[-1], "sheet-11-icons-glyphs-atlas.png")
         all_names: list[str] = []
         for filename, title, cols, names in self.mod.SHEETS:
             self.assertTrue(filename.endswith(".png"))
@@ -173,13 +185,13 @@ class TestConstants(_SheetsBase):
             self.assertGreaterEqual(math.ceil(len(names) / cols), 1)
             all_names.extend(names)
         self.assertEqual(len(all_names), len(set(all_names)))
-        # Sheet 12 is exactly the two standalone atlas sheets sp16live-ui-sheet renders.
+        # Sheet 11 is exactly the two standalone atlas sheets sp16live-ui-sheet renders.
         self.assertEqual(
             self.mod.SHEETS[-1][3],
             ["__atlas__icon-effects-sheet", "__atlas__icon-glyphs-sheet"],
         )
-        # Sheet 10 covers all 24 FX visuals.
-        fx_names = self.mod.SHEETS[9][3]
+        # Sheet 9 covers all 24 FX visuals.
+        fx_names = self.mod.SHEETS[8][3]
         self.assertEqual(len(fx_names), 24)
         self.assertTrue(all(name.startswith("fx-") for name in fx_names))
 
@@ -208,7 +220,7 @@ class TestConstants(_SheetsBase):
                 self.assertGreaterEqual(bits, 0, repr(char))
                 self.assertLessEqual(bits, 0x1F, repr(char))
         # Every printable ASCII character has a glyph.
-        self.assertEqual(set(chr(c) for c in range(32, 127)) - set(font), set())
+        self.assertEqual({chr(c) for c in range(32, 127)} - set(font), set())
 
 
 class TestPngEncoder(_SheetsBase):
@@ -405,9 +417,9 @@ class TestStdlibFallbackIntegration(_SheetsBase):
 
 
 class TestCatalogGate(_SheetsBase):
-    def test_load_catalog_defaults_to_all_54_screens(self) -> None:
+    def test_load_catalog_defaults_to_all_46_screens(self) -> None:
         screens, popups, effects, used = self.mod._load_catalog(None)
-        self.assertEqual(tuple(screens), self.mod.ALL_54_SCREENS)
+        self.assertEqual(tuple(screens), self.mod.ALL_46_SCREENS)
         self.assertEqual((popups, effects), ([], []))
         self.assertFalse(used)
 
@@ -432,12 +444,12 @@ class TestCatalogGate(_SheetsBase):
 
     def test_catalog_gate_passes_at_100_percent(self) -> None:
         catalog = {
-            "screens": list(self.mod.ALL_54_SCREENS),
+            "screens": list(self.mod.ALL_46_SCREENS),
             "popups": ["alpha.popup", "beta.popup"],
             "effects": [{"id": "chorus"}, "delay"],
         }
         lines = ["catalog"]
-        lines += [f"open {s}" for s in self.mod.ALL_54_SCREENS]
+        lines += [f"open {s}" for s in self.mod.ALL_46_SCREENS]
         lines += ["popup alpha.popup", "popup beta.popup", "effect 0 chorus", "effect 0 delay"]
         lines += [f"shot {name}" for name in self.sheet_shot_names()]
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -446,11 +458,11 @@ class TestCatalogGate(_SheetsBase):
             self.assertEqual((rc, stderr), (0, ""))
             manifest = json.loads((out / "audit-manifest.json").read_text(encoding="utf-8"))
         self.assertTrue(manifest["catalog_used"])
-        self.assertEqual(manifest["screens_covered"], 54)
+        self.assertEqual(manifest["screens_covered"], 46)
         self.assertEqual(manifest["missing_screens"], [])
         self.assertEqual(manifest["popups_covered"], 2)
         self.assertEqual(manifest["effects_covered"], 2)
-        self.assertEqual(len(manifest["sheets"]), 12)
+        self.assertEqual(len(manifest["sheets"]), 11)
 
     def test_catalog_gate_fails_when_a_screen_is_missing(self) -> None:
         catalog = {"screens": ["home", "xyfx"], "popups": [], "effects": []}
@@ -508,9 +520,12 @@ class TestCatalogGate(_SheetsBase):
 class TestMain(_SheetsBase):
     def test_main_requires_all_cli_arguments(self) -> None:
         stderr = io.StringIO()
-        with mock.patch.object(sys, "argv", ["build-ui-audit-sheets.py"]), contextlib.redirect_stderr(stderr):
-            with self.assertRaises(SystemExit) as ctx:
-                self.mod.main()
+        with (
+            mock.patch.object(sys, "argv", ["build-ui-audit-sheets.py"]),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            self.mod.main()
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn("--raw", stderr.getvalue())
 
@@ -525,7 +540,7 @@ class TestMain(_SheetsBase):
             with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr):
                 rc = self.mod.main()
             self.assertEqual(rc, 1)
-            self.assertIn("53/54 ScreenSpec IDs missing", stderr.getvalue())
+            self.assertIn("45/46 ScreenSpec IDs missing", stderr.getvalue())
             self.assertFalse(out.exists())
 
     def test_main_missing_screen_in_full_capture_fails_before_conversion(self) -> None:
@@ -534,7 +549,7 @@ class TestMain(_SheetsBase):
             rc, stderr, out = self.run_main(root, self.full_capture_text(skip_screen="xyfx"))
             self.assertFalse(out.exists())
         self.assertEqual(rc, 1)
-        self.assertIn("1/54 ScreenSpec IDs missing", stderr)
+        self.assertIn("1/46 ScreenSpec IDs missing", stderr)
         self.assertIn("xyfx", stderr)
 
     def test_main_missing_sheet_shot_returns_error(self) -> None:
@@ -544,16 +559,16 @@ class TestMain(_SheetsBase):
         self.assertEqual(rc, 1)
         self.assertIn("core-home-global", stderr)
 
-    def test_main_without_catalog_builds_all_twelve_sheets(self) -> None:
+    def test_main_without_catalog_builds_all_eleven_sheets(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = pathlib.Path(tmpdir)
             rc, stderr, out = self.run_main(root, self.full_capture_text())
             self.assertEqual((rc, stderr), (0, ""))
             manifest = json.loads((out / "audit-manifest.json").read_text(encoding="utf-8"))
         self.assertFalse(manifest["catalog_used"])
-        self.assertEqual(manifest["screens_covered"], 54)
+        self.assertEqual(manifest["screens_covered"], 46)
         self.assertEqual(manifest["resolution"], "800x480")
-        self.assertEqual(len(manifest["sheets"]), 12)
+        self.assertEqual(len(manifest["sheets"]), 11)
 
     def test_main_stdlib_end_to_end_with_one_sheet(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

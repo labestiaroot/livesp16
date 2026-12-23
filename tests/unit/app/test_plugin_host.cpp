@@ -452,7 +452,7 @@ namespace
 // The shell as PluginFx sees it: the screen shown and the selection.
 struct PageHost final : gui::ScreenHost
 {
-    PageHost() { page.id = "track.fx1"; }
+    PageHost() { page.id = "device.fx"; }
     using gui::ScreenHost::showToast;
     gui::ScreenSpec page{};
     gui::UiState ui;
@@ -553,7 +553,7 @@ TEST_CASE("PluginHost: a PLUGIN slot's EDITOR: the plug-in's screen opens, rende
     CHECK(panel->image.pixels == nullptr);
     CHECK_FALSE(router.command({"fx.plugin.touch", 0, 1, 1}));
 
-    page.page.id = "track.fx1";
+    page.page.id = "device.fx";
     REQUIRE(router.command({"fx.plugin.editor", 0, 0, 1}));
     REQUIRE(router.command({"fx.plugin.editor", 0, 0, 0})); // SLOT MIX
     CHECK(probe->screenCloses == closes + 2);
@@ -584,7 +584,8 @@ TEST_CASE("PluginHost: a SEND or MASTER EDITOR stays open and shown across a tra
     REQUIRE(host->fx().live(0, engine::fxbank::kMasterSlot));
     const auto panel = [&] { return static_cast<const gui::screens::FxPluginView*>(router.view("fx.plugin")); };
 
-    page.page.id = "mixer.busFx";
+    page.page.id = "device.fx";
+    REQUIRE(router.command({"device.setScope", static_cast<int>(gui::screens::DeviceScope::Master), 0, 0}));
     REQUIRE(router.command({"fx.plugin.editor", 3, 0, 1}));
     router.frame(100);
     REQUIRE(panel()->slots[3].editor);
@@ -601,7 +602,8 @@ TEST_CASE("PluginHost: a SEND or MASTER EDITOR stays open and shown across a tra
     CHECK_FALSE(panel()->slots[3].editor);
 
     page.ui.selectedTrack = 1;
-    page.page.id = "track.fx1";
+    page.page.id = "device.fx";
+    REQUIRE(router.command({"device.setScope", static_cast<int>(gui::screens::DeviceScope::Track), 0, 0}));
     REQUIRE(router.command({"fx.plugin.editor", 0, 0, 1}));
     router.frame(300);
     REQUIRE(panel()->slots[0].editor);

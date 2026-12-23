@@ -63,7 +63,7 @@ public:
         why = "No USB stick: insert one to save to it";
         return {};
     }
-    virtual void chooseUsbTarget(int index) { (void) index; }
+    virtual void chooseUsbTarget(int index) { (void)index; }
     // PRJ-004 (UTF-8 in): empty = valid, else the reason in UI wording.
     virtual std::string validateName(std::string_view utf8) const = 0;
     virtual void create(const std::string& name, std::function<void(bool ok, std::string error)> done) = 0;
@@ -78,22 +78,22 @@ public:
     // gets the message to show (what was written, or why not).
     virtual void savePackage(const std::string& name, std::function<void(bool ok, std::string message)> done)
     {
-        (void) name;
+        (void)name;
         done(false, "SAVE AS PACKAGE is not available yet");
     }
     // EXPORT SCENE / IMPORT SCENE (the PROJECT menu): the current scene as a stock .scn named `name`; the scene files
     // IMPORT SCENE offers; one of them into the current scene (it replaces it). `done` gets the message to show.
-    virtual std::string sceneExportName() const { return "SCENE 1"; }
+    virtual std::string sceneExportName() const { return "RACK 1"; }
     virtual void exportScene(const std::string& name, std::function<void(bool ok, std::string message)> done)
     {
-        (void) name;
-        done(false, "EXPORT SCENE is not available yet");
+        (void)name;
+        done(false, "EXPORT RACK is not available yet");
     }
     virtual std::vector<ProjectEntry> scenePacks() { return {}; }
     virtual void importScene(const ProjectEntry& entry, std::function<void(bool ok, std::string message)> done)
     {
-        (void) entry;
-        done(false, "IMPORT SCENE is not available yet");
+        (void)entry;
+        done(false, "IMPORT RACK is not available yet");
     }
     virtual void cancel() {} // a running open (PRJ-051)
     // Once per frame while the screens show a job's Progress: forwards a polled progress to its callback.

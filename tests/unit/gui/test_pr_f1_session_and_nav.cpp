@@ -29,7 +29,6 @@ TEST_CASE("pr_f1: UiSessionMemory instances do not share state", "[pr_f1][gui][s
     gui::UiState b;
 
     // Defaults on B before mutation.
-    REQUIRE(b.sessionMemory.sceneManager.tab == 0);
     REQUIRE(b.sessionMemory.arrangerFocus == 0);
     REQUIRE(b.sessionMemory.effects.busPage == gui::screens::FxSlot::Send);
     REQUIRE_FALSE(b.sessionMemory.effects.sendB);
@@ -39,17 +38,6 @@ TEST_CASE("pr_f1: UiSessionMemory instances do not share state", "[pr_f1][gui][s
     REQUIRE(b.sessionMemory.settingsBody.empty());
 
     // Mutate A extensively.
-    a.sessionMemory.sceneManager.tab = 7;
-    a.sessionMemory.sceneManager.includeSequence = false;
-    a.sessionMemory.sceneManager.clip.kind = gui::UiSessionMemory::Clipboard::Kind::Track;
-    a.sessionMemory.sceneManager.clip.scene = 3;
-    a.sessionMemory.sceneManager.clip.pattern = 4;
-    a.sessionMemory.sceneManager.clip.track = 5;
-    a.sessionMemory.sceneManager.clip.trackMask = 0xABCD;
-    a.sessionMemory.sceneManager.clip.firstStep = 2;
-    a.sessionMemory.sceneManager.clip.steps = 8;
-    a.sessionMemory.sceneManager.clip.withSequence = true;
-
     a.sessionMemory.arrangerFocus = 42;
 
     a.sessionMemory.effects.busPage = gui::screens::FxSlot::Master;
@@ -71,17 +59,6 @@ TEST_CASE("pr_f1: UiSessionMemory instances do not share state", "[pr_f1][gui][s
     a.sessionMemory.settingsBody[{key, std::string("body")}] = 456;
 
     // B remains untouched.
-    REQUIRE(b.sessionMemory.sceneManager.tab == 0);
-    REQUIRE(b.sessionMemory.sceneManager.includeSequence);
-    REQUIRE(b.sessionMemory.sceneManager.clip.kind == gui::UiSessionMemory::Clipboard::Kind::None);
-    REQUIRE(b.sessionMemory.sceneManager.clip.scene == 0);
-    REQUIRE(b.sessionMemory.sceneManager.clip.pattern == 0);
-    REQUIRE(b.sessionMemory.sceneManager.clip.track == 0);
-    REQUIRE(b.sessionMemory.sceneManager.clip.trackMask == 0);
-    REQUIRE(b.sessionMemory.sceneManager.clip.firstStep == 0);
-    REQUIRE(b.sessionMemory.sceneManager.clip.steps == 0);
-    REQUIRE_FALSE(b.sessionMemory.sceneManager.clip.withSequence);
-
     REQUIRE(b.sessionMemory.arrangerFocus == 0);
 
     REQUIRE(b.sessionMemory.effects.busPage == gui::screens::FxSlot::Send);
@@ -117,27 +94,30 @@ TEST_CASE("pr_f1: ScreenHost::open(RouteId) opens exact screen and matches strin
     gui::screens::registerAll(screens, bodies);
     gui::screens::registerPopups(popups);
 
-    gui::Shell shellA([&] {
-        gui::ShellConfig cfg;
-        cfg.screens = &screens;
-        cfg.bodies = &bodies;
-        cfg.popups = &popups;
-        cfg.values = &values;
-        return cfg;
-    }());
-    gui::Shell shellB([&] {
-        gui::ShellConfig cfg;
-        cfg.screens = &screens;
-        cfg.bodies = &bodies;
-        cfg.popups = &popups;
-        cfg.values = &values;
-        return cfg;
-    }());
+    gui::Shell shellA(
+        [&]
+        {
+            gui::ShellConfig cfg;
+            cfg.screens = &screens;
+            cfg.bodies = &bodies;
+            cfg.popups = &popups;
+            cfg.values = &values;
+            return cfg;
+        }());
+    gui::Shell shellB(
+        [&]
+        {
+            gui::ShellConfig cfg;
+            cfg.screens = &screens;
+            cfg.bodies = &bodies;
+            cfg.popups = &popups;
+            cfg.values = &values;
+            return cfg;
+        }());
 
     gui::ScreenHost* host = &shellA;
     const params::RouteId ids[] = {
         params::RouteId::Arranger,
-        params::RouteId::SceneManager,
         params::RouteId::Mixer,
         params::RouteId::Project,
         params::RouteId::Utility,
@@ -157,7 +137,7 @@ TEST_CASE("pr_f1: ScreenHost::open(RouteId) opens exact screen and matches strin
     }
 }
 
-TEST_CASE("pr_f1: ScreenSpec::meter is typed MeterBusId for Arranger and TrackSetting", "[pr_f1][gui][nav][meter]")
+TEST_CASE("pr_f1: ScreenSpec::meter is typed MeterBusId for Arranger", "[pr_f1][gui][nav][meter]")
 {
     gui::ScreenRegistry screens;
     gui::BodyRegistry bodies;
@@ -166,8 +146,4 @@ TEST_CASE("pr_f1: ScreenSpec::meter is typed MeterBusId for Arranger and TrackSe
     const gui::ScreenSpec* arranger = screens.find("arranger");
     REQUIRE(arranger != nullptr);
     CHECK(arranger->meter == params::MeterBusId::Master);
-
-    const gui::ScreenSpec* trackSetting = screens.find("trackSetting");
-    REQUIRE(trackSetting != nullptr);
-    CHECK(trackSetting->meter == params::MeterBusId::Master);
 }

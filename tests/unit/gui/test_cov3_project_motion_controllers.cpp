@@ -771,7 +771,7 @@ TEST_CASE("COV3 ProjectScreen: ProjectSource helpers and unavailable fallback", 
     unavail.chooseUsbTarget(0);
     unavail.savePackage("Pkg", [&](bool ok, std::string) { okFlag = ok; });
     CHECK_FALSE(okFlag);
-    CHECK(unavail.sceneExportName() == "SCENE 1");
+    CHECK(unavail.sceneExportName() == "RACK 1");
     unavail.exportScene("Scn", [&](bool ok, std::string) { okFlag = ok; });
     CHECK_FALSE(okFlag);
     CHECK(unavail.scenePacks().empty());
@@ -1014,7 +1014,7 @@ TEST_CASE("COV3 ProjectScreen: ProjectTable rendering, sorting, scrolling, touch
     CHECK(hasText(rig.dl, "Legacy_V1"));
     CHECK(hasNarrowFillAt(rig.dl, 1168.0f)); // 14 rows > kVisible (10): the table's scrollbar
 
-    // Header sort: NAME, MODIFIED, and ignored SCENES column.
+    // Header sort: NAME, MODIFIED, and ignored RACKS column.
     rig.tap(200.0f, 208.0f);
     CHECK(rig.shell->state().sessionMemory.project.sort == proj::ProjectSort::Name);
     CHECK(src.lastSort == proj::ProjectSort::Name);
@@ -1190,10 +1190,10 @@ TEST_CASE("COV3 ProjectScreen: ProjectTable rendering, sorting, scrolling, touch
     rig.selPush(); // disabled -> no popup
     CHECK(rig.shell->popupDepth() == 0);
 
-    // IMPORT SCENE populated table.
+    // IMPORT RACK populated table.
     REQUIRE(rig.shell->open("project.importScene"));
     rig.frame();
-    CHECK(hasText(rig.dl, "IMPORT SCENE"));
+    CHECK(hasText(rig.dl, "IMPORT RACK"));
     CHECK(hasText(rig.dl, "Scene_A"));
     rig.tap(300.0f, kProjectTableRowY(1));
     rig.tap(300.0f, kProjectTableRowY(1));
@@ -1545,6 +1545,7 @@ TEST_CASE("COV3 ControllerPages: empty view, multi-port nav/header skip, touch O
     // 2. Populated multi-port view (3 ports covering Auto/Controller/Instrument, curve clamp, velocity test).
     ctrl::ControllersView cv;
     cv.connected = 2;
+    cv.selectedPort = 0;
     cv.profiles = {"APC Mini", "Launchpad"};
     cv.logicalControls = {"pad.1", "play"};
 

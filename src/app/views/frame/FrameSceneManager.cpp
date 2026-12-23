@@ -34,11 +34,6 @@ private:
 
 void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
-    s->sceneManager.setName = [w = std::weak_ptr<FrameState>(s)](int scene, std::string_view name) {
-        if (auto st = w.lock())
-            st->run(sc::renameScene(st->project(), scene, name));
-    };
-    r.addView(params::RouteId::SceneManager, [s] { return static_cast<const void*>(s->sceneManagerView()); });
     r.addFrame([s, lastSyncedRack = -1](double now) mutable {
         s->nowMs = now;
         if (s->inputBpm)
@@ -110,30 +105,6 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
         return false;
     };
     r.addCommand("scene.queue", [s](const UiCommand& c) { return s->queue(c.a, c.b); });
-    r.addCommand("scene.bpmPrompt.apply", [s](const UiCommand&) {
-        const auto p = s->bpmPrompt();
-        if (! p.pending)
-            return false;
-        s->clearBpmPrompt();
-        const bool ok = s->queueDirect(p.scene, p.pattern, true);
-        if (ok && ! s->playing() && p.bpm > 0.0f)
-            s->run(std::make_unique<edit::SetParam>(params::ParamId::ProjectTempo, base::Scope::project(),
-                                                    static_cast<double>(p.bpm), edit::Coalesce::No));
-        return ok;
-    });
-    r.addCommand("scene.bpmPrompt.ignore", [s](const UiCommand&) {
-        const auto p = s->bpmPrompt();
-        if (! p.pending)
-            return false;
-        s->clearBpmPrompt();
-        return s->queueDirect(p.scene, p.pattern, false);
-    });
-    r.addCommand("scene.bpmPrompt.cancel", [s](const UiCommand&) {
-        if (! s->bpmPrompt().pending)
-            return false;
-        s->clearBpmPrompt();
-        return true;
-    });
     r.addCommand("scene.copy", [s, hasUnsavedTakeScene](const UiCommand& c) {
         if (c.a < 0 || c.a >= base::kScenes || hasUnsavedTakeScene(c.a))
             return false;
@@ -150,7 +121,7 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
         if (! s->run(sc::copySceneTo(s->project(), c.a, c.b)))
             return false;
         char buf[64] {};
-        std::snprintf(buf, sizeof(buf), "Copied SCENE %02d -> SCENE %02d", c.a + 1, c.b + 1);
+        std::snprintf(buf, sizeof(buf), "Copied R%02d -> R%02d", c.a + 1, c.b + 1);
         showToast(buf);
         return true;
     });
@@ -228,7 +199,7 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
             return false;
         const int count = std::popcount(targetMask);
         char buf[80] {};
-        std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d scene%s%s", srcScene + 1, srcTrack + 1, count,
+        std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d rack%s%s", srcScene + 1, srcTrack + 1, count,
                       count == 1 ? "" : "s", afsNotice ? " (AFS bypassed)" : "");
         showToast(buf);
         return true;

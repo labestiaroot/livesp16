@@ -134,7 +134,7 @@ void ProjectList::run(int row)
             notYet(shell, "RENDER AUDIO");
         break;
     case 7:
-        nameDialog(shell, "EXPORT SCENE", "Save current SCENE as:", projectSource(shell_).sceneExportName(),
+        nameDialog(shell, "EXPORT RACK", "Save current RACK as:", projectSource(shell_).sceneExportName(),
                    {{"CANCEL", ButtonStyle::Plain}, {"EXPORT", ButtonStyle::Primary}},
                    [&shell](int b, std::string name)
                    {
@@ -196,13 +196,13 @@ void registerProject(ScreenRegistry& screens, BodyRegistry& bodies)
                            .strip = {"DELETE PROJECT", {}, 0},
                            .modal = true});
     screens.add(ScreenSpec{.id = "project.importScene",
-                           .title = "IMPORT SCENE",
+                           .title = "IMPORT RACK",
                            .parent = "project",
                            .body = BodyTemplate::Full,
                            .contextBar = ContextBarKind::Menu,
                            .rail = {},
                            .bodyComponent = "ProjectTable",
-                           .strip = {"IMPORT SCENE", {}, 0},
+                           .strip = {"IMPORT RACK", {}, 0},
                            .modal = true});
     // RENDER AUDIO (project.renderAudio): gui/screens/render/RenderScreen.cpp.
 }

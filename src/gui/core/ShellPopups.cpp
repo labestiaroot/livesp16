@@ -10,7 +10,6 @@
 #include "gui/widgets/Progress.h"
 #include "gui/widgets/SettingPopup.h"
 #include "gui/widgets/Toast.h"
-#include "viewmodel/UiStateView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -175,71 +174,6 @@ void Shell::eraseClosedPopups()
     }
     if (toast_ && toast_->closed)
         toast_.reset();
-    if (! sceneBpmPopupOpen())
-        sceneBpmPopup_ = nullptr;
-}
-
-bool Shell::sceneBpmPopupOpen() const noexcept
-{
-    if (sceneBpmPopup_ == nullptr)
-        return false;
-    for (const auto& p : stack_)
-        if (p.get() == sceneBpmPopup_ && ! p->closed)
-            return true;
-    return false;
-}
-
-void Shell::syncSceneBpmPrompt()
-{
-    const auto current = state_.sceneBpmPrompt;
-    const bool openNow = sceneBpmPopupOpen();
-    if (! openNow)
-        sceneBpmPopup_ = nullptr;
-    if (! current.pending)
-    {
-        if (openNow)
-        {
-            for (auto& p : stack_)
-                if (p.get() == sceneBpmPopup_)
-                    p->closed = true;
-            sceneBpmPopup_ = nullptr;
-            eraseClosedPopups();
-        }
-        drawnSceneBpmPrompt_ = current;
-        return;
-    }
-    const bool changed = ! viewmodel::sameSceneBpmPrompt(current, drawnSceneBpmPrompt_);
-    drawnSceneBpmPrompt_ = current;
-    if (openNow || ! changed)
-        return;
-    if (present("scene.bpmPrompt"))
-        return;
-    // Fallback when Shell runs without a populated PopupRegistry (e.g. minimal unit harness).
-    MessageRequest r;
-    r.icon = glyph::Kind::Info;
-    r.title = "SCENE BPM";
-    if (current.scene >= 0 && current.scene < base::kScenes && current.bpm > 0.0f)
-    {
-        char line[96];
-        std::snprintf(line, sizeof line, "Apply SCENE %02d BPM (%.1f)?", static_cast<int>(current.scene) + 1,
-                      static_cast<double>(current.bpm));
-        r.lines = {line, "IGNORE switches scene and keeps the current BPM."};
-    }
-    else
-    {
-        r.lines = {"Apply the target scene's BPM?", "IGNORE switches scene and keeps the current BPM."};
-    }
-    r.buttons = {{"CANCEL", ButtonStyle::Plain}, {"IGNORE", ButtonStyle::Plain}, {"APPLY", ButtonStyle::Primary}};
-    r.defaultButton = 2;
-    r.cancelButton = 0;
-    r.onResult = [this](int button)
-    {
-        const char* cmd = button == 2 ? "scene.bpmPrompt.apply"
-                                      : (button == 1 ? "scene.bpmPrompt.ignore" : "scene.bpmPrompt.cancel");
-        (void)command({cmd});
-    };
-    showMessage(std::move(r));
-    sceneBpmPopup_ = topPopup();
 }
 
 PopupWidget* Shell::pushPopup(std::unique_ptr<PopupWidget> p)
@@ -329,10 +263,7 @@ bool Shell::present(std::string_view id)
     if (spec == nullptr)
         return false;
     log("POPUP %.*s", static_cast<int>(id.size()), id.data());
-    const bool ok = presentSpec(*spec);
-    if (ok && id == "scene.bpmPrompt")
-        sceneBpmPopup_ = topPopup();
-    return ok;
+    return presentSpec(*spec);
 }
 
 bool Shell::presentSpec(const PopupSpec& spec)

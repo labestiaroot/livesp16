@@ -18,7 +18,6 @@ inline const std::string_view kBpmQuantize = params::routeName(params::RouteId::
 inline constexpr std::string_view kTrackType = "track.type";
 inline const std::string_view kUtility = params::routeName(params::RouteId::Utility);
 inline const std::string_view kMixer = params::routeName(params::RouteId::Mixer);
-inline constexpr std::string_view kTrackSetting = "trackSetting";
 
 inline constexpr int kMaxPopupDepth = 2;       // UID-914 (a Message may stack above, errors only)
 inline constexpr double kDspIntervalMs = 1000; // DSP USAGE: one readout per second, the average load over it
@@ -38,7 +37,7 @@ inline bool idleSleepActive(const UiState& state) noexcept
 }
 
 // UI-102, UI-403: the screen an extension jump key opens; SHIFT gives the neighbouring fixed-area screen that has no
-// key of its own (SHIFT + ext.mixer = ARRANGER, SHIFT + ext.utility = TRACK SETTING). Empty = not a jump key.
+// key of its own (SHIFT + ext.mixer = ARRANGER). Empty = not a jump key.
 inline std::string_view jumpTarget(hal::Control c, bool shift) noexcept
 {
     switch (c)
@@ -46,7 +45,7 @@ inline std::string_view jumpTarget(hal::Control c, bool shift) noexcept
     case hal::Control::ExtMixer:
         return shift ? kArranger : kMixer;
     case hal::Control::ExtUtility:
-        return shift ? kTrackSetting : kUtility;
+        return kUtility;
     case hal::Control::ExtProject:
         return kProject;
     default:

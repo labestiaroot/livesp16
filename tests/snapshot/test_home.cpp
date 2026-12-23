@@ -87,11 +87,13 @@ private:
 };
 } // namespace
 
-TEST_CASE("snapshot.home: SceneView PR-D2 Dual 4x4 and ContextBar render deterministically at 1280x768 and 800x480 with transient SHIFT overlay",
+TEST_CASE("snapshot.home: SceneView PR-D2 Dual 4x4 and ContextBar render deterministically at 1280x768 and 800x480 "
+          "with transient SHIFT overlay",
           "[snapshot]")
 {
     namespace L = gui::layout;
-    for (const auto& r : {L::slotA, L::slotB, L::slotD, L::slotE, L::mixerBtn, L::busesBtn, L::xyFxReserved, L::songBtn, L::utilityBtn})
+    for (const auto& r :
+         {L::slotA, L::slotB, L::slotD, L::slotE, L::mixerBtn, L::busesBtn, L::xyFxReserved, L::songBtn, L::utilityBtn})
         CHECK(L::onGrid(r));
     CHECK(L::slotE.x + L::slotE.w == L::utilityBtn.x + L::utilityBtn.w);
     CHECK(L::busesBtn.x + L::busesBtn.w < L::songBtn.x);
@@ -133,7 +135,8 @@ TEST_CASE("snapshot.home: SceneView PR-D2 Dual 4x4 and ContextBar render determi
     REQUIRE(img800a.px.size() == 800u * 480u);
     CHECK(snapshot::compare(img800a, img800b, "home-800").same());
 
-    // PR-D2 D-04: holding SHIFT reveals transient edit overlay (COPY/PASTE/DUP/DEL/UNDO/REDO) and hides cleanly on release.
+    // PR-D2 D-04: holding SHIFT reveals transient edit overlay (COPY/PASTE/DUP/DEL/UNDO/REDO) and hides cleanly on
+    // release.
     fx.shell->state().shift = true;
     const auto& dlShift = fx.settle();
     CHECK(hasText(dlShift, "COPY"));
@@ -155,19 +158,20 @@ TEST_CASE("snapshot.home: SceneView PR-D2 Dual 4x4 and ContextBar render determi
 TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS vs TRACKS)", "[snapshot]")
 {
     namespace L = gui::layout;
-    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF {
+    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF
+    {
         const int row = 3 - (r1 - 1) / 4;
         const int col = (r1 - 1) % 4;
         return {28.0f + 132.0f * static_cast<float>(col), 172.0f + 120.0f * static_cast<float>(row), 124.0f, 112.0f};
     };
-    constexpr auto d2TrackRect = [](int t1) noexcept -> gui::RectF {
+    constexpr auto d2TrackRect = [](int t1) noexcept -> gui::RectF
+    {
         const int row = 3 - (t1 - 1) / 4;
         const int col = (t1 - 1) % 4;
         return {588.0f + 168.0f * static_cast<float>(col), 172.0f + 120.0f * static_cast<float>(row), 160.0f, 112.0f};
     };
-    constexpr auto d2ShiftBtn = [](int i) noexcept -> gui::RectF {
-        return {148.0f + 184.0f * static_cast<float>(i), 604.0f, 176.0f, 48.0f};
-    };
+    constexpr auto d2ShiftBtn = [](int i) noexcept -> gui::RectF
+    { return {148.0f + 184.0f * static_cast<float>(i), 604.0f, 176.0f, 48.0f}; };
 
     std::vector<std::string> sent;
     gui::ScreenRegistry screens;
@@ -184,7 +188,8 @@ TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c) {
+    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c)
+    {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                        std::to_string(c.c));
         if (c.id == "scene.focus" && shellPtr != nullptr)
@@ -200,7 +205,8 @@ TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS
 
     double now = 10000.0;
     gui::DrawList dl;
-    const auto settle = [&] {
+    const auto settle = [&]
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -208,7 +214,8 @@ TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS
             shell.frame(dl, now);
         }
     };
-    const auto tap = [&](const gui::RectF& r) {
+    const auto tap = [&](const gui::RectF& r)
+    {
         tapRect(shell, r, now);
         settle();
     };
@@ -230,14 +237,14 @@ TEST_CASE("snapshot.home: SceneView PR-D2 SHIFT overlay context-awareness (RACKS
 
     tap(d2ShiftBtn(2)); // DUP
     REQUIRE(shell.popupDepth() == 1);
-    CHECK(hasText(dl, "COPY SCENE TO"));
+    CHECK(hasText(dl, "COPY RACK TO"));
     shell.back();
     settle();
     CHECK(shell.popupDepth() == 0);
 
     tap(d2ShiftBtn(3)); // DEL
     REQUIRE(shell.popupDepth() == 1);
-    CHECK(hasText(dl, "DELETE SCENE"));
+    CHECK(hasText(dl, "DELETE RACK"));
     shell.back();
     settle();
     CHECK(shell.popupDepth() == 0);
@@ -301,11 +308,11 @@ TEST_CASE("snapshot.home: PR-D2 SceneView keeps native Track KnobStrip clean and
     CHECK(fx.shell->current().id == "device.matrix");
 }
 
-TEST_CASE("snapshot.home: Dual 4x4 Racks Scene Breath, exclusive focus border, and clean idle dirty()",
-          "[snapshot]")
+TEST_CASE("snapshot.home: Dual 4x4 Racks Scene Breath, exclusive focus border, and clean idle dirty()", "[snapshot]")
 {
     namespace L = gui::layout;
-    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF {
+    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF
+    {
         const int row = 3 - (r1 - 1) / 4;
         const int col = (r1 - 1) % 4;
         return {28.0f + 132.0f * static_cast<float>(col), 172.0f + 120.0f * static_cast<float>(row), 124.0f, 112.0f};
@@ -339,10 +346,11 @@ TEST_CASE("snapshot.home: Dual 4x4 Racks Scene Breath, exclusive focus border, a
     CHECK_FALSE(fx.shell->body()->dirty(fx.now));
 
     // Also verify standalone TrackGrid widget reports dirty(nowMs) == false on clean idle.
-    auto standalone = gui::screens::makeTrackTileGrid(fx.shell->current(), {L::bodyRects(gui::BodyTemplate::Full).content, {}, fx.shell.get()});
+    auto standalone = gui::screens::makeTrackTileGrid(
+        fx.shell->current(), {L::bodyRects(gui::BodyTemplate::Full).content, {}, fx.shell.get()});
     REQUIRE(standalone != nullptr);
     gui::DrawList standaloneDl;
-    gui::UiContext ctx {gui::theme::palette(true), &snapshot::measure, fx.now, fx.shell->focus()};
+    gui::UiContext ctx{gui::theme::palette(true), &snapshot::measure, fx.now, fx.shell->focus()};
     standalone->build(standaloneDl, ctx);
     CHECK_FALSE(standalone->dirty(fx.now));
 
@@ -361,7 +369,8 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
           "[snapshot][bug2]")
 {
     namespace L = gui::layout;
-    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF {
+    constexpr auto d2RackRect = [](int r1) noexcept -> gui::RectF
+    {
         const int row = 3 - (r1 - 1) / 4;
         const int col = (r1 - 1) % 4;
         return {28.0f + 132.0f * static_cast<float>(col), 172.0f + 120.0f * static_cast<float>(row), 124.0f, 112.0f};
@@ -381,7 +390,8 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
     cfg.popups = &popups;
     cfg.values = &values;
     cfg.measure = &snapshot::measure;
-    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c) {
+    cfg.commands = [&sent, &shellPtr](const gui::UiCommand& c)
+    {
         sent.push_back(std::string(c.id) + " " + std::to_string(c.a) + " " + std::to_string(c.b) + " " +
                        std::to_string(c.c));
         if (c.id == "scene.focus" && shellPtr != nullptr)
@@ -398,7 +408,8 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
 
     double now = 10000.0;
     gui::DrawList dl;
-    const auto settle = [&] {
+    const auto settle = [&]
+    {
         for (int i = 0; i < 2; ++i)
         {
             now += 1000.0;
@@ -406,7 +417,8 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
             shell.frame(dl, now);
         }
     };
-    const auto turnSelector = [&](int delta) {
+    const auto turnSelector = [&](int delta)
+    {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Turn;
         e.control = hal::Control::Selector;
@@ -414,7 +426,8 @@ TEST_CASE("snapshot.home: Bug 2 Selector turn and SelectorPush in SceneView Stat
         shell.dispatch(e, now);
         now += 10.0;
     };
-    const auto pushSelector = [&] {
+    const auto pushSelector = [&]
+    {
         hal::ControlEvent e;
         e.kind = hal::ControlEvent::Kind::Press;
         e.control = hal::Control::SelectorPush;
