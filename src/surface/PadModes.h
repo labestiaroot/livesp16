@@ -105,6 +105,7 @@ private:
     bool muteShiftDown_ = false;
     bool armMuteMode_ = false;
     domain::PadMode modeBeforeMute_ = domain::PadMode::Play;
+    domain::PadMode modeBeforeArmMute_ = domain::PadMode::Play;
     double muteDownMs_ = 0;
     bool trackDown_ = false, trackUsed_ = false;
     domain::PadMode modeBeforeTrack_ = domain::PadMode::Play;

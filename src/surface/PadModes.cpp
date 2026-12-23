@@ -98,6 +98,7 @@ void PadModes::sync()
 {
     // "SLICE mode cannot be used for MIDI tracks" (manual p.49): a note track selected while it is on ends it.
     if ((mode_ == PadMode::Slice || (muteDown_ && modeBeforeMute_ == PadMode::Slice) ||
+         (armMuteMode_ && modeBeforeArmMute_ == PadMode::Slice) ||
          (trackDown_ && modeBeforeTrack_ == PadMode::Slice)) &&
         selectedIsNoteTrack())
     {
@@ -105,6 +106,8 @@ void PadModes::sync()
             mode_ = PadMode::Play;
         if (modeBeforeMute_ == PadMode::Slice)
             modeBeforeMute_ = PadMode::Play;
+        if (modeBeforeArmMute_ == PadMode::Slice)
+            modeBeforeArmMute_ = PadMode::Play;
         if (modeBeforeTrack_ == PadMode::Slice)
             modeBeforeTrack_ = PadMode::Play;
         heldSliceMask_ = 0;
@@ -237,9 +240,12 @@ void PadModes::onMuteKey(bool pressed, double nowMs, bool shift)
     {
         armMuteMode_ = ! armMuteMode_;
         if (armMuteMode_)
+        {
+            modeBeforeArmMute_ = modeBeforeMute_;
             mode_ = PadMode::Mute;
+        }
         else if (mode_ == PadMode::Mute)
-            mode_ = modeBeforeMute_;
+            mode_ = modeBeforeArmMute_;
     }
     post();
 }

@@ -786,6 +786,8 @@ bool Performer::applyCommittedMuteLatch(std::uint16_t committedRackMask,
         const auto ri = static_cast<std::size_t>(r);
         armedTrackMuteMask_[ri] = static_cast<std::uint16_t>(armedTrackMuteMask_[ri] & ~committedTrackMask[ri]);
     }
+    if (bridge_ != nullptr)
+        bridge_->setArmedMutes(armedRackMuteMask_, armedTrackMuteMask_);
     return true;
 }
 
