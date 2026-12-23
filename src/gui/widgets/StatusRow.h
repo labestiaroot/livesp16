@@ -35,13 +35,28 @@ class StatusRow final : public Widget
 {
 public:
     static constexpr std::size_t kMaxSegments = 8;
+    struct CrumbSegment
+    {
+        int index = -1; // index into model_.breadcrumb / Navigator::path(), -1 = ellipsis
+        float x0 = 0.0f;
+        float x1 = 0.0f;
+    };
+
     void set(const StatusRowModel& m) noexcept { model_ = m; }
+    void setBreadcrumb(std::span<const std::string_view> crumbs) noexcept { model_.breadcrumb = crumbs; }
     RectF bounds() const noexcept override;
     void build(DrawList&, const UiContext&) const override;
     bool dirty(double nowMs) const override; // REC pulse, MIDI activity
 
     // Which segments are drawn (index into the breadcrumb, -1 = the `…` placeholder) within 560 lpx (UID-300).
     static int layout(std::span<const std::string_view> crumbs, const TextMeasure&, std::array<int, kMaxSegments>& out);
+
+    // Hit-testing & dynamic notification slot bounds (PR-B4A).
+    int hitBreadcrumb(float x, float y, const TextMeasure&) const;
+    RectF dspRect(const TextMeasure&) const;
+    bool hitDsp(float x, float y, const TextMeasure&) const;
+    float breadcrumbEndX(const TextMeasure&) const;
+    float rightIndicatorsLeftX(const TextMeasure&) const;
 
 private:
     StatusRowModel model_;

@@ -2,6 +2,7 @@
 
 #include "gui/screens/utility/SettingsColumns.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace app
@@ -117,6 +118,16 @@ bool SettingsValues::masterLimiter() const noexcept
 void SettingsValues::setMasterLimiter(bool on)
 {
     set(params::SettingId::AudioMasterLimiter, 0, on ? 1.0f : 0.0f);
+}
+
+int SettingsValues::touchPickupMode() const noexcept
+{
+    return std::clamp(static_cast<int>(std::lround(get(params::SettingId::TouchPickupMode, 0))), 0, 1);
+}
+
+void SettingsValues::setTouchPickupMode(int mode)
+{
+    set(params::SettingId::TouchPickupMode, 0, static_cast<float>(std::clamp(mode, 0, 1)));
 }
 
 std::string SettingsValues::text(std::string_view key) const

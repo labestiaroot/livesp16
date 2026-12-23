@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B4A Unified Touch Gesture, TOUCH PICKUP & Universal TouchScroll (`#170`):**
+  - Introduced `src/gui/core/TouchGesture.{h,cpp}` (`gui::touch`: `TouchPickup1D`, `TouchPickup2D`, `TouchScroll`, `TouchReorder`, `TouchOverlayState`, `buildTouchOverlay`) with `0` heap allocations, Sticky Pointer Capture and a global TouchOverlay layer in `Shell` (floating numeric tooltip, crosshair, Catch ghost).
+  - Added persisted machine preference `SettingId::TouchPickupMode` (`touch.pickupMode`, `RELATIVE` default | `CATCH`) in `UTILITY -> PADS / TOUCH`, governing zero-jump pickup on `MixerScreen` (Tap selects only, Drag adjusts, `SHIFT + Tap/Drag` Direct Set, zero double-tap volume reset), `AmpEnvelope`, `XyFx` (HOLD/LATCH safe pickup), `Motion`, `LFO` (2D wave + 4 bipolar bars, double-tap safe reset to `0%`), `SetSlice`/`Playback`/`SamplingEdit` markers + overview pan, `Sequence` micro-timing lane + `BAR` tap, MIDI CC1/CC2 faders + `PianoKeyboard` glissando/octave bar, and `Utility` 1-tap boolean toggle / horizontal drag.
+  - Applied universal `TouchScroll` (`|dy| > 12 lpx` cancels tap, `SHIFT + Swipe` `4x`) across all `13` lists/tables/popups, plus clickable `StatusRow` breadcrumbs (navigate to parent) and `DSP%` (opens `utility.info`).
+  - Certified with the forensic Pass 2 QA suite (`tests/unit/gui/test_touch_gesture.cpp`, `test_touch_scroll_screens.cpp`, `tests/unit/app/test_touch_pickup_pref.cpp`): `3,238/3,238` CTest PASS + `404/404` `tests/ci` PASS.
 - **LFO Auto-Discover Modulation Matrix (`#169`):** Up to 4 simultaneous modulation targets per track with independent bipolar depth (-100%..+100%), `SendAmountB` modulation, full 3-slot FX/CLAP parameter modulation via `StripPlugMod` (hiding empty slots and showing real CLAP parameter names), 2-panel `LfoScreen` redesign with draggable bipolar depth bars and `+MAP` Touch-to-Learn, and backward-compatible CBOR migration of legacy destination/depth into target 0.
 - **XY FX Rack Routing (`#169`):** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Touch Strip USER1/USER2 and Motion Two-Layer (`#169`):** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
@@ -210,6 +215,7 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **PR-B4A Zero-Jump Faders & Toast Truncation (`#170`):** Eliminated the `ZERO-JUMP ON kDown` fader jump in `MixerScreen` and double-tap volume reset; made `Toast` tap-to-dismiss and sized `rt-toast-long` dynamic width with clean ellipsis truncation, avoiding IEEE-754 spurious truncation.
 - **Block 1 — Interop/Fuzz & GUI/Surface Screen Splits (`PR-B1A` / `PR-B1B`, `#161`–`#162`):**
   - **`PR-B1A` (`#162`, `dde77161`):** Normalized `BL-06` `afs.sendMode` across `ModelCodec`/`Commands`/`Importer`, added `3` libFuzzer targets (`fuzz_clap_events`, `fuzz_sp16_prj`, `fuzz_store_bundle`) with aligned ARMv7 event buffers, and added the interop/schema compatibility suite.
   - **`PR-B1B` (`#161`, `f534a2f4`):** Clamped LFO `PULSE12`, hardened `BL-09` `MixerScreen` popup lifetimes and `BL-11` `InputRouter` held-key watchdog, centralized `CommandIds.h` SSOT, and split `HomeScreen`, `MotionScreen`, and `ProjectScreen` into `<= 500` LOC modules.

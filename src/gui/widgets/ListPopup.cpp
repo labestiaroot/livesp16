@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 
 namespace gui
@@ -175,37 +176,71 @@ bool ListPopup::handle(const hal::ControlEvent& e, UiContext&)
         cancel();
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        const auto b = bounds();
-        if (! contains(b, x, y)) // click outside: close, no change
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            cancel();
-            return true;
-        }
-        if (y < b.y + L::popupTitleH)
-        {
-            if (x >= b.x + b.w - 28 - L::rowH / 2) // ✕ (44 × 44 hit)
+            const auto b = bounds();
+            if (! contains(b, x, y)) // click outside: close, no change
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
                 cancel();
+                return true;
+            }
+            if (y < b.y + L::popupTitleH)
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                if (x >= b.x + b.w - 28 - L::rowH / 2) // ✕ (44 × 44 hit)
+                    cancel();
+                return true;
+            }
+            if (rowCount() > L::listVisibleRows && x >= b.right() - L::rowH / 2)
+            {
+                // Tap the upper or lower half of the scrollbar to page through an overflowing list.
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                const bool pageUp = y < b.y + (L::popupTitleH + b.h) / 2;
+                moveFocus(pageUp ? -L::listVisibleRows : L::listVisibleRows, false);
+                return true;
+            }
+            touchScroll_.begin(y, L::rowH);
+            const int r = rowAt(x, y);
+            touchRow_ = focusable(r) ? r : -1;
             return true;
         }
-        if (rowCount() > L::listVisibleRows && x >= b.right() - L::rowH / 2)
+        if (e.value == touch::kDrag)
         {
-            // Tap the upper or lower half of the scrollbar to page through an overflowing list.
-            const bool pageUp = y < b.y + (L::popupTitleH + b.h) / 2;
-            moveFocus(pageUp ? -L::listVisibleRows : L::listVisibleRows, false);
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const int maxFirst = std::max(0, rowCount() - L::listVisibleRows);
+                first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+            }
             return true;
         }
-        const int r = rowAt(x, y);
-        if (focusable(r))
+        if (e.value == touch::kUp)
         {
-            if (r == focus_)
-                choose();
-            else
-                focus_ = r;
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int r = touchRow_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && focusable(r))
+            {
+                if (r == focus_)
+                    choose();
+                else
+                    focus_ = r;
+            }
+            return true;
         }
-        return true;
     }
     if (e.control == hal::Control::Shift)
         return false; // SHIFT state is tracked by the shell

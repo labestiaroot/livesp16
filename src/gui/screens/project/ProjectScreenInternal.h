@@ -31,6 +31,7 @@
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
@@ -123,6 +124,8 @@ public:
 private:
     ScreenHost* shell_;
     mutable FixedText<96> summary_;
+    touch::TouchScroll touchScroll_{};
+    int touchCard_ = -1;
 };
 
 // --- OPEN PROJECT / DELETE PROJECT -----------------------------------------------------------------------------------
@@ -164,6 +167,8 @@ private:
     std::uint32_t seen_ = 0;
     mutable FixedText<64> summary_;
     mutable FixedText<8> scenes_;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
 };
 } // namespace project_detail
 } // namespace gui::screens

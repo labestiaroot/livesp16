@@ -2,6 +2,8 @@
 
 #include "gui/theme/Draw.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace gui
@@ -124,5 +126,28 @@ int PianoKeyboard::noteAt(const PianoKeyboardModel& m, float x, float y) noexcep
         }
     }
     return -1;
+}
+
+bool PianoKeyboard::inOverview(float x, float y) noexcept
+{
+    const RectF hit{kOverview.x - 24.0f, kOverview.y - 16.0f, kOverview.w + 48.0f, kOverview.h + 24.0f};
+    return x >= hit.x && x < hit.x + hit.w && y >= hit.y && y < hit.y + hit.h;
+}
+
+int PianoKeyboard::octaveForOverviewX(float x) noexcept
+{
+    if (! std::isfinite(x) || kOverview.w <= 0.0f)
+        return 0;
+    const float frac = std::clamp((x - kOverview.x) / kOverview.w, 0.0f, 1.0f);
+    return std::clamp(static_cast<int>(std::floor(frac * 10.0f - 0.5f)), 0, 8);
+}
+
+void PianoKeyboard::formatNote(int note, char* buf, std::size_t cap) noexcept
+{
+    if (buf == nullptr || cap == 0)
+        return;
+    static constexpr const char* kNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const int n = std::clamp(note, 0, 127);
+    std::snprintf(buf, cap, "%s%d", kNames[n % 12], n / 12);
 }
 } // namespace gui

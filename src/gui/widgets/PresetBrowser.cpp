@@ -11,6 +11,7 @@
 #include "gui/widgets/TrackTile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -477,42 +478,88 @@ bool PresetBrowser::handle(const hal::ControlEvent& e, UiContext&)
             cancel();
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        const auto b = bounds();
-        if (! contains(b, x, y))
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            cancel();
-            return true;
-        }
-        if (y < b.y + L::gridTitleH && x >= b.x + b.w - 28 - L::rowH / 2)
-        {
-            cancel();
-            return true;
-        }
-        for (int a = 0; a < kActions; ++a)
-            if (contains(buttonRect(static_cast<Action>(a)), x, y))
+            const auto b = bounds();
+            if (! contains(b, x, y))
             {
-                button_ = -1;
-                act(static_cast<Action>(a));
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                cancel();
                 return true;
             }
-        const bool inList = y >= b.y + kListY && y < b.y + kListY + kListH; // the visible part of a cut row only
-        for (int row = firstVisibleRow(); inList && row < static_cast<int>(rows_.size()); ++row)
+            if (y < b.y + L::gridTitleH && x >= b.x + b.w - 28 - L::rowH / 2)
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                cancel();
+                return true;
+            }
+            for (int a = 0; a < kActions; ++a)
+                if (contains(buttonRect(static_cast<Action>(a)), x, y))
+                {
+                    touchScroll_.cancel();
+                    touchRow_ = -1;
+                    button_ = -1;
+                    act(static_cast<Action>(a));
+                    return true;
+                }
+            const RectF listRect{b.x + kListX, b.y + kListY, kListW, kListH};
+            if (contains(listRect, x, y))
+            {
+                touchScroll_.begin(y, L::rowH);
+                touchRow_ = -1;
+                for (int row = firstVisibleRow(); row < static_cast<int>(rows_.size()); ++row)
+                {
+                    const auto r = rowRect(row);
+                    if (r.y >= listRect.bottom())
+                        break;
+                    if (contains(r, x, y) && rows_[static_cast<std::size_t>(row)].item >= 0)
+                    {
+                        touchRow_ = row;
+                        break;
+                    }
+                }
+                return true;
+            }
+            touchScroll_.cancel();
+            touchRow_ = -1;
+            return true;
+        }
+        if (e.value == touch::kDrag)
         {
-            const auto r = rowRect(row);
-            if (r.y >= b.y + kListY + kListH)
-                break;
-            if (contains(r, x, y) && rows_[static_cast<std::size_t>(row)].item >= 0)
+            if (! touchScroll_.active())
+                return false;
+            const bool shift = state != nullptr && state->shift;
+            const auto sr = touchScroll_.move(y, shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const float maxScroll = std::max(0.0f, rowsHeight(0, static_cast<int>(rows_.size())) - kListH);
+                scroll_ = std::clamp(scroll_ + static_cast<float>(sr.deltaRows) * L::rowH, 0.0f, maxScroll);
+            }
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int row = touchRow_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && row >= 0 && row < static_cast<int>(rows_.size()) &&
+                rows_[static_cast<std::size_t>(row)].item >= 0)
             {
                 button_ = -1;
                 selected_ = row; // one tap loads it (audition, UI-262); a cut row scrolls into view
                 loadSelected();
-                return true;
             }
+            return true;
         }
-        return true;
     }
     return false;
 }

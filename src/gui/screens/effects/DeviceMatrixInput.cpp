@@ -76,7 +76,7 @@ bool DeviceMatrixBody::handleTouch(const hal::ControlEvent& e)
             pressedTab_ = hitTab;
             host_->state().deviceMatrixTab = hitTab;
             dragging_ = false;
-            touchDownInScrollVp_ = false;
+            touchScroll_.cancel();
             return true;
         }
 
@@ -104,11 +104,8 @@ bool DeviceMatrixBody::handleTouch(const hal::ControlEvent& e)
             const RectF vp = tracksViewport(body);
             if (contains(vp, x, y))
             {
-                touchDownInScrollVp_ = true;
                 dragging_ = false;
-                dragStartX_ = x;
-                dragStartY_ = y;
-                dragStartScroll_ = clampedTracksScroll(vp);
+                touchScroll_.begin(y, kTrackRowPitch);
                 return true;
             }
             return false;
@@ -152,11 +149,8 @@ bool DeviceMatrixBody::handleTouch(const hal::ControlEvent& e)
             const RectF vp = outputsViewport(body);
             if (contains(vp, x, y))
             {
-                touchDownInScrollVp_ = true;
                 dragging_ = false;
-                dragStartX_ = x;
-                dragStartY_ = y;
-                dragStartScroll_ = std::clamp(outputScroll_, 0.0f, maxOutputsScroll(vp));
+                touchScroll_.begin(y, kOutRowPitch);
                 return true;
             }
             return false;
@@ -166,22 +160,22 @@ bool DeviceMatrixBody::handleTouch(const hal::ControlEvent& e)
 
     if (e.value == touch::kDrag)
     {
-        if (! touchDownInScrollVp_)
+        if (! touchScroll_.active())
             return false;
-        const float dy = y - dragStartY_;
-        if (! dragging_ && std::fabs(dy) >= 10.0f)
-            dragging_ = true;
-        if (dragging_)
+        const auto sr = touchScroll_.move(y, host_->state().shift);
+        dragging_ = sr.dragging;
+        if (sr.dragging && sr.deltaRows != 0)
         {
             if (tab == 0)
             {
                 const RectF vp = tracksViewport(body);
-                setTracksScroll(dragStartScroll_ - dy, vp);
+                setTracksScroll(clampedTracksScroll(vp) + static_cast<float>(sr.deltaRows) * kTrackRowPitch, vp);
             }
             else if (tab == 3)
             {
                 const RectF vp = outputsViewport(body);
-                outputScroll_ = std::clamp(dragStartScroll_ - dy, 0.0f, maxOutputsScroll(vp));
+                outputScroll_ = std::clamp(outputScroll_ + static_cast<float>(sr.deltaRows) * kOutRowPitch, 0.0f,
+                                           maxOutputsScroll(vp));
             }
         }
         return true;
@@ -190,18 +184,18 @@ bool DeviceMatrixBody::handleTouch(const hal::ControlEvent& e)
     if (e.value == touch::kUp)
     {
         pressedTab_ = -1;
-        const bool wasDown = touchDownInScrollVp_;
-        const bool wasDrag = dragging_;
-        touchDownInScrollVp_ = false;
         dragging_ = false;
-        if (wasDown && ! wasDrag)
+        if (! touchScroll_.active())
+            return false;
+        const auto sr = touchScroll_.end();
+        if (sr.wasCleanTap)
         {
             if (tab == 0)
                 return tapTracksTab(body, mv, x, y);
             if (tab == 3)
                 return tapOutputsTab(body, mv, x, y);
         }
-        return wasDown;
+        return true;
     }
     return false;
 }

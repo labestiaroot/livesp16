@@ -144,6 +144,7 @@ void SettingsBody::write(const SettingsRow& row, float v)
             case params::SettingId::UiScale:
             case params::SettingId::UiEnvAutoZoom:
             case params::SettingId::UiShowDsp:
+            case params::SettingId::TouchPickupMode:
             case params::SettingId::SceneSwitchMode:
             case params::SettingId::ArrangementLoop:
             case params::SettingId::RibbonApplyTo:

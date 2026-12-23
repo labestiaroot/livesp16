@@ -30,7 +30,135 @@ float widthOf(std::span<const std::string_view> crumbs, const int* idx, int n, c
         w += m(kCrumb, idx[i] < 0 ? kEllipsis : crumbs[static_cast<std::size_t>(idx[i])]);
     return w + static_cast<float>(n - 1) * (kGap + chevronW(m) + kGap);
 }
+
+struct StatusMetrics
+{
+    std::array<StatusRow::CrumbSegment, StatusRow::kMaxSegments> segments{};
+    int segmentCount = 0;
+    float breadcrumbEndX = layout::breadcrumbX;
+    RectF dspRect{};
+    float rightIndicatorsLeftX = layout::indicatorsRight;
+};
+
+StatusMetrics computeMetrics(const StatusRowModel& model, const TextMeasure& measure)
+{
+    StatusMetrics out{};
+    std::array<int, StatusRow::kMaxSegments> idx{};
+    const int n = StatusRow::layout(model.breadcrumb, measure, idx);
+    float x = layout::breadcrumbX;
+    for (int i = 0; i < n; ++i)
+    {
+        const int segIdx = idx[static_cast<std::size_t>(i)];
+        const auto text = segIdx < 0 ? kEllipsis : model.breadcrumb[static_cast<std::size_t>(segIdx)];
+        const float tw = measure ? measure(kCrumb, text) : 7.0f * static_cast<float>(text.size());
+        out.segments[static_cast<std::size_t>(i)] = {segIdx, x, x + tw};
+        x += tw;
+        if (i + 1 < n)
+            x += kGap + chevronW(measure) + kGap;
+    }
+    out.segmentCount = n;
+    out.breadcrumbEndX = x;
+
+    const auto captionW = [&measure](std::string_view s)
+    { return measure ? measure(TextStyleId::Caption, s) : 8.0f * static_cast<float>(s.size()); };
+    const auto labelW = [&measure](std::string_view s)
+    { return measure ? measure(TextStyleId::Label, s) : 9.0f * static_cast<float>(s.size()); };
+
+    float ix = layout::indicatorsRight;
+    ix -= layout::indicatorPitch; // PLAY
+    ix -= layout::indicatorPitch; // REC
+    ix -= layout::indicatorPitch; // OUT
+    float leftEdge = ix - labelW("IN");
+    ix -= layout::indicatorPitch; // IN
+    if (! model.syncBadge.empty())
+    {
+        leftEdge = std::min(leftEdge, ix - captionW(model.syncBadge));
+        ix -= layout::indicatorPitch;
+    }
+    if (! model.dsp.empty())
+    {
+        const bool labeled = model.dsp.substr(0, 3) == "DSP" || model.dsp.substr(0, 3) == "CPU";
+        if (labeled)
+        {
+            const bool both =
+                model.dsp.find("DSP") != std::string_view::npos && model.dsp.find("CPU") != std::string_view::npos;
+            const std::string_view maxSample =
+                both ? std::string_view("DSP 100% CPU 100%")
+                     : (model.dsp.substr(0, 3) == "CPU" ? std::string_view("CPU 100%") : std::string_view("DSP 100%"));
+            const float field = captionW(maxSample);
+            const float dspLeft = ix - field;
+            out.dspRect = {dspLeft - 4.0f, 0.0f, field + 8.0f, layout::statusH};
+            leftEdge = std::min(leftEdge, dspLeft);
+            ix -= field + tk::space[5];
+        }
+        else
+        {
+            const float field = captionW("100%");
+            const float dspW = field + kDspGap + captionW("DSP");
+            const float dspLeft = ix - dspW;
+            out.dspRect = {dspLeft - 4.0f, 0.0f, dspW + 8.0f, layout::statusH};
+            leftEdge = std::min(leftEdge, dspLeft);
+            ix -= dspW + tk::space[5];
+        }
+    }
+    if (model.idleSleep)
+    {
+        const float w = captionW("SLP") + 2.0f * static_cast<float>(tk::space[2]);
+        leftEdge = std::min(leftEdge, ix - w);
+        ix -= w + static_cast<float>(tk::space[3]);
+    }
+    if (model.padMute != UiState::PadMuteView::None)
+    {
+        const bool solo = model.padMute == UiState::PadMuteView::Solo;
+        const std::string_view label = solo ? "SOLO" : "MUTE";
+        const auto detail = solo ? std::string_view{} : model.muteMode;
+        float right = ix;
+        if (! detail.empty())
+            right -= labelW(detail) + static_cast<float>(tk::space[3]);
+        const float w = labelW(label) + 2.0f * static_cast<float>(tk::space[3]);
+        leftEdge = std::min(leftEdge, right - w);
+    }
+    out.rightIndicatorsLeftX = leftEdge;
+    return out;
+}
 } // namespace
+
+int StatusRow::hitBreadcrumb(float x, float y, const TextMeasure& measure) const
+{
+    if (y < 0.0f || y >= layout::statusH)
+        return -1;
+    const auto m = computeMetrics(model_, measure);
+    for (int i = 0; i < m.segmentCount; ++i)
+    {
+        const auto& seg = m.segments[static_cast<std::size_t>(i)];
+        if (seg.index < 0)
+            continue;
+        if (x >= seg.x0 - 4.0f && x <= seg.x1 + 4.0f)
+            return seg.index;
+    }
+    return -1;
+}
+
+RectF StatusRow::dspRect(const TextMeasure& measure) const
+{
+    return computeMetrics(model_, measure).dspRect;
+}
+
+bool StatusRow::hitDsp(float x, float y, const TextMeasure& measure) const
+{
+    const RectF r = dspRect(measure);
+    return r.w > 0.0f && x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom();
+}
+
+float StatusRow::breadcrumbEndX(const TextMeasure& measure) const
+{
+    return computeMetrics(model_, measure).breadcrumbEndX;
+}
+
+float StatusRow::rightIndicatorsLeftX(const TextMeasure& measure) const
+{
+    return computeMetrics(model_, measure).rightIndicatorsLeftX;
+}
 
 RectF StatusRow::bounds() const noexcept
 {

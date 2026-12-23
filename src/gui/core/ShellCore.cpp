@@ -169,6 +169,8 @@ void Shell::enterScreen(double nowMs)
         meter_ = std::make_unique<Meter>(rects.meter, s.meter, &state_, &feeds_);
     touchOwner_ = TouchOwner::None;
     dragColumn_ = -1;
+    clearTouchOverlay();
+    statusRow_.setBreadcrumb(nav_.breadcrumb());
     closing_.clear();           // a fading popup may draw state of the screen it belonged to
     state_.bypassMode = false;  // the BYPASS mode ends with its screen (UI-221)
     state_.sceneLocked = false; // the next body says whether SCENE | PATTERN stays greyed
@@ -307,6 +309,26 @@ void Shell::clearCaution(std::string_view id)
             changedSinceFrame_ = true;
             return;
         }
+}
+
+touch::PickupMode Shell::touchPickupMode() const
+{
+    if (values_ == nullptr)
+        return touch::PickupMode::Relative;
+    return values_->get(params::toString(params::SettingId::TouchPickupMode), 0) >= 0.5f ? touch::PickupMode::Catch
+                                                                                         : touch::PickupMode::Relative;
+}
+
+void Shell::setTouchOverlay(const touch::TouchOverlayState& state)
+{
+    touchOverlay_ = state;
+    changedSinceFrame_ = true;
+}
+
+void Shell::clearTouchOverlay()
+{
+    touchOverlay_ = {};
+    changedSinceFrame_ = true;
 }
 
 void Shell::showCautions()

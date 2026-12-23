@@ -96,7 +96,7 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
         const float mid = r.y + r.h / 2;
         dragVolume(fx, 3, cx, mid, r.y - 20);
         CHECK(fx.shell->state().racks[2].volume == 127);
-        dragVolume(fx, 3, cx, mid, r.y + r.h + 20);
+        dragVolume(fx, 3, cx, r.y + 8, r.y + r.h + 20); // full span in PR-B4A Relative pickup mode
         CHECK(fx.shell->state().racks[2].volume == 0);
     }
     // Layer 2 (Tracks) on PR-D2 Mixer: dragging fader 3 updates track.volume to 127 and 0.
@@ -108,7 +108,7 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
         const float cx = r.x + r.w / 2;
         const float mid = r.y + r.h / 2;
         CHECK(dragVolume(fx, 3, cx, mid, r.y - 20) == 127);
-        CHECK(dragVolume(fx, 3, cx, mid, r.y + r.h + 20) == 0);
+        CHECK(dragVolume(fx, 3, cx, r.y + 8, r.y + r.h + 20) == 0);
     }
     // Legacy mixer.output screen still supports dragging fader 3 across [0..127].
     {

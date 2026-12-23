@@ -108,6 +108,9 @@ public:
     PopupWidget* showPopup(std::unique_ptr<PopupWidget>) override;
     void setCaution(std::string_view id, std::string_view text) override;
     void clearCaution(std::string_view id) override;
+    touch::PickupMode touchPickupMode() const override;
+    void setTouchOverlay(const touch::TouchOverlayState&) override;
+    void clearTouchOverlay() override;
     void dragColumn(int column0) override;
     bool command(const UiCommand& c) override { return commands_ && commands_(c); }
     const void* view(std::string_view name) const override { return views_ ? views_(name) : nullptr; }
@@ -151,6 +154,7 @@ private:
     bool jumpKey(hal::Control);
     void contextAction(ContextBar::Item);
     void handleTouch(const hal::ControlEvent&, UiContext&);
+    void updateStripDragOverlay(float x, float y);
     void interruptAnimations() noexcept;
     UiContext context(const tokens::Palette&, double nowMs);
 
@@ -224,7 +228,8 @@ private:
         Body
     } touchOwner_ = TouchOwner::None;
     int dragColumn_ = -1, touchDrags_ = 0;
-    float dragY_ = 0, touchY_ = 0;
+    float dragY_ = 0, dragStartY_ = 0, touchY_ = 0;
+    touch::TouchOverlayState touchOverlay_{};
 
     std::vector<std::unique_ptr<PopupWidget>> stack_;   // bottom → top; the toast is kept apart
     std::vector<std::unique_ptr<PopupWidget>> closing_; // closed, still fading out (motion.base, UID-065)

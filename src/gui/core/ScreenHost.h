@@ -11,6 +11,7 @@
 #include "gui/core/ColumnSpec.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenSpec.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/Widget.h"
 #include "params/Ids.h"
 
@@ -109,6 +110,11 @@ public:
     // Persistent caution chips in the status row (UI-299, UID-909): one per cause id; `text` must outlive it.
     virtual void setCaution(std::string_view id, std::string_view text) { (void) id, (void) text; }
     virtual void clearCaution(std::string_view id) { (void) id; }
+
+    // Touch gesture pickup mode and global touch overlay (PR-B4A).
+    virtual touch::PickupMode touchPickupMode() const { return touch::PickupMode::Relative; }
+    virtual void setTouchOverlay(const touch::TouchOverlayState&) {}
+    virtual void clearTouchOverlay() {}
 };
 
 struct BodyArgs

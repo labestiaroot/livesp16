@@ -36,6 +36,12 @@ public:
     static void draw(DrawList&, const UiContext&, const PianoKeyboardModel&);
     // The MIDI note of a white or black key at canvas (x, y) in the two bands, −1 = none.
     static int noteAt(const PianoKeyboardModel&, float x, float y) noexcept;
+    // True when canvas (x, y) lies inside the bottom C0–B9 octave overview bar (including ‹ › gutters).
+    static bool inOverview(float x, float y) noexcept;
+    // Maps canvas x along the bottom overview bar to the left-band firstOctave (0–8).
+    static int octaveForOverviewX(float x) noexcept;
+    // Formats a MIDI note number (0–127) as "C5", "F#4", etc. into buf.
+    static void formatNote(int note, char* buf, std::size_t cap) noexcept;
     // The x of a white key's left edge (band key index 0–13), for tests.
     static float whiteX(int index) noexcept
     {

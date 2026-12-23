@@ -26,6 +26,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/playback/SampleView.h"
@@ -74,6 +75,8 @@ public:
     {
         if (host_ == nullptr)
             return;
+        if (markerPickup_.active())
+            host_->clearTouchOverlay();
         if (recording()) // leaving stops a take in progress
             host_->command({"sampling.stop", track(), scene(), 0});
         host_->command({"sampling.screen", 0, 0, 0});
@@ -600,7 +603,13 @@ private:
         const float x = touch::x(e), y = touch::y(e);
         if (e.value == touch::kUp)
         {
+            if (drag_ >= 0 || markerPickup_.active())
+            {
+                markerPickup_.end();
+                host_->clearTouchOverlay();
+            }
             drag_ = -1;
+            dragOverview_ = false;
             return true;
         }
         if (e.value == touch::kDown && contains(chipRect_, x, y)) // SOURCE: fixed while a take records (SMP-001)
@@ -621,52 +630,117 @@ private:
             if (v != nullptr && v->canAutoProcess)
             {
                 if (autoTrimRect_.w > 0 && contains(hitArea(autoTrimRect_), x, y))
-                {
-                    host_->command({"sampling.autoTrim", 0, 0, 0});
-                    return true;
-                }
+                    return host_->command({"sampling.autoTrim", 0, 0, 0}), true;
                 if (normalizeRect_.w > 0 && contains(hitArea(normalizeRect_), x, y))
-                {
-                    host_->command({"sampling.autoNormalize", 0, 0, 0});
-                    return true;
-                }
+                    return host_->command({"sampling.autoNormalize", 0, 0, 0}), true;
                 if (zeroCrossRect_.w > 0 && contains(hitArea(zeroCrossRect_), x, y))
-                {
-                    host_->command({"sampling.zeroCross", 0, 0, 0});
-                    return true;
-                }
+                    return host_->command({"sampling.zeroCross", 0, 0, 0}), true;
             }
         }
         const auto m = editorModel();
         const RectF plot {kPlotX, kEditor.y, kPlotW, kEditor.h};
-        if (e.value == touch::kDrag && drag_ >= 0 && m.frames > 0 && ! recording())
+        if (e.value == touch::kDrag && ! recording() && m.frames > 0)
         {
-            std::int64_t start = 0, end = 0;
-            selection(start, end);
-            const auto f = WaveformEditor::frameAt(m, plot, x);
-            if (drag_ == 0)
-                start = std::clamp<std::int64_t>(f, 0, end - 1);
-            else
-                end = std::clamp<std::int64_t>(f, start + 1, m.frames);
-            setSelection(start, end);
+            if (dragOverview_)
+            {
+                centre_ =
+                    static_cast<double>(std::clamp((x - kOverview.x - 24.0f) / (kOverview.w - 48.0f), 0.0f, 1.0f));
+                return true;
+            }
+            if (drag_ >= 0)
+            {
+                const auto res = markerPickup_.move(x, host_->state().shift);
+                std::int64_t start = 0, end = 0;
+                selection(start, end);
+                if (res.valueChanged)
+                {
+                    const auto f =
+                        std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                     dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                                 0, m.frames);
+                    if (drag_ == 0)
+                        start = std::clamp<std::int64_t>(f, 0, end - 1);
+                    else
+                        end = std::clamp<std::int64_t>(f, start + 1, m.frames);
+                    setSelection(start, end);
+                    publishSelOverlay(x, y, drag_, drag_ == 0 ? start : end, res, plot);
+                }
+                else if (res.phase == touch::GesturePhase::Catching)
+                    publishSelOverlay(x, y, drag_, drag_ == 0 ? start : end, res, plot);
+                return true;
+            }
+        }
+        if (e.value == touch::kDown && ! recording() && m.frames > 0 && contains(kOverview, x, y))
+        {
+            dragOverview_ = true;
+            drag_ = -1;
+            centre_ = static_cast<double>(std::clamp((x - kOverview.x - 24.0f) / (kOverview.w - 48.0f), 0.0f, 1.0f));
             return true;
         }
         if (e.value != touch::kDown || ! contains(kEditor, x, y) || m.frames <= 0 || recording())
             return contains(kEditor, x, y);
         const float xs = WaveformEditor::xOf(m, plot, m.start), xe = WaveformEditor::xOf(m, plot, m.end);
         const bool top = y < kEditor.y + kEditor.h / 2;
-        if (top && std::fabs(x - (xs + 12)) < 28)
+        drag_ = -1;
+        if (top && std::fabs(x - (xs + 12.0f)) < 28.0f)
             drag_ = active_ = 0;
-        else if (! top && std::fabs(x - (xe - 12)) < 28)
+        else if (! top && std::fabs(x - (xe - 12.0f)) < 28.0f)
+            drag_ = 1, active_ = 2;
+        else if (host_->state().shift)
+            drag_ = active_ == 2 ? 1 : 0;
+        if (drag_ >= 0)
         {
-            drag_ = 1;
-            active_ = 2;
+            dragWinStart_ = WaveformEditor::windowStart(m);
+            dragWinLen_ = std::max(1.0, WaveformEditor::windowLength(m));
+            const std::int64_t curFrame = drag_ == 0 ? m.start : m.end;
+            const float curNorm =
+                static_cast<float>(std::clamp((static_cast<double>(curFrame) - dragWinStart_) / dragWinLen_, 0.0, 1.0));
+            const auto res = markerPickup_.begin(x, curNorm, plot.x, plot.right(), false, host_->touchPickupMode(),
+                                                 host_->state().shift);
+            if (res.valueChanged)
+            {
+                std::int64_t start = 0, end = 0;
+                selection(start, end);
+                const auto f =
+                    std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                 dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                             0, m.frames);
+                if (drag_ == 0)
+                    start = std::clamp<std::int64_t>(f, 0, end - 1);
+                else
+                    end = std::clamp<std::int64_t>(f, start + 1, m.frames);
+                setSelection(start, end);
+                publishSelOverlay(x, y, drag_, drag_ == 0 ? start : end, res, plot);
+            }
         }
         return true;
     }
 
+    void publishSelOverlay(float x, float y, int which, std::int64_t frame, const touch::PickupResult& res,
+                           RectF plot) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = markerPickup_.startValue01();
+        ov.catchDir = markerPickup_.catchDirection();
+        ov.targetRect = plot;
+        const auto s = sample();
+        const double rate = s.sampleRate > 0.0 ? s.sampleRate : 44100.0;
+        char val[32]{};
+        std::snprintf(val, sizeof val, "%lld (%.0fms)", static_cast<long long>(frame),
+                      static_cast<double>(frame) * 1000.0 / rate);
+        ov.setText(which == 0 ? "SEL START" : "SEL END", val);
+        host_->setTouchOverlay(ov);
+    }
+
     ScreenHost* host_;
     smp::Settings settings_;
+    touch::TouchPickup1D markerPickup_{};
+    bool dragOverview_ = false;
+    double dragWinStart_ = 0.0, dragWinLen_ = 1.0;
     double zoomX_ = 1, centre_ = 0.5;
     int drag_ = -1, active_ = 0;
     mutable smp::InputLevel input_ {};

@@ -52,17 +52,45 @@ bool ProjectList::handle(const hal::ControlEvent& e, UiContext&)
         run(row);
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        for (int i = 0; i < kRowCount; ++i)
-            if (contains(projectCardRect(i), x, y))
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
+        {
+            for (int i = 0; i < kRowCount; ++i)
+                if (contains(projectCardRect(i), x, y))
+                {
+                    touchScroll_.begin(y, 96.0f);
+                    touchCard_ = i;
+                    return true;
+                }
+            touchScroll_.cancel();
+            touchCard_ = -1;
+            return false;
+        }
+        if (e.value == touch::kDrag)
+        {
+            if (! touchScroll_.active())
+                return false;
+            touchScroll_.move(y, shell_->state().shift);
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int card = touchCard_;
+            touchCard_ = -1;
+            if (sr.wasCleanTap && card >= 0 && card < kRowCount)
             {
-                row = i;
-                run(i);
-                return true;
+                row = card;
+                run(card);
             }
-        return false;
+            return true;
+        }
     }
     return false;
 }

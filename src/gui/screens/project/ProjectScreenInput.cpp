@@ -113,29 +113,62 @@ bool ProjectTable::handle(const hal::ControlEvent& e, UiContext&)
         shell_->state().shift && ! importing_ ? actions(focus_) : run(focus_);
         return true;
     }
-    if (touch::isTouch(e) && e.value == touch::kDown)
+    if (touch::isTouch(e))
     {
         const float x = touch::x(e), y = touch::y(e);
-        if (contains(kTableHeader, x, y)) // header: NAME / MODIFIED sort (PRJ-005)
+        if (! std::isfinite(x) || ! std::isfinite(y))
+            return false;
+        if (e.value == touch::kDown)
         {
-            if (x < 890)
-                memory().sort = x < 670 ? ProjectSort::Name : ProjectSort::Modified;
-            refresh();
+            if (contains(kTableHeader, x, y)) // header: NAME / MODIFIED sort (PRJ-005)
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                if (x < 890)
+                    memory().sort = x < 670 ? ProjectSort::Name : ProjectSort::Modified;
+                refresh();
+                return true;
+            }
+            if (y < kTableRowY0)
+                return false;
+            const double row = std::floor(static_cast<double>(y - kTableRowY0) / static_cast<double>(kRowH));
+            if (! std::isfinite(row) || row < 0.0 || row >= static_cast<double>(kVisible))
+                return false;
+            const int i = first_ + static_cast<int>(row);
+            if (i < 0 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
+                return false;
+            touchScroll_.begin(y, kRowH);
+            touchRow_ = i;
             return true;
         }
-        if (! std::isfinite(y) || y < kTableRowY0)
-            return false;
-        const double row = std::floor(static_cast<double>(y - kTableRowY0) / static_cast<double>(kRowH));
-        if (! std::isfinite(row) || row < 0.0 || row >= static_cast<double>(kVisible))
-            return false;
-        const int i = first_ + static_cast<int>(row);
-        if (i < 0 || i < first_ || i >= static_cast<int>(rows_.size()) || i >= first_ + kVisible)
-            return false;
-        if (i == focus_)
-            run(i);
-        else
-            focus_ = i;
-        return true;
+        if (e.value == touch::kDrag)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.move(y, shell_->state().shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const int maxFirst = std::max(0, static_cast<int>(rows_.size()) - kVisible);
+                first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+            }
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int i = touchRow_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && i >= 0 && i < static_cast<int>(rows_.size()))
+            {
+                if (i == focus_)
+                    run(i);
+                else
+                    focus_ = i;
+            }
+            return true;
+        }
     }
     return false;
 }

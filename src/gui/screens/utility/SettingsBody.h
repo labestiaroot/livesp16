@@ -3,6 +3,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/ScreenHost.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/Widget.h"
 #include "gui/screens/utility/Categories.h"
 #include "gui/screens/utility/UtilityView.h"
@@ -179,6 +180,14 @@ private:
     void editCommit();
     void editCancel();
     void editTouch(float x, float y);
+    bool isBoolRow(const SettingsRow& row) const;
+    bool rowBounds(const SettingsRow& row, float& lo, float& hi) const;
+    bool isDragEditableRow(const SettingsRow& row) const;
+    float snapRowValue(const SettingsRow& row, float raw, float lo, float hi) const;
+    int maxFirst() const;
+    void scrollByRows(int deltaRows);
+    void updateTouchOverlay(const SettingsRow& row, float val, float x, float y, int rowIdx);
+    void resetTouchGesture();
 
     int next(int from, int dir) const;
     void moveFocus(int detents);
@@ -215,5 +224,12 @@ private:
     mutable FixedText<256> drawnLive_{};
     mutable char text_[kMaxShown][kTextN]{};
     mutable FixedText<48> note_;
+    touch::TouchScroll touchScroll_{};
+    touch::TouchPickup1D touchDrag_{};
+    int touchRow_ = -1;
+    float touchStartX_ = 0.0f;
+    bool touchInPane_ = false;
+    bool touchHorizDrag_ = false;
+    float touchDragValue_ = 0.0f;
 };
 } // namespace gui::screens::utility

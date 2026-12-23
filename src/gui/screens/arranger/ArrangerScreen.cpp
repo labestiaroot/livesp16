@@ -20,6 +20,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
@@ -139,9 +140,13 @@ public:
         focus_ = std::clamp(focus_, 0, m.rows);
         m.focused = focus_;
         m.playing = playingRow();
+        first_ = std::clamp(first_, 0, std::max(0, DataTable::count(m) - m.visible));
         if (m.playing >= 0 && nowMs - focusMovedMs_ > kFollowAfterMs)
+        {
+            manualScroll_ = false;
             first_ = DataTable::scrollFor(m.playing, first_, DataTable::count(m), m.visible);
-        else
+        }
+        else if (! manualScroll_)
             first_ = DataTable::scrollFor(focus_, first_, DataTable::count(m), m.visible);
         m.first = first_;
         return m;
@@ -232,6 +237,7 @@ public:
         const int n = rowCount();
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
+            manualScroll_ = false;
             if (state.shift && focus_ < n) // SHIFT + turn: move the focused row (ARR-003)
             {
                 const int to = std::clamp(focus_ + e.value, 0, n - 1);
@@ -329,6 +335,7 @@ public:
     bool ownsShiftPush() const override { return playArrangement(); }
     bool railFocusEnter(int detents) override
     {
+        manualScroll_ = false;
         focus_ = std::max(0, detents - 1); // past DELETE: row 1, then on
         focusMovedMs_ = lastNowMs_;
         return true;
@@ -545,24 +552,65 @@ private:
     }
     bool touchAt(const hal::ControlEvent& e, UiContext& ctx)
     {
-        if (e.value != touch::kDown)
-            return true;
-        const auto m = model(ctx.nowMs);
         const float tx = touch::x(e), ty = touch::y(e);
-        const int r = DataTable::rowAt(m, tx, ty);
-        if (r < 0)
+        if (! std::isfinite(tx) || ! std::isfinite(ty))
             return false;
-        const bool alreadyFocused = (r == focus_);
-        focus_ = r; // a tap focuses the row (one level only)
-        moved(ctx.nowMs);
-        if (alreadyFocused && r < rowCount())
+        if (e.value == touch::kDown)
         {
-            const float col3X0 = m.panel.x + kColumns[3].x;
-            const float col3X1 = col3X0 + kColumns[3].w;
-            if (tx >= col3X0 && tx < col3X1)
-                editRackMaskPopup(r);
+            const auto m = model(ctx.nowMs);
+            const int r = DataTable::rowAt(m, tx, ty);
+            if (r < 0)
+            {
+                touchScroll_.cancel();
+                touchRow_ = -1;
+                return false;
+            }
+            touchScroll_.begin(ty, m.rowH);
+            touchRow_ = r;
+            touchDownX_ = tx;
+            return true;
         }
-        return true;
+        if (e.value == touch::kDrag)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto m = model(ctx.nowMs);
+            const auto sr = touchScroll_.move(ty, host_->state().shift);
+            if (sr.dragging && sr.deltaRows != 0)
+            {
+                const int maxFirst = std::max(0, DataTable::count(m) - m.visible);
+                first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+                manualScroll_ = true;
+                moved(ctx.nowMs);
+            }
+            return true;
+        }
+        if (e.value == touch::kUp)
+        {
+            if (! touchScroll_.active())
+                return false;
+            const auto sr = touchScroll_.end();
+            const int r = touchRow_;
+            const float downX = touchDownX_;
+            touchRow_ = -1;
+            if (sr.wasCleanTap && r >= 0 && r <= rowCount())
+            {
+                manualScroll_ = false;
+                const bool alreadyFocused = (r == focus_);
+                focus_ = r; // a tap focuses the row (one level only)
+                moved(ctx.nowMs);
+                if (alreadyFocused && r < rowCount())
+                {
+                    const auto m = model(ctx.nowMs);
+                    const float col3X0 = m.panel.x + kColumns[3].x;
+                    const float col3X1 = col3X0 + kColumns[3].w;
+                    if (downX >= col3X0 && downX < col3X1)
+                        editRackMaskPopup(r);
+                }
+            }
+            return true;
+        }
+        return false;
     }
     void editRackMaskPopup(int row)
     {
@@ -611,11 +659,15 @@ private:
 
     ScreenHost* host_;
     mutable int focus_ = 0, first_ = 0;
+    mutable bool manualScroll_ = false;
     double focusMovedMs_ = -1e12, lastNowMs_ = 0;
     mutable std::array<FixedText<20>, kCells> cells_ {};
     mutable std::array<FixedText<12>, 4> strip_ {};
     mutable std::array<RowStrip, 2> strips_ {};
     mutable int tabShown_ = -1, tabSlot_ = 0;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
+    float touchDownX_ = 0.0f;
 };
 
 std::unique_ptr<Widget> makeArranger(const ScreenSpec&, const BodyArgs& a)

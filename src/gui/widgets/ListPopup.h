@@ -9,6 +9,7 @@
 #pragma once
 
 #include "gui/core/Popup.h"
+#include "gui/core/TouchGesture.h"
 
 #include <vector>
 
@@ -51,5 +52,7 @@ private:
     std::vector<Row> rows_;
     int focus_ = -1, first_ = 0;
     bool chosen_ = false;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
 };
 } // namespace gui

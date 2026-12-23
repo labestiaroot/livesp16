@@ -26,6 +26,7 @@
 
 #include "gui/core/Popup.h"
 #include "gui/core/Presets.h"
+#include "gui/core/TouchGesture.h"
 
 #include <cstdint>
 #include <memory>
@@ -99,6 +100,8 @@ private:
     mutable PresetInfo info_;
     mutable bool hasInfo_ = false;
     std::shared_ptr<bool> alive_;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
 };
 
 // Opens the PRESETS browser over `source` (null: "Nothing here has presets" toast).

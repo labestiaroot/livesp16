@@ -18,6 +18,7 @@
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/widgets/Button.h"
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace gui::screens
@@ -84,6 +86,11 @@ public:
     bool railFocusEnter(int) override { return true; }
 
     explicit PlaybackBody(const BodyArgs& a) noexcept : host_(a.host) {}
+    ~PlaybackBody() override
+    {
+        if (host_ != nullptr && markerPickup_.active())
+            host_->clearTouchOverlay();
+    }
     RectF bounds() const noexcept override { return {192, L::contentTop, 1072, L::contentH}; }
 
     // The editor model of the selected track now (also used by the tests).
@@ -246,15 +253,46 @@ private:
         const auto m = model();
         constexpr auto ed = WaveformEditor::kPlaybackEditor;
         constexpr RectF plot {ed.x + 8.0f, ed.y, ed.w - 16.0f, ed.h};
+        const auto ov = WaveformEditor::kOverview;
         if (e.value == touch::kUp)
         {
+            if (drag_ >= 0 || markerPickup_.active())
+            {
+                markerPickup_.end();
+                host_->clearTouchOverlay();
+            }
             drag_ = -1;
+            dragOverview_ = false;
             return true;
         }
-        if (e.value == touch::kDrag && drag_ >= 0)
+        if (e.value == touch::kDrag)
         {
-            moveCursor(drag_, WaveformEditor::frameAt(m, plot, x + grabDx_), m);
-            return true;
+            if (dragOverview_)
+            {
+                if (m.frames > 0)
+                    centre_ = static_cast<double>(std::clamp((x - ov.x - 24.0f) / (ov.w - 48.0f), 0.0f, 1.0f));
+                return true;
+            }
+            if (drag_ >= 0 && m.frames > 0)
+            {
+                const auto res = markerPickup_.move(x, host_->state().shift);
+                if (res.valueChanged)
+                {
+                    const auto target =
+                        std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                     dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                                 0, m.frames);
+                    moveCursor(drag_, target, m);
+                    publishMarkerOverlay(x, y, drag_, target, view_.sampleRate, res, plot);
+                }
+                else if (res.phase == touch::GesturePhase::Catching)
+                {
+                    const std::int64_t curFrame = drag_ == 0 ? m.start : drag_ == 1 ? m.loopStart : m.end;
+                    publishMarkerOverlay(x, y, drag_, curFrame, view_.sampleRate, res, plot);
+                }
+                return true;
+            }
+            return false;
         }
         if (e.value != touch::kDown)
             return false;
@@ -283,10 +321,11 @@ private:
                 zoom(-1, vertical);
             return true;
         }
-        const auto ov = WaveformEditor::kOverview;
         if (contains(ov, x, y) && m.frames > 0)
         {
-            centre_ = static_cast<double>(std::clamp((x - ov.x - 24) / (ov.w - 48), 0.0f, 1.0f)); // 1-tap jump
+            dragOverview_ = true;
+            drag_ = -1;
+            centre_ = static_cast<double>(std::clamp((x - ov.x - 24.0f) / (ov.w - 48.0f), 0.0f, 1.0f));
             return true;
         }
         if (! contains(ed, x, y) || m.frames <= 0)
@@ -295,8 +334,8 @@ private:
                     xe = WaveformEditor::xOf(m, plot, m.end);
         const bool top = y < ed.y + ed.h * 0.5f;
         int best = -1;
-        float bestD = 28;
-        const float cand[3] = {xs + 12, xl + 12, xe - 12};
+        float bestD = 28.0f;
+        const float cand[3] = {xs + 12.0f, xl + 12.0f, xe - 12.0f};
         for (int k = 0; k < 3; ++k)
         {
             if ((k == 1 && ! m.loop) || (k == 0) != top)
@@ -305,13 +344,50 @@ private:
             if (d < bestD)
                 bestD = d, best = k;
         }
+        if (best < 0 && host_->state().shift)
+            best = (active_ == 1 && ! m.loop) ? 0 : std::clamp(active_, 0, 2);
         if (best >= 0)
         {
             drag_ = best;
             active_ = best;
-            grabDx_ = (best == 0 ? xs : best == 1 ? xl : xe) - x; // the marker keeps its offset from the finger
+            dragWinStart_ = WaveformEditor::windowStart(m);
+            dragWinLen_ = std::max(1.0, WaveformEditor::windowLength(m));
+            const std::int64_t curFrame = best == 0 ? m.start : best == 1 ? m.loopStart : m.end;
+            const float curNorm =
+                static_cast<float>(std::clamp((static_cast<double>(curFrame) - dragWinStart_) / dragWinLen_, 0.0, 1.0));
+            const auto res = markerPickup_.begin(x, curNorm, plot.x, plot.right(), false, host_->touchPickupMode(),
+                                                 host_->state().shift);
+            if (res.valueChanged)
+            {
+                const auto target =
+                    std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(
+                                                 dragWinStart_ + static_cast<double>(res.value01) * dragWinLen_)),
+                                             0, m.frames);
+                moveCursor(drag_, target, m);
+                publishMarkerOverlay(x, y, drag_, target, view_.sampleRate, res, plot);
+            }
         }
         return true;
+    }
+
+    void publishMarkerOverlay(float x, float y, int k, std::int64_t frame, double sampleRate,
+                              const touch::PickupResult& res, RectF plot) const
+    {
+        touch::TouchOverlayState ov{};
+        ov.active = true;
+        ov.fingerX = x;
+        ov.fingerY = y;
+        ov.phase = res.phase;
+        ov.ghostValue01 = markerPickup_.startValue01();
+        ov.catchDir = markerPickup_.catchDirection();
+        ov.targetRect = plot;
+        constexpr std::string_view kLabels[3] = {"START", "LOOP", "END"};
+        const double rate = sampleRate > 0.0 ? sampleRate : 44100.0;
+        const double ms = static_cast<double>(frame) * 1000.0 / rate;
+        char val[32]{};
+        std::snprintf(val, sizeof val, "%lld (%.0fms)", static_cast<long long>(frame), ms);
+        ov.setText(kLabels[std::clamp(k, 0, 2)], val);
+        host_->setTouchOverlay(ov);
     }
     void moveCursor(int k, std::int64_t frame, const WaveformModel& m)
     {
@@ -339,9 +415,11 @@ private:
     }
 
     ScreenHost* host_;
+    touch::TouchPickup1D markerPickup_{};
+    bool dragOverview_ = false;
+    double dragWinStart_ = 0.0, dragWinLen_ = 1.0;
     double zoomX_ = 1, zoomY_ = 1, centre_ = 0.5;
     int drag_ = -1;
-    float grabDx_ = 0;
     mutable SampleView view_ {};
     mutable std::array<RectF, kEditCount> editRects_ {};
     mutable std::array<std::int64_t, kMaxSlices + 1> points_ {};

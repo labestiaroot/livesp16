@@ -35,6 +35,7 @@ app_module(gui
         core/ShellRender.cpp
         core/ShellInput.cpp
         core/ShellPopups.cpp
+        core/TouchGesture.cpp
         theme/Draw.cpp
         theme/Glyphs.cpp
         ${APP_GUI_WIDGETS}

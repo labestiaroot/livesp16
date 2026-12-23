@@ -16,6 +16,7 @@
 
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
@@ -113,25 +114,61 @@ public:
             push(true);
             return true;
         }
-        if (touch::isTouch(e) && e.value == touch::kDown)
+        if (touch::isTouch(e))
         {
             const float y = touch::y(e);
-            if (! std::isfinite(y) || y < kListY)
+            if (! std::isfinite(y))
                 return false;
-            const double offset = (static_cast<double>(y) - static_cast<double>(kListY)) / static_cast<double>(kRowH);
-            if (! std::isfinite(offset) || offset < 0.0 || offset >= static_cast<double>(kVisible))
-                return false;
-            const int i = first_ + static_cast<int>(offset);
-            if (i < 0 || i >= static_cast<int>(rows_.size()) || rows_[static_cast<std::size_t>(i)].header)
-                return false;
-            if (i == focus_)
-                push(false);
-            else
+            if (e.value == touch::kDown)
             {
-                editing_ = false;
-                focus_ = i;
+                if (y < kListY)
+                    return false;
+                const double offset =
+                    (static_cast<double>(y) - static_cast<double>(kListY)) / static_cast<double>(kRowH);
+                if (! std::isfinite(offset) || offset < 0.0 || offset >= static_cast<double>(kVisible))
+                    return false;
+                const int i = first_ + static_cast<int>(offset);
+                if (i < 0 || i >= static_cast<int>(rows_.size()) || rows_[static_cast<std::size_t>(i)].header)
+                    return false;
+                touchScroll_.begin(y, kRowH);
+                touchRow_ = i;
+                return true;
             }
-            return true;
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const bool shift = host_ != nullptr && host_->state().shift;
+                const auto sr = touchScroll_.move(y, shift);
+                if (sr.dragging && sr.deltaRows != 0)
+                {
+                    const int maxFirst = std::max(0, static_cast<int>(rows_.size()) - kVisible);
+                    first_ = std::clamp(first_ + sr.deltaRows, 0, maxFirst);
+                    manualScroll_ = true;
+                }
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int i = touchRow_;
+                touchRow_ = -1;
+                if (sr.wasCleanTap && i >= 0 && i < static_cast<int>(rows_.size()) &&
+                    ! rows_[static_cast<std::size_t>(i)].header)
+                {
+                    manualScroll_ = false;
+                    if (i == focus_)
+                        push(false);
+                    else
+                    {
+                        editing_ = false;
+                        focus_ = i;
+                    }
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -158,14 +195,18 @@ protected:
                     focus_ = static_cast<int>(i);
                     break;
                 }
-        if (focus_ < first_ + 1)
-            first_ = std::max(0, focus_ - 1);
-        if (focus_ > first_ + kVisible - 2)
-            first_ = std::max(0, std::min(focus_ - kVisible + 2, static_cast<int>(rows_.size()) - kVisible));
+        if (! manualScroll_)
+        {
+            if (focus_ < first_ + 1)
+                first_ = std::max(0, focus_ - 1);
+            if (focus_ > first_ + kVisible - 2)
+                first_ = std::max(0, std::min(focus_ - kVisible + 2, static_cast<int>(rows_.size()) - kVisible));
+        }
         first_ = std::clamp(first_, 0, std::max(0, static_cast<int>(rows_.size()) - kVisible));
     }
     void move(int detents)
     {
+        manualScroll_ = false;
         int f = focus_;
         for (int k = 0; k < std::abs(detents); ++k)
         {
@@ -202,7 +243,10 @@ protected:
     mutable std::string subtitle_;
     mutable std::vector<Row> rows_;
     mutable int focus_ = 0, first_ = 0;
+    mutable bool manualScroll_ = false;
     bool editing_ = false;
+    touch::TouchScroll touchScroll_{};
+    int touchRow_ = -1;
 };
 
 // ---- CONTROLLERS ----

@@ -27,6 +27,7 @@
 #include "gui/core/Owners.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/core/Touch.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/theme/Draw.h"
@@ -177,6 +178,9 @@ private:
     // The finger at (x, y) on a lane: that step gets the value at the finger's height, and the steps a fast swipe
     // jumped over since the last point get the values on the straight line between the two.
     void drawAt(int i, float x, float y);
+    float stepNorm(int i, int step) const;
+    void beginLaneTouch(int i, float x, float y);
+    void publishMotionOverlay(int i, int step, float x, float y, float val, const touch::PickupResult& res) const;
 
     void drawLane(DrawList& dl, const UiContext& ctx, int row, int i, std::uint32_t colour) const;
     // The zoomed lane: name and cursor value above, the value scale left, the step numbers below the plot.
@@ -202,8 +206,10 @@ private:
     mutable std::uint64_t added_ = 0; // the view's added lanes seen last
     mutable std::string_view boundKey_{};
     mutable std::array<StripSpec, 2> strips_{};
+    touch::TouchPickup1D lanePickup_{};
+    RectF drawPlot_{};
     bool drawing_ = false;
-    int drawLane_ = -1, lastDrawStep_ = -1;
+    int drawLane_ = -1, drawStep_ = -1, lastDrawStep_ = -1;
     float lastDrawY_ = 0;
     mutable FixedText<24> header_{}, scroll_{}, stepText_{};
     mutable FixedText<64> info_{};
