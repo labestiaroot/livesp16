@@ -37,7 +37,7 @@ struct Steps
         : on(std::move(onSteps)), velocity(vel), soft(std::move(softSteps)), half(std::move(halfSteps))
     {
     }
-    std::vector<int> on;   // 0-based steps
+    std::vector<int> on; // 0-based steps
     int velocity = 112;
     std::vector<int> soft; // 0-based steps at a lower velocity (ghost notes)
     std::vector<int> half; // 0-based steps as half triggers
@@ -52,7 +52,7 @@ struct TrackSpec
     Steps steps;
     int pitchCents = 0;
     bool loop = false;
-    int slices = 0;     // > 0: slice grid count
+    int slices = 0; // > 0: slice grid count
 };
 
 struct DeviceSpec
@@ -64,7 +64,7 @@ struct DeviceSpec
 struct RackSpec
 {
     const char* name;
-    int colour;  // palette index 0..15 (RED ... ROSE)
+    int colour; // palette index 0..15 (RED ... ROSE)
     int volume;
     int sendA, sendB;
     std::vector<TrackSpec> tracks;
@@ -73,20 +73,28 @@ struct RackSpec
 
 std::vector<RackSpec> demoSet()
 {
-    const std::vector<int> fours {0, 4, 8, 12};
-    const std::vector<int> offbeats {2, 6, 10, 14};
+    const std::vector<int> fours{0, 4, 8, 12};
+    const std::vector<int> offbeats{2, 6, 10, 14};
     std::vector<int> sixteenths;
     for (int s = 0; s < 16; ++s)
         sixteenths.push_back(s);
     return {
-        {"KICK", 0, 108, 0, 6,
+        {"KICK",
+         0,
+         108,
+         0,
+         6,
          {
              {"kick-main", "Kick Main", 118, 0, {fours, 120}},
              {"kick-rumble", "Kick Rumble", 84, 0, {{3, 7, 11, 15}, 96, {}, {}}},
              {"sub-thump", "Sub Thump", 92, 0, {fours, 100}},
          },
          {{EffectType::StudioEq, {}}, {EffectType::StudioComp, {}}, {EffectType::Saturator, {}}}},
-        {"PERC", 2, 98, 18, 22,
+        {"PERC",
+         2,
+         98,
+         18,
+         22,
          {
              {"hat-closed", "Hat Closed", 96, -10, {{0, 4, 8, 12}, 70, {1, 3, 5, 7, 9, 11, 13, 15}, {}}},
              {"hat-open", "Hat Open", 90, 12, {offbeats, 104}},
@@ -97,13 +105,21 @@ std::vector<RackSpec> demoSet()
              {"tom-low", "Tom Low", 80, -18, {{7, 15}, 92}},
          },
          {{EffectType::StudioEq, {}}, {EffectType::AutoFilter, {}}}},
-        {"BASS", 4, 104, 0, 4,
+        {"BASS",
+         4,
+         104,
+         0,
+         4,
          {
              {"bass-sub", "Bass Sub", 110, 0, {{2, 6, 10, 14}, 112, {3, 11}, {}}},
              {"bass-rumble", "Bass Rumble", 88, 0, {{0, 8}, 100}},
          },
          {{EffectType::StudioComp, {}}, {EffectType::Saturator, {}}}},
-        {"ACID", 6, 100, 30, 24,
+        {"ACID",
+         6,
+         100,
+         30,
+         24,
          {
              {"acid-a1", "Acid Line", 104, 0, {{0, 3, 6, 8, 10, 14}, 118, {1, 11}, {}}},
              {"acid-c2", "Acid Up", 92, 8, {{5, 13}, 104}},
@@ -112,13 +128,21 @@ std::vector<RackSpec> demoSet()
              {"pluck-ks", "Pluck KS", 80, -16, {{1, 9, 12}, 96}},
          },
          {{EffectType::AutoFilter, {}}}},
-        {"PADS", 9, 92, 20, 60,
+        {"PADS",
+         9,
+         92,
+         20,
+         60,
          {
              {"pad-warm", "Pad Warm", 96, 0, {{0}, 100}},
              {"atmos-air", "Atmos Air", 80, 0, {{8}, 96}},
          },
          {{EffectType::AutoFilter, {}}, {EffectType::StudioEq, {}}}},
-        {"FX VOX", 13, 94, 40, 50,
+        {"FX VOX",
+         13,
+         94,
+         40,
+         50,
          {
              {"vox-ah", "Vox Ah", 98, 10, {{7, 15}, 110}},
              {"break-128", "Break 128", 92, 0, {{0}, 112}, 0, false, 8},
@@ -209,8 +233,8 @@ int main(int argc, char** argv)
                 std::fprintf(stderr, "demo: %s.wav: %s\n", ts.sample, id.error().message.c_str());
                 return 1;
             }
-            const std::string alias = std::string(services::library::kLibPrefix) + "/Samples/" + kKitFolder + "/" +
-                                      ts.sample + ".wav";
+            const std::string alias =
+                std::string(services::library::kLibPrefix) + "/Samples/" + kKitFolder + "/" + ts.sample + ".wav";
             bool known = false;
             for (const auto& s : project->samples)
                 known = known || s.id == id.value();
@@ -245,12 +269,9 @@ int main(int argc, char** argv)
                            set[r].rackChain[u]) &&
                  ok;
     }
-    // The showcase chain (DeviceView): ACID rack, track 1 "Acid Line" — EQ, compressor, saturator, delay, reverb.
-    const std::array<DeviceSpec, 5> acidChain {{{EffectType::StudioEq, {}},
-                                                {EffectType::StudioComp, {}},
-                                                {EffectType::Saturator, {}},
-                                                {EffectType::MultiDelay, {}},
-                                                {EffectType::MultiReverb, {}}}};
+    // The showcase chain (DeviceView): ACID rack, track 1 "Acid Line" — EQ, compressor, saturator (kTrackChainMax = 3).
+    const std::array<DeviceSpec, 3> acidChain{
+        {{EffectType::StudioEq, {}}, {EffectType::StudioComp, {}}, {EffectType::Saturator, {}}}};
     for (std::size_t u = 0; u < acidChain.size(); ++u)
         ok = addDevice(bus, 3, {domain::ChainTarget::Track, 0, static_cast<std::uint8_t>(u)}, acidChain[u]) && ok;
     // KICK track 1: a compressor; PERC clap: an EQ (a few track chains, as a real set has).
