@@ -7,6 +7,13 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B6B Polymeter StepKeys UI, Multi-Step P-Lock, Two-Layer Mute Latch, Global Undo/Redo & Movable Slice 1 START (`#176`):**
+  - `StepKeys` `KeyMode::TrackLength` (`SHIFT+PATTERN` cycles `Off -> Length -> TrackLength -> Off`): single-tap `1..k` sets the track loop from step 1; hold step A + press step B sets the `[min, max]` window across bars and Racks; `LampRules::trackLengthLamps` draws white endpoints, `trackRgb` interior and out-of-loop dimming, with a per-track playhead in the UI.
+  - `SequenceScreen` `SHIFT` knob-strip layer (`SEQ SHIFT`: `K1 OFFSET | K2 CONDITION | K3 PROBABILITY | K4 RESET | K5 RATE | K6 LENGTH`), `StepGrid` out-of-loop dimming and condition/probability badges, and `RAND SLICES` (`seq.randomizeSlices` deterministic splitmix32, 1 atomic undo step).
+  - Multi-Step P-Lock: `KnobStrip` shows `STEPS xN` while multiple steps are held; `ParamSource::setLockMulti` writes all held steps in one atomic `MULTI-STEP LOCK` undo group (including `SHIFT + Encoder Push` reset).
+  - Two-Layer 16x16 Mute Latch: `SHIFT+MUTE` toggles arm-mute mode; `SHIFT+MUTE + pad` and the MixerScreen `[ARM MUTE]` pill arm Racks/Tracks (`armedRackMuteMask_` with BOMB #1 and `armedTrackMuteMask_[16]`); `BlinkSlow`/`BlinkFast` LEDs and a quantized wrap-boundary commit in `ScenePatternSwitcher` as one atomic `MUTE LATCH` undo group.
+  - Global Physical Undo/Redo Option 1: `InputRouter` SSOT maps `SHIFT+BACK` to global Undo with toast and `SHIFT+HOME` short-tap `<600 ms` to global Redo with toast; holding `SHIFT+HOME >=600 ms` opens `UTILITY`, with full 16x16 cross-rack engine resync.
+  - Movable Slice 1 START: `SetSliceScreen` unlocks `grids[0]` on `START` (Knob 3 and touch drag) and preserves the moved start across `GRID SLICE` / `AUTO SLICE` via the `slicePoints()` fix.
 - **Hardware Surface Status Badges, Universal Pad Mute View & Two-Layer Pad/LED Coherence (`#174`):**
   - Exposed lock-free `viewmodel::HardwareSurfaceState` (`surface.state`, `16 B` POD) published every frame before GUI render: `padMode`, `heldPadMode`, `modeHoldActive`, `modeHoldProgress`, `stripMode`, `stripTouched`, `stripPosition`, `padsCaptured`, `globalRackPads`.
   - Added compact `PAD` and `STRIP` hardware status badges to `StatusRow` (pad-mode hold progress bar, live strip position tick, `CAP`/`R·…` states), dynamic `Toast` width so `rt-toast-long` never overlaps the badges, and immediate `Shell::dirty()` redraws (G1, G9, G12, G15, G16).

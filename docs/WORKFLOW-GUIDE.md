@@ -34,7 +34,7 @@ Across all main views, the top ContextBar gives direct touch access to:
 5. **`BUSES (N)`** — Shows active non-bypassed devices on the project and opens the **`BUSES`** matrix (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), jumping directly into **`DeviceView`** FX chains.
 6. **`XY FX`** — Interactive touch pad and FX controller screen (highlighted when active).
 7. **`SONG`** — Opens the **Arranger**.
-8. **`UTILITY`** — Opens **Utility** settings (also **`SHIFT + HOME`**). Note: `THEME` in DISPLAY and `SCENE BPM` in PLAYBACK rows are no longer present; `CHANNEL MAPPING RESET` rows in MIDI are stripped to the active scope only.
+8. **`UTILITY`** — Opens **Utility** settings (also hold **`SHIFT + HOME`** for `>= 600 ms`; a short tap `< 600 ms` is global Redo). Note: `THEME` in DISPLAY and `SCENE BPM` in PLAYBACK rows are no longer present; `CHANNEL MAPPING RESET` rows in MIDI are stripped to the active scope only.
 
 *(On Track sub-screens, the right ContextBar slot shows Track Context or the unified **`PRESET`** card with `‹`/`›` steppers and unsaved `*` indicator.)*
 
@@ -75,6 +75,7 @@ Across all main views, the top ContextBar gives direct touch access to:
 | **Rack Focused / `TrackView` / Mixer Layer 2 (Tracks)** | Toggles **Track `n`** Mute | Toggles **Track `n`** Solo | Mutes all other Tracks in the Rack |
 
 - You can choose whether a Track mute stops sound immediately (**`STOP SOUND`**) or stops triggering new steps while letting tails ring (**`STOP STEPS`**) via the `MUTE` toggle inside `TrackView`.
+- **Two-Layer 16×16 Mute Latch (`SHIFT + MUTE`):** `SHIFT + MUTE` enters arm-mute mode (and exits back to your previous pad mode). While arm-mute is active, **`SHIFT + MUTE + Pad n`** — or the **`[ARM MUTE]`** pill in the Mixer header (showing the armed count as `ARM MUTE (N)`) — arms Rack or Track `n` on the next pattern boundary instead of immediately muting: armed pads blink `BlinkSlow`, switching to `BlinkFast` in the last 4 steps before the boundary. The latch commits on the quantized wrap boundary as one atomic **`MUTE LATCH`** undo step (Rack mutes obey BOMB #1, and per-Rack Track masks cover all 16×16 cells); once committed the armed mask clears.
 - Configure muted pad LED brightness (`OFF`, `FAINT`, `LOW`, `MEDIUM`, `HIGH`) in **`UTILITY › PADS & STRIP › MUTE LED BRIGHTNESS`**.
 
 ---
@@ -94,7 +95,9 @@ Pattern switching supports three scopes (**`GLB`**, **`SCN`**, **`TRK`**):
   - Hold `PATTERN` + press `Pad S` (Rack `S`), then release → opens `SEQUENCE` for Rack `S`.
   - Hold `PATTERN` + press `Pad S` → `Pad T` (Track `T`), then release → opens the Track Pattern Editor for `(R_S › T_T)`.
   - Hold `PATTERN` + press `Pad S` → `Pad T` → `Pad P` (without releasing) → **3D teleport** straight to `(Rack S › Track T › Pattern P)`.
-- **`SHIFT + PATTERN`:** Enters **Pattern Length** mode (`STEP 1–16` + `BAR 1–4`, `4–64` steps).
+- **`SHIFT + PATTERN`:** Cycles the pattern-step-key mode `Off -> Pattern Length -> TrackLength -> Off`:
+  - **Pattern Length:** `STEP 1–16` + `BAR 1–4` set the pattern length (`4–64` steps).
+  - **TrackLength:** single-tap `STEP 1..k` sets this track's loop from step `1`; hold step `A` + press step `B` sets the `[min, max]` loop window across bars and Racks. `BAR 1–4` selects the shown bar; lamps draw white loop endpoints, the track colour inside the loop, and dim out-of-loop steps. The UI shows the track's loop playhead.
 - **`SHIFT + PATTERN + Pad M`:** Clears triggers on Track `M` (moved behind `SHIFT` so bare `PATTERN + Pad` never wipes patterns accidentally).
 
 ---
@@ -163,7 +166,7 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
 - **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader with **zero-jump pickup** (PR `#170`: a tap only selects the strip, never jumps the level; double-tapping no longer resets volume). Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
 - **Pre/Post Sends (ADR-TWL-09):** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) can select **pre-fader** (post-FX/pre-fader, still gated by Rack Mute) or **post-fader** (default).
-- **Top-Right Header Controls:** `[SND A/B PRE/POST]` (Track pre/post-fader send selection), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `[CLR M:x S:y]` (undoable clear mute/solo backed by `mixer.clearMuteSolo`), and `OUTPUTS` (`OUTPUT SETTING`).
+- **Top-Right Header Controls:** `[ARM MUTE]` (toggles arm-mute mode; shows `ARM MUTE (N)` with the armed Rack/Track count and a warn outline while active), `[SND A/B PRE/POST]` (Track pre/post-fader send selection), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `[CLR M:x S:y]` (undoable clear mute/solo backed by `mixer.clearMuteSolo`), and `OUTPUTS` (`OUTPUT SETTING`).
 
 ---
 
@@ -210,6 +213,7 @@ When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`)
 - **Sampling / Edit & Playback Editor:**
   - **Smart Sample Prep:** One-tap **Auto-Trim**, **Auto-Normalize**, **Zero-Crossing** snap, Multi-Take history, and native **`.flac`** sample loading.
   - **Transient Auto-Slice (`SLICE`):** Automatically detects transients and maps slices across pads `1–16` with per-step RGB LED slice colors.
+  - **Movable Slice 1 START:** In `SET SLICE`, Slice 1's `START` is unlocked and editable from the strip (Knob 3) or by touch drag; the moved start is preserved across `GRID SLICE` and `AUTO SLICE` edits.
   - **Offline WAV Editor (`PLAYBACK › EDIT`):** Destructive **Trim**, **Normalize**, **Fade In**, **Fade Out**, and **Reverse** directly on the instrument.
   - **Hybrid Disk Streaming:** Long stems and backing tracks stream from USB (`Role::Stream`) without filling the unit's 1 GiB DDR3 RAM.
 
@@ -250,6 +254,20 @@ Every touch target now follows one **zero-jump** gesture contract, implemented i
 - **`SHIFT + Encoder Push` = Reset:** Push an encoder while holding `SHIFT` to reset that parameter to its default value (a toast confirms it); with `STEP` held, the same gesture resets the P-lock on every held step.
 - **Encoder highlight:** The active `Encoder 1..6` column is clearly highlighted, so you always see which parameter each knob controls.
 - **Two-Layer pad/LED coherence:** Pads and LEDs stay 1:1 with what you are editing: Global Rack vs Track across `Mixer` layers and `DeviceMatrix` tabs, the Global Rack override, no `Flash` on muted/silenced pads, `SamplingEdit` captured-pad lighting without misleading `SLICE`/`SCALE`/`MUTE` LEDs, and `TRACK` silent selection that restores your previous mode on release.
+
+---
+
+## 9.3 Sequence Editor SHIFT Layer, Multi-Step P-Lock, Global Undo/Redo & Slice 1 START (`#176`)
+
+- **`SEQUENCE` `SHIFT` knob layer (`SEQ SHIFT`):** Hold **`SHIFT`** on the Sequence screen to switch the knob strip from the normal step columns to the 6-column `SEQ SHIFT` layer: **`K1 OFFSET | K2 CONDITION | K3 PROBABILITY | K4 RESET | K5 RATE | K6 LENGTH`** (targeting the held steps, or the whole track when none are held). `StepGrid` dims out-of-loop steps and shows condition/probability badges while `SHIFT` is held.
+- **`RAND SLICES`:** The Sequence screen's bottom `RAND SLICES` button (`seq.randomizeSlices`) assigns random slices to all active triggers using a deterministic splitmix32 sequence, as **one atomic undo step**.
+- **Multi-Step P-Lock:** Hold one or more `STEP` keys and turn an encoder to write the same P-lock to every held step; the knob strip shows **`STEPS xN`** and the write is recorded as one atomic **`MULTI-STEP LOCK`** undo group. **`SHIFT + Encoder Push`** resets all held steps in the same group.
+- **Global Physical Undo/Redo (Option 1, `InputRouter` SSOT):**
+  - **`SHIFT + BACK`:** Global Undo on every screen with a toast (`Undo: <label>`, `Undo`, or `Nothing to undo`).
+  - **`SHIFT + HOME` short tap `< 600 ms`:** Global Redo with a toast (`Redo: <label>`, `Redo`, or `Nothing to redo`).
+  - **`SHIFT + HOME` hold `>= 600 ms`:** Opens `UTILITY` instead of Redo.
+  - Undo/Redo resyncs the full 16×16 cross-rack engine state, and is ignored while a live-take undo group is open.
+- **Movable Slice 1 START:** In `SET SLICE`, Slice 1's `START` (`grids[0]`) is unlocked and editable via Knob 3 or touch drag; the moved start is preserved when changing `GRID SLICE` count or running `AUTO SLICE`.
 
 ---
 
