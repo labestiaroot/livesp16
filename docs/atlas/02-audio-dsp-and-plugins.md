@@ -184,6 +184,14 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **`AmpEnvelopeBank` state machine (`src/engine/mod/`):** Real `Attack -> optional finite Hold -> linear/geometric Decay -> Sustain` in Gate mode and automatic `Release` in One-Shot mode, with `EvRelease` accepted from all `4` stages, live `bypassChanged()` support, and exact scalar vs NEON SIMD parity.
 - **`6`-slot modulation & `GlobalVoicePool`:** `kAmpEnvModSlots = 6` (`env.velocity`, `env.attack`, `env.hold`, `env.release`, `env.decay`, `env.sustain`) modulates envelope lanes across all `16x16` Racks & `64` shared voices; LFO Auto-Discover exposes `env.decay` / `env.sustain` under `AMP ENV` (see §3.5).
 
+### 3.12 PR-B7A 16×16 Full-Platform Parity P0/P1 Hardening (`#179`)
+
+- **Background-rack LFO isolation (P0-1):** `LfoStage::processBackgroundRacks`, `ModMatrix::applyFx`, and `SourceBank` now route all LFO targets (pitch, AmpEnv incl. Decay/Sustain, FX, rack mix/sends) to their owning rack `0..15` with zero leaks into `focusedRack()`.
+- **Per-rack FX masks and Ducker Sidechain unification (P0-2):** `EngineCommands`/`FxSlotBank` carry per-rack `duckMask`, `triggerOffset`, `midiMasks_`, and `rackTriggerFlash_`; `Ducker` triggers exclusively from external Sidechain audio when connected (zero double-trigger with legacy `SOURCE`, preserving legacy trigger when SC is OFF) and is enabled across all `5` scopes (Track Insert, Rack Bus, Send A, Send B, Master) under Stock FX.
+- **16×16 SidechainGraph DAG and PreFader ghost sidechain (P0-3):** fixed `srcEp.rack != dstEp.rack` cross-rack symmetry, expanded intra-rack `trackWaves` to all `16` racks `[0..15]` for zero-latency block-N resolution, and kept muted-rack PreFader/PostInsert ghost Track taps alive across BOMB #1 while PostFader muted taps return silence.
+- **Global FX EngineSync and per-rack MIDI Out (P1-1 / P1-2):** `EngineSync::syncGlobalFx()` wired on global slot mutations/undo-redo (Send A/B/Master); `MidiStage::lastScene_` expanded to `16` independent racks.
+- **UI-side parity note:** popup catalog now exposes `66` registered entries and screens carry explicit `R%02d` / `R%02d T%02d` context badges (see Atlas `03`).
+
 ---
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)

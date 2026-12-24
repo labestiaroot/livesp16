@@ -138,7 +138,7 @@ Alongside classic SP-16 insert/bus effects (`Chorus`, `Flanger`, `Phaser`, `Lo-F
 - **`UTILITY`:** Gain (`-inf..+36 dB`), stereo Width (`0..200%`), channel mode (`Stereo/Mono/L/R/Swap`), L/R phase invert, DC filter, Balance.
 - **`STUDIO EQ` / `2 BAND EQ`:** Multi-band TPT/SVF equalizer with live spectrum (`FFT`) visualization.
 - **`STUDIO COMP`:** Feed-forward stereo compressor with RMS/Peak detection, soft knee, optional `2 ms` look-ahead, sidechain HPF, external stereo sidechain key (Peak/RMS detection with self-fallback when unassigned, main-input metering preserved), and live Gain Reduction metering.
-- **`DUCKER`:** External-sidechain rising-edge audio trigger at `-24 dBFS` with `-30 dBFS` hysteresis re-arm, while preserving legacy `triggerMask` behavior when unassigned.
+- **`DUCKER`:** External-sidechain rising-edge audio trigger at `-24 dBFS` with `-30 dBFS` hysteresis re-arm, while preserving legacy `triggerMask` behavior when unassigned. Available as a Stock FX on all `5` scopes (Track Insert, Rack Bus, Send A, Send B, Master); when an external Sidechain is connected it triggers exclusively from that Sidechain audio (no double-trigger with the legacy `SOURCE`), and falls back to the legacy `SOURCE` trigger when SC is OFF.
 - **`AUTO FILTER`:** Zero-Delay Feedback (ZDF) SVF / 4-pole ladder filter (`LP`, `BP`, `HP`, `Notch`) with LFO, envelope follower, and external sidechain modulation.
 - **`SATURATOR`:** 2× oversampled waveshaper with symmetric/asymmetric `tanh`, soft-clip, and wavefold curves, drive, tone, and DC blocker.
 - **`MULTI DELAY`:** 6 stereo algorithms (**`DigitalStereo`**, **`PingPong`**, **`TapeWarm`**, **`BbdAnalog`**, **`DualTap`**, **`Diffused`**) with click-free `~10 ms` (`448`-frame) crossfades when switching algorithms live.
@@ -293,6 +293,16 @@ Open **`AMP ENVELOPE`** from `TrackMenu` (or turn the rotary on the envelope gra
 - **Gate vs One-Shot behavior:** The real ADSR/AHDSR state machine runs **Attack -> optional finite Hold -> linear/geometric Decay -> Sustain while the Gate is held** (Gate / `TRIGGER` gated mode), and **Attack -> Hold -> Decay -> automatic Release** in **One-Shot** mode; `EvRelease` is accepted from all `4` stages, and bypass edits take effect live (`bypassChanged`).
 - **LFO modulation:** `6`-slot amplitude-envelope modulation (`env.velocity`, `env.attack`, `env.hold`, `env.release`, `env.decay`, `env.sustain`) runs across all `16x16` concurrent Racks & `GlobalVoicePool`, with LFO Auto-Discover exposing **`env.decay`** and **`env.sustain`** under **`AMP ENV`** (`kParamCount = 197`).
 - **100% `.prj` AHR compatibility:** When `decay == 0` and `sustain == 100%` (default `127`), the envelope is **100% bit-exact** to the legacy AHR bypass path, so all existing CBOR projects and stock `.prj` imports play unchanged. Exporting a `.prj` with active ADSR parameters emits a clean, non-fatal degradation warning (stock `.prj` cannot store `env.decay` / `env.sustain`).
+
+---
+
+## 9.6 16×16 Full-Platform Parity (PR-B7A, `#179`)
+
+- **Background-rack LFO isolation:** LFO modulation for pitch, AmpEnv (incl. Decay/Sustain), FX, and rack mix/sends is routed to its owning rack `0..15` only; no LFO target leaks into the focused rack.
+- **Per-rack FX masks & Ducker:** `Ducker` triggers exclusively from an external Sidechain when connected (no double-trigger with legacy `SOURCE`; legacy trigger preserved when SC is OFF) and is available on all `5` scopes (Track Insert, Rack Bus, Send A, Send B, Master).
+- **Sidechain graph & ghost taps:** muted-rack PreFader/PostInsert ghost Track taps stay alive across BOMB #1 (PreFader ghost sidechain), while PostFader muted taps return silence; the 16×16 `SidechainGraph` sorts every rack's own `trackWaves` in block N regardless of focus.
+- **Global FX sync & per-rack MIDI Out:** `EngineSync::syncGlobalFx()` runs on global slot mutations/undo-redo (Send A/B/Master); `MidiStage::lastScene_` keeps `16` independent racks.
+- **`R%02d T%02d` multi-rack indicators:** LFO, Mixer SND PRE/POST, XY FX TRACKS, Sequence MUTE/SOLO, MIDI BY TRACK, FxSelect subtitles and Ducker SOURCE popups carry explicit `R%02d` / `R%02d T%02d` context badges; `MotionScreen`/`LfoScreen` refreshes are keyed by `(rack, track)`. Modal strip touch-down in `ShellPopups` resets `dragStartX_`/`stripDragged_`.
 
 ---
 
