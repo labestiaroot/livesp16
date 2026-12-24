@@ -126,7 +126,7 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 ### 3.5 LFO Auto-Discover & Two-Layer Modulation (`#169`, PR-B3D Pass 1A/1B)
 
 - **LFO 4-Target Modulation Matrix:** Up to 4 simultaneous modulation targets per track, each with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. Full 3-slot FX/CLAP parameter modulation via `StripPlugMod`, hiding empty slots and showing real CLAP parameter names. Backward-compatible CBOR migration of legacy destination/depth into target 0.
-- **LFO Auto-Discover (`#175`):** Targets `seq.stepProb` and `seq.stepMute` active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195`).
+- **LFO Auto-Discover (`#175`, `#178`):** Targets `seq.stepProb` and `seq.stepMute` active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195` at `#175`); `#178` adds `env.decay` / `env.sustain` under `AMP ENV` via the `6`-slot amp-envelope modulation map (`kParamCount = 197`).
 - **Touch Strip USER1/USER2 Two-Layer Targets:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen, preserving `sizeof(EngineMsg) <= 32`.
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Certified:** `3,201/3,201` CTest PASS + `404/404` tests/ci PASS across 5 new forensic suites.
@@ -177,6 +177,12 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **`RING` sparse tail (`FxSlotBank`, `0..127 x 3` units):** `RING` tail state is indexed by the sparse Track FX chain (`0..127` chains x `3` units), holding the locked FX tail parameters active after the locking step ends until the stereo output decays `<= -90 dBFS` for `128` frames (`2` consecutive `64`-frame blocks). Tail state survives Rack switches (focus changes never interrupt tails), and voices without an FX tail treat `RING` as a plain `STEP` revert in `PlaybackParams`.
 - **`fx::EffectGroup` classification (`FxSelectPopup`):** `fx::EffectGroup` (`Stock` / `Studio` / `Plugin`, `effectGroupOf(id)`) classifies every registered effect for the `SELECT FX` `3`-tab popup (`STOCK` / `STUDIO` / `PLUGIN`) across all `5` scopes (Track, Rack, Send A, Send B, Master), with the currently loaded effect's group auto-selected on open and an always-accessible `[OFF / NONE]` unload control.
 - **Mixer `SEND HINT` (UI contract):** `MixerScreen` surfaces a smart throttled caution toast (`3000 ms`, max `1x` per screen open / reason change) for Track/Rack Send A/B — Rack muted (BOMB #1), Send Return `0`, Empty Send FX chain, Post-fader with Channel Vol `0` — diagnosed from Mixer view state without touching the RT audio path (see Atlas `03`).
+
+### 3.11 PR-B6E Real ADSR / AHDSR Amp Envelope & 6-Slot Modulation (`#178`)
+
+- **`model::AmpEnvelope` & `kParamCount = 197`:** Adds `decay` (CBOR tag `11`, `env.decay` `0..127`) and `sustain` (CBOR tag `12`, `env.sustain` `0..127`, default `127 = 100%`), extending the registered parameter catalogue to `197`. When `decay == 0` and `sustain == 100%` the engine takes a **100% bit-exact AHR bypass** path, preserving every existing CBOR project and stock `.prj` import; exporting a `.prj` with active ADSR values emits a clean non-fatal degradation warning (see Atlas `04`).
+- **`AmpEnvelopeBank` state machine (`src/engine/mod/`):** Real `Attack -> optional finite Hold -> linear/geometric Decay -> Sustain` in Gate mode and automatic `Release` in One-Shot mode, with `EvRelease` accepted from all `4` stages, live `bypassChanged()` support, and exact scalar vs NEON SIMD parity.
+- **`6`-slot modulation & `GlobalVoicePool`:** `kAmpEnvModSlots = 6` (`env.velocity`, `env.attack`, `env.hold`, `env.release`, `env.decay`, `env.sustain`) modulates envelope lanes across all `16x16` Racks & `64` shared voices; LFO Auto-Discover exposes `env.decay` / `env.sustain` under `AMP ENV` (see §3.5).
 
 ---
 

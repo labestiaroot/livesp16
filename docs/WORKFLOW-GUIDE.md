@@ -224,7 +224,7 @@ When you open an official Pioneer SP-16 **`.prj`** project (or `.tpkg` / `.scn`)
 ## LFO Auto-Discover & Two-Layer Modulation (`#169`)
 
 - **LFO 4-Target Matrix:** Up to 4 simultaneous modulation targets per track with independent bipolar depth (-100%..+100%) and `SendAmountB` modulation. 2-panel `LfoScreen` redesign with draggable bipolar depth bars and `+MAP` Touch-to-Learn. Full 3-slot FX/CLAP parameter modulation via `StripPlugMod` (hiding empty slots and showing real CLAP parameter names). Backward-compatible CBOR migration of legacy destination/depth into target 0.
-- **LFO Auto-Discover (`#175`):** `seq.stepProb` and `seq.stepMute` targets active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195`).
+- **LFO Auto-Discover (`#175`, `#178`):** `seq.stepProb` and `seq.stepMute` targets active across all 16x16 concurrent cells on Sample and MIDI tracks (`kParamCount = 195` at `#175`); PR `#178` adds `env.decay` and `env.sustain` under `AMP ENV` (6-slot amp-envelope modulation across all 16x16 Racks) with `kParamCount = 197`.
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Touch Strip USER1/USER2 Two-Layer:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
 - **CLAP/SendB Modulation:** `StripPlugMod` handles 3-slot FX/CLAP parameter modulation, hiding empty slots and showing real CLAP parameter names.
@@ -281,6 +281,18 @@ Every touch target now follows one **zero-jump** gesture contract, implemented i
   - **`RING`:** the FX insert tail keeps its locked parameters ringing after the step ends — the tail is held in the sparse Track FX chain (`0..127 x 3` units) until the stereo output decays to `<= -90 dBFS` for `128` frames, and tails are **not** interrupted by switching Racks, so reverb/delay rings out naturally under your next Rack.
 - **`SELECT FX` 3-group tabs:** `SELECT FX` now opens on `3` tactile tabs — **`STOCK`** / **`STUDIO`** / **`PLUGIN`** (`fx::EffectGroup`) — in all `5` scopes (Track, Rack, Send A, Send B, Master). The tab of the currently loaded effect is auto-selected on open; tap another tab (or `SHIFT` + turn) to browse a different group. **`[OFF / NONE]`** is always visible (touch, or rotary focus index `0`) to unload the slot.
 - **Mixer `SEND HINT` cautions:** Raising a Track or Rack Send A/B that would be inaudible triggers a throttled caution toast (`3000 ms`, at most `1x` per screen open / reason change) in priority order: Rack muted (BOMB #1), Send Return `0`, Empty Send FX chain, then Post-fader with Channel Vol `0`. See §6.
+
+---
+
+## 9.5 Real ADSR / AHDSR Amp Envelope (`#178`)
+
+Open **`AMP ENVELOPE`** from `TrackMenu` (or turn the rotary on the envelope graph to move the active handle; **`SHIFT + Encoder Push`** focuses the rail, and turning past `SYNC` returns to the handles). The header shows the live **`R%02d T%02d`** context badge, and the graph auto-refits for the active Rack/Track (`16x16` multi-rack) so switching Racks or Tracks immediately shows that voice's own envelope.
+
+- **4 interactive touch handles (`A` / `D` / `S` / `R`):** Drag the **Attack**, **Decay**, **Sustain** and **Release** handles directly on the graph with `44x44 lpx` non-overlapping touch targets on the `4-lpx` grid, following the universal zero-jump `TOUCH PICKUP` contract (`RELATIVE` / `CATCH`, `SHIFT + Tap/Drag` Direct Set; see §9.1).
+- **6-encoder strip:** **`K1 ATTACK | K2 DECAY | K3 SUSTAIN | K4 RELEASE | K5 VELOCITY | K6 TRIGGER`**, with **`HOLD`** preserved in the **`SETTING`** popup alongside `SYNC` on the rail. `env.decay` and `env.sustain` are `0..127` display indices (sustain `127 = 100%`).
+- **Gate vs One-Shot behavior:** The real ADSR/AHDSR state machine runs **Attack -> optional finite Hold -> linear/geometric Decay -> Sustain while the Gate is held** (Gate / `TRIGGER` gated mode), and **Attack -> Hold -> Decay -> automatic Release** in **One-Shot** mode; `EvRelease` is accepted from all `4` stages, and bypass edits take effect live (`bypassChanged`).
+- **LFO modulation:** `6`-slot amplitude-envelope modulation (`env.velocity`, `env.attack`, `env.hold`, `env.release`, `env.decay`, `env.sustain`) runs across all `16x16` concurrent Racks & `GlobalVoicePool`, with LFO Auto-Discover exposing **`env.decay`** and **`env.sustain`** under **`AMP ENV`** (`kParamCount = 197`).
+- **100% `.prj` AHR compatibility:** When `decay == 0` and `sustain == 100%` (default `127`), the envelope is **100% bit-exact** to the legacy AHR bypass path, so all existing CBOR projects and stock `.prj` imports play unchanged. Exporting a `.prj` with active ADSR parameters emits a clean, non-fatal degradation warning (stock `.prj` cannot store `env.decay` / `env.sustain`).
 
 ---
 
