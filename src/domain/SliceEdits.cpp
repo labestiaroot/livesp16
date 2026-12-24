@@ -93,11 +93,23 @@ SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noex
     if (frames <= 0)
         return out;
     const int n = gridCountOf(s);
+    std::int64_t start0 = 0;
+    for (std::size_t i = 0; i + 1 < s.grids.size(); i += 2)
+        if (s.grids[i] == 0)
+            start0 = s.grids[i + 1];
+    const bool hasStart0 = start0 > 0 && start0 < frames;
+    const bool useSubdividedGrid = hasStart0 && n > 1 && gridFrame(1, n, frames) <= start0;
     // Candidates: the grid with its moved points, then the added points.
     std::array<SlicePoint, 2 * kMaxSlices> cand{};
+    std::array<bool, kMaxSlices> hasExplicitOverride{};
     int m = 0;
     for (int g = 0; g < n; ++g)
-        cand[static_cast<std::size_t>(m++)] = {gridFrame(g, n, frames), static_cast<std::int8_t>(g), false};
+    {
+        std::int64_t frame = gridFrame(g, n, frames);
+        if (useSubdividedGrid && g > 0)
+            frame = start0 + (static_cast<std::int64_t>(g) * (frames - start0)) / static_cast<std::int64_t>(n);
+        cand[static_cast<std::size_t>(m++)] = {frame, static_cast<std::int8_t>(g), false};
+    }
     for (std::size_t i = 0; i + 1 < s.grids.size(); i += 2)
     {
         const std::int64_t tag = s.grids[i], frame = s.grids[i + 1];
@@ -106,9 +118,19 @@ SlicePoints slicePoints(const model::SliceSettings& s, std::int64_t frames) noex
             auto& p = cand[static_cast<std::size_t>(tag)];
             p.frame = frame;
             p.moved = frame != gridFrame(static_cast<int>(tag), n, frames);
+            hasExplicitOverride[static_cast<std::size_t>(tag)] = true;
         }
         else if (tag == kAddedTag && m < static_cast<int>(cand.size()))
             cand[static_cast<std::size_t>(m++)] = {frame, -1, false};
+    }
+    if (hasStart0)
+    {
+        for (int g = 1; g < n; ++g)
+        {
+            auto& p = cand[static_cast<std::size_t>(g)];
+            if (! hasExplicitOverride[static_cast<std::size_t>(g)] && p.frame <= start0)
+                p.frame = -1;
+        }
     }
     // Stable by frame: a grid point before an added point on the same frame.
     std::stable_sort(cand.begin(), cand.begin() + m,
