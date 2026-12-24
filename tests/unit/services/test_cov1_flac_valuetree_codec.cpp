@@ -1754,7 +1754,46 @@ TEST_CASE("cov1.modelcodec: decodeStruct and decodeValue error branches, limits,
 
         model::StepLock lockFallback;
         store::fromCbor(cbor::Value(cbor::Map{{5, 5}}), lockFallback, report, "lockFallback");
-        CHECK(lockFallback.change == static_cast<model::LockChange>(5));
+        CHECK(lockFallback.change == model::LockChange::Revert);
+        CHECK(report.warnings.size() == 3u);
+        CHECK(hasWarning(report, "lockFallback.change: invalid enum value: 5"));
+
+        store::DecodeReport ringReport;
+        model::StepLock ringSrc;
+        ringSrc.step = 4;
+        ringSrc.track = 2;
+        ringSrc.slot = model::LockSlot::Fx1P1;
+        ringSrc.value = 0.75;
+        ringSrc.change = model::LockChange::Ring;
+        const cbor::Value ringWire = store::toCbor(ringSrc);
+        model::StepLock ringDst;
+        store::fromCbor(ringWire, ringDst, ringReport, "ringLock");
+        CHECK(ringReport.warnings.empty());
+        CHECK(ringDst == ringSrc);
+        CHECK(static_cast<std::uint8_t>(ringDst.change) == 3u);
+
+        store::DecodeReport invalidChangeReport;
+        model::StepLock invalidHigh;
+        store::fromCbor(cbor::Value(cbor::Map{{5, 4}}), invalidHigh, invalidChangeReport, "lock4");
+        CHECK(invalidHigh.change == model::LockChange::Revert);
+        CHECK(hasWarning(invalidChangeReport, "lock4.change: invalid enum value: 4"));
+        model::StepLock invalidNeg;
+        store::fromCbor(cbor::Value(cbor::Map{{5, -1}}), invalidNeg, invalidChangeReport, "lockNeg");
+        CHECK(invalidNeg.change == model::LockChange::Revert);
+        CHECK(hasWarning(invalidChangeReport, "lockNeg.change: out of range: -1"));
+
+        model::Project sanitizedProj;
+        auto& sanLocks = sanitizedProj.scenes[0].patterns[0].locks;
+        sanLocks.reserve(3);
+        sanLocks.push_back(model::StepLock{0, 0, model::LockSlot::Fx1P1, 0.5, model::LockChange::Ring});
+        sanLocks.push_back(model::StepLock{1, 0, model::LockSlot::Fx1P1, 0.5, static_cast<model::LockChange>(4)});
+        sanLocks.push_back(model::StepLock{2, 0, model::LockSlot::Fx1P1, 0.5, static_cast<model::LockChange>(255)});
+        store::DecodeReport sanReport;
+        store::sanitizeProject(sanitizedProj, sanReport);
+        REQUIRE(sanLocks.size() == 3u);
+        CHECK(sanLocks[0].change == model::LockChange::Ring);
+        CHECK(sanLocks[1].change == model::LockChange::Revert);
+        CHECK(sanLocks[2].change == model::LockChange::Revert);
 
         model::ProjectSettings ps;
         store::fromCbor(cbor::Value(cbor::Map{{10, 9}, {16, -1}}), ps, report, "ps");

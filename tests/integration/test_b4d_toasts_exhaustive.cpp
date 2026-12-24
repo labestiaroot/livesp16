@@ -1,4 +1,4 @@
-// PR-B4D Pass 2 Forensic QA: exhaustive runtime verification of all 13 Toast families.
+// PR-B4D Pass 2 Forensic QA: exhaustive runtime verification of all 14 Toast families (incl. PR-B6C SendHint).
 // Exercises real Shell / Toast, UiRouter area handlers, SurfaceHost, bootstrapUi, SampleHost,
 // EngineHost, PresetBrowser, and concrete Screen bodies in headless execution (no static source checks).
 #include "app/BootstrapInternal.h"
@@ -30,6 +30,8 @@
 #include "gui/screens/Screens.h"
 #include "gui/screens/arranger/ArrangerView.h"
 #include "gui/screens/browse/BrowseView.h"
+#include "gui/screens/mixer/MixerHelpers.h"
+#include "gui/screens/mixer/MixerView.h"
 #include "gui/screens/motion/MotionView.h"
 #include "gui/screens/project/ProjectSource.h"
 #include "gui/screens/render/RenderColumns.h"
@@ -1507,5 +1509,227 @@ TEST_CASE("b4d-toast: ArrangerScreen, HomeScreen and ProjectScreen toasts", "[b4
         rig.turn(hal::Control::Selector, 1);
         rig.keyPress(hal::Control::SelectorPush);
         CHECK(b4d_toasts::lastToastLog(rig.log) == "Saved");
+    }
+}
+
+TEST_CASE("b4d-toast: SendHint 4 priorities, 3000ms Caution styling and anti-spam throttling", "[b4d][toast][sendhint]")
+{
+    // Part A: Direct ToastRequest contract (hasGlyph, Caution, 3000 ms, 4-level precedence, anti-spam throttle).
+    {
+        struct HintHost final : gui::ScreenHost
+        {
+            explicit HintHost(gui::ParamSource& src) : values_(src) {}
+            bool open(std::string_view) override { return true; }
+            void back() override {}
+            void home() override {}
+            void selectTrack(int t) override { state_.selectedTrack = t; }
+            void bindStrip(const gui::StripSpec*) override {}
+            using gui::ScreenHost::showToast;
+            void showToast(std::string_view text) override
+            {
+                gui::ToastRequest r{};
+                r.text = std::string(text);
+                requests.push_back(std::move(r));
+            }
+            gui::Toast* showToast(gui::ToastRequest r) override
+            {
+                requests.push_back(std::move(r));
+                return nullptr;
+            }
+            void dragColumn(int) override {}
+            bool command(const gui::UiCommand&) override { return true; }
+            const void* view(std::string_view name) const override { return name == "mixer" ? &mv : nullptr; }
+            gui::UiState& state() override { return state_; }
+            const gui::EngineFeeds& feeds() const override { return feeds_; }
+            gui::ParamSource& values() override { return values_; }
+            const gui::ScreenSpec& current() const override { return page_; }
+
+            gui::screens::MixerView mv{};
+            std::vector<gui::ToastRequest> requests;
+
+        private:
+            gui::ParamSource& values_;
+            gui::UiState state_{};
+            gui::EngineFeeds feeds_{};
+            gui::ScreenSpec page_{};
+        };
+
+        b4d_toasts::TableParamSource src;
+        HintHost host(src);
+        gui::screens::SendHintState st{};
+        host.mv.rackMuted[0] = true;
+        host.mv.sendReturnZero[0] = true;
+        host.mv.sendChainEmpty[0] = true;
+        host.mv.trackVolZero[0] = true;
+
+        // 1. BOMB #1 Rack muted beats Return 0, Empty Send FX, and Post-fader Vol 0.
+        REQUIRE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 32.0f, 100.0, st));
+        REQUIRE(host.requests.size() == 1u);
+        CHECK(host.requests.back().text == "Send muted: Rack R01 is muted");
+        CHECK(host.requests.back().hasGlyph);
+        CHECK(host.requests.back().glyph == gui::glyph::Kind::Caution);
+        CHECK(host.requests.back().durationMs == Catch::Approx(3000.0));
+
+        // Throttled on repeated turns with same (bus, reason, rack).
+        CHECK_FALSE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 48.0f, 200.0, st));
+        CHECK_FALSE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 64.0f, 5000.0, st));
+        CHECK(host.requests.size() == 1u);
+
+        // 2. Send Return 0 beats Empty Send FX and Post-fader Vol 0.
+        host.mv.rackMuted[0] = false;
+        REQUIRE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 64.0f, 5100.0, st));
+        CHECK(host.requests.back().text == "Send A return is 0");
+        CHECK(host.requests.back().hasGlyph);
+        CHECK(host.requests.back().glyph == gui::glyph::Kind::Caution);
+        CHECK(host.requests.back().durationMs == Catch::Approx(3000.0));
+
+        // 3. Empty Send FX chain beats Post-fader Vol 0.
+        host.mv.sendReturnZero[0] = false;
+        REQUIRE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 64.0f, 5200.0, st));
+        CHECK(host.requests.back().text == "No FX loaded on Send A");
+        CHECK(host.requests.back().hasGlyph);
+        CHECK(host.requests.back().glyph == gui::glyph::Kind::Caution);
+        CHECK(host.requests.back().durationMs == Catch::Approx(3000.0));
+
+        // 4. Post-fader with Vol 0 (suppressed when Pre-fader).
+        host.mv.sendChainEmpty[0] = false;
+        REQUIRE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, false, 64.0f, 5300.0, st));
+        CHECK(host.requests.back().text == "Send A is Post-fader (Vol is 0)");
+        CHECK(host.requests.back().hasGlyph);
+        CHECK(host.requests.back().glyph == gui::glyph::Kind::Caution);
+        CHECK(host.requests.back().durationMs == Catch::Approx(3000.0));
+        CHECK_FALSE(gui::screens::maybeShowSendHint(&host, false, 0, 0, 0, true, 64.0f, 5400.0, st));
+    }
+
+    // Part B: End-to-end Project -> FrameState -> MixerView -> MixerScreen -> Toast (3000 ms + pal.warn border/glyph).
+    {
+        const auto& pal = gui::theme::palette();
+        edit::CommandBus bus;
+        app::GuiHost gui{bus, nullptr, ""};
+        gui::DrawList dl;
+        double nowMs = 1000.0;
+
+        auto drawFrame = [&](double dtMs = 0.0)
+        {
+            nowMs += dtMs;
+            dl.clear();
+            gui.shell().frame(dl, nowMs);
+        };
+        auto turnKnob = [&](hal::Control ctrl, int detents)
+        {
+            hal::ControlEvent e;
+            e.kind = b4d_toasts::Kind::Turn;
+            e.control = ctrl;
+            e.value = static_cast<std::int16_t>(detents);
+            gui.shell().dispatch(e, nowMs);
+        };
+        auto installProject = [&](auto&& editFn)
+        {
+            auto p = std::make_unique<model::Project>(bus.project());
+            editFn(*p);
+            bus.replaceProject(std::move(p));
+            drawFrame(0.0);
+        };
+        auto hasWarnStrokeAndGlyph = [&](const gui::RectF& pill)
+        {
+            bool borderOk = false;
+            bool glyphOk = false;
+            for (const auto& cmd : dl.commands())
+            {
+                if (cmd.op == gui::DrawCmd::Op::Stroke && cmd.argb == pal.warn && cmd.rect.x == pill.x &&
+                    cmd.rect.y == pill.y && cmd.rect.w == pill.w && cmd.rect.h == pill.h)
+                    borderOk = true;
+                if (cmd.op == gui::DrawCmd::Op::Fill && cmd.argb == pal.warn && cmd.rect.x >= pill.x &&
+                    cmd.rect.x <= pill.x + 36.0f && cmd.rect.y >= pill.y && cmd.rect.y <= pill.bottom())
+                    glyphOk = true;
+            }
+            return borderOk && glyphOk;
+        };
+
+        REQUIRE(gui.shell().open("mixer"));
+        gui.shell().state().mixerLayer = 1; // TRACKS layer so Track volZero is tested live
+        drawFrame(0.0);
+
+        // Configure all 4 conditions simultaneously on Rack 1 / Track 1 / Send A & B.
+        installProject(
+            [](model::Project& p)
+            {
+                p.scenes[0].bus.mute = true;
+                p.settings.sendTrackVolume = 0;
+                p.settings.sendBReturnVolume = 0;
+                p.sendChainSlot(0).type = model::EffectType::Off;
+                p.sendBChainSlot(0).type = model::EffectType::Off;
+                p.scenes[0].tracks[0].volume = 0;
+                p.scenes[0].tracks[0].send.preFader = false;
+                p.scenes[0].tracks[0].send.preFaderB = false;
+            });
+
+        // Priority 1: BOMB #1 Rack muted + 3000 ms Caution styling.
+        turnKnob(hal::Control::Knob3, 4);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send muted: Rack R01 is muted"));
+        const auto p1 = b4d_toasts::findToastPill(dl);
+        REQUIRE(p1.has_value());
+        CHECK(hasWarnStrokeAndGlyph(*p1));
+        drawFrame(gui::timing::toastMs + 100.0); // 2100 ms: still visible past default 2000 ms
+        CHECK(b4d_toasts::hasExactText(dl, "Send muted: Rack R01 is muted"));
+        drawFrame(800.0); // 2900 ms: still visible
+        CHECK(b4d_toasts::hasExactText(dl, "Send muted: Rack R01 is muted"));
+        drawFrame(100.0 + gui::tokens::motionFastMs + 10.0); // expired
+        CHECK_FALSE(b4d_toasts::findToastPill(dl).has_value());
+
+        // Anti-spam throttle: turning Knob3 again with same (bus, reason, rack) emits nothing.
+        turnKnob(hal::Control::Knob3, 4);
+        drawFrame(0.0);
+        CHECK_FALSE(b4d_toasts::findToastPill(dl).has_value());
+
+        // Priority 2: Send Return 0 (unmute Rack R01).
+        installProject([](model::Project& p) { p.scenes[0].bus.mute = false; });
+        turnKnob(hal::Control::Knob3, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send A return is 0"));
+        turnKnob(hal::Control::Knob4, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send B return is 0"));
+
+        // Priority 3: Empty Send FX chain (bypassed effect still counts as empty).
+        installProject(
+            [](model::Project& p)
+            {
+                p.settings.sendTrackVolume = 100;
+                p.settings.sendBReturnVolume = 100;
+                p.sendChainSlot(0).type = model::EffectType::Reverb;
+                p.sendChainSlot(0).bypass = true;
+            });
+        turnKnob(hal::Control::Knob3, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "No FX loaded on Send A"));
+        turnKnob(hal::Control::Knob4, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "No FX loaded on Send B"));
+
+        // Priority 4: Post-fader Vol 0 (active non-bypassed Reverb loaded).
+        installProject(
+            [](model::Project& p)
+            {
+                p.sendChainSlot(0).bypass = false;
+                p.sendBChainSlot(0).type = model::EffectType::Reverb;
+                p.sendBChainSlot(0).bypass = false;
+            });
+        turnKnob(hal::Control::Knob3, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send A is Post-fader (Vol is 0)"));
+        turnKnob(hal::Control::Knob4, 2);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send B is Post-fader (Vol is 0)"));
+
+        // Sending to 0 resets throttle so raising > 0 re-emits.
+        turnKnob(hal::Control::Knob3, -64);
+        drawFrame(0.0);
+        drawFrame(3000.0 + gui::tokens::motionFastMs + 10.0);
+        CHECK_FALSE(b4d_toasts::findToastPill(dl).has_value());
+        turnKnob(hal::Control::Knob3, 4);
+        drawFrame(0.0);
+        CHECK(b4d_toasts::hasExactText(dl, "Send A is Post-fader (Vol is 0)"));
     }
 }
