@@ -341,7 +341,12 @@ void Engine::stepTransport() noexcept
     if (arranger_.engaged())
         arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore);
     sequencer_.syncPatternsFrom(switcher_);
-    const std::uint16_t emitMask = static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
+    fx_.flushSidechainGraph();
+    const std::uint16_t audibleEmitMask =
+        static_cast<std::uint16_t>(mixer_.audibleRackMask() & switcher_.playingRacksMask());
+    const std::uint16_t ghostKeyRacks = sidechainGraph_->ghostKeyRacksMask();
+    const std::uint16_t emitMask =
+        static_cast<std::uint16_t>((mixer_.audibleRackMask() | ghostKeyRacks) & switcher_.playingRacksMask());
     const std::uint16_t gatedEdges = static_cast<std::uint16_t>(prevEmitRacksMask_ & ~emitMask);
     for (std::uint32_t m = gatedEdges; m != 0; m &= m - 1)
         voicePool_.fadeOutRack(__builtin_ctz(m), 0);
@@ -349,8 +354,8 @@ void Engine::stepTransport() noexcept
     emitRacksMask_ = emitMask;
     sequencer_.setEmitRacksMask(emitMask);
     router_.setAudibleRacks(emitMask);
-    voicePool_.setGatedRacksMask(static_cast<std::uint16_t>(~emitMask));
-    midi_.setGatedRacksMask(static_cast<std::uint16_t>(~emitMask));
+    voicePool_.setGatedRacksMask(static_cast<std::uint16_t>(~(emitMask | ghostKeyRacks)));
+    midi_.setGatedRacksMask(static_cast<std::uint16_t>(~audibleEmitMask));
     b.activeTrackPattern = b.timing.activeTrackPattern;
     if (r.switched)
     {
@@ -438,6 +443,7 @@ void Engine::stepProducers() noexcept
 void Engine::stepModulation() noexcept
 {
     auto& b = *b_;
+    modSink_.setRack(b.timing.scene);
     lfos_.process(
         ctx_, b.timing.scene, router_.blockEvents(), matrix_,
         [](void* user, int rack, int track, const mod::StripPlugMod& ev) noexcept
@@ -448,6 +454,17 @@ void Engine::stepModulation() noexcept
         },
         [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
         { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
+    if (lfos_.concurrentRacks())
+        lfos_.processBackgroundRacks(
+            ctx_, b.timing.scene, router_.blockEvents(), fx_, modSink_,
+            [](void* user, int rack, int track, const mod::StripPlugMod& ev) noexcept
+            {
+                auto* self = static_cast<Engine*>(user);
+                if (auto* inst = self->sources_.instrument(rack, track); inst != nullptr)
+                    inst->pushStripMod(ev);
+            },
+            [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
+            { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
     motion_.process(ctx_, b.timing, matrix_, sequencer_.rackOriginsPpq(b.timing.scene));
     ribbon_.publish(matrix_);
     const int focused = ribbon_.focusedRack();
@@ -461,7 +478,7 @@ void Engine::stepModulation() noexcept
         sources_.pluginTracksMask(focused));
     sources_.advancePlaybackGlides(kBlockFrames);
     seq::applyFxLocks(router_, fx_);
-    matrix_.applyBlock(fx_, modSink_);
+    matrix_.applyBlock(fx_, modSink_, b.timing.scene);
 }
 
 void Engine::stepSend() noexcept

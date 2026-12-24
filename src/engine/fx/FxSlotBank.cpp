@@ -51,6 +51,8 @@ FxSlotBank::FxSlotBank()
         hm.busIndex = 0;
     }
     ctx_.triggerOffset.fill(-1);
+    for (auto& row : rackTriggerOffsets_)
+        row.fill(-1);
 }
 
 FxSlotBank::~FxSlotBank() = default;
@@ -357,6 +359,10 @@ const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& c
         hasPendingChainRelease_ = anyRemaining;
     }
     flushSidechainGraph();
+    const auto fr = static_cast<std::size_t>(focusedRack_);
+    rackDuckMasks_[fr] = static_cast<std::uint16_t>(ctx.triggerMask);
+    rackTriggerOffsets_[fr] = ctx.triggerOffset;
+    rackTriggerFlash_[fr] = ctx.triggerMask;
     triggerFlash_ = ctx.triggerMask;
     if (startedThisBlock)
         onTransportStart();
@@ -380,6 +386,67 @@ const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& c
         midiMasks_[static_cast<std::size_t>(focusedRack_)] = ctx.midiTrackMask;
     }
     ctx_ = ctx;
+    return ctx_;
+}
+
+const ::fx::ProcessContext& FxSlotBank::beginBlock(const ::fx::ProcessContext& ctx, const RackBlockMasks& rackMasks,
+                                                   bool startedThisBlock) noexcept
+{
+    ++blockIndex_;
+    if (hasPendingChainRelease_)
+    {
+        bool anyRemaining = false;
+        for (int r = 0; r < base::kRacks; ++r)
+            for (int t = 0; t < base::kTracks; ++t)
+            {
+                if (! pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)])
+                    continue;
+                const int chain = trackChainFor(r, t);
+                if (chain >= 0 && rangeIdlePhysical(sparseInsertSlot(chain, 0), kInsertUnits))
+                    releaseTrackChain(r, t);
+                else if (chain >= 0)
+                    anyRemaining = true;
+                else
+                    pendingChainRelease_[static_cast<std::size_t>(r)][static_cast<std::size_t>(t)] = false;
+            }
+        hasPendingChainRelease_ = anyRemaining;
+    }
+    flushSidechainGraph();
+    if (startedThisBlock)
+        onTransportStart();
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        rackDuckMasks_[ri] = rackMasks.duckMask[ri];
+        rackTriggerOffsets_[ri] = rackMasks.triggerOffset[ri];
+        rackTriggerFlash_[ri] = rackMasks.duckMask[ri];
+        const std::uint16_t nextMidi = rackMasks.midiTrackMask[ri];
+        if (nextMidi != midiMasks_[ri])
+        {
+            const auto changed = static_cast<std::uint16_t>(nextMidi ^ midiMasks_[ri]);
+            for (int t = 0; t < base::kTracks; ++t)
+                if (((changed >> t) & 1u) != 0)
+                {
+                    const bool midi = ((nextMidi >> t) & 1u) != 0;
+                    const int chain = trackChainFor(r, t);
+                    if (chain >= 0)
+                        for (int u = 0; u < kInsertUnits; ++u)
+                        {
+                            const int p = sparseInsertSlot(chain, u);
+                            physicalSlot(p).setDisabled(midi);
+                            updateActiveBitPhysical(p);
+                        }
+                }
+            midiMasks_[ri] = nextMidi;
+        }
+    }
+    const auto fr = static_cast<std::size_t>(focusedRack_);
+    midiMask_ = midiMasks_[fr];
+    triggerFlash_ = rackTriggerFlash_[fr];
+    ctx_ = ctx;
+    ctx_.triggerMask = rackDuckMasks_[fr];
+    ctx_.triggerOffset = rackTriggerOffsets_[fr];
+    ctx_.midiTrackMask = midiMasks_[fr];
     return ctx_;
 }
 
@@ -455,7 +522,7 @@ void FxSlotBank::captureMeteredPost(const std::array<float, base::kBlockFrames>&
     ++meteredTelemetrySeq_;
 }
 
-void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcept
+void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend, int rack) noexcept
 {
     const bool isTrackInsert = (p >= 0 && p < kSparseInsertSlots);
     const int chain = isTrackInsert ? (p / kInsertUnits) : -1;
@@ -479,11 +546,21 @@ void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcep
     if (isMetered)
         captureMeteredPre(l, r, preL, preR);
     const auto& sc = sidechain_[static_cast<std::size_t>(p)];
+    const bool useRackCtx = (rack >= 0 && rack < base::kRacks && rack != focusedRack_);
+    const bool useSidechain = (sidechainGraph_ != nullptr && sc.isActive());
     bool ran = false;
-    if (sidechainGraph_ != nullptr && sc.isActive())
+    if (useRackCtx || useSidechain)
     {
         ::fx::ProcessContext local = ctx_;
-        sidechainGraph_->resolveKeySparse(p, local.sidechainL, local.sidechainR);
+        if (useRackCtx)
+        {
+            const auto ri = static_cast<std::size_t>(rack);
+            local.triggerMask = rackDuckMasks_[ri];
+            local.triggerOffset = rackTriggerOffsets_[ri];
+            local.midiTrackMask = midiMasks_[ri];
+        }
+        if (useSidechain)
+            sidechainGraph_->resolveKeySparse(p, local.sidechainL, local.sidechainR);
         ran = proc.process(l, r, local);
     }
     else
@@ -544,7 +621,7 @@ void FxSlotBank::processTrackChain(int rack, int track, float* l, float* r) noex
     if (rangeIdlePhysical(physBase, kInsertUnits))
         return;
     for (int u = 0; u < kInsertUnits; ++u)
-        processSlotUnit(physBase + u, l, r, false);
+        processSlotUnit(physBase + u, l, r, false, rack);
     if (sidechainGraph_ == nullptr &&
         pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)])
     {
@@ -567,7 +644,7 @@ void FxSlotBank::processRackChain(int rack, float* l, float* r) noexcept
         return;
     const int physBase = sparseRackSlot(rack, 0);
     for (int u = 0; u < kRackUnits; ++u)
-        processSlotUnit(physBase + u, l, r, false);
+        processSlotUnit(physBase + u, l, r, false, rack);
 }
 
 bool FxSlotBank::processSendChain(int bus, float* l, float* r) noexcept

@@ -447,6 +447,7 @@ private:
     void stepTaps() noexcept;
     void updateDspGovernor(double measuredCycles, double measuredWallRatio) noexcept;
     ::fx::ProcessContext fxContext() const noexcept;
+    fxbank::RackBlockMasks fxRackMasks() const noexcept;
 
     EngineConfig config_{};
     DrainHook drain_ = nullptr;

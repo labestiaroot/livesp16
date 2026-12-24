@@ -238,7 +238,7 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
             const int dstTrack = s / kInsertUnits;
             if (sc.kind == model::BusKind::Track)
             {
-                if (srcEp.rack != 0 || static_cast<int>(sc.index) == dstTrack)
+                if (srcEp.rack != dstEp.rack || static_cast<int>(sc.index) == dstTrack)
                     dst.sparseUsePrevBlock[static_cast<std::size_t>(s)] = true;
                 else
                     trackDeps[static_cast<std::size_t>(dstTrack)] =
@@ -277,10 +277,18 @@ void SidechainGraph::compile(const std::array<model::SidechainSource, kFxSlots>&
         }
     }
 
+    dst.trackWaves[0].fill(0u);
     sortWavesGeneric<base::kTracks, kInsertUnits>(
         trackDeps, model::BusKind::Track, [](int t, int u) noexcept { return insertSlot(t, u); },
         [&dst](int s) noexcept -> const RouteEndpoint& { return dst.sparseSources[static_cast<std::size_t>(s)]; },
-        dst.sparseUsePrevBlock, dst.trackWaves, dst.trackWaveCount);
+        dst.sparseUsePrevBlock, dst.trackWaves[0], dst.trackWaveCount[0]);
+    for (int r = 1; r < base::kRacks; ++r)
+    {
+        dst.trackWaves[static_cast<std::size_t>(r)].fill(0u);
+        dst.trackWaves[static_cast<std::size_t>(r)][0] = 0xFFFFu;
+        dst.trackWaveCount[static_cast<std::size_t>(r)] = 1;
+    }
+    dst.rackWaves.fill(0u);
     sortWavesGeneric<base::kRackBuses, kRackUnits>(
         rackDeps, model::BusKind::Rack, [](int r, int u) noexcept { return rackSlot(r, u); },
         [&dst](int s) noexcept -> const RouteEndpoint& { return dst.sparseSources[static_cast<std::size_t>(s)]; },
@@ -417,14 +425,14 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
     dst.ghostKeyMask.fill(0);
     dst.ghostKeyRacksMask = 0;
 
-    std::array<std::uint16_t, base::kTracks> focusedTrackDeps{};
+    std::array<std::array<std::uint16_t, base::kTracks>, base::kRacks> rackTrackDeps{};
     std::array<std::uint16_t, base::kRackBuses> rackDeps{};
 
     for (int s = 0; s < kSparseFxSlots; ++s)
     {
         const auto& consumer = dst.sparseConsumers[static_cast<std::size_t>(s)];
         const auto& sc = dst.sparseSources[static_cast<std::size_t>(s)];
-        if (! consumer.isActive() || ! isValidEndpoint(sc))
+        if (! isValidEndpoint(consumer) || ! isValidEndpoint(sc))
             continue;
         dst.hasActiveEdges = true;
 
@@ -493,13 +501,20 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
             if (sc.kind == model::BusKind::Track)
             {
                 if (sc.rack == consumer.rack && sc.track == consumer.track)
+                {
                     dst.sparseUsePrevBlock[static_cast<std::size_t>(s)] = true;
-                else if (sc.rack == consumer.rack && static_cast<int>(consumer.rack) == focusedRack_)
-                    focusedTrackDeps[static_cast<std::size_t>(consumer.track)] = static_cast<std::uint16_t>(
-                        focusedTrackDeps[static_cast<std::size_t>(consumer.track)] | (1u << sc.track));
+                }
+                else if (sc.rack == consumer.rack)
+                {
+                    const auto cr = static_cast<std::size_t>(consumer.rack);
+                    const auto ct = static_cast<std::size_t>(consumer.track);
+                    rackTrackDeps[cr][ct] = static_cast<std::uint16_t>(rackTrackDeps[cr][ct] | (1u << sc.track));
+                }
                 else
+                {
                     dst.sparseUsePrevBlock[static_cast<std::size_t>(s)] =
                         true; // cross-rack Stage A edges use N-1 safely
+                }
             }
             else
             {
@@ -534,15 +549,36 @@ void SidechainGraph::rebuildSparseDerived(Compiled& dst) const noexcept
         }
     }
 
-    sortWavesGeneric<base::kTracks, kInsertUnits>(
-        focusedTrackDeps, model::BusKind::Track,
-        [this, &dst](int t, int u) noexcept
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        bool hasDeps = false;
+        for (int t = 0; t < base::kTracks; ++t)
         {
-            const int c = dst.fxMapCopy[static_cast<std::size_t>(focusedRack_)][static_cast<std::size_t>(t)];
-            return c >= 0 ? sparseInsertSlot(c, u) : -1;
-        },
-        [&dst](int s) noexcept -> const RouteEndpoint& { return dst.sparseSources[static_cast<std::size_t>(s)]; },
-        dst.sparseUsePrevBlock, dst.trackWaves, dst.trackWaveCount);
+            if (rackTrackDeps[ri][static_cast<std::size_t>(t)] != 0u)
+            {
+                hasDeps = true;
+                break;
+            }
+        }
+        dst.trackWaves[ri].fill(0u);
+        if (! hasDeps)
+        {
+            dst.trackWaves[ri][0] = 0xFFFFu;
+            dst.trackWaveCount[ri] = 1;
+            continue;
+        }
+        sortWavesGeneric<base::kTracks, kInsertUnits>(
+            rackTrackDeps[ri], model::BusKind::Track,
+            [&dst, ri](int t, int u) noexcept
+            {
+                const int c = dst.fxMapCopy[ri][static_cast<std::size_t>(t)];
+                return c >= 0 ? sparseInsertSlot(c, u) : -1;
+            },
+            [&dst](int s) noexcept -> const RouteEndpoint& { return dst.sparseSources[static_cast<std::size_t>(s)]; },
+            dst.sparseUsePrevBlock, dst.trackWaves[ri], dst.trackWaveCount[ri]);
+    }
+    dst.rackWaves.fill(0u);
     sortWavesGeneric<base::kRackBuses, kRackUnits>(
         rackDeps, model::BusKind::Rack, [](int r, int u) noexcept { return sparseRackSlot(r, u); },
         [&dst](int s) noexcept -> const RouteEndpoint& { return dst.sparseSources[static_cast<std::size_t>(s)]; },

@@ -79,7 +79,7 @@ void Engine::stepTracks() noexcept
     if (mixerSettling)
         --mixerSettleBlocks_;
 
-    fx_.beginBlock(fxContext(), ctx_.startedThisBlock);
+    fx_.beginBlock(fxContext(), fxRackMasks(), ctx_.startedThisBlock);
     sidechainGraph_->beginBlock();
 
     // Advance AFS BEFORE reading keepAliveRacksMask() (ADR-DSP-LIFECYCLE §4.4.3: eliminates 1-block lag).
@@ -435,7 +435,9 @@ void Engine::stepTracks() noexcept
             ((keepAliveRacks >> r) & 1u) != 0 || (afs_.targetKind() == model::AfsTargetKind::Rack &&
                                                   (afs_.active() || afs_.crossfading()) && afs_.targetRack() == r);
         const bool hasRackAudio = ((b.activeRacksMask >> r) & 1u) != 0;
-        if (! hasRackAudio && ! rackAfsRoute && (mixer_.rackMuteSettledClosed(r) || fx_.rackSleeping(r)))
+        const bool rackGhostTap = ((ghostRacks >> r) & 1u) != 0 && sidechainGraph_->hasSubscribedRackTap(r);
+        if (! hasRackAudio && ! rackAfsRoute && ! rackGhostTap &&
+            (mixer_.rackMuteSettledClosed(r) || fx_.rackSleeping(r)))
         {
             hooks_.rackFx[ri] = nullptr;
             fxHooksDirty_ = true;

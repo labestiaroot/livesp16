@@ -1,5 +1,6 @@
 #include "engine/mod/LfoStage.h"
 
+#include "engine/fx/FxSlotBank.h"
 #include "engine/fx/FxSlotState.h"
 #include "engine/mix/Mixer.h"
 #include "engine/sources/SourceBank.h"
@@ -166,6 +167,26 @@ void LfoStage::prepare(double sampleRate) noexcept
     if (scene_ >= 0)
         updateActiveMask(scene_);
 
+    for (int sc = 0; sc < kScenes; ++sc)
+    {
+        const auto si = static_cast<std::size_t>(sc);
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto tiIdx = static_cast<std::size_t>(t);
+            bgLfo_[si][tiIdx].prepare(sampleRate);
+            bgLocks_[si][tiIdx] = {};
+            bgAppliedTarget_[si][tiIdx].fill(kNoDest);
+            bgAppliedFxType_[si][tiIdx].fill(-1);
+            bgAppliedClap_[si][tiIdx] = {};
+            bgSpeedSet_[si][tiIdx] = -1.0f;
+        }
+        bgDirty_[si] = 0xFFFFu;
+        bgActiveMask_[si] = 0;
+        bgAppliedMask_[si] = 0;
+    }
+    bgActiveRacksMask_ = 0;
+    bgAppliedRacksMask_ = 0;
+
     seqLfoDirty_.fill(0xFFFFu);
     for (int sc = 0; sc < kScenes; ++sc)
     {
@@ -204,6 +225,39 @@ void LfoStage::setParams(int scene, int track, const LfoParams& p) noexcept
         seqModMask_[si] = static_cast<std::uint16_t>(seqModMask_[si] & ~bit);
         seqLfoVal_[si][tiIdx] = 0.0f;
     }
+
+    // Background-rack state: keep dirty/active masks in sync for concurrent processing.
+    bgDirty_[si] = static_cast<std::uint16_t>(bgDirty_[si] | bit);
+    {
+        bool bgActive = false;
+        if (! p.bypass)
+        {
+            if (hasMultiTargets(p))
+            {
+                for (const auto& s : p.targets)
+                {
+                    if (s.isActive() && s.depth != 0)
+                    {
+                        bgActive = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                bgActive = p.destination < kNoDest && p.depth > 0;
+            }
+        }
+        if (bgActive)
+            bgActiveMask_[si] = static_cast<std::uint16_t>(bgActiveMask_[si] | bit);
+        else
+            bgActiveMask_[si] = static_cast<std::uint16_t>(bgActiveMask_[si] & ~bit);
+        if (bgActiveMask_[si] != 0 || bgAppliedMask_[si] != 0)
+            bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ | (1u << sc));
+        else
+            bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ & ~(1u << sc));
+    }
+
     if (sc == scene_)
     {
         dirty_ = static_cast<std::uint16_t>(dirty_ | bit);
@@ -220,6 +274,7 @@ void LfoStage::setSyncTable(model::lfo::SyncTable t) noexcept
             for (auto& p : scene)
                 p.syncTable = t;
         dirty_ = 0xFFFF;
+        bgDirty_.fill(0xFFFFu);
         seqLfoDirty_.fill(0xFFFFu);
     }
 }
@@ -699,72 +754,603 @@ void LfoStage::process(const BlockContext& ctx, int scene, std::span<const notes
     dirty_ = 0;
 }
 
+void LfoStage::processBackgroundRacks(const BlockContext& ctx, int focusedScene,
+                                      std::span<const notes::NoteEvent> events, fxbank::FxSlotBank& fx,
+                                      ParamStateSink& sink, TrackPlugModPush pushTrack, FxPlugModPush pushFx,
+                                      void* plugUser) noexcept
+{
+    focusedScene &= (kScenes - 1);
+    const bool start = ctx.startedThisBlock;
+    const double ppqPerFrame = ctx.frames > 0 ? (ctx.ppqEnd - ctx.ppqStart) / ctx.frames : 0.0;
+
+    // If a background rack just became focused, release its background-applied modulation so the focused
+    // ModMatrix owns it cleanly.
+    if (bgAppliedMask_[static_cast<std::size_t>(focusedScene)] != 0)
+    {
+        const auto fsi = static_cast<std::size_t>(focusedScene);
+        for (int t = 0; t < kTracks; ++t)
+        {
+            const auto tiIdx = static_cast<std::size_t>(t);
+            const auto bit = static_cast<std::uint16_t>(1u << t);
+            if ((bgAppliedMask_[fsi] & bit) == 0)
+                continue;
+            const std::array<params::ParamId, model::kLfoTargets> prevCat = bgAppliedTarget_[fsi][tiIdx];
+            const std::array<std::int8_t, model::kLfoTargets> prevFx = bgAppliedFxType_[fsi][tiIdx];
+            for (int s = 0; s < model::kLfoTargets; ++s)
+            {
+                const params::ParamId oldDest = prevCat[static_cast<std::size_t>(s)];
+                if (oldDest >= kNoDest)
+                    continue;
+                bool dupPrev = false;
+                for (int k = 0; k < s; ++k)
+                    if (prevCat[static_cast<std::size_t>(k)] == oldDest)
+                        dupPrev = true;
+                if (dupPrev)
+                    continue;
+                const FxKnob knob = fxKnobOf(oldDest);
+                if (knob.unit >= 0)
+                {
+                    const std::int8_t pt = prevFx[static_cast<std::size_t>(s)];
+                    if (pt >= 0)
+                    {
+                        switch (knob.scope)
+                        {
+                        case FxKnobScope::Track:
+                            fx.setTrackModulation(focusedScene, t, knob.unit, static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::Rack:
+                            fx.setSlotModulation(fxbank::rackSlot(focusedScene, knob.unit), static_cast<int>(pt),
+                                                 knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::SendA:
+                            fx.setSlotModulation(fxbank::sendASlot(knob.unit), static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::SendB:
+                            fx.setSlotModulation(fxbank::sendBSlot(knob.unit), static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        }
+                    }
+                }
+                else
+                    sink.releaseRack(focusedScene, t, oldDest);
+            }
+            for (int s = 0; s < model::kLfoTargets; ++s)
+            {
+                auto& prevClap = bgAppliedClap_[fsi][tiIdx][static_cast<std::size_t>(s)];
+                if (! prevClap.active)
+                    continue;
+                StripPlugMod rel{};
+                rel.clapId = prevClap.clapParamId;
+                rel.value01 = 0.0f;
+                rel.base01 = 0.0f;
+                rel.kind = StripPlugKind::Mod;
+                rel.scene = prevClap.rack;
+                rel.track = static_cast<std::uint8_t>(t);
+                rel.flags = kStripModRelease;
+                if (prevClap.kind == LfoTargetKind::ClapFx)
+                {
+                    rel.scope = StripPlugScope::FxSlot;
+                    rel.fxSlot = static_cast<std::uint16_t>(fxbank::insertSlot(t, prevClap.fxUnit));
+                    if (pushFx != nullptr)
+                        pushFx(plugUser, static_cast<int>(rel.fxSlot), rel);
+                }
+                else
+                {
+                    rel.scope = StripPlugScope::TrackInstrument;
+                    rel.fxSlot = 0;
+                    if (pushTrack != nullptr)
+                        pushTrack(plugUser, static_cast<int>(prevClap.rack), t, rel);
+                }
+                prevClap = {};
+            }
+            bgAppliedTarget_[fsi][tiIdx].fill(kNoDest);
+            bgAppliedFxType_[fsi][tiIdx].fill(-1);
+            bgAppliedClap_[fsi][tiIdx].fill({});
+        }
+        bgAppliedMask_[fsi] = 0;
+        bgAppliedRacksMask_ = static_cast<std::uint16_t>(bgAppliedRacksMask_ & ~(1u << focusedScene));
+    }
+
+    const std::uint16_t candidateRacks =
+        static_cast<std::uint16_t>((bgActiveRacksMask_ | bgAppliedRacksMask_) & ~(1u << focusedScene));
+    if (candidateRacks == 0)
+        return;
+
+    for (std::uint16_t rm = candidateRacks; rm != 0; rm = static_cast<std::uint16_t>(rm & (rm - 1u)))
+    {
+        const int r = std::countr_zero(rm);
+        const auto ri = static_cast<std::size_t>(r);
+
+        // Process events belonging to rack r: sequencer restarts, step locks.
+        std::uint16_t restart = 0;
+        std::array<std::uint8_t, kTracks> frame{};
+        frame.fill(0);
+        for (const auto& e : events)
+        {
+            if (e.track >= kTracks)
+                continue;
+            if ((e.rack & (kScenes - 1)) != r)
+                continue;
+            const int t = e.track & (kTracks - 1);
+            const auto tiIdx = static_cast<std::size_t>(t);
+            const auto bit = static_cast<std::uint16_t>(1u << t);
+
+            if (e.source == notes::NoteSource::Sequencer &&
+                (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half ||
+                 e.kind == notes::NoteKind::LockOnly))
+            {
+                auto& lk = bgLocks_[ri][tiIdx];
+                std::uint8_t mask = 0, hold = 0;
+                for (int k = 0; k < 3; ++k)
+                {
+                    float v = 0.0f;
+                    const auto lbit = static_cast<std::uint8_t>(1u << k);
+                    if (e.locks != nullptr && e.locks->get(kLockSlots[k], v))
+                    {
+                        mask = static_cast<std::uint8_t>(mask | lbit);
+                        lk.value[k] = clampF(v, 0.0f, model::lfo::kKnobMax);
+                        if (e.locks->change != nullptr && e.locks->change[kLockSlots[k]] != 0)
+                            hold = static_cast<std::uint8_t>(hold | lbit);
+                    }
+                    else if ((lk.hold & lbit) != 0)
+                    {
+                        mask = static_cast<std::uint8_t>(mask | lbit);
+                        hold = static_cast<std::uint8_t>(hold | lbit);
+                    }
+                }
+                auto trackActive = [&](int rack, int track) noexcept -> bool
+                {
+                    const auto& pp = params_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
+                    if (pp.bypass)
+                        return false;
+                    const auto& llk = bgLocks_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
+                    if (hasMultiTargets(pp))
+                    {
+                        if ((llk.mask & 2u) != 0 && model::lfo::depth01(llk.value[1]) <= 0.0f)
+                            return false;
+                        for (const auto& ss : pp.targets)
+                            if (ss.isActive() && ss.depth != 0)
+                                return true;
+                        return false;
+                    }
+                    if (pp.destination >= kNoDest)
+                        return false;
+                    const float depth = (llk.mask & 2u) != 0 ? llk.value[1] : static_cast<float>(pp.depth);
+                    return model::lfo::depth01(depth) > 0.0f;
+                };
+                if (mask != lk.mask || mask != 0)
+                {
+                    bgDirty_[ri] = static_cast<std::uint16_t>(bgDirty_[ri] | bit);
+                    lk.mask = mask;
+                    lk.hold = hold;
+                    if (trackActive(r, t))
+                        bgActiveMask_[ri] = static_cast<std::uint16_t>(bgActiveMask_[ri] | bit);
+                    else
+                        bgActiveMask_[ri] = static_cast<std::uint16_t>(bgActiveMask_[ri] & ~bit);
+                    if (bgActiveMask_[ri] != 0 || bgAppliedMask_[ri] != 0)
+                        bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ | (1u << r));
+                    else
+                        bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ & ~(1u << r));
+                }
+                else
+                {
+                    lk.mask = mask;
+                    lk.hold = hold;
+                }
+            }
+
+            const auto& p = params_[ri][tiIdx];
+            if (p.mode == model::LfoTriggerMode::Free)
+                continue;
+            const bool pad = p.triggerOn != model::LfoTriggerOn::Step && padTrigger(e);
+            const bool step = p.triggerOn != model::LfoTriggerOn::Pad && stepTrigger(e);
+            if (pad || step)
+            {
+                restart = static_cast<std::uint16_t>(restart | bit);
+                frame[tiIdx] = e.frame;
+            }
+        }
+
+        if (bgDirty_[ri] == 0 && restart == 0 && ! start && bgActiveMask_[ri] == 0 && bgAppliedMask_[ri] == 0)
+        {
+            if (bgAppliedMask_[ri] != 0)
+                bgAppliedRacksMask_ = static_cast<std::uint16_t>(bgAppliedRacksMask_ | (1u << r));
+            else
+                bgAppliedRacksMask_ = static_cast<std::uint16_t>(bgAppliedRacksMask_ & ~(1u << r));
+            continue;
+        }
+
+        constexpr std::uint16_t kAllMask = static_cast<std::uint16_t>((1u << kTracks) - 1u);
+        const std::uint16_t workMask = static_cast<std::uint16_t>(bgDirty_[ri] | restart | bgActiveMask_[ri] |
+                                                                  bgAppliedMask_[ri] | (start ? kAllMask : 0u));
+        const auto& sp = params_[ri];
+
+        for (std::uint16_t m = workMask; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
+        {
+            const int t = std::countr_zero(m);
+            const auto i = static_cast<std::size_t>(t);
+            const auto bit = static_cast<std::uint16_t>(1u << t);
+            auto& l = bgLfo_[ri][i];
+            const LfoParams& p = sp[i];
+            auto& lk = bgLocks_[ri][i];
+
+            if ((bgDirty_[ri] & bit) != 0)
+            {
+                const float speed = (lk.mask & 1u) != 0 ? lk.value[0] : p.speed;
+                const float depth = (lk.mask & 2u) != 0 ? lk.value[1] : static_cast<float>(p.depth);
+                const float phase = (lk.mask & 4u) != 0 ? lk.value[2] : static_cast<float>(p.phase);
+                l.setShape(p.shape);
+                if (p.sync)
+                    l.setSyncQuarters(model::lfo::syncQuarters(speed, p.syncTable));
+                else
+                {
+                    l.setSyncQuarters(0.0);
+                    auto& last = bgSpeedSet_[ri][i];
+                    if (last != speed)
+                    {
+                        l.setSpeedHz(model::lfo::speedHz(speed));
+                        last = speed;
+                    }
+                }
+                l.setDepth(model::lfo::depth01(depth));
+                l.setPhaseOffset(model::lfo::phase01(phase));
+                l.setSeed(model::lfo::seedOf(p.randomStart));
+                l.setOneShot(p.mode == model::LfoTriggerMode::OneShot);
+            }
+            if (start)
+                l.restartAt(ctx.ppqStart);
+            if ((restart & bit) != 0)
+                l.restartAt(ctx.ppqStart + ppqPerFrame * static_cast<double>(frame[i]));
+            const float val = l.advanceBlock(ctx.bpm, ctx.ppqStart, ctx.playing);
+
+            const std::array<params::ParamId, model::kLfoTargets> prevCat = bgAppliedTarget_[ri][i];
+            const std::array<std::int8_t, model::kLfoTargets> prevFx = bgAppliedFxType_[ri][i];
+            std::array<params::ParamId, model::kLfoTargets> nextCat{};
+            nextCat.fill(kNoDest);
+            std::array<float, model::kLfoTargets> nextAmt{};
+            nextAmt.fill(0.0f);
+            std::array<ActiveClapSlot, model::kLfoTargets> wantClap{};
+
+            const bool multi = hasMultiTargets(p);
+            if (! p.bypass)
+            {
+                if (multi)
+                {
+                    const float lockScale = (lk.mask & 2u) != 0 ? model::lfo::depth01(lk.value[1]) : 1.0f;
+                    for (int s = 0; s < model::kLfoTargets; ++s)
+                    {
+                        const auto si = static_cast<std::size_t>(s);
+                        const auto& slot = p.targets[si];
+                        if (! slot.isActive())
+                            continue;
+                        if (slot.kind == LfoTargetKind::Catalogue &&
+                            (slot.dest == ParamId::SeqStepProb || slot.dest == ParamId::SeqStepMute))
+                            continue;
+                        const float signedDepth =
+                            (static_cast<float>(std::clamp<int>(slot.depth, -100, 100)) / 100.0f) * lockScale;
+                        if (signedDepth == 0.0f)
+                            continue;
+                        const float amt = val * signedDepth;
+                        if (slot.kind == LfoTargetKind::Catalogue)
+                        {
+                            nextCat[si] = slot.dest;
+                            nextAmt[si] = amt;
+                        }
+                        else
+                        {
+                            auto& w = wantClap[si];
+                            w.active = true;
+                            w.kind = slot.kind;
+                            w.rack = static_cast<std::uint8_t>(r);
+                            w.fxUnit =
+                                static_cast<std::uint8_t>(std::clamp<int>(slot.fxUnit, 0, base::kTrackChainMax - 1));
+                            w.clapParamId = slot.clapParamId;
+                            w.lastVal = clampF(0.5f + 0.5f * amt, 0.0f, 1.0f);
+                            nextAmt[si] = amt;
+                        }
+                    }
+                }
+                else if (p.destination < kNoDest && l.depth() > 0.0f && p.destination != ParamId::SeqStepProb &&
+                         p.destination != ParamId::SeqStepMute)
+                {
+                    nextCat[0] = p.destination;
+                    nextAmt[0] = val * l.depth();
+                }
+            }
+
+            // Release previously applied catalogue destinations no longer active.
+            for (int s = 0; s < model::kLfoTargets; ++s)
+            {
+                const params::ParamId oldDest = prevCat[static_cast<std::size_t>(s)];
+                if (oldDest >= kNoDest)
+                    continue;
+                bool dupPrev = false;
+                for (int k = 0; k < s; ++k)
+                    if (prevCat[static_cast<std::size_t>(k)] == oldDest)
+                        dupPrev = true;
+                if (dupPrev)
+                    continue;
+                bool stillUsed = false;
+                for (int k = 0; k < model::kLfoTargets; ++k)
+                    if (nextCat[static_cast<std::size_t>(k)] == oldDest)
+                        stillUsed = true;
+                if (stillUsed)
+                    continue;
+                const FxKnob knob = fxKnobOf(oldDest);
+                const std::int8_t pt = prevFx[static_cast<std::size_t>(s)];
+                if (knob.unit >= 0)
+                {
+                    if (pt >= 0)
+                    {
+                        switch (knob.scope)
+                        {
+                        case FxKnobScope::Track:
+                            fx.setTrackModulation(r, t, knob.unit, static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::Rack:
+                            fx.setSlotModulation(fxbank::rackSlot(r, knob.unit), static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::SendA:
+                            fx.setSlotModulation(fxbank::sendASlot(knob.unit), static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        case FxKnobScope::SendB:
+                            fx.setSlotModulation(fxbank::sendBSlot(knob.unit), static_cast<int>(pt), knob.k, 0.0f);
+                            break;
+                        }
+                    }
+                }
+                else
+                    sink.releaseRack(r, t, oldDest);
+            }
+
+            bool anyApplied = false;
+            bgAppliedTarget_[ri][i].fill(kNoDest);
+            bgAppliedFxType_[ri][i].fill(-1);
+
+            // Apply active catalogue targets, summing offsets across shared ParamIds.
+            for (int s = 0; s < model::kLfoTargets; ++s)
+            {
+                const params::ParamId dest = nextCat[static_cast<std::size_t>(s)];
+                if (dest >= kNoDest)
+                    continue;
+                bool alreadySet = false;
+                for (int k = 0; k < s; ++k)
+                    if (nextCat[static_cast<std::size_t>(k)] == dest)
+                        alreadySet = true;
+                if (alreadySet)
+                    continue;
+                float sumAmt = 0.0f;
+                for (int k = s; k < model::kLfoTargets; ++k)
+                    if (nextCat[static_cast<std::size_t>(k)] == dest)
+                        sumAmt += nextAmt[static_cast<std::size_t>(k)];
+
+                const FxKnob knob = fxKnobOf(dest);
+                if (knob.unit >= 0)
+                {
+                    std::int8_t appliedType = -1;
+                    switch (knob.scope)
+                    {
+                    case FxKnobScope::Track:
+                    {
+                        const int pslot = fx.insertSlotForRack(r, t, knob.unit);
+                        const int type = pslot >= 0 ? fx.physicalSlot(pslot).pending() : -1;
+                        if (type >= 0)
+                        {
+                            const float amount = sumAmt;
+                            fx.setTrackModulation(r, t, knob.unit, type, knob.k, amount);
+                            appliedType = static_cast<std::int8_t>(type);
+                            anyApplied = true;
+                        }
+                        break;
+                    }
+                    case FxKnobScope::Rack:
+                    {
+                        const int ls = fxbank::rackSlot(r, knob.unit);
+                        const int type = ls >= 0 ? fx.slot(ls).pending() : -1;
+                        if (type >= 0)
+                        {
+                            const float amount = sumAmt;
+                            fx.setSlotModulation(ls, type, knob.k, amount);
+                            appliedType = static_cast<std::int8_t>(type);
+                            anyApplied = true;
+                        }
+                        break;
+                    }
+                    case FxKnobScope::SendA:
+                    {
+                        const int ls = fxbank::sendASlot(knob.unit);
+                        const int type = ls >= 0 ? fx.slot(ls).pending() : -1;
+                        if (type >= 0)
+                        {
+                            const float amount = sumAmt;
+                            fx.setSlotModulation(ls, type, knob.k, amount);
+                            appliedType = static_cast<std::int8_t>(type);
+                            anyApplied = true;
+                        }
+                        break;
+                    }
+                    case FxKnobScope::SendB:
+                    {
+                        const int ls = fxbank::sendBSlot(knob.unit);
+                        const int type = ls >= 0 ? fx.slot(ls).pending() : -1;
+                        if (type >= 0)
+                        {
+                            const float amount = sumAmt;
+                            fx.setSlotModulation(ls, type, knob.k, amount);
+                            appliedType = static_cast<std::int8_t>(type);
+                            anyApplied = true;
+                        }
+                        break;
+                    }
+                    }
+                    for (int k = s; k < model::kLfoTargets; ++k)
+                        if (nextCat[static_cast<std::size_t>(k)] == dest)
+                        {
+                            bgAppliedTarget_[ri][i][static_cast<std::size_t>(k)] = dest;
+                            bgAppliedFxType_[ri][i][static_cast<std::size_t>(k)] = appliedType;
+                        }
+                }
+                else
+                {
+                    if (sink.modulateRack(r, t, dest, ModValue{sumAmt, 0.0f, false}))
+                    {
+                        anyApplied = true;
+                        for (int k = s; k < model::kLfoTargets; ++k)
+                            if (nextCat[static_cast<std::size_t>(k)] == dest)
+                            {
+                                bgAppliedTarget_[ri][i][static_cast<std::size_t>(k)] = dest;
+                                bgAppliedFxType_[ri][i][static_cast<std::size_t>(k)] = -1;
+                            }
+                    }
+                }
+            }
+
+            // CLAP targets.
+            for (int s = 0; s < model::kLfoTargets; ++s)
+            {
+                const auto si = static_cast<std::size_t>(s);
+                auto& prevClap = bgAppliedClap_[ri][i][si];
+                const auto& want = wantClap[si];
+                const bool sameClap = want.active && prevClap.active && prevClap.kind == want.kind &&
+                                      prevClap.rack == want.rack && prevClap.clapParamId == want.clapParamId &&
+                                      (prevClap.kind != LfoTargetKind::ClapFx || prevClap.fxUnit == want.fxUnit);
+                if (prevClap.active && ! sameClap)
+                {
+                    StripPlugMod rel{};
+                    rel.clapId = prevClap.clapParamId;
+                    rel.value01 = 0.0f;
+                    rel.base01 = 0.0f;
+                    rel.kind = StripPlugKind::Mod;
+                    rel.scene = prevClap.rack;
+                    rel.track = static_cast<std::uint8_t>(t);
+                    rel.flags = kStripModRelease;
+                    if (prevClap.kind == LfoTargetKind::ClapFx)
+                    {
+                        rel.scope = StripPlugScope::FxSlot;
+                        rel.fxSlot = static_cast<std::uint16_t>(fxbank::insertSlot(t, prevClap.fxUnit));
+                        if (pushFx != nullptr)
+                            pushFx(plugUser, static_cast<int>(rel.fxSlot), rel);
+                    }
+                    else
+                    {
+                        rel.scope = StripPlugScope::TrackInstrument;
+                        rel.fxSlot = 0;
+                        if (pushTrack != nullptr)
+                            pushTrack(plugUser, static_cast<int>(prevClap.rack), t, rel);
+                    }
+                    prevClap = {};
+                }
+                if (want.active)
+                {
+                    if (! prevClap.active || prevClap.lastVal != want.lastVal)
+                    {
+                        StripPlugMod ev{};
+                        ev.clapId = want.clapParamId;
+                        ev.value01 = want.lastVal;
+                        ev.base01 = 0.0f;
+                        ev.kind = StripPlugKind::Mod;
+                        ev.scene = want.rack;
+                        ev.track = static_cast<std::uint8_t>(t);
+                        ev.flags = kStripModActive;
+                        if (want.kind == LfoTargetKind::ClapFx)
+                        {
+                            ev.scope = StripPlugScope::FxSlot;
+                            ev.fxSlot = static_cast<std::uint16_t>(fxbank::insertSlot(t, want.fxUnit));
+                            if (pushFx != nullptr)
+                                pushFx(plugUser, static_cast<int>(ev.fxSlot), ev);
+                        }
+                        else
+                        {
+                            ev.scope = StripPlugScope::TrackInstrument;
+                            ev.fxSlot = 0;
+                            if (pushTrack != nullptr)
+                                pushTrack(plugUser, static_cast<int>(want.rack), t, ev);
+                        }
+                    }
+                    prevClap = want;
+                    anyApplied = true;
+                }
+            }
+
+            if (anyApplied)
+                bgAppliedMask_[ri] = static_cast<std::uint16_t>(bgAppliedMask_[ri] | bit);
+            else
+                bgAppliedMask_[ri] = static_cast<std::uint16_t>(bgAppliedMask_[ri] & ~bit);
+        }
+
+        bgDirty_[ri] = 0;
+        if (bgActiveMask_[ri] == 0 && bgAppliedMask_[ri] == 0)
+            bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ & ~(1u << r));
+        else
+            bgActiveRacksMask_ = static_cast<std::uint16_t>(bgActiveRacksMask_ | (1u << r));
+        if (bgAppliedMask_[ri] != 0)
+            bgAppliedRacksMask_ = static_cast<std::uint16_t>(bgAppliedRacksMask_ | (1u << r));
+        else
+            bgAppliedRacksMask_ = static_cast<std::uint16_t>(bgAppliedRacksMask_ & ~(1u << r));
+    }
+}
+
 // ---- TrackModSink ----
 
 bool TrackModSink::modulate(int track, params::ParamId dest, const ModValue& v) noexcept
 {
-    return apply(track, dest, &v);
+    return apply(rack_, track, dest, &v);
 }
 
 void TrackModSink::release(int track, params::ParamId dest) noexcept
 {
-    apply(track, dest, nullptr);
+    apply(rack_, track, dest, nullptr);
 }
 
-bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noexcept
+bool TrackModSink::modulateRack(int rack, int track, params::ParamId dest, const ModValue& v) noexcept
+{
+    return apply(rack, track, dest, &v);
+}
+
+void TrackModSink::releaseRack(int rack, int track, params::ParamId dest) noexcept
+{
+    apply(rack, track, dest, nullptr);
+}
+
+bool TrackModSink::apply(int rack, int track, params::ParamId dest, const ModValue* v) noexcept
 {
     if (sources_ == nullptr || track < 0 || track >= kTracks)
         return false;
+    const int r = (rack >= 0 && rack < kScenes) ? rack : sources_->focusedRack();
     switch (dest)
     {
     case ParamId::PlaybackPitch:
     {
-        // −24…+24 st normalised; the sum in one voice slot, clamped against the pitch the notes play (the stored
-        // pitch or the step's lock), so an Override lands on its value and an Offset stays in range.
-        const int rack = sources_->focusedRack();
-        auto& s = sources_->sample(track);
-        auto* pool = sources_->voicePool();
+        // Normalised over -24..+24 st; apply the matrix sum in one voice slot, clamped against the pitch the notes
+        // play.
         float cents = 0.0f;
         if (v != nullptr)
         {
-            const float base = pool != nullptr ? sources_->basePitchCents(rack, track) : s.basePitchCents();
+            const float base = sources_->voicePool() != nullptr ? sources_->basePitchCents(r, track)
+                                                                : sources_->sample(track).basePitchCents();
             const float base01 = (base + kPitchSpanCents * 0.5f) / kPitchSpanCents;
             cents = v->apply(clampF(base01, 0.0f, 1.0f)) * kPitchSpanCents - kPitchSpanCents * 0.5f - base;
         }
-        s.voice().setModCents(static_cast<int>(voice::ModSource::Lfo), cents);
-        if (pool != nullptr)
-            pool->setTrackModCents(rack, track, static_cast<int>(voice::ModSource::Lfo), cents);
+        sources_->setTrackModCents(r, track, static_cast<int>(voice::ModSource::Lfo), cents);
         return true;
     }
     case ParamId::EnvVelocity:
-        sources_->envelopes().setModulation(track, AmpEnvField::Velocity, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Velocity, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Velocity, v);
         return true;
     case ParamId::EnvAttack:
-        sources_->envelopes().setModulation(track, AmpEnvField::Attack, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Attack, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Attack, v);
         return true;
     case ParamId::EnvHold:
-        sources_->envelopes().setModulation(track, AmpEnvField::Hold, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Hold, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Hold, v);
         return true;
     case ParamId::EnvRelease:
-        sources_->envelopes().setModulation(track, AmpEnvField::Release, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Release, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Release, v);
         return true;
     case ParamId::EnvDecay:
-        sources_->envelopes().setModulation(track, AmpEnvField::Decay, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Decay, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Decay, v);
         return true;
     case ParamId::EnvSustain:
-        sources_->envelopes().setModulation(track, AmpEnvField::Sustain, v);
-        if (auto* pool = sources_->voicePool(); pool != nullptr)
-            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Sustain, v);
+        sources_->setTrackEnvModulation(r, track, AmpEnvField::Sustain, v);
         return true;
     case ParamId::SeqStepProb:
     case ParamId::SeqStepMute:
@@ -796,22 +1382,31 @@ bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noe
         else
             which = mix::Mixer::RackMod::SendB;
         const auto wi = static_cast<std::size_t>(which);
-        const int curRack = sources_->focusedRack();
-        if (v == nullptr)
+        if (rack >= 0)
         {
-            const int targetRack = lastRackModRack_[wi] >= 0 ? static_cast<int>(lastRackModRack_[wi]) : curRack;
-            mixer_->setRackModulation(targetRack, which, 0.0f, false, 0.0f);
-            lastRackModRack_[wi] = -1;
+            const float offset = v != nullptr ? v->offset01 * range : 0.0f;
+            const bool overridden = v != nullptr && v->hasOverride;
+            mixer_->setRackModulation(r, which, offset, overridden, overridden ? v->override01 * range + lo : 0.0f);
         }
         else
         {
-            if (lastRackModRack_[wi] >= 0 && lastRackModRack_[wi] != curRack)
-                mixer_->setRackModulation(static_cast<int>(lastRackModRack_[wi]), which, 0.0f, false, 0.0f);
-            const float offset = v->offset01 * range;
-            const bool overridden = v->hasOverride;
-            mixer_->setRackModulation(curRack, which, offset, overridden,
-                                      overridden ? v->override01 * range + lo : 0.0f);
-            lastRackModRack_[wi] = static_cast<std::int8_t>(curRack);
+            const int curRack = r;
+            if (v == nullptr)
+            {
+                const int targetRack = lastRackModRack_[wi] >= 0 ? static_cast<int>(lastRackModRack_[wi]) : curRack;
+                mixer_->setRackModulation(targetRack, which, 0.0f, false, 0.0f);
+                lastRackModRack_[wi] = -1;
+            }
+            else
+            {
+                if (lastRackModRack_[wi] >= 0 && lastRackModRack_[wi] != curRack)
+                    mixer_->setRackModulation(static_cast<int>(lastRackModRack_[wi]), which, 0.0f, false, 0.0f);
+                const float offset = v->offset01 * range;
+                const bool overridden = v->hasOverride;
+                mixer_->setRackModulation(curRack, which, offset, overridden,
+                                          overridden ? v->override01 * range + lo : 0.0f);
+                lastRackModRack_[wi] = static_cast<std::int8_t>(curRack);
+            }
         }
         return true;
     }
@@ -849,11 +1444,10 @@ bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noe
     default:
         return false;
     }
-    // The mixer applies (override or its stored-or-locked value) + offset, clamped to the range: an override is
-    // absolute, never relative to the stored value (a USER item on a locked step lands on its value).
+    // The mixer applies (override or its stored-or-locked value) + offset, clamped to the range.
     const float offset = v != nullptr ? v->offset01 * range : 0.0f;
     const bool overridden = v != nullptr && v->hasOverride;
-    mixer_->setModulation(track, which, offset, overridden, overridden ? v->override01 * range + lo : 0.0f);
+    mixer_->setModulation(r, track, which, offset, overridden, overridden ? v->override01 * range + lo : 0.0f);
     return true;
 }
 } // namespace engine::mod

@@ -95,7 +95,6 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
     if (newlyGatedRacks_ == 0 && (ports == 0 || (outRacks == 0 && noteMaskAny_ == 0)))
         return;
 
-    const int scene = router.focusedRack();
     for (std::uint32_t m = newlyGatedRacks_, r = 0; m != 0; ++r, m >>= 1)
         if (m & 1u)
             outSched_.rackNotesOff(static_cast<int>(r));
@@ -131,12 +130,20 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
 
     // BANK / PROGRAM: on a scene change, the first Start, and on request (popup, type change, project load). Not
     // gated by OUT NOTE/CC (plan §9.5; to confirm on the unit, §17).
-    const bool sceneChanged = scene != lastScene_;
-    lastScene_ = scene;
+    for (int r = 0; r < base::kRacks; ++r)
+        if (rackMask[static_cast<std::size_t>(r)] == 0)
+            lastScene_[static_cast<std::size_t>(r)] = -1;
+    bool anySceneChanged = false;
+    for (std::uint32_t rm = nextNoteAny; rm != 0; rm &= rm - 1)
+    {
+        const int r = __builtin_ctz(rm);
+        if (lastScene_[static_cast<std::size_t>(r)] != r)
+            anySceneChanged = true;
+    }
     const bool firstStart = ctx.startedThisBlock && ! startedOnce_;
     if (ctx.startedThisBlock)
         startedOnce_ = true;
-    if (sceneChanged || ctx.startedThisBlock)
+    if (anySceneChanged || ctx.startedThisBlock)
         setCcResend(ccResend_); // the ON CHANGE cache starts over
     if (firstStart || bankPending_)
     {
@@ -145,11 +152,20 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         {
             const int r = __builtin_ctz(rm);
             sendBankProgram(r, rackMask[static_cast<std::size_t>(r)], ports);
+            lastScene_[static_cast<std::size_t>(r)] = r;
         }
     }
-    else if (sceneChanged && rackMask[static_cast<std::size_t>(scene)] != 0)
+    else if (anySceneChanged)
     {
-        sendBankProgram(scene, rackMask[static_cast<std::size_t>(scene)], ports);
+        for (std::uint32_t rm = nextNoteAny; rm != 0; rm &= rm - 1)
+        {
+            const int r = __builtin_ctz(rm);
+            if (lastScene_[static_cast<std::size_t>(r)] != r)
+            {
+                lastScene_[static_cast<std::size_t>(r)] = r;
+                sendBankProgram(r, rackMask[static_cast<std::size_t>(r)], ports);
+            }
+        }
     }
     if (! out_[static_cast<std::size_t>(Enable::NoteCc)]) // OUT NOTE/CC (A.1)
         return;

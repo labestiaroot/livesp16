@@ -350,6 +350,7 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
                   base::kScenes <= 8 * sizeof(std::uint16_t));
     bool arrangement = false;
     bool syncXyTarget = false;
+    bool syncGlobal = false;
     for (const auto& c : changes.structural())
     {
         const int s = c.scope.scene.valid() ? c.scope.scene.value() : -1;
@@ -382,6 +383,7 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
                 if (! c.pattern.valid())
                     scenes = static_cast<std::uint16_t>((1u << base::kScenes) - 1u);
                 syncXyTarget = true;
+                syncGlobal = true;
             }
             else
                 scenes |= sceneBit;
@@ -471,6 +473,8 @@ void EngineSync::apply(const edit::ChangeSet& changes, const model::Project& pro
     if (syncXyTarget)
         bridge_.control(engine::bridge::ControlId::Xy, static_cast<float>(project.xyFx.targetRack), false,
                         static_cast<int>(engine::fxbank::XyField::TargetRack));
+    if (syncGlobal)
+        syncGlobalFx(project);
     if (arrangement)
         installArrangement(project);
 }

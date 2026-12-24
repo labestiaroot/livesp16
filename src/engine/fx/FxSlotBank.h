@@ -49,6 +49,13 @@ class Plugin;
 
 namespace engine::fxbank
 {
+struct RackBlockMasks
+{
+    std::array<std::uint16_t, base::kRacks> duckMask{};
+    std::array<std::array<std::int16_t, base::kTracks>, base::kRacks> triggerOffset{};
+    std::array<std::uint16_t, base::kRacks> midiTrackMask{};
+};
+
 class FxSlotBank
 {
 public:
@@ -186,6 +193,8 @@ public:
 
     // ---- the stage API (audio thread) ----
     const ::fx::ProcessContext& beginBlock(const ::fx::ProcessContext& ctx, bool startedThisBlock) noexcept;
+    const ::fx::ProcessContext& beginBlock(const ::fx::ProcessContext& ctx, const RackBlockMasks& rackMasks,
+                                           bool startedThisBlock) noexcept;
     bool insertIdle(int track) const noexcept { return insertIdle(focusedRack_, track); }
     bool rackIdle(int rack) const noexcept
     {
@@ -315,7 +324,7 @@ private:
                            std::array<float, base::kBlockFrames>& preR) noexcept;
     void captureMeteredPost(const std::array<float, base::kBlockFrames>& preL,
                             const std::array<float, base::kBlockFrames>& preR, const float* l, const float* r) noexcept;
-    void processSlotUnit(int p, float* l, float* r, bool isSend) noexcept;
+    void processSlotUnit(int p, float* l, float* r, bool isSend, int rack = -1) noexcept;
     bool rangeIdlePhysical(int firstSlot, int count) const noexcept
     {
         if (firstSlot < 0 || firstSlot + count > kSparseFxSlots)
@@ -385,6 +394,9 @@ private:
     ::fx::FxMode mode_ = ::fx::FxMode::Both;
     std::uint16_t midiMask_ = 0;
     std::array<std::uint16_t, base::kRacks> midiMasks_{};
+    std::array<std::uint16_t, base::kRacks> rackDuckMasks_{};
+    std::array<std::array<std::int16_t, base::kTracks>, base::kRacks> rackTriggerOffsets_{};
+    std::array<std::uint32_t, base::kRacks> rackTriggerFlash_{};
     std::uint32_t triggerFlash_ = 0;
     std::uint64_t blockIndex_ = 0;
     int metered_ = -1;

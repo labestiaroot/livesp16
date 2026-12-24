@@ -528,20 +528,9 @@ void Ducker::processVector(float* left, float* right, float bpm, bool trigger, i
 
 void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
-    // The host rule (F201): this block's trigger slot of the Source track (FX-1242/1243); MIDI sources never duck
-    // unless FX-1263 is on (FX-1241). BPM as fed by the processor (clamped, FX-049).
-    const int s = source_;
-    bool trigger = ((ctx.triggerMask >> s) & 1u) != 0;
-    if (trigger && ((ctx.midiTrackMask >> s) & 1u) != 0 && ! followMidi_)
-        trigger = false;
-    int offset = trigger ? ctx.triggerOffset[static_cast<std::size_t>(s)] : 0;
-    offset = offset < 0 ? 0 : (offset > base::kBlockFrames - 1 ? base::kBlockFrames - 1 : offset);
-    if (ctx.sidechainL == nullptr && ctx.sidechainR == nullptr)
-    {
-        scArmed_ = true;
-        scPeak_ = 0.0f;
-    }
-    else
+    bool trigger = false;
+    int offset = 0;
+    if (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr)
     {
         float scPeak = 0.0f;
         if (ctx.sidechainL != nullptr)
@@ -558,30 +547,45 @@ void Ducker::process(float* left, float* right, const ProcessContext& ctx) noexc
         }
         scPeak_ = std::isfinite(scPeak) ? scPeak : 0.0f;
         bool audioTrigger = false;
-        if (scArmed_ && scPeak >= kScTriggerOn)
+        if (scArmed_ && scPeak_ >= kScTriggerOn)
         {
             audioTrigger = true;
             scArmed_ = false;
         }
-        else if (! scArmed_ && scPeak < kScTriggerOff)
+        else if (! scArmed_ && scPeak_ < kScTriggerOff)
         {
             scArmed_ = true;
         }
-        trigger = trigger || audioTrigger;
+        trigger = audioTrigger;
+        offset = 0;
+    }
+    else
+    {
+        // The host rule (F201): this block's trigger slot of the Source track (FX-1242/1243); MIDI sources never duck
+        // unless FX-1263 is on (FX-1241). BPM as fed by the processor (clamped, FX-049).
+        const int s = source_;
+        trigger = ((ctx.triggerMask >> s) & 1u) != 0;
+        if (trigger && ((ctx.midiTrackMask >> s) & 1u) != 0 && ! followMidi_)
+            trigger = false;
+        offset = trigger ? ctx.triggerOffset[static_cast<std::size_t>(s)] : 0;
+        offset = offset < 0 ? 0 : (offset > base::kBlockFrames - 1 ? base::kBlockFrames - 1 : offset);
+        scArmed_ = true;
+        scPeak_ = 0.0f;
     }
     const float bpm = static_cast<float>(ctx.bpm);
     run<true>(left, right, bpm, trigger, offset);
 }
 } // namespace fx::effects
 
-// Registration: Insert only (FX-1244), shell gate 0, no wet high-pass, dry 0 / wet 1 (FX-1260).
-const fx::EffectDescriptor fx::effects::kDuckerEffect{.id = "ducker",
-                                                      .name = "DUCKER",
-                                                      .slots = static_cast<std::uint8_t>(fx::SlotKind::Insert),
-                                                      .params = {"fx.ducker.attack", "fx.ducker.attackCurve",
-                                                                 "fx.ducker.release", "fx.ducker.releaseCurve", "",
-                                                                 "fx.ducker.depth"},
-                                                      .options = fx::effects::kDuckerOptions,
-                                                      .visual = "duckEnvelope",
-                                                      .shell = {},
-                                                      .create = &fx::make<fx::effects::Ducker>};
+// Registration: Insert, Send and Master (FX-1244), shell gate 0, no wet high-pass, dry 0 / wet 1 (FX-1260).
+const fx::EffectDescriptor fx::effects::kDuckerEffect{
+    .id = "ducker",
+    .name = "DUCKER",
+    .slots = static_cast<std::uint8_t>(static_cast<std::uint8_t>(fx::SlotKind::Insert | fx::SlotKind::Send) |
+                                       static_cast<std::uint8_t>(fx::SlotKind::Master)),
+    .params = {"fx.ducker.attack", "fx.ducker.attackCurve", "fx.ducker.release", "fx.ducker.releaseCurve", "",
+               "fx.ducker.depth"},
+    .options = fx::effects::kDuckerOptions,
+    .visual = "duckEnvelope",
+    .shell = {},
+    .create = &fx::make<fx::effects::Ducker>};

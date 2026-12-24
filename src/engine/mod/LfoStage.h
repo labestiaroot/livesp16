@@ -43,6 +43,10 @@ namespace engine::sources
 {
 class SourceBank;
 }
+namespace engine::fxbank
+{
+class FxSlotBank;
+}
 
 namespace engine::mod
 {
@@ -103,6 +107,10 @@ public:
     void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix,
                  TrackPlugModPush pushTrack = nullptr, FxPlugModPush pushFx = nullptr,
                  void* plugUser = nullptr) noexcept;
+    // Concurrent background-rack LFO processing (rack-explicit, no focusedRack() fallback when processing rack r).
+    void processBackgroundRacks(const BlockContext& ctx, int focusedScene, std::span<const notes::NoteEvent> events,
+                                fxbank::FxSlotBank& fx, ParamStateSink& sink, TrackPlugModPush pushTrack = nullptr,
+                                FxPlugModPush pushFx = nullptr, void* plugUser = nullptr) noexcept;
 
     // ---- sequencer modulation queries (audio thread / tests) ----
     bool hasSeqMod(int rack, int track) const noexcept
@@ -178,6 +186,19 @@ private:
     std::array<std::array<Lfo, kTracks>, kScenes> seqLfo_{};
     std::array<std::array<float, kTracks>, kScenes> seqLfoVal_{};
     std::array<std::array<float, kTracks>, kScenes> seqSpeedSet_{};
+
+    // Per-rack background LFO state for concurrent rack modulation (fixed-size, no heap).
+    std::array<std::array<Lfo, kTracks>, kScenes> bgLfo_{};
+    std::array<std::array<Locks, kTracks>, kScenes> bgLocks_{};
+    std::array<std::array<std::array<params::ParamId, model::kLfoTargets>, kTracks>, kScenes> bgAppliedTarget_{};
+    std::array<std::array<std::array<std::int8_t, model::kLfoTargets>, kTracks>, kScenes> bgAppliedFxType_{};
+    std::array<std::array<std::array<ActiveClapSlot, model::kLfoTargets>, kTracks>, kScenes> bgAppliedClap_{};
+    std::array<std::array<float, kTracks>, kScenes> bgSpeedSet_{};
+    std::array<std::uint16_t, kScenes> bgDirty_{};
+    std::array<std::uint16_t, kScenes> bgActiveMask_{};
+    std::array<std::uint16_t, kScenes> bgAppliedMask_{};
+    std::uint16_t bgActiveRacksMask_ = 0;
+    std::uint16_t bgAppliedRacksMask_ = 0;
 };
 
 // The engine's track destinations (ModMatrix::applyBlock → ParamStateSink), on top of their stored or locked base and
@@ -196,14 +217,20 @@ public:
         sources_ = sources;
         mixer_ = mixer;
     }
+    void setRack(int rack) noexcept { rack_ = rack; }
+    int rack() const noexcept { return rack_; }
+
     bool modulate(int track, params::ParamId dest, const ModValue& v) noexcept override;
     void release(int track, params::ParamId dest) noexcept override;
+    bool modulateRack(int rack, int track, params::ParamId dest, const ModValue& v) noexcept override;
+    void releaseRack(int rack, int track, params::ParamId dest) noexcept override;
 
 private:
-    bool apply(int track, params::ParamId dest, const ModValue* v) noexcept; // null = release
+    bool apply(int rack, int track, params::ParamId dest, const ModValue* v) noexcept; // null = release
 
     sources::SourceBank* sources_ = nullptr;
     mix::Mixer* mixer_ = nullptr;
+    int rack_ = -1;
     std::array<std::int8_t, 4> lastRackModRack_{-1, -1, -1, -1};
 };
 } // namespace engine::mod

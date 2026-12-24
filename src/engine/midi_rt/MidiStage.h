@@ -258,7 +258,7 @@ private:
     int remoteScene_ = -1;
     std::int64_t remoteSceneAt_ = 0;
     float shownTempo_ = 0.0f;
-    int lastScene_ = -1;
+    std::array<int, base::kRacks> lastScene_{};
     std::array<std::int64_t, kMaxPorts> activityAt_{};
     // ON CHANGE cache: the last value sent per port / channel / controller (−1 = unknown; invalidated on a scene
     // change, a Start and a reconnect). PB and AT use controllers 128 and 129.

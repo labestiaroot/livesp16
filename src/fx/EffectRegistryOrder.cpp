@@ -12,8 +12,8 @@ namespace
 // "reverb" (ours, not in the reference arrays) is appended after the reference types, so their indices stay put.
 constexpr std::string_view kInsertOrder[] = {"chorus",     "flanger",    "eq2",    "filter", "delay", "lofi",
                                              "distortion", "compressor", "phaser", "ducker", "reverb"};
-constexpr std::string_view kBusOrder[] = {"delayBus", "reverb", "chorus",     "flanger",    "eq2",
-                                          "filter",   "lofi",   "compressor", "distortion", "phaser"};
+constexpr std::string_view kBusOrder[] = {"delayBus", "reverb",     "chorus",     "flanger", "eq2",   "filter",
+                                          "lofi",     "compressor", "distortion", "phaser",  "ducker"};
 constexpr std::string_view kInsertPrefixes[] = {"fx1", "fx2"};
 constexpr std::string_view kSendPrefixes[] = {"send"};
 constexpr std::string_view kMasterPrefixes[] = {"master"};

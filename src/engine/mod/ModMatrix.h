@@ -81,6 +81,18 @@ public:
     // `dest` of `track` is no longer modulated: back to its base value.
     virtual void release(int track, params::ParamId dest) noexcept = 0;
 
+    // Rack-explicit overloads (backwards-compatible). Default forwards to legacy focused-rack behavior.
+    virtual bool modulateRack(int rack, int track, params::ParamId dest, const ModValue& v) noexcept
+    {
+        (void)rack;
+        return modulate(track, dest, v);
+    }
+    virtual void releaseRack(int rack, int track, params::ParamId dest) noexcept
+    {
+        (void)rack;
+        release(track, dest);
+    }
+
 protected:
     ~ParamStateSink() = default;
 };
@@ -151,7 +163,9 @@ public:
     void touchAll() noexcept;       // scene switch
 
     // Once per block, after the step locks and before the voices.
-    void applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+    // rack >= 0: route non-FX destinations through rack-explicit sink overloads and apply FX to that rack.
+    // rack < 0: legacy focused-rack behavior.
+    void applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink, int rack = -1) noexcept;
 
     // ---- inspection (audio thread; tests and the stages) ----
     ModValue value(int track, params::ParamId dest) const noexcept;                    // zero if not modulated
@@ -173,6 +187,7 @@ private:
         bool stale = false;
         std::int8_t fxType = -1;  // FX destinations: the type the bank's amount was set for
         std::int16_t fxSlot = -1; // FX destinations: logical slot the bank's amount was set for
+        std::int8_t fxRack = -1;  // FX destinations: rack the amount was applied to (-1 = focused/legacy)
     };
     struct Track
     {
@@ -183,7 +198,7 @@ private:
     Slot* find(int track, params::ParamId dest) noexcept;
     const Slot* find(int track, params::ParamId dest) const noexcept;
     static ModValue sum(const Slot&) noexcept;
-    void applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& fx) noexcept;
+    void applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& fx, int rack) noexcept;
 
     std::array<Track, kTracks> tracks_{};
 };

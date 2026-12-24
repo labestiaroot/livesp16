@@ -140,6 +140,7 @@ void FxSlotBank::setFocusedRack(int rack) noexcept
         return;
     focusedRack_ = next;
     midiMask_ = midiMasks_[static_cast<std::size_t>(focusedRack_)];
+    triggerFlash_ = rackTriggerFlash_[static_cast<std::size_t>(focusedRack_)];
     if (sidechainGraph_ != nullptr)
     {
         sidechainGraph_->setFocusedRack(focusedRack_);
@@ -294,6 +295,11 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
     sidechainDirty_ = false;
     midiMask_ = 0;
     midiMasks_.fill(0);
+    rackDuckMasks_.fill(0);
+    for (auto& row : rackTriggerOffsets_)
+        row.fill(-1);
+    rackTriggerFlash_.fill(0);
+    triggerFlash_ = 0;
     metered_ = -1;
     meteredLogical_ = -1;
 
@@ -584,6 +590,11 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
     sidechainDirty_ = false;
     midiMask_ = 0;
     midiMasks_.fill(0);
+    rackDuckMasks_.fill(0);
+    for (auto& row : rackTriggerOffsets_)
+        row.fill(-1);
+    rackTriggerFlash_.fill(0);
+    triggerFlash_ = 0;
     if (metered_ >= 0)
         physicalSlot(metered_).setMetered(true);
     rebuildActiveMask();

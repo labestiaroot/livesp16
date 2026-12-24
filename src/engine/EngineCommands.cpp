@@ -273,16 +273,35 @@ void Engine::clearFxPlugins() noexcept
     pc.transportRunning = ctx_.playing;
     pc.ppqStart = ctx_.ppqStart; // a hosted effect's CLAP transport
     // The Ducker feed (FX-1240…1242): the router's rule — unmuted On / Half hits only, the later one in frame order.
-    pc.triggerMask = router_.duckMask();
+    const int focused = router_.focusedRack();
+    pc.triggerMask = router_.duckMask(focused);
     pc.triggerOffset.fill(-1);
     for (std::uint32_t m = pc.triggerMask; m != 0; m &= m - 1)
     {
         const int t = __builtin_ctz(m);
-        pc.triggerOffset[static_cast<std::size_t>(t)] = static_cast<std::int16_t>(router_.duckFrame(t));
+        pc.triggerOffset[static_cast<std::size_t>(t)] = static_cast<std::int16_t>(router_.duckFrame(focused, t));
     }
-    const int focused = router_.focusedRack();
     pc.midiTrackMask = static_cast<std::uint16_t>(router_.midiOutMask(focused) & ~router_.as1Mask(focused));
     return pc;
+}
+
+fxbank::RackBlockMasks Engine::fxRackMasks() const noexcept
+{
+    fxbank::RackBlockMasks out{};
+    for (int r = 0; r < kScenes; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        const std::uint16_t dm = router_.duckMask(r);
+        out.duckMask[ri] = dm;
+        out.triggerOffset[ri].fill(-1);
+        for (std::uint32_t m = dm; m != 0; m &= m - 1)
+        {
+            const int t = __builtin_ctz(m);
+            out.triggerOffset[ri][static_cast<std::size_t>(t)] = static_cast<std::int16_t>(router_.duckFrame(r, t));
+        }
+        out.midiTrackMask[ri] = static_cast<std::uint16_t>(router_.midiOutMask(r) & ~router_.as1Mask(r));
+    }
+    return out;
 }
 
 bool Engine::canFastIdleMultiRack(std::uint16_t keepAliveRacks, bool mixerSettling) const noexcept
