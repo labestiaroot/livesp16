@@ -332,6 +332,12 @@ void trackToIr(Ctx& c, const model::Track& in, ir::Track& out, const Samples& sa
     e.attackCurve = std::string(spellingOr(in.ampEnv.attackCurve, kCurves));
     e.releaseCurve = std::string(spellingOr(in.ampEnv.releaseCurve, kCurves));
     e.bypass = in.ampEnv.bypass;
+    if (in.ampEnv.decay > 0.0 || in.ampEnv.sustain < 1.0)
+        c.lost(ep + "adsr",
+               "decay=" + std::to_string(std::lround(in.ampEnv.decay * 127.0)) +
+                   ", sustain=" + std::to_string(std::lround(in.ampEnv.sustain * 127.0)),
+               "AHR (decay=0, sustain=127)",
+               "SP16:LIVE ADSR/AHDSR amp envelope decay/sustain (stock supports AHR only)", As);
 
     auto& sq = out.seq ? *out.seq : out.seq.emplace();
     sq.retriggerCount = in.seq.retriggerCount;

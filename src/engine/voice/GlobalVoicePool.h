@@ -137,7 +137,7 @@ public:
 private:
     static constexpr double kDefaultBpm = 120.0;
     static constexpr int kModSources = static_cast<int>(ModSource::Count);
-    static constexpr int kEnvModFields = 4; // Velocity, Attack, Hold, Release
+    static constexpr int kEnvModFields = mod::kAmpEnvModSlots; // Velocity, Attack, Hold, Release, Decay, Sustain
     static constexpr int kMaxStealTails = 16;
     static constexpr int kMaxStealTailFrames = 5 * kBlockFrames; // 320 frames (>= 63 + 2 ms @ 96 kHz)
 

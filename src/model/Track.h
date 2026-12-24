@@ -36,6 +36,8 @@ struct AmpEnvelope // AmpEnvelopeData
     bool retrigger = false;
     EnvelopeCurve attackCurve = EnvelopeCurve::Linear, releaseCurve = EnvelopeCurve::Linear;
     bool bypass = false;
+    double decay = 0.0;
+    double sustain = 1.0;
     Unknown unknown{};
     friend bool operator==(const AmpEnvelope&, const AmpEnvelope&) = default;
 };

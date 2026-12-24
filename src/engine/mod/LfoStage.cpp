@@ -756,6 +756,16 @@ bool TrackModSink::apply(int track, params::ParamId dest, const ModValue* v) noe
         if (auto* pool = sources_->voicePool(); pool != nullptr)
             pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Release, v);
         return true;
+    case ParamId::EnvDecay:
+        sources_->envelopes().setModulation(track, AmpEnvField::Decay, v);
+        if (auto* pool = sources_->voicePool(); pool != nullptr)
+            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Decay, v);
+        return true;
+    case ParamId::EnvSustain:
+        sources_->envelopes().setModulation(track, AmpEnvField::Sustain, v);
+        if (auto* pool = sources_->voicePool(); pool != nullptr)
+            pool->setTrackEnvModulation(sources_->focusedRack(), track, AmpEnvField::Sustain, v);
+        return true;
     case ParamId::SeqStepProb:
     case ParamId::SeqStepMute:
         return true;

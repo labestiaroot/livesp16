@@ -129,6 +129,14 @@ APP_PARAM(EnvReleaseCurve, APP_ON(Track, AmpEnvelope, releaseCurve, ampEnv.relea
 APP_PARAM(EnvBypass, APP_ON(Track, AmpEnvelope, bypass, ampEnv.bypass),
     .key = "env.bypass", .label = "BYPASS", .shortLabel = "BYPASS", .group = "AMP ENV", .type = ParamType::Bool,
     .minValue = 0, .maxValue = 1, .enumLabels = kOffOn, .scope = ParamScope::Track)
+APP_PARAM(EnvDecay, APP_ON(Track, AmpEnvelope, decay, ampEnv.decay),
+    .key = "env.decay", .label = "DECAY", .shortLabel = "DECAY", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 0, .flags = kLfoTarget, .scope = ParamScope::Track,
+    .modelScale = 1.0 / 127.0)
+APP_PARAM(EnvSustain, APP_ON(Track, AmpEnvelope, sustain, ampEnv.sustain),
+    .key = "env.sustain", .label = "SUSTAIN", .shortLabel = "SUSTAIN", .group = "AMP ENV", .type = ParamType::Integer,
+    .minValue = 0, .maxValue = 127, .defaultValue = 127, .flags = kLfoTarget, .scope = ParamScope::Track,
+    .modelScale = 1.0 / 127.0)
 
 // ---- SEQUENCE
 APP_PARAM(SeqRetriggerCount, APP_ON(Track, SequencerSettings, retriggerCount, seq.retriggerCount),
