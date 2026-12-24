@@ -96,10 +96,11 @@ enum class Trig : std::uint8_t
 };
 enum class LockChange : std::uint8_t
 {
-    Revert,
-    Hold,
-    Glide
-}; // value change to the next step (SEQ-021)
+    Revert = 0, // "STEP": reverts to base with 485-frame anti-click glide
+    Hold = 1,   // "LATCH": holds until next lock / STOP / pattern switch
+    Glide = 2,  // legacy glide value (preserved for backward compatibility)
+    Ring = 3    // "RING": FX insert tail holds active until output decays <= -90 dBFS
+}; // value change to the next step (SEQ-021, PR-B6C)
 enum class QuantizeUnit : std::uint8_t
 {
     Off,

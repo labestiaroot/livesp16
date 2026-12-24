@@ -124,6 +124,7 @@ Tap **`BUSES (N)`** in the ContextBar to open the **`BUSES`** matrix (`TRACKS`, 
 
 - **`<` / `>` / Touch Reorder:** Reorder the selected device earlier or later in the serial chain (buttons or horizontal 3-slot `TouchReorder` drag in `DeviceView` and `TrackMenu` FX cards, `device.move`).
 - **`+ FX` / `DEL`:** Insert a built-in effect or external CLAP plug-in (`sp16plugins` SPEC 0.2), or remove the selected device cleanly (`RetireQueue` reclaims it off-thread with zero audio clicks).
+- **`SELECT FX` group tabs:** Opening `SELECT FX` shows `3` tactile group tabs — **`STOCK`** / **`STUDIO`** / **`PLUGIN`** (`fx::EffectGroup`) — across all `5` scopes (Track, Rack, Send A, Send B, Master). The popup auto-selects the current effect's group on open, and the always-accessible **`[OFF / NONE]`** control (touch, or rotary focus index `0`) unloads the slot without hunting through a long list.
 - **SC (Sidechain):** Two-Layer Source picker (OFF, current-rack tracks, 2-step OTHER RACK TRACK R01..R16 -> T01..T16, RACK 01..16, SEND A/B, MASTER) plus an interactive SC TAP pill (POST / PRE / POST-FX) with an enriched SC badge. Cyclic routings are automatically rejected with a cycle-rejection toast to protect audio stability.
 - **`AFS`:** Assign or move the onboard **Prophet-6-derived analog filter** directly to this scope (strict single-owner: `MASTER`, `RACK 01..16`, or `RACK XX -> TRACK 01..16`; direct two-layer selector in `AfsProcessorScreen`).
 - **`BYPASS` & `ON/BYP`:** Click-free bypass per device (`~10 ms` smooth transition).
@@ -166,6 +167,7 @@ Press **`HOME`** from anywhere to open the **2-Level Mixer** (`MixerScreen`), an
 - **Live Rack Swap in Mixer:** While in Mixer, hold **`SCENE + Pad r`** to switch Layer 2 immediately to Rack `r`'s 16 tracks without leaving Mixer.
 - **Touch Faders & Encoders:** Drag directly over any strip meter (`markerOver`) to move its fader with **zero-jump pickup** (PR `#170`: a tap only selects the strip, never jumps the level; double-tapping no longer resets volume). Knobs `1-3` control the selected strip's `VOLUME`, `PAN`, and `SEND A`; Knobs `4-6` control `SEND B`, global `SEND A RETURN`, and `SEND B RETURN` (in Track layer) or Rack/Master returns.
 - **Pre/Post Sends (ADR-TWL-09):** Track (`send.preFader` / `send.preFaderB`) and RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`) can select **pre-fader** (post-FX/pre-fader, still gated by Rack Mute) or **post-fader** (default).
+- **`SEND HINT` caution toast:** When you raise a send that cannot be heard, Mixer shows a smart throttled caution toast (`3000 ms`, max `1x` per screen open / reason change) for both Track Send A/B and Rack Send A/B, in priority order: (1) Rack muted (BOMB #1), (2) Send Return `0`, (3) Empty Send FX chain, (4) Post-fader with Channel Vol `0`. Fix the reported cause — unmute the Rack, raise the return, load a Send FX, or raise the channel volume / switch the send pre-fader — and no further hint fires for that reason.
 - **Top-Right Header Controls:** `[ARM MUTE]` (toggles arm-mute mode; shows `ARM MUTE (N)` with the armed Rack/Track count and a warn outline while active), `[SND A/B PRE/POST]` (Track pre/post-fader send selection), `AFS` (Prophet-6 analog filter owner, two-layer direct selector), `[CLR M:x S:y]` (undoable clear mute/solo backed by `mixer.clearMuteSolo`), and `OUTPUTS` (`OUTPUT SETTING`).
 
 ---
@@ -268,6 +270,17 @@ Every touch target now follows one **zero-jump** gesture contract, implemented i
   - **`SHIFT + HOME` hold `>= 600 ms`:** Opens `UTILITY` instead of Redo.
   - Undo/Redo resyncs the full 16×16 cross-rack engine state, and is ignored while a live-take undo group is open.
 - **Movable Slice 1 START:** In `SET SLICE`, Slice 1's `START` (`grids[0]`) is unlocked and editable via Knob 3 or touch drag; the moved start is preserved when changing `GRID SLICE` count or running `AUTO SLICE`.
+
+---
+
+## 9.4 Lock End Modes (STEP / LATCH / RING), SELECT FX Groups & SEND HINT (`#177`)
+
+- **Step-held tap cycles the Lock End Mode:** Hold one or more `STEP` keys, then **tap a locked `KnobStrip` column** to cycle how that P-lock ends — **`STEP -> LATCH`** in Mixer, or **`STEP -> LATCH -> RING`** on Track Insert FX `1..3`. The cycle goes through `ParamSource::cycleLockMode` as `1` atomic **`LOCK MODE`** undo group; `ParamColumn` shows a **`LATCH`** / **`RING`** badge and a brief toast confirms the new mode (`Lock mode: LATCH` / `Lock mode: RING` / `Lock mode: STEP`).
+  - **`STEP`:** the locked value applies only to that step, then reverts to the base value with a `485`-frame (~`11 ms`) anti-click glide (no click or zipper noise).
+  - **`LATCH`:** the locked value holds from its step until the next lock on that parameter (or STOP / pattern switch).
+  - **`RING`:** the FX insert tail keeps its locked parameters ringing after the step ends — the tail is held in the sparse Track FX chain (`0..127 x 3` units) until the stereo output decays to `<= -90 dBFS` for `128` frames, and tails are **not** interrupted by switching Racks, so reverb/delay rings out naturally under your next Rack.
+- **`SELECT FX` 3-group tabs:** `SELECT FX` now opens on `3` tactile tabs — **`STOCK`** / **`STUDIO`** / **`PLUGIN`** (`fx::EffectGroup`) — in all `5` scopes (Track, Rack, Send A, Send B, Master). The tab of the currently loaded effect is auto-selected on open; tap another tab (or `SHIFT` + turn) to browse a different group. **`[OFF / NONE]`** is always visible (touch, or rotary focus index `0`) to unload the slot.
+- **Mixer `SEND HINT` cautions:** Raising a Track or Rack Send A/B that would be inaudible triggers a throttled caution toast (`3000 ms`, at most `1x` per screen open / reason change) in priority order: Rack muted (BOMB #1), Send Return `0`, Empty Send FX chain, then Post-fader with Channel Vol `0`. See §6.
 
 ---
 

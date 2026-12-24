@@ -157,13 +157,15 @@ struct FxSlotState
     std::array<FxSlotSettings, kFxSlots> slot{};
 };
 
-// The FX p-locks of one step of one track (FX-078..080): FX1 = unit 0, FX2 = unit 1; bit k of mask = k locked; the
-// lock applies only while the slot holds `type` (FX-080).
+// The FX p-locks of one step of one track (FX-078..080, PR-B6C): FX1 = unit 0, FX2 = unit 1; bit k of mask = k locked;
+// change[u][k] carries model::LockChange (0 Revert/STEP, 1 Hold/LATCH, 2 Glide, 3 Ring); the lock applies only while
+// the slot holds `type` (FX-080).
 struct FxStepLocks
 {
     std::uint8_t mask[2]{};
     float value[2][base::kKnobs]{};
     std::int8_t type[2]{-1, -1};
+    std::uint8_t change[2][base::kKnobs]{};
 };
 
 // Effect panel feed (UID-834), published once per period with the engine's other feeds.

@@ -36,11 +36,20 @@ fx::SlotKind EffectsPart::slotKind(int kind) noexcept
 
 void EffectsPart::buildLists()
 {
+    static_assert(static_cast<std::uint8_t>(fx::EffectGroup::Stock) ==
+                  static_cast<std::uint8_t>(gui::popups::FxGroup::Stock));
+    static_assert(static_cast<std::uint8_t>(fx::EffectGroup::Studio) ==
+                  static_cast<std::uint8_t>(gui::popups::FxGroup::Studio));
+    static_assert(static_cast<std::uint8_t>(fx::EffectGroup::Plugin) ==
+                  static_cast<std::uint8_t>(gui::popups::FxGroup::Plugin));
+
     const auto& reg = fx::EffectRegistry::builtin();
+    std::array<std::array<int, 3>, 3> groupCounts{};
     for (int k = 0; k < 3; ++k)
     {
         auto& l = lists[static_cast<std::size_t>(k)];
         auto& c = choices[static_cast<std::size_t>(k)];
+        auto& counts = groupCounts[static_cast<std::size_t>(k)];
         l.clear();
         c.clear();
         l.push_back(nullptr); // NONE
@@ -52,12 +61,21 @@ void EffectsPart::buildLists()
                 continue; // the model cannot keep an effect without a model type (yet)
             l.push_back(d);
             const bool reference = std::find(order.begin(), order.end(), d->id) != order.end();
-            c.push_back({d->name, gui::iconIdFor(d->id), ! reference, fx::isPluginEffect(*d)});
+            const bool plugin = fx::isPluginEffect(*d);
+            const auto grp =
+                plugin ? gui::popups::FxGroup::Plugin : static_cast<gui::popups::FxGroup>(fx::effectGroupOf(d->id));
+            c.push_back({d->name, gui::iconIdFor(d->id), ! reference, plugin, grp});
+            const auto gIdx = static_cast<std::size_t>(grp);
+            if (gIdx < counts.size())
+                ++counts[gIdx];
         }
     }
     select.insert = choices[0];
     select.send = choices[1];
     select.master = choices[2];
+    select.insertGroupCounts = groupCounts[0];
+    select.sendGroupCounts = groupCounts[1];
+    select.masterGroupCounts = groupCounts[2];
 }
 
 const fx::EffectDescriptor* EffectsPart::descriptorOf(const model::EffectSlot& s) const noexcept

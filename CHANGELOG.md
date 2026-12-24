@@ -7,6 +7,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ## [Unreleased]
 
 ### Added
+- **PR-B6C Lock End Modes (STEP / LATCH / RING), SELECT FX 3-Group Tabs & Smart SEND HINT (`#177`):**
+  - Lock End Modes `STEP` / `LATCH` / `RING`: `LockChange::Ring = 3` with CBOR `ModelCodec` validation (`0..3`), a `485`-frame (~`11 ms`) anti-click glide on `STEP` revert in `PlaybackParams` and `FxSlotBank`, and `RING` tail state indexed by sparse Track FX chain (`0..127 x 3` units) in `FxSlotBank` holding FX tail parameters until stereo output decays `<= -90 dBFS` (`128` frames) without interrupting tails across Rack switches.
+  - Lock Mode cycling UI: tapping a locked `KnobStrip` column while holding step(s) cycles `STEP -> LATCH` (Mixer) or `STEP -> LATCH -> RING` (Track Insert FX `1..3`) via `ParamSource::cycleLockMode` in `1` atomic `LOCK MODE` undo group, displaying the `LATCH`/`RING` badge in `ParamColumn` and brief toast feedback.
+  - `SELECT FX` `3` tactile group tabs (`STOCK` / `STUDIO` / `PLUGIN`): `fx::EffectGroup` classification across all `5` scopes (Track, Rack, Send A, Send B, Master) with always-accessible `[OFF / NONE]` control (touch + rotary focus index `0`) and auto-selected current effect group on open.
+  - Smart throttled `SEND HINT` caution toast (`3000 ms`, max `1x` per screen open / reason change) in `MixerScreen` covering Track Send A/B and Rack Send A/B in priority order: Rack muted (BOMB #1), Send Return `0`, Empty Send FX chain, Post-fader with Channel Vol `0`.
 - **PR-B6B Polymeter StepKeys UI, Multi-Step P-Lock, Two-Layer Mute Latch, Global Undo/Redo & Movable Slice 1 START (`#176`):**
   - `StepKeys` `KeyMode::TrackLength` (`SHIFT+PATTERN` cycles `Off -> Length -> TrackLength -> Off`): single-tap `1..k` sets the track loop from step 1; hold step A + press step B sets the `[min, max]` window across bars and Racks; `LampRules::trackLengthLamps` draws white endpoints, `trackRgb` interior and out-of-loop dimming, with a per-track playhead in the UI.
   - `SequenceScreen` `SHIFT` knob-strip layer (`SEQ SHIFT`: `K1 OFFSET | K2 CONDITION | K3 PROBABILITY | K4 RESET | K5 RATE | K6 LENGTH`), `StepGrid` out-of-loop dimming and condition/probability badges, and `RAND SLICES` (`seq.randomizeSlices` deterministic splitmix32, 1 atomic undo step).

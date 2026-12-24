@@ -52,6 +52,10 @@ namespace engine::fxbank
 class FxSlotBank
 {
 public:
+    static constexpr int kStepRevertGlideFrames = 485;           // ~11 ms at 44.1 kHz (PR-B6C STEP revert glide)
+    static constexpr float kRingTailSilencePeak = 3.1622777e-5f; // -90 dBFS linear amplitude (PR-B6C RING tail)
+    static constexpr int kRingTailSilenceHoldFrames = 128;       // 2 consecutive 64-frame blocks
+
     FxSlotBank();
     ~FxSlotBank();
     FxSlotBank(const FxSlotBank&) = delete;
@@ -96,6 +100,9 @@ public:
     bool setTrackOption(int rack, int track, int unit, int type, int which, int v) noexcept;
     bool setTrackSidechain(int rack, int track, int unit, model::SidechainSource src) noexcept;
     void applyTrackStepLocks(int rack, int track, const FxStepLocks& locks) noexcept;
+    void clearStepLocks() noexcept;
+    void clearRackStepLocks(int rack) noexcept;
+    void clearTrackStepLocks(int rack, int track) noexcept;
     void setTrackModulation(int rack, int track, int unit, int type, int k, float amount) noexcept;
     bool insertIdle(int rack, int track) const noexcept;
     bool insertSleeping(int rack, int track) const noexcept;
@@ -229,7 +236,16 @@ public:
     float stored(int s, int type, int k) const noexcept;
     float storedTrack(int rack, int track, int unit, int type, int k) const noexcept;
     float effective(int s, int k) const noexcept;
+    float effectiveTrack(int rack, int track, int unit, int k) const noexcept;
     std::uint8_t lockMask(int s) const noexcept;
+    std::uint8_t lockMaskTrack(int rack, int track, int unit) const noexcept;
+    bool ringActiveForTrack(int rack, int track, int unit) const noexcept;
+    bool ringActiveForChain(int chain, int unit) const noexcept;
+    int ringSilentFramesForChain(int chain, int unit) const noexcept;
+    bool glideActiveForTrack(int rack, int track, int unit) const noexcept;
+    bool glideActiveForChain(int chain, int unit) const noexcept;
+    int glideRemainingFramesForChain(int chain, int unit, int k) const noexcept;
+    std::uint8_t holdMaskForChain(int chain, int unit) const noexcept;
     model::SidechainSource sidechain(int s) const noexcept;
     const std::array<model::SidechainSource, kSparseFxSlots>& sidechains() const noexcept { return sidechain_; }
     ::fx::FxMode fxMode() const noexcept { return mode_; }
@@ -256,6 +272,23 @@ private:
         std::int8_t modType = -1;
     };
 
+    // Per sparse physical chain (0..kMaxTrackChains-1 = 0..127) x insert unit (0..kInsertUnits-1 = 0..2).
+    // Strictly chain-indexed so switching focusedRack never interrupts or overwrites any other Rack's locks/tails.
+    struct TrackLockUnitState
+    {
+        std::uint8_t stepMask = 0;        // knobs locked with STEP (LockChange::Revert) on current step
+        std::uint8_t holdMask = 0;        // knobs latched with LATCH (LockChange::Hold / Glide)
+        std::uint8_t ringLockedMask = 0;  // knobs locked with RING (LockChange::Ring) on this unit
+        std::uint8_t glideMask = 0;       // knobs actively gliding back to stored base over 485 frames
+        std::int8_t lockedType = -1;      // pending type owning lock/ring/glide state
+        bool ringActive = false;          // true while RING tail sustains until peak <= -90 dBFS for 128 frames
+        int silentFrames = 0;             // consecutive frames with stereo peak <= kRingTailSilencePeak
+        float holdValue[base::kKnobs]{};  // latched parameter values
+        float ringValue[base::kKnobs]{};  // held parameter values during RING tail
+        float glideStart[base::kKnobs]{}; // linear glide start value per knob
+        int glideRem[base::kKnobs]{};     // remaining glide frames [0..kStepRevertGlideFrames]
+    };
+
     int mapLogicalToPhysical(int rack, int logicalSlot, bool allocIfMissing) noexcept;
     int mapLogicalToPhysical(int rack, int logicalSlot) const noexcept;
     void pushPhysical(int p, int type, int k) noexcept;
@@ -269,6 +302,9 @@ private:
     void setSidechainPhysical(int p, model::SidechainSource src) noexcept;
     void setSlotModulationPhysical(int p, int type, int k, float amount) noexcept;
     void applyTrackStepLocksToChain(int chain, const FxStepLocks& locks) noexcept;
+    void clearChainUnitLockState(int chain, int unit, bool restoreStored) noexcept;
+    void advanceTrackUnitGlide(int p, TrackLockUnitState& ls, int frames) noexcept;
+    void releaseRingTailUnit(int p, TrackLockUnitState& ls) noexcept;
     void markReleaseCandidate(int p) noexcept;
     void updateActiveBitPhysicalNoProject(int p) noexcept;
     void updateActiveBitPhysical(int p) noexcept;
@@ -324,6 +360,7 @@ private:
     std::array<Hook, base::kTracks + base::kRackBuses + kSendBuses + 1> hooks_{};
     ::fx::ProcessContext ctx_{44100.0, 120.0, false, 0u, {}, 0};
     std::array<SlotParams, kSparseFxSlots> state_{};
+    std::array<std::array<TrackLockUnitState, kInsertUnits>, kMaxTrackChains> trackLockState_{};
     std::array<model::SidechainSource, kSparseFxSlots> sidechain_{};
     std::array<::fx::HostedEffect*, kSparseFxSlots> plugins_{};
     std::array<std::int8_t, 3> pluginType_{-1, -1, -1};

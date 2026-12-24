@@ -53,7 +53,10 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
     pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = false;
     const bool midiDisabled = ((midiMasks_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     for (int u = 0; u < kInsertUnits; ++u)
+    {
+        trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(u)] = {};
         slots_[static_cast<std::size_t>(sparseInsertSlot(chain, u))]->setDisabled(midiDisabled);
+    }
     if (metered_ < 0 && meteredLogical_ >= 0 && meteredLogical_ < kRackSlotBase && meteredRack_ == rack &&
         (meteredLogical_ / kInsertUnits) == track)
     {
@@ -90,6 +93,7 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
         st.lockMask = 0;
         st.modMask = 0;
         st.modType = -1;
+        trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(u)] = {};
         sidechain_[static_cast<std::size_t>(p)] = {};
         if (metered_ == p)
         {
@@ -283,6 +287,8 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
         row.fill(-1);
     for (auto& row : pendingChainRelease_)
         row.fill(false);
+    for (auto& chainRow : trackLockState_)
+        chainRow.fill({});
     allocatedChainsMask_.fill(0);
     focusedRack_ = 0;
     sidechainDirty_ = false;
@@ -572,6 +578,8 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
         row.fill(-1);
     for (auto& row : pendingChainRelease_)
         row.fill(false);
+    for (auto& chainRow : trackLockState_)
+        chainRow.fill({});
     allocatedChainsMask_.fill(0);
     sidechainDirty_ = false;
     midiMask_ = 0;

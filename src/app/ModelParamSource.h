@@ -39,6 +39,9 @@ public:
     void setLock(std::string_view key, std::uint16_t scope, int step, float value) override;
     // Writes a parameter lock across every active bit (0..63) in `stepMask` inside a single atomic undo group.
     bool setLockMulti(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, float value) override;
+    std::uint8_t lockModeOf(std::string_view key, std::uint16_t scope, int step) const override;
+    bool cycleLockMode(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, bool allowRing,
+                       std::uint8_t* outMode = nullptr) override;
 
 private:
     edit::CommandBus& bus_;

@@ -1,15 +1,17 @@
 // SELECT FX (v1 ui/widgets/FxGrid.cpp + EffectPanel.cpp makeSelectFx; screens/effects.md "SELECT FX (grid popup)";
-// UID-831…833, UI-262, FX-011): the slot's effect list in SELECT FX order, five cells per row, three rows per page,
-// opening on the current effect; one tap or turn + push selects and closes, BACK cancels. Extensions carry an EXT
-// badge. The popup is a GridPopup; this file builds its request and draws, through the request's cell hook, what
-// GridPopup does not know: the effect icons, the EXT badge, the slot note after the title ("FX1 · TRACK 5",
-// "SEND FX") and the ‹ › n / N pager.
+// UID-831…833, UI-262, FX-011): self-contained popup presenting the slot's effect list organized into three tactile
+// group tabs (STOCK, STUDIO, PLUGIN) with a dedicated always-visible [OFF / NONE] unload button, five cells per row,
+// three rows per page, auto-selecting the active effect's group on open; one tap or turn + push selects and closes,
+// SHIFT + turn / Tab switches group tabs, BACK cancels. Original list indices are preserved for fx.select /
+// device.select commands. Extensions carry an EXT badge.
 //
-// By id (open("fx.select"), a rail item or TRACK MENU's FX card): the slot shown — FX2 on its page, the bus page last
-// shown under MASTER/SEND FX, else FX1 of the selected track.
+// By id (open("fx.select"), a rail item or TRACK MENU's FX card): the slot shown — device.matrix / device.fx scopes
+// (Track, Rack/Scene, Send A, Send B, Master), else legacy FxSlot fallback.
 #include "base/Limits.h"
+#include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
+#include "gui/core/TouchGesture.h"
 #include "gui/core/UiState.h"
 #include "gui/popups/FxSelectView.h"
 #include "gui/popups/Popups.h"
@@ -17,102 +19,425 @@
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/effects/FxView.h"
 #include "gui/screens/home/DeviceChainView.h"
+#include "gui/theme/Draw.h"
 #include "gui/theme/Theme.h"
 #include "gui/widgets/EffectIcon.h"
-#include "gui/widgets/GridPopup.h"
 #include "gui/widgets/ListPopup.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gui::popups
 {
 namespace
 {
-// Popup-relative geometry of the mockup (_tools/screens/effects.py select_fx, popup at 48, 48): the note after the
-// title (after the Title-style "SELECT FX", 113 lpx), the pager.
-constexpr float kNoteX = 152, kNoteY = 29, kPagerY = 636, kPrevX = 1000, kDotsX = 1032, kCountX = 1144;
+namespace tk = ::gui::tokens;
+namespace L = ::gui::layout;
+using Kind = hal::ControlEvent::Kind;
 
-constexpr FxChoice kNoneOnly[] = {{"NONE", "none", false}};
+// Popup-relative geometry inside place(L::gridPopup) ({48, 48, 1184, 672}): note after title and footer pager.
+constexpr float kNoteX = 152.0f, kNoteY = 29.0f, kPagerY = 636.0f, kPrevX = 1000.0f, kDotsX = 1032.0f,
+                kCountX = 1144.0f;
 
-struct GridState
-{
-    std::span<const FxChoice> list;
-    std::string note; // "FX1 · TRACK 5" or "TRACK 05 · SLOT 1"
-};
+constexpr FxChoice kNoneOnly[] = {{"NONE", "none", false, false, FxGroup::Stock}};
 
 bool isDeviceHostScreen(std::string_view id) noexcept
 {
     return id == "device.matrix" || id == "device.fx";
 }
 
-GridRequest buildGridRequest(ScreenHost& h, std::span<const FxChoice> list, std::string note, int current,
-                             std::function<void(int)> onChoose)
+class FxSelectPopup final : public PopupWidget
 {
-    auto state = std::make_shared<GridState>();
-    state->list = list.empty() ? std::span<const FxChoice>(kNoneOnly) : list;
-    state->note = std::move(note);
+public:
+    static constexpr int kColumns = 5, kRows = 3, kPerPage = kColumns * kRows;
+    static constexpr int kGroupCount = 3;
 
-    GridRequest r;
-    r.title = "SELECT FX";
-    for (const auto& c : state->list)
-        r.items.push_back({c.label, c.icon, true});
-    r.current = current;
-    r.drawCell = [state](DrawList& dl, const GridCell& c)
+    FxSelectPopup(std::span<const FxChoice> list, std::array<int, 3> groupCounts, std::string note, int current,
+                  ScreenHost& screenHost, std::function<void(int)> onChoose)
+        : PopupWidget(PopupSpec::Kind::Grid), list_(list.empty() ? std::span<const FxChoice>(kNoneOnly) : list),
+          groupCounts_(groupCounts), note_(std::move(note)), current_(current), host_(screenHost),
+          onChoose_(std::move(onChoose))
     {
-        EffectIcon::draw(dl, c.icon, c.icon48.x, c.icon48.y, 48, c.ink);
-        if (c.item < 0 || c.item >= static_cast<int>(state->list.size()))
-            return;
-        const auto& p = c.palette != nullptr ? *c.palette : theme::palette(true);
-        const float cx = c.cell.x, cy = c.cell.y;
-        if (state->list[static_cast<std::size_t>(c.item)].extension)
+        if (groupCounts_ == std::array<int, 3>{0, 0, 0} && list_.size() > 1)
         {
-            const float rad = static_cast<float>(gui::tokens::radiusS);
-            const RectF badge{cx + 12, cy + 10, 40, 22};
-            dl.fill(badge, p.surface3, rad);
-            dl.stroke(badge, p.borderStrong, 1.0f, rad);
-            dl.text(cx + 32, cy + 21, Align::Centre, TextStyleId::Caption, p.text2, "EXT");
+            for (std::size_t i = 1; i < list_.size(); ++i)
+            {
+                const auto g = static_cast<std::size_t>(list_[i].group);
+                if (g < groupCounts_.size())
+                    ++groupCounts_[g];
+            }
         }
-        if (c.slotOnPage != 0)
-            return;
-        // Once per page (drawn with its first cell): the note after the title and the pager.
-        const float bx = c.popup.x, by = c.popup.y; // the popup's top-left (follows its open animation)
-        dl.text(bx + kNoteX, by + kNoteY, Align::Left, TextStyleId::Caption, p.text2, state->note);
-        const int pages = c.pages;
-        if (pages > 1)
+        if (current_ > 0 && current_ < static_cast<int>(list_.size()))
         {
-            char count[32];
-            std::snprintf(count, sizeof count, "%d / %d", c.page + 1, pages);
-            dl.text(bx + kPrevX, by + kPagerY, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xB9");
-            dl.text(bx + kDotsX + 16 * static_cast<float>(pages) - 8, by + kPagerY, Align::Centre, TextStyleId::Title,
-                    p.text2, "\xE2\x80\xBA");
-            dl.text(bx + kCountX, by + kPagerY, Align::Right, TextStyleId::Caption, p.text2, count);
+            const auto g = static_cast<std::size_t>(list_[static_cast<std::size_t>(current_)].group);
+            activeGroup_ = g < groupCounts_.size() ? list_[static_cast<std::size_t>(current_)].group : FxGroup::Stock;
         }
-    };
-    r.onChoose = [state, &h, choose = std::move(onChoose)](int index)
-    {
-        if (index < 0 || index >= static_cast<int>(state->list.size()))
-            return;
-        if (state->list[static_cast<std::size_t>(index)].picker)
-            h.open("fx.pluginSelect"); // the plug-in is the choice
         else
-            choose(index);
-    };
-    return r;
-}
+        {
+            activeGroup_ = FxGroup::Stock;
+        }
+        rebuildFilter(false);
+    }
 
-GridRequest request(ScreenHost& h, FxSlot slot)
+    RectF bounds() const noexcept override { return place(L::gridPopup); }
+    std::string_view stripTitle() const override { return "SELECT FX"; }
+
+    int totalNav() const noexcept { return 1 + static_cast<int>(filtered_.size()); }
+    int page() const noexcept { return std::max(0, focus_ - 1) / kPerPage; }
+    int pages() const noexcept { return (static_cast<int>(filtered_.size()) + kPerPage - 1) / kPerPage; }
+
+    RectF tabRect(int g) const noexcept
+    {
+        const auto b = bounds();
+        return {b.x + 24.0f + 308.0f * static_cast<float>(g), b.y + 64.0f, 296.0f, 48.0f};
+    }
+
+    RectF clearBtnRect() const noexcept
+    {
+        const auto b = bounds();
+        return {b.x + 960.0f, b.y + 64.0f, 200.0f, 48.0f};
+    }
+
+    RectF cellRect(int slot) const noexcept
+    {
+        const auto b = bounds();
+        const int c = slot % kColumns, r = slot / kColumns;
+        return {b.x + 24.0f + 232.0f * static_cast<float>(c), b.y + 124.0f + 164.0f * static_cast<float>(r), 208.0f,
+                148.0f};
+    }
+
+    void build(DrawList& dl, const UiContext& ctx) const override
+    {
+        const auto& p = ctx.palette;
+        const auto b = bounds();
+        draw::panel(dl, p, b);
+        draw::titleBand(dl, p, b, L::gridTitleH, "SELECT FX", false, true, false);
+        dl.text(b.x + kNoteX, b.y + kNoteY, Align::Left, TextStyleId::Caption, p.text2, note_);
+
+        static constexpr std::array<const char*, kGroupCount> kTabNames = {"STOCK", "STUDIO", "PLUGIN"};
+        for (int g = 0; g < kGroupCount; ++g)
+        {
+            const auto tr = tabRect(g);
+            const bool active = static_cast<int>(activeGroup_) == g;
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "%s (%d)", kTabNames[static_cast<std::size_t>(g)],
+                          groupCounts_[static_cast<std::size_t>(g)]);
+            if (active)
+            {
+                dl.fill(tr, p.accent, tk::radiusS);
+                dl.text(tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, Align::Centre, TextStyleId::Label, p.onAccent, buf);
+            }
+            else
+            {
+                dl.fill(tr, p.surface2, tk::radiusS);
+                dl.stroke(tr, p.borderStrong, 1.0f, tk::radiusS);
+                dl.text(tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, Align::Centre, TextStyleId::Label, p.text1, buf);
+            }
+        }
+
+        const auto clr = clearBtnRect();
+        const bool isOff = current_ == 0;
+        dl.fill(clr, p.surface2, tk::radiusS);
+        dl.stroke(clr, isOff ? p.accent : p.borderStrong, isOff ? static_cast<float>(tk::borderFocus) : 1.0f,
+                  tk::radiusS);
+        dl.text(clr.x + clr.w * 0.5f, clr.y + clr.h * 0.5f, Align::Centre, TextStyleId::Label,
+                isOff ? p.accent : p.text1, "OFF / NONE");
+        if (isOff)
+            glyph::draw(dl, glyph::Kind::Check, clr.x + clr.w - 28.0f, clr.y + 14.0f, 20.0f, p.accent);
+        if (focus_ == 0)
+            draw::focusRing(dl, p, clr, tk::radiusS);
+
+        const int n = static_cast<int>(filtered_.size());
+        if (n == 0)
+        {
+            dl.text(b.x + b.w * 0.5f, b.y + 360.0f, Align::Centre, TextStyleId::Caption, p.text3,
+                    "No effects in this group");
+        }
+        else
+        {
+            for (int s = 0; s < kPerPage; ++s)
+            {
+                const int idx = page() * kPerPage + s;
+                if (idx >= n)
+                    break;
+                const int origIdx = filtered_[static_cast<std::size_t>(idx)];
+                const auto& ch = list_[static_cast<std::size_t>(origIdx)];
+                const auto cr = cellRect(s);
+                const bool cur = origIdx == current_;
+                dl.fill(cr, p.surface2, tk::radiusM);
+                if (cur)
+                {
+                    dl.stroke(cr, p.accent, tk::borderFocus, tk::radiusM);
+                    glyph::draw(dl, glyph::Kind::Check, cr.x + 178.0f, cr.y + 10.0f, 20.0f, p.accent);
+                }
+                const auto ink = cur ? p.accent : p.text1;
+                EffectIcon::draw(dl, ch.icon, cr.x + 80.0f, cr.y + 20.0f, 48.0f, ink);
+                if (ch.extension)
+                {
+                    const float rad = static_cast<float>(tk::radiusS);
+                    const RectF badge{cr.x + 12.0f, cr.y + 10.0f, 40.0f, 22.0f};
+                    dl.fill(badge, p.surface3, rad);
+                    dl.stroke(badge, p.borderStrong, 1.0f, rad);
+                    dl.text(cr.x + 32.0f, cr.y + 21.0f, Align::Centre, TextStyleId::Caption, p.text2, "EXT");
+                }
+                const auto style =
+                    fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, ch.label, cr.w - 16.0f);
+                dl.text(cr.x + cr.w * 0.5f, cr.y + 108.0f, Align::Centre, style, ink, ch.label);
+                if (focus_ == idx + 1)
+                {
+                    draw::focusRing(dl, p, cr, tk::radiusM);
+                    for (int k = 0; k < 8; ++k)
+                        dl.fill({cr.x + cr.w - 8.0f - static_cast<float>(k),
+                                 cr.y + cr.h - 16.0f + static_cast<float>(k), static_cast<float>(k) + 1.0f, 1.0f},
+                                p.accent);
+                }
+            }
+        }
+
+        dl.text(b.x + 24.0f, b.y + kPagerY, Align::Left, TextStyleId::Caption, p.text3,
+                "Turn: move \xC2\xB7 SHIFT+turn: group \xC2\xB7 push/tap: select \xC2\xB7 BACK: cancel");
+        const int pg = pages();
+        if (pg > 1)
+        {
+            for (int k = 0; k < pg; ++k)
+                dl.fill({b.x + kDotsX - 4.0f + 16.0f * static_cast<float>(k), b.y + kPagerY - 4.0f, 8.0f, 8.0f},
+                        k == page() ? p.accent : p.borderStrong, 4.0f);
+            char count[32];
+            std::snprintf(count, sizeof count, "%d / %d", page() + 1, pg);
+            dl.text(b.x + kPrevX, b.y + kPagerY, Align::Centre, TextStyleId::Title, p.text2, "\xE2\x80\xB9");
+            dl.text(b.x + kDotsX + 16.0f * static_cast<float>(pg) - 8.0f, b.y + kPagerY, Align::Centre,
+                    TextStyleId::Title, p.text2, "\xE2\x80\xBA");
+            dl.text(b.x + kCountX, b.y + kPagerY, Align::Right, TextStyleId::Caption, p.text2, count);
+        }
+    }
+
+    bool handle(const hal::ControlEvent& e, UiContext&) override
+    {
+        const int n = static_cast<int>(filtered_.size());
+        if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
+        {
+            if (state != nullptr && state->shift)
+            {
+                if (e.value != 0)
+                {
+                    const int next =
+                        (static_cast<int>(activeGroup_) + (e.value > 0 ? 1 : -1) + kGroupCount) % kGroupCount;
+                    selectGroup(static_cast<FxGroup>(next));
+                }
+                return true;
+            }
+            const int total = totalNav();
+            focus_ = ((focus_ + e.value) % total + total) % total;
+            return true;
+        }
+        if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
+        {
+            if (focus_ == 0 || focus_ - 1 >= n)
+                chooseOriginal(0);
+            else
+                chooseOriginal(filtered_[static_cast<std::size_t>(focus_ - 1)]);
+            return true;
+        }
+        if (e.control == hal::Control::Back && e.kind == Kind::Press)
+        {
+            cancel();
+            return true;
+        }
+        if (touch::isTouch(e))
+        {
+            const float x = touch::x(e), y = touch::y(e);
+            if (! std::isfinite(x) || ! std::isfinite(y))
+                return false;
+            if (e.value == touch::kDown)
+            {
+                const auto b = bounds();
+                if (! contains(b, x, y) || (y < b.y + L::gridTitleH && x >= b.x + b.w - 28.0f - L::rowH * 0.5f))
+                {
+                    touchScroll_.cancel();
+                    touchIdx_ = -1;
+                    cancel();
+                    return true;
+                }
+                for (int g = 0; g < kGroupCount; ++g)
+                {
+                    if (contains(tabRect(g), x, y))
+                    {
+                        touchScroll_.cancel();
+                        touchIdx_ = -1;
+                        selectGroup(static_cast<FxGroup>(g));
+                        return true;
+                    }
+                }
+                if (contains(clearBtnRect(), x, y))
+                {
+                    touchScroll_.cancel();
+                    touchIdx_ = -1;
+                    focus_ = 0;
+                    chooseOriginal(0);
+                    return true;
+                }
+                touchScroll_.begin(y, 88.0f);
+                touchIdx_ = -1;
+                for (int s = 0; s < kPerPage; ++s)
+                {
+                    const int idx = page() * kPerPage + s;
+                    if (idx < n && contains(cellRect(s), x, y))
+                    {
+                        touchIdx_ = idx;
+                        break;
+                    }
+                }
+                return true;
+            }
+            if (e.value == touch::kDrag)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const bool shift = state != nullptr && state->shift;
+                const auto sr = touchScroll_.move(y, shift);
+                if (sr.dragging && sr.deltaRows != 0 && ! filtered_.empty())
+                    focus_ = std::clamp(std::max(0, focus_ - 1) + sr.deltaRows * kColumns, 0, n - 1) + 1;
+                return true;
+            }
+            if (e.value == touch::kUp)
+            {
+                if (! touchScroll_.active())
+                    return false;
+                const auto sr = touchScroll_.end();
+                const int idx = touchIdx_;
+                touchIdx_ = -1;
+                if (sr.wasCleanTap && idx >= 0 && idx < n)
+                {
+                    focus_ = idx + 1;
+                    chooseOriginal(filtered_[static_cast<std::size_t>(idx)]);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool textKey(TextKey k) override
+    {
+        const int n = static_cast<int>(filtered_.size());
+        const int total = totalNav();
+        switch (k)
+        {
+        case TextKey::Left:
+            focus_ = (focus_ - 1 + total) % total;
+            return true;
+        case TextKey::Right:
+            focus_ = (focus_ + 1) % total;
+            return true;
+        case TextKey::Up:
+            if (focus_ <= 1)
+                focus_ = 0;
+            else
+                focus_ = std::max(1, focus_ - kColumns);
+            return true;
+        case TextKey::Down:
+            if (focus_ == 0 && ! filtered_.empty())
+                focus_ = 1;
+            else if (! filtered_.empty())
+                focus_ = std::min(n, focus_ + kColumns);
+            return true;
+        case TextKey::Tab:
+            selectGroup(static_cast<FxGroup>((static_cast<int>(activeGroup_) + 1) % kGroupCount));
+            return true;
+        case TextKey::Return:
+            if (focus_ == 0 || focus_ - 1 >= n)
+                chooseOriginal(0);
+            else
+                chooseOriginal(filtered_[static_cast<std::size_t>(focus_ - 1)]);
+            return true;
+        case TextKey::Escape:
+            cancel();
+            return true;
+        default:
+            return false;
+        }
+    }
+
+private:
+    void selectGroup(FxGroup g)
+    {
+        if (activeGroup_ == g)
+            return;
+        activeGroup_ = g;
+        rebuildFilter(true);
+    }
+
+    void rebuildFilter(bool preferFirstEffect)
+    {
+        filtered_.clear();
+        touchIdx_ = -1;
+        int found = -1;
+        for (std::size_t i = 1; i < list_.size(); ++i)
+        {
+            if (list_[i].group == activeGroup_)
+            {
+                if (current_ > 0 && static_cast<int>(i) == current_)
+                    found = static_cast<int>(filtered_.size());
+                filtered_.push_back(static_cast<int>(i));
+            }
+        }
+        if (found >= 0)
+            focus_ = found + 1;
+        else if (current_ == 0 && ! preferFirstEffect)
+            focus_ = 0;
+        else if (! filtered_.empty())
+            focus_ = 1;
+        else
+            focus_ = 0;
+    }
+
+    void chooseOriginal(int origIdx)
+    {
+        if (closed)
+            return;
+        closed = true;
+        if (origIdx >= 0 && origIdx < static_cast<int>(list_.size()) && list_[static_cast<std::size_t>(origIdx)].picker)
+        {
+            host_.open("fx.pluginSelect");
+        }
+        else if (onChoose_)
+        {
+            onChoose_(origIdx);
+        }
+    }
+
+    std::span<const FxChoice> list_;
+    std::array<int, 3> groupCounts_{};
+    std::string note_;
+    int current_ = 0;
+    ScreenHost& host_;
+    std::function<void(int)> onChoose_;
+    FxGroup activeGroup_ = FxGroup::Stock;
+    std::vector<int> filtered_;
+    int focus_ = 0;
+    touch::TouchScroll touchScroll_{};
+    int touchIdx_ = -1;
+};
+
+std::unique_ptr<PopupWidget> makePopupForSlot(ScreenHost& h, FxSlot slot)
 {
     const auto* view = h.viewAs<FxSelectView>("fx.select");
     const auto kind = view == nullptr        ? std::span<const FxChoice>(kNoneOnly)
                       : isInsert(slot)       ? view->insert
                       : slot == FxSlot::Send ? view->send
                                              : view->master;
+    const auto counts = view == nullptr        ? std::array<int, 3>{}
+                        : isInsert(slot)       ? view->insertGroupCounts
+                        : slot == FxSlot::Send ? view->sendGroupCounts
+                                               : view->masterGroupCounts;
     const int track = h.state().selectedTrack;
     char note[48];
     const auto tab = slotTab(slot);
@@ -123,11 +448,11 @@ GridRequest request(ScreenHost& h, FxSlot slot)
 
     const int current = view != nullptr ? view->current[static_cast<std::size_t>(slot)] : 0;
     const auto scope = h.state().trackScope();
-    return buildGridRequest(h, kind, note, current, [&h, slot, scope](int index)
-                            { h.command({"fx.select", static_cast<int>(slot), scope, index}); });
+    return std::make_unique<FxSelectPopup>(kind, counts, std::string(note), current, h, [&h, slot, scope](int index)
+                                           { h.command({"fx.select", static_cast<int>(slot), scope, index}); });
 }
 
-GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
+std::unique_ptr<PopupWidget> makePopupForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
 {
     const auto* view = h.viewAs<FxSelectView>("fx.select");
     const auto scopeEnum = static_cast<screens::DeviceScope>(dv.scope);
@@ -136,6 +461,11 @@ GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
                       : (scopeEnum == screens::DeviceScope::SendA || scopeEnum == screens::DeviceScope::SendB)
                           ? view->send
                           : view->insert;
+    const auto counts = view == nullptr                             ? std::array<int, 3>{}
+                        : scopeEnum == screens::DeviceScope::Master ? view->masterGroupCounts
+                        : (scopeEnum == screens::DeviceScope::SendA || scopeEnum == screens::DeviceScope::SendB)
+                            ? view->sendGroupCounts
+                            : view->insertGroupCounts;
     char note[48];
     switch (scopeEnum)
     {
@@ -169,8 +499,9 @@ GridRequest requestForDevice(ScreenHost& h, const screens::DeviceSlotView& dv)
     }
     const int devScope = dv.scope;
     const int devUnit = dv.unit;
-    return buildGridRequest(h, kind, note, current, [&h, devScope, devUnit](int index)
-                            { h.command({"device.select", devScope, devUnit, index}); });
+    return std::make_unique<FxSelectPopup>(kind, counts, std::string(note), current, h,
+                                           [&h, devScope, devUnit](int index)
+                                           { h.command({"device.select", devScope, devUnit, index}); });
 }
 
 // Legacy fallback slot when opened outside device.matrix / device.fx.
@@ -184,9 +515,9 @@ std::unique_ptr<PopupWidget> makeSelectFx(const PopupSpec&, ScreenHost& h)
     if (isDeviceHostScreen(h.current().id))
     {
         if (const auto* dv = h.viewAs<screens::DeviceSlotView>("fx.deviceSlot"))
-            return std::make_unique<GridPopup>(requestForDevice(h, *dv));
+            return makePopupForDevice(h, *dv);
     }
-    return std::make_unique<GridPopup>(request(h, shownSlot(h)));
+    return makePopupForSlot(h, shownSlot(h));
 }
 
 // SELECT EFFECT PLUGIN (v1 PluginScreen's effect picker): NONE, then the effect plug-ins ("name · vendor"); a row while

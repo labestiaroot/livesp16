@@ -73,7 +73,32 @@ void registerFrameArranger(UiRouter& r, const std::shared_ptr<FrameState>& s)
 
 void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameState>& s)
 {
-    r.addView(params::RouteId::Mixer, [s] { return static_cast<const void*>(s->mixerView()); });
+    r.addView(params::RouteId::Mixer,
+              [s]() -> const void*
+              {
+                  const auto* base = s->mixerView();
+                  const auto& proj = s->project();
+                  auto& mv = s->mixer;
+                  mv.sendReturnZero[0] = proj.settings.sendTrackVolume <= 0;
+                  mv.sendReturnZero[1] = proj.settings.sendBReturnVolume <= 0;
+                  mv.sendChainEmpty[0] = mv.sendADevices == 0;
+                  mv.sendChainEmpty[1] = mv.sendBDevices == 0;
+                  const int activeScene = s->current().first & (base::kScenes - 1);
+                  const auto& scRef = proj.scenes[frameAt(activeScene)];
+                  for (int t = 0; t < base::kTracks; ++t)
+                  {
+                      const auto ti = frameAt(t);
+                      mv.trackVolZero[ti] = scRef.tracks[ti].volume <= 0;
+                  }
+                  for (int rIdx = 0; rIdx < base::kRacks; ++rIdx)
+                  {
+                      const auto ri = frameAt(rIdx);
+                      const auto& rb = proj.scenes[ri].bus;
+                      mv.rackMuted[ri] = rb.mute;
+                      mv.rackVolZero[ri] = rb.volume <= 0;
+                  }
+                  return static_cast<const void*>(base);
+              });
     r.addCommand("mixer.busPage",
                  [s](const UiCommand& c)
                  {

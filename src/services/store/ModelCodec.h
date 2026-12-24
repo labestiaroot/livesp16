@@ -247,6 +247,8 @@ template <typename T> constexpr bool isValidEnumValue(std::int64_t v) noexcept
         return v >= 0 && v <= static_cast<std::int64_t>(model::OutputAssign::Mono8);
     else if constexpr (std::is_same_v<T, model::Trig>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::Trig::Param);
+    else if constexpr (std::is_same_v<T, model::LockChange>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::LockChange::Ring);
     else if constexpr (std::is_same_v<T, model::LfoShape>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::LfoShape::Pulse12);
     else if constexpr (std::is_same_v<T, model::PresetOrigin>)
@@ -869,7 +871,7 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                         lock.value = 0.0;
                         locksModified = true;
                     }
-                    if (static_cast<std::uint8_t>(lock.change) > static_cast<std::uint8_t>(model::LockChange::Glide))
+                    if (static_cast<std::uint8_t>(lock.change) > static_cast<std::uint8_t>(model::LockChange::Ring))
                     {
                         lock.change = model::LockChange::Revert;
                         locksModified = true;

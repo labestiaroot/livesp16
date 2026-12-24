@@ -16,7 +16,7 @@ constexpr float kGrScaleDb = 24.0f;
 FxSlotBank::FxSlotBank()
 {
     for (auto& s : slots_)
-        s = std::make_unique<::fx::FxProcessor>(); // rt-ok: message thread, construction
+        s = std::make_unique<::fx::FxProcessor>();      // rt-ok: message thread, construction
     emptySlot_ = std::make_unique<::fx::FxProcessor>(); // rt-ok: message thread, construction
     for (auto& row : fxMap_)
         row.fill(-1);
@@ -92,8 +92,7 @@ void FxSlotBank::commitParallelSlotUpdates() noexcept
     {
         for (int w = 0; w < kSparseMaskWords; ++w)
         {
-            std::uint64_t m =
-                parallelTouchedMask_[static_cast<std::size_t>(w)].exchange(0u, std::memory_order_acq_rel);
+            std::uint64_t m = parallelTouchedMask_[static_cast<std::size_t>(w)].exchange(0u, std::memory_order_acq_rel);
             while (m != 0u)
             {
                 const int bit = std::countr_zero(m);
@@ -168,6 +167,7 @@ void FxSlotBank::onTransportStart() noexcept
 
 void FxSlotBank::silenceAndClear() noexcept
 {
+    clearStepLocks();
     for (int w = 0; w < kSparseMaskWords; ++w)
     {
         std::uint64_t m =
@@ -190,6 +190,7 @@ void FxSlotBank::silenceAndClearRack(int rack) noexcept
 {
     if (rack < 0 || rack >= base::kRacks)
         return;
+    clearRackStepLocks(rack);
     for (int u = 0; u < kRackUnits; ++u)
     {
         const int p = sparseRackSlot(rack, u);
@@ -215,6 +216,7 @@ void FxSlotBank::clearMutedRack(int rack) noexcept
 {
     if (rack < 0 || rack >= base::kRacks)
         return;
+    clearRackStepLocks(rack);
     for (int u = 0; u < kRackUnits; ++u)
     {
         const int p = sparseRackSlot(rack, u);
@@ -245,6 +247,9 @@ bool FxSlotBank::insertSleeping(int rack, int track) const noexcept
         return true;
     for (int u = 0; u < kInsertUnits; ++u)
     {
+        const auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(u)];
+        if (ls.ringActive || ls.glideMask != 0)
+            return false;
         const auto& proc = physicalSlot(sparseInsertSlot(chain, u));
         if (! proc.idle() && ! proc.tailSleeping())
             return false;
@@ -290,6 +295,13 @@ bool FxSlotBank::anyAwake() const noexcept
             const int p = (w << 6) + bit;
             if (p < kSparseFxSlots)
             {
+                if (p < kSparseInsertSlots)
+                {
+                    const auto& ls = trackLockState_[static_cast<std::size_t>(p / kInsertUnits)]
+                                                    [static_cast<std::size_t>(p % kInsertUnits)];
+                    if (ls.ringActive || ls.glideMask != 0)
+                        return true;
+                }
                 const auto& proc = physicalSlot(p);
                 if (! proc.idle() && ! proc.tailSleeping())
                     return true;
@@ -445,9 +457,22 @@ void FxSlotBank::captureMeteredPost(const std::array<float, base::kBlockFrames>&
 
 void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcept
 {
+    const bool isTrackInsert = (p >= 0 && p < kSparseInsertSlots);
+    const int chain = isTrackInsert ? (p / kInsertUnits) : -1;
+    const int unit = isTrackInsert ? (p % kInsertUnits) : -1;
     auto& proc = physicalSlot(p);
     if (proc.idle())
+    {
+        if (isTrackInsert)
+            clearChainUnitLockState(chain, unit, false);
         return;
+    }
+    if (isTrackInsert)
+    {
+        auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)];
+        if (ls.glideMask != 0)
+            advanceTrackUnitGlide(p, ls, base::kBlockFrames);
+    }
     std::array<float, base::kBlockFrames> preL{};
     std::array<float, base::kBlockFrames> preR{};
     const bool isMetered = (p == metered_);
@@ -467,11 +492,40 @@ void FxSlotBank::processSlotUnit(int p, float* l, float* r, bool isSend) noexcep
     }
     if (ran && isMetered)
         captureMeteredPost(preL, preR, l, r);
-    (void) isSend;
+    if (isTrackInsert)
+    {
+        auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)];
+        if (ls.ringActive)
+        {
+            float blockPeak = 0.0f;
+            for (int i = 0; i < base::kBlockFrames; ++i)
+            {
+                const float xl = l[i];
+                const float xr = r[i];
+                const float al = xl < 0.0f ? -xl : xl;
+                const float ar = xr < 0.0f ? -xr : xr;
+                if (al > blockPeak)
+                    blockPeak = al;
+                if (ar > blockPeak)
+                    blockPeak = ar;
+            }
+            if (blockPeak <= kRingTailSilencePeak)
+            {
+                ls.silentFrames += base::kBlockFrames;
+                if (ls.silentFrames >= kRingTailSilenceHoldFrames)
+                    releaseRingTailUnit(p, ls);
+            }
+            else
+            {
+                ls.silentFrames = 0;
+            }
+        }
+    }
+    (void)isSend;
     if (parallelProcessing_)
     {
         const auto w = static_cast<std::size_t>(p >> 6);
-        const std::uint64_t bit = std::uint64_t {1} << (p & 63);
+        const std::uint64_t bit = std::uint64_t{1} << (p & 63);
         parallelTouchedMask_[w].fetch_or(bit, std::memory_order_release);
         hasParallelUpdates_.store(true, std::memory_order_release);
     }
@@ -580,7 +634,7 @@ void FxSlotBank::publish(FxMeterFeed& f) const noexcept
         {
             const int p = sparseInsertSlot(chain, u);
             const auto w = static_cast<std::size_t>(p >> 6);
-            const std::uint64_t bit = std::uint64_t {1} << (p & 63);
+            const std::uint64_t bit = std::uint64_t{1} << (p & 63);
             if (((sparseOccupiedMask_[w] | sparseActiveSlotsMask_[w]) & bit) != 0)
                 f.current[static_cast<std::size_t>(insertSlot(t, u))] =
                     static_cast<std::int8_t>(physicalSlot(p).current());
@@ -600,8 +654,7 @@ void FxSlotBank::publish(FxMeterFeed& f) const noexcept
             {
                 const int logical = kRackSlotBase + (p - kSparseRackSlotBase);
                 if (logical < kFxSlots)
-                    f.current[static_cast<std::size_t>(logical)] =
-                        static_cast<std::int8_t>(physicalSlot(p).current());
+                    f.current[static_cast<std::size_t>(logical)] = static_cast<std::int8_t>(physicalSlot(p).current());
             }
         }
     }

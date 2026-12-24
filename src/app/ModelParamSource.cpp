@@ -1,13 +1,17 @@
 #include "app/ModelParamSource.h"
 
+#include "domain/Performer.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
+#include "fx/Knobs.h"
 #include "gui/core/Columns.h"
 #include "model/Project.h"
 #include "params/Params.h"
 
+#include <array>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace app
 {
@@ -26,6 +30,49 @@ base::Scope scopeOf(const params::ParamSpec& p, std::uint16_t gui) noexcept
         break;
     }
     return base::Scope::ofTrack(scene, base::TrackIndex{gui & (base::kTracks - 1)});
+}
+
+bool resolveLockTarget(std::string_view key, std::uint16_t scope, base::Scope& outScope,
+                       model::LockSlot& outSlot) noexcept
+{
+    if (const auto* p = params::find(key); p != nullptr)
+    {
+        if (! p->lockSlot)
+            return false;
+        const auto s = scopeOf(*p, scope);
+        if (! s.isTrack())
+            return false;
+        outScope = s;
+        outSlot = *p->lockSlot;
+        return true;
+    }
+    const bool fx1 = key.starts_with("fx1.");
+    const bool fx2 = key.starts_with("fx2.");
+    if (! fx1 && ! fx2)
+        return false;
+    const std::string_view rest = key.substr(4);
+    const std::size_t dot = rest.find('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size())
+        return false;
+    const std::string_view effect = rest.substr(0, dot);
+    std::string_view param = rest.substr(dot + 1);
+    if (param.size() > 4 && param.ends_with(".div"))
+        param.remove_suffix(4);
+    const auto* set = fx::effectParams(effect, fx::kSlotInsert);
+    if (set == nullptr)
+        return false;
+    for (const auto& d : set->params)
+    {
+        if (d.key == param && d.k >= 0 && d.k < base::kKnobs)
+        {
+            outScope = base::Scope::ofTrack(base::SceneIndex{(scope >> 4) & (base::kScenes - 1)},
+                                            base::TrackIndex{scope & (base::kTracks - 1)});
+            const int first = static_cast<int>(fx1 ? model::LockSlot::Fx1P1 : model::LockSlot::Fx2P1);
+            outSlot = static_cast<model::LockSlot>(first + d.k);
+            return true;
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -154,6 +201,74 @@ bool ModelParamSource::setLockMulti(std::string_view key, std::uint16_t scope, s
     }
     if (ownGroup)
         bus_.endGroup();
+    return wrote;
+}
+
+std::uint8_t ModelParamSource::lockModeOf(std::string_view key, std::uint16_t scope, int step) const
+{
+    if (key.empty() || step < 1 || step > base::kStepsPerPattern)
+        return 0;
+    base::Scope s{};
+    model::LockSlot slot = model::LockSlot::Count_;
+    if (! resolveLockTarget(key, scope, s, slot))
+        return fallback_ != nullptr ? fallback_->lockModeOf(key, scope, step) : std::uint8_t{0};
+    if (pattern_ == nullptr)
+        return 0;
+    const auto& pat = bus_.project()
+                          .scenes[static_cast<std::size_t>(s.scene.value())]
+                          .patterns[static_cast<std::size_t>(*pattern_ & (base::kPatterns - 1))];
+    const auto* l = pat.lock(step - 1, s.track.value(), slot);
+    return l != nullptr ? static_cast<std::uint8_t>(l->change) : std::uint8_t{0};
+}
+
+bool ModelParamSource::cycleLockMode(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, bool allowRing,
+                                     std::uint8_t* outMode)
+{
+    if (key.empty() || stepMask == 0u)
+        return false;
+    base::Scope s{};
+    model::LockSlot slot = model::LockSlot::Count_;
+    if (! resolveLockTarget(key, scope, s, slot))
+        return fallback_ != nullptr && fallback_->cycleLockMode(key, scope, stepMask, allowRing, outMode);
+    if (pattern_ == nullptr)
+        return false;
+    const base::PatternIndex patIdx{*pattern_ & (base::kPatterns - 1)};
+    const auto& pat = bus_.project()
+                          .scenes[static_cast<std::size_t>(s.scene.value())]
+                          .patterns[static_cast<std::size_t>(patIdx.value())];
+    std::array<std::pair<int, double>, base::kStepsPerPattern> locked{};
+    int count = 0;
+    model::LockChange firstMode = model::LockChange::Revert;
+    for (int step0 = 0; step0 < base::kStepsPerPattern; ++step0)
+    {
+        if (((stepMask >> step0) & std::uint64_t{1}) == 0u)
+            continue;
+        const auto* l = pat.lock(step0, s.track.value(), slot);
+        if (l == nullptr)
+            continue;
+        if (count == 0)
+            firstMode = l->change;
+        locked[static_cast<std::size_t>(count++)] = {step0, l->value};
+    }
+    if (count == 0)
+        return false;
+    const model::LockChange nextMode = domain::nextLockChange(firstMode, allowRing);
+    const bool ownGroup = ! bus_.inGroup();
+    if (ownGroup)
+        bus_.beginGroup("LOCK MODE");
+    bool wrote = false;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& [step0, val] = locked[static_cast<std::size_t>(i)];
+        const edit::StepAt at{s.scene, patIdx, s.track, step0};
+        const edit::SetStepLock::Lock lock{val, nextMode};
+        if (bus_.execute(std::make_unique<edit::SetStepLock>(at, slot, lock, edit::Coalesce::No)))
+            wrote = true;
+    }
+    if (ownGroup)
+        bus_.endGroup();
+    if (wrote && outMode != nullptr)
+        *outMode = static_cast<std::uint8_t>(nextMode);
     return wrote;
 }
 } // namespace app

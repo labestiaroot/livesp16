@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string_view>
+#include <utility>
 
 namespace gui::screens
 {
@@ -121,5 +123,87 @@ inline std::string_view mixerBusKey(int busId1Based) noexcept
     return busId1Based == 1   ? std::string_view("project.sendVolume")
            : busId1Based == 2 ? std::string_view("project.sendBVolume")
                               : std::string_view("project.masterVolume");
+}
+
+struct SendHintState
+{
+    std::uint32_t lastKey = 0; // packed (bus, reason, rack) — 0 = none/cleared
+    double lastMs = -1e9;
+    void reset() noexcept
+    {
+        lastKey = 0;
+        lastMs = -1e9;
+    }
+};
+
+inline bool maybeShowSendHint(ScreenHost* host, bool rackLayer, int rack0, int track0, int bus0, bool preFader,
+                              float sendValue, double nowMs, SendHintState& state)
+{
+    if (host == nullptr)
+        return false;
+    if (! std::isfinite(sendValue) || sendValue <= 0.0f)
+    {
+        state.reset();
+        return false;
+    }
+    const auto* mv = host->viewAs<MixerView>("mixer");
+    if (mv == nullptr)
+    {
+        state.reset();
+        return false;
+    }
+    const int bus = bus0 & 1;
+    const int rack = rack0 & (base::kRacks - 1);
+    const int track = track0 & (base::kTracks - 1);
+    const char busLetter = bus == 0 ? 'A' : 'B';
+
+    int reason = 0;
+    char msg[64]{};
+    if (mv->rackMuted[static_cast<std::size_t>(rack)])
+    {
+        reason = 1;
+        std::snprintf(msg, sizeof msg, "Send muted: Rack R%02d is muted", rack + 1);
+    }
+    else if (mv->sendReturnZero[static_cast<std::size_t>(bus)])
+    {
+        reason = 2;
+        std::snprintf(msg, sizeof msg, "Send %c return is 0", busLetter);
+    }
+    else if (mv->sendChainEmpty[static_cast<std::size_t>(bus)])
+    {
+        reason = 3;
+        std::snprintf(msg, sizeof msg, "No FX loaded on Send %c", busLetter);
+    }
+    else
+    {
+        const bool volZero = rackLayer ? mv->rackVolZero[static_cast<std::size_t>(rack)]
+                                       : mv->trackVolZero[static_cast<std::size_t>(track)];
+        if (! preFader && volZero)
+        {
+            reason = 4;
+            std::snprintf(msg, sizeof msg, "Send %c is Post-fader (Vol is 0)", busLetter);
+        }
+    }
+
+    if (reason == 0)
+    {
+        state.reset();
+        return false;
+    }
+
+    const std::uint32_t key = (static_cast<std::uint32_t>(bus + 1) << 16) | (static_cast<std::uint32_t>(reason) << 8) |
+                              static_cast<std::uint32_t>(rack + 1);
+    if (state.lastKey == key)
+        return false; // throttled: max 1x per screen open / per (bus, reason) change
+    state.lastKey = key;
+    state.lastMs = nowMs;
+
+    ToastRequest tr{};
+    tr.text = msg;
+    tr.hasGlyph = true;
+    tr.glyph = glyph::Kind::Caution;
+    tr.durationMs = 3000.0;
+    host->showToast(std::move(tr));
+    return true;
 }
 } // namespace gui::screens

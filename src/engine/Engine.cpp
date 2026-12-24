@@ -297,6 +297,7 @@ void Engine::stepTransport() noexcept
         sources_.stopPlayback(false);
         sampling_.live().stopPlayback();
         ribbon_.stopRepeats();
+        fx_.clearStepLocks();
         break;
     case transport::StopAction::All: // 2nd STOP (FX-036): HardStop cuts all voices and FX tails
         sources_.stopPlayback(true);
@@ -351,6 +352,11 @@ void Engine::stepTransport() noexcept
     voicePool_.setGatedRacksMask(static_cast<std::uint16_t>(~emitMask));
     midi_.setGatedRacksMask(static_cast<std::uint16_t>(~emitMask));
     b.activeTrackPattern = b.timing.activeTrackPattern;
+    if (r.switched)
+    {
+        fx_.clearRackStepLocks(b.timing.scene);
+        sources_.resetPlaybackLocksForRack(b.timing.scene);
+    }
     if (r.sceneChanged)
         activateScene(b.timing.scene);
 }
@@ -453,6 +459,7 @@ void Engine::stepModulation() noexcept
         },
         [this](int fxSlot, const mod::StripPlugMod& ev) noexcept { stripModBus_.pushFx(fxSlot, ev); },
         sources_.pluginTracksMask(focused));
+    sources_.advancePlaybackGlides(kBlockFrames);
     seq::applyFxLocks(router_, fx_);
     matrix_.applyBlock(fx_, modSink_);
 }

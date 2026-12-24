@@ -341,6 +341,7 @@ public:
 
     void build(DrawList& dl, const UiContext& ctx) const override
     {
+        lastNowMs_ = ctx.nowMs;
         syncStripBinding();
         drawnPadMuteView_ = host_ != nullptr ? host_->state().padMuteView : UiState::PadMuteView::None;
         if (host_ != nullptr)
@@ -403,6 +404,7 @@ public:
 
     bool dirty(double nowMs) const override
     {
+        lastNowMs_ = nowMs;
         if (host_ == nullptr)
             return false;
         const int activeRack = host_->state().activeScene();
@@ -503,6 +505,24 @@ public:
         return false;
     }
 
+    bool stripTurn(int column0, const ColumnSpec& spec, int detents, bool fine) override
+    {
+        if (host_ == nullptr || (column0 != 2 && column0 != 3) || host_->state().effectiveStepHeldMask() != 0)
+            return false;
+        const int bus = column0 == 2 ? 0 : 1;
+        const bool rackLayer = isRackLayer();
+        const std::string_view key =
+            rackLayer ? (bus == 0 ? std::string_view("rack.sendA") : std::string_view("rack.sendB"))
+                      : (bus == 0 ? std::string_view("send.amount") : std::string_view("send.amountB"));
+        const auto scope = host_->state().trackScope();
+        const float next = spec.step(host_->values().get(key, scope), detents, fine);
+        host_->values().set(key, scope, next);
+        const int rack0 = host_->state().activeScene() & (base::kRacks - 1);
+        const int track0 = std::clamp(host_->state().selectedTrack, 1, kTracks) - 1;
+        maybeShowSendHint(host_, rackLayer, rack0, track0, bus, currentSendPreFader(bus), next, lastNowMs_, sendHint_);
+        return true;
+    }
+
 private:
     void setLayer(int newLayer)
     {
@@ -511,6 +531,7 @@ private:
         {
             host_->state().mixerLayer = clamped;
             host_->command({cmd::kMixerToggleLayer, clamped});
+            sendHint_.reset();
             syncStripBinding();
         }
     }
@@ -726,6 +747,8 @@ private:
     mutable FixedText<28> afsLabel_{};
     mutable FixedText<24> armMuteLabel_{};
     mutable FixedText<24> clearMuteSoloLabel_{};
+    SendHintState sendHint_{};
+    mutable double lastNowMs_ = 0.0;
 };
 
 std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)

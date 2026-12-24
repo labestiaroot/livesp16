@@ -68,7 +68,20 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     if (c.touched)
         dl.fill({x + 56.0f, L::columnUnderlineY, 96.0f, 2.0f}, p.accent, 1.0f);
     if (! c.subReadout.empty())
-        dl.text(cx, L::columnSubY, Align::Centre, TextStyleId::Caption, p.text2, c.subReadout);
+    {
+        if (c.locked)
+        {
+            const float textW = ctx.measure ? ctx.measure(TextStyleId::Caption, c.subReadout)
+                                            : 7.0f * static_cast<float>(c.subReadout.size());
+            const float pillW = std::clamp(textW + 12.0f, 44.0f, L::columnW - 24.0f);
+            const RectF pill{cx - pillW * 0.5f, L::columnSubY - 7.0f, pillW, 14.0f};
+            dl.fill(pill, theme::withOpacity(p.mod, 0.22f), 2.0f);
+            dl.stroke(pill, p.mod, 1.0f, 2.0f);
+            dl.text(cx, L::columnSubY, Align::Centre, TextStyleId::Caption, p.mod, c.subReadout);
+        }
+        else
+            dl.text(cx, L::columnSubY, Align::Centre, TextStyleId::Caption, p.text2, c.subReadout);
+    }
     if (c.readOnly)
         return;
 

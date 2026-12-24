@@ -12,6 +12,11 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 
+double holdDurationMs(const ToastRequest& req) noexcept
+{
+    return req.durationMs > 0.0 ? req.durationMs : timing::toastMs;
+}
+
 float textWidth(const TextMeasure& m, std::string_view s)
 {
     return m ? m(TextStyleId::Label, s) : 8.0f * static_cast<float>(s.size());
@@ -92,7 +97,7 @@ void Toast::tick(double nowMs, const TextMeasure& m, float availLeft, float avai
         return; // a running job keeps its toast
     if (doneAtMs_ < 0)
         doneAtMs_ = req_.progress >= 1 ? nowMs : openedMs;
-    if (nowMs - doneAtMs_ >= timing::toastMs + tk::motionFastMs)
+    if (nowMs - doneAtMs_ >= holdDurationMs(req_) + tk::motionFastMs)
         closed = true;
 }
 
@@ -100,13 +105,13 @@ float Toast::opacity(double nowMs) const noexcept
 {
     if (doneAtMs_ < 0)
         return 1.0f;
-    const double fadeStart = doneAtMs_ + timing::toastMs;
+    const double fadeStart = doneAtMs_ + holdDurationMs(req_);
     return nowMs < fadeStart ? 1.0f : 1.0f - theme::progress(nowMs, fadeStart, tk::motionFastMs);
 }
 
 bool Toast::dirty(double nowMs) const
 {
-    return doneAtMs_ >= 0 && nowMs >= doneAtMs_ + timing::toastMs;
+    return doneAtMs_ >= 0 && nowMs >= doneAtMs_ + holdDurationMs(req_);
 }
 
 bool Toast::handle(const hal::ControlEvent& e, UiContext&)
@@ -127,7 +132,8 @@ void Toast::build(DrawList& dl, const UiContext& ctx) const
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
     const auto& r = rect_;
     dl.fill(r, p.surface3, rad);
-    dl.stroke(r, p.borderStrong, ctx.style.outlineWidth, rad);
+    const auto borderCol = req_.hasGlyph && req_.glyph == glyph::Kind::Caution ? p.warn : p.borderStrong;
+    dl.stroke(r, borderCol, ctx.style.outlineWidth, rad);
     float tx = r.x + tk::space[4];
     if (req_.hasGlyph)
     {
