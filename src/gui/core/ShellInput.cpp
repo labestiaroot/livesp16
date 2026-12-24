@@ -109,15 +109,7 @@ void Shell::contextAction(ContextBar::Item item)
             open(kProject);
         break;
     case ContextBar::Bpm:
-    case ContextBar::Quantize:
         open(kBpmQuantize);
-        break;
-    case ContextBar::PatternScope:
-        if (! command({cmd::kPatternCycleScope, 0}))
-        {
-            state_.patternScope = (state_.patternScope + 1) % 3;
-            changedSinceFrame_ = true;
-        }
         break;
     case ContextBar::Mixer:
         if (current != kMixer)

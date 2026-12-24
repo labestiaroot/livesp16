@@ -16,12 +16,13 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
 namespace gui::screens::effects_detail
 {
-class EffectPanel final : public Widget, public PresetOwner
+class EffectPanel final : public Widget, public PresetOwner, public StripOwner
 {
 public:
     enum class Target : std::uint8_t
@@ -53,6 +54,9 @@ public:
 
     // PresetOwner: the shown slot's presets (view "fx.presets"; the PRESET card in the context bar).
     PresetSource* presetSource() const override;
+
+    // StripOwner: target the viewed device's rack/track scope rather than the globally selected track.
+    std::optional<std::uint16_t> stripScope() const noexcept override { return activeScope(); }
 
 private:
     using Control = FxOptionView::Control;

@@ -541,8 +541,8 @@ private:
         const int clamped = newLayer == 0 ? 0 : 1;
         if (host_->state().mixerLayer != clamped)
         {
-            host_->state().mixerLayer = clamped;
-            host_->command({cmd::kMixerToggleLayer, clamped});
+            if (! host_->command({cmd::kMixerToggleLayer, clamped}))
+                host_->state().mixerLayer = clamped;
             sendHint_.reset();
             syncStripBinding();
         }

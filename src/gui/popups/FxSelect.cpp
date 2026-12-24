@@ -506,9 +506,24 @@ std::unique_ptr<PopupWidget> makePopupForDevice(ScreenHost& h, const screens::De
                                            { h.command({"device.select", devScope, devUnit, index}); });
 }
 
-// Legacy fallback slot when opened outside device.matrix / device.fx.
-FxSlot shownSlot(ScreenHost&) noexcept
+// Fallback slot when opened outside device.matrix / device.fx: resolve from active screen id,
+// FxSelectView::busPage, and sessionMemory.effects.busPage before defaulting to FxSlot::Fx1.
+FxSlot shownSlot(ScreenHost& h) noexcept
 {
+    const auto id = h.current().id;
+    if (id == "fx.fx2")
+        return FxSlot::Fx2;
+    if (id == "fx.send")
+        return FxSlot::Send;
+    if (id == "fx.master")
+        return FxSlot::Master;
+    if (id == "fx.bus" || id == "fx.masterSend" || id == "mixer")
+    {
+        if (const auto* view = h.viewAs<FxSelectView>("fx.select");
+            view != nullptr && (view->busPage == FxSlot::Send || view->busPage == FxSlot::Master))
+            return view->busPage;
+        return h.state().sessionMemory.effects.busPage == screens::FxSlot::Master ? FxSlot::Master : FxSlot::Send;
+    }
     return FxSlot::Fx1;
 }
 

@@ -58,9 +58,9 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             const int cur = std::clamp(state.focusedScene, 0, kScenes - 1);
             const int next = ((cur + e.value) % kScenes + kScenes) % kScenes;
             globalSceneCursor_ = -1;
-            state.previewRack = -1;
-            // FrameArea applies scene.focus as the sole focusedScene writer.
-            host_->command({"scene.focus", next});
+            // FrameArea applies scene.focus as the sole focusedScene / previewRack writer.
+            if (! host_->command({"scene.focus", next}))
+                state.previewRack = -1;
             return true;
         }
         host_->selectTrack(((state.selectedTrack - 1 + e.value) % kTracks + kTracks) % kTracks + 1);
@@ -80,8 +80,8 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                         ? globalSceneCursor_
                         : ((state.previewRack >= 0) ? state.previewRack : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
-                state.previewRack = -1;
-                host_->command({"scene.focus", target});
+                if (! host_->command({"scene.focus", target}))
+                    state.previewRack = -1;
                 bindStripForMode();
             }
             else
@@ -170,8 +170,8 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
             {
                 const int last = std::clamp(state.focusedScene, 0, kScenes - 1);
                 globalSceneCursor_ = last;
-                state.previewRack = last;
-                host_->command({"scene.focus", -1, last});
+                if (! host_->command({"scene.focus", -1, last}))
+                    state.previewRack = last;
             }
             return true;
         }
@@ -188,8 +188,8 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                 return true;
             }
             globalSceneCursor_ = -1;
-            state.previewRack = -1;
-            host_->command({"scene.focus", r - 1});
+            if (! host_->command({"scene.focus", r - 1}))
+                state.previewRack = -1;
             bindStripForMode();
             return true;
         }
@@ -213,8 +213,8 @@ bool TrackGrid::handle(const hal::ControlEvent& e, UiContext&)
                                            : ((state.previewRack >= 0) ? std::clamp(state.previewRack, 0, kScenes - 1)
                                                                        : std::clamp(state.scene - 1, 0, kScenes - 1));
                 globalSceneCursor_ = -1;
-                state.previewRack = -1;
-                host_->command({"scene.focus", targetRack});
+                if (! host_->command({"scene.focus", targetRack}))
+                    state.previewRack = -1;
                 host_->selectTrack(t);
                 bindStripForMode();
                 return true;

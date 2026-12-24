@@ -106,7 +106,6 @@ void Shell::updateFrameModels(double nowMs)
     cb.pattern = patternText_.view();
     cb.position = state_.position.view();
     cb.playing = state_.playing;
-    cb.patternScope = state_.patternScope;
     cb.activeDevices = state_.activeDeviceCount;
     cb.xyFxActive = state_.xyFxActive;
     cb.menuSelected = -1;

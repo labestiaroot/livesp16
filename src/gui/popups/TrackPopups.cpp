@@ -131,11 +131,29 @@ std::unique_ptr<PopupWidget> makeAs1Program(const PopupSpec&, ScreenHost& h)
 constexpr std::string_view kChannels[] = {"CH.1", "CH.2",  "CH.3",  "CH.4",  "CH.5",  "CH.6",  "CH.7",  "CH.8",
                                           "CH.9", "CH.10", "CH.11", "CH.12", "CH.13", "CH.14", "CH.15", "CH.16"};
 
+std::string_view selectChTitle(int scene0, int track0)
+{
+    static const auto titles = [] // rt-ok: message thread, built once
+    {
+        std::array<std::array<std::string, base::kTracks>, base::kScenes> t;
+        for (int s = 0; s < base::kScenes; ++s)
+            for (int tr = 0; tr < base::kTracks; ++tr)
+            {
+                char b[40];
+                std::snprintf(b, sizeof b, "SELECT CH \xC2\xB7 R%02d T%02d", s + 1, tr + 1);
+                t[static_cast<std::size_t>(s)][static_cast<std::size_t>(tr)] = b;
+            }
+        return t;
+    }();
+    return titles[static_cast<std::size_t>(scene0 & (base::kScenes - 1))]
+                 [static_cast<std::size_t>(track0 & (base::kTracks - 1))];
+}
+
 std::unique_ptr<PopupWidget> makeSelectCh(const PopupSpec&, ScreenHost& h)
 {
     const int track0 = (h.state().selectedTrack - 1) & (base::kTracks - 1);
     ListRequest req;
-    req.title = "SELECT CH";
+    req.title = selectChTitle(h.state().activeScene(), track0);
     for (int c = 0; c < base::kTracks; ++c)
         req.items.push_back({kChannels[c], {}, {}, c + 1});
     // The MIDI OUT channel is a project value per track (UTILITY's CHANNEL MAPPING (MIDI OUT)); default n = track n.

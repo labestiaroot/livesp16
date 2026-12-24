@@ -83,13 +83,12 @@ struct UiState
     int patternScope = 0;  // 0 = Global, 1 = Scene, 2 = Track
     int activeDeviceCount = 0;
     bool xyFxActive = false;
-    int mixerLayer = 0;                    // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
-    int sceneLaunchQuantize = 4;           // 0..4: Off, Step, Beat, Bar, Pattern
-    int deviceMatrixTab = 0;               // 0 = Tracks, 1 = Racks 1-16, 2 = Global Buses, 3 = Outputs (O1)
-    int deviceMatrixRack = -1;             // -1 = follow activeScene(), 0..15 = pinned rack in device.matrix
-    int deviceMatrixScroll = 0;            // preserved vertical scroll offset across fx.select round-trip
-    std::string_view deviceReturnScreen{}; // "device.matrix" or "device.fx" when returning from fx.select
-    int trackMenuReturnFocus = -1;         // per-ScreenHost TrackMenu return focus (P1-10: zero process globals)
+    int mixerLayer = 0;            // 0 = Layer 1 Racks 1..16 + Send/Master, 1 = Layer 2 Tracks 1..16
+    int sceneLaunchQuantize = 4;   // 0..4: Off, Step, Beat, Bar, Pattern
+    int deviceMatrixTab = 0;       // 0 = Tracks, 1 = Racks 1-16, 2 = Global Buses, 3 = Outputs (O1)
+    int deviceMatrixRack = -1;     // -1 = follow activeScene(), 0..15 = pinned rack in device.matrix
+    int deviceMatrixScroll = 0;    // preserved vertical scroll offset across fx.select round-trip
+    int trackMenuReturnFocus = -1; // per-ScreenHost TrackMenu return focus (P1-10: zero process globals)
     int trackMenuReturnTrack = -1;
     int trackMenuReturnMode = -1;
     bool sequenceFollow = false; // PR-D2 D-14: OFF by default (shownBar stays fixed while editing)
