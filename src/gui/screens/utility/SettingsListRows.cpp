@@ -220,7 +220,7 @@ std::vector<SettingsRow> buildRows(std::string_view page, ParamSource& values, c
             for (int t = 0; t < base::kTracks; ++t)
             {
                 char lbl[24];
-                std::snprintf(lbl, sizeof lbl, "TRACK %02d", t + 1);
+                std::snprintf(lbl, sizeof lbl, "R%02d T%02d", rackIdx + 1, t + 1);
                 auto r = valueRow(lbl, trKey, values);
                 r.bind.scope = static_cast<std::uint16_t>(rackIdx * base::kTracks + t);
                 r.track = t + 1;

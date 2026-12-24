@@ -117,7 +117,10 @@ public:
     RectF bounds() const noexcept override { return kModalInner; }
 
     void build(DrawList& dl, const UiContext& ctx) const override;
-    bool dirty(double) const override { return graph_.liveOn(); }
+    bool dirty(double) const override
+    {
+        return graph_.liveOn() || (host_ != nullptr && static_cast<int>(host_->state().trackScope()) != lastScope_);
+    }
     bool mayLeave(std::string_view) override;
     bool handle(const hal::ControlEvent& e, UiContext& ctx) override;
 
@@ -162,6 +165,7 @@ private:
     mutable LfoGraph graph_{};
     mutable bool focusSet_ = false, wasPlaying_ = false;
     mutable double anchorMs_ = 0, lastHit_ = -1e9;
+    mutable int lastScope_ = -1;
     touch::TouchPickup2D graphPickup_{};
     touch::TouchPickup1D depthPickup_{};
     bool dragGraph_ = false;

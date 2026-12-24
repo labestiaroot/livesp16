@@ -461,6 +461,11 @@ void EffectPanel::paintVisual(DrawList& dl, const UiContext& ctx) const
     const auto* tel = host_->viewAs<viewmodel::FxTelemetrySnapshot>(viewmodel::kFxTelemetryView);
     in.fxTelemetry = tel;
     in.sidechainEnabled = (dvVis != nullptr && dvVis->sidechainKind != 0);
+    in.sidechainKind = dvVis != nullptr ? dvVis->sidechainKind : 0;
+    in.sidechainIndex = dvVis != nullptr ? dvVis->sidechainIndex : 0;
+    in.sidechainRack = dvVis != nullptr ? dvVis->sidechainRack : -1;
+    in.sidechainTap = dvVis != nullptr ? dvVis->sidechainTap : std::uint8_t{0};
+    in.activeRack = std::clamp(dvVis != nullptr ? dvVis->rack : st.activeScene(), 0, base::kRacks - 1) + 1;
     in.selectedBand = selectedEqBand_;
     in.activeMacro = activeVisualMacro_;
     in.bus = deviceMode_ ? (dvVis != nullptr && dvVis->scope != 2) : ! fxIsInsert(slot_);
@@ -475,10 +480,24 @@ void EffectPanel::paintVisual(DrawList& dl, const UiContext& ctx) const
             in.in = live->in;
             in.out = live->out;
             in.telemetry = live->telemetry;
-            // The Ducker's chip flashes on its SOURCE track's triggers (option 2: track 1–16 → 0–15).
-            const int source = in.options[1] >= 0 ? in.options[1] : 0;
-            if (sv.visual == "duckEnvelope" && ((live->triggerMask >> source) & 1u) != 0)
-                lastTriggerMs_ = ctx.nowMs;
+            if (sv.visual == "duckEnvelope")
+            {
+                if (in.sidechainEnabled && in.sidechainKind != 0)
+                {
+                    const bool sameRack = (in.sidechainRack < 0 || in.sidechainRack == st.activeScene());
+                    if (in.sidechainKind == 1 && sameRack && in.sidechainIndex >= 0 &&
+                        in.sidechainIndex < base::kTracks && ((live->triggerMask >> in.sidechainIndex) & 1u) != 0u)
+                    {
+                        lastTriggerMs_ = ctx.nowMs;
+                    }
+                }
+                else if (dvVis == nullptr || dvVis->rack == st.activeScene())
+                {
+                    const int source = std::clamp(in.options[1] >= 0 ? in.options[1] : 0, 0, base::kTracks - 1);
+                    if (((live->triggerMask >> source) & 1u) != 0u)
+                        lastTriggerMs_ = ctx.nowMs;
+                }
+            }
         }
         in.spectrumValid = live->spectrumValid;
         in.spectrum = live->spectrum;

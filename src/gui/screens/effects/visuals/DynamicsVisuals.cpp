@@ -392,7 +392,10 @@ public:
                              m.releaseFraction != model_.releaseFraction || m.attackCurve != model_.attackCurve ||
                              m.releaseCurve != model_.releaseCurve || m.duckDepth != model_.duckDepth;
         model_ = m;
-        number_.format("%d", model_.sourceTrack);
+        if (model_.sidechainEnabled && model_.sidechainKind != 0)
+            number_.set("SC");
+        else
+            number_.format("%d", model_.sourceTrack);
         if (! changed)
             return false;
         built_ = true;
@@ -450,7 +453,10 @@ public:
         dl.fill({tr.x + 8.0f, tr.y + 6.0f, 24.0f, 24.0f}, src, 4);
         dl.text(tr.x + 20.0f, tr.y + 18.0f, Align::Centre, TextStyleId::Caption, p.bg, number_.view());
         dl.stroke({tr.x + 6.0f, tr.y + 4.0f, 28.0f, 28.0f}, flash ? p.text1 : src, flash ? 2.0f : 1.0f, 5);
-        dl.text(tr.x + 40.0f, tr.y + 18.0f, Align::Left, TextStyleId::Caption, p.text2, "SOURCE TRIGGER");
+        const std::string_view label = model_.sourceLabel[0] != '\0' ? std::string_view(model_.sourceLabel.data())
+                                                                     : std::string_view("SOURCE TRIGGER");
+        const auto labelCol = (model_.sidechainEnabled && model_.sidechainKind != 0) ? src : p.text2;
+        dl.text(tr.x + 40.0f, tr.y + 18.0f, Align::Left, TextStyleId::Caption, labelCol, label);
 
         char depthBuf[12]{};
         std::snprintf(depthBuf, sizeof(depthBuf), "%d%%",

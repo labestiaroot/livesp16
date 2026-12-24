@@ -255,7 +255,12 @@ void XyFxBody::buildAdvanced(DrawList& dl, const tk::Palette& p, const viewmodel
 {
     dl.fill(kPad, p.surface2, tk::radiusM);
     dl.stroke(kPad, p.border, 1.0f, tk::radiusM);
-    dl.text(kPad.x + 16.0f, kPad.y + 24.0f, Align::Left, TextStyleId::Caption, p.text2, "INPUT TRACKS");
+    char inHdr[32];
+    if (m.targetRack >= 0)
+        std::snprintf(inHdr, sizeof(inHdr), "INPUT TRACKS (R%02d)", std::clamp(m.targetRack, 0, base::kRacks - 1) + 1);
+    else
+        std::snprintf(inHdr, sizeof(inHdr), "INPUT TRACKS");
+    dl.text(kPad.x + 16.0f, kPad.y + 24.0f, Align::Left, TextStyleId::Caption, p.text2, inHdr);
     char tracksBuf[24];
     const auto tracks = tracksName(m.tracks, tracksBuf, sizeof(tracksBuf));
     dl.text(kPad.x + kPad.w - 16.0f, kPad.y + 24.0f, Align::Right, TextStyleId::Caption, p.text3, tracks);
@@ -315,10 +320,16 @@ void XyFxBody::buildAdvanced(DrawList& dl, const tk::Palette& p, const viewmodel
             std::snprintf(text, sizeof(text), "LIMITER  %s", m.limiter ? "ON" : "OFF");
             break;
         case 6:
-            std::snprintf(text, sizeof(text), "TRACKS  %.*s",
-                          static_cast<int>(tracksName(m.tracks, tracksBuf, sizeof(tracksBuf)).size()),
-                          tracksName(m.tracks, tracksBuf, sizeof(tracksBuf)).data());
+        {
+            const auto tn = tracksName(m.tracks, tracksBuf, sizeof(tracksBuf));
+            if (m.targetRack >= 0)
+                std::snprintf(text, sizeof(text), "TRACKS (R%02d)  %.*s",
+                              std::clamp(m.targetRack, 0, base::kRacks - 1) + 1, static_cast<int>(tn.size()),
+                              tn.data());
+            else
+                std::snprintf(text, sizeof(text), "TRACKS  %.*s", static_cast<int>(tn.size()), tn.data());
             break;
+        }
         case 7:
             std::snprintf(text, sizeof(text), "LOOPER SPEED  %.2fx", static_cast<double>(m.looperSpeed));
             break;

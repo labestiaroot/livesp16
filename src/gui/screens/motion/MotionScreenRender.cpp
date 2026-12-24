@@ -26,10 +26,11 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
     else if (layer_ == 2)
         header_.set("SND MOT");
     else
-        header_.format("T%02d MOT", t);
+        header_.format("R%02d T%02d MOT", st.activeScene() + 1, t);
     dl.fill(kTrackBadge, colour, rad);
     dl.stroke(kTrackBadge, p.borderStrong, ctx.style.outlineWidth, rad);
-    dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre, TextStyleId::Label, p.onAccent, header_.view());
+    dl.text(kTrackBadge.x + kTrackBadge.w * 0.5f, barCy, Align::Centre,
+            layer_ == 0 ? TextStyleId::Caption : TextStyleId::Label, p.onAccent, header_.view());
 
     for (int i = 0; i < kLayerCount; ++i)
     {
@@ -96,9 +97,11 @@ void MotionBody::build(DrawList& dl, const UiContext& ctx) const
         const float cy = emptyBox.y + emptyBox.h * 0.5f;
         dl.fill(emptyBox, p.surface1, rad);
         dl.stroke(emptyBox, p.borderStrong, ctx.style.outlineWidth, rad);
-        dl.text(640, cy - 20, Align::Centre, TextStyleId::Label, p.text2, "NO MOTION ON THIS TRACK");
+        dl.text(640, cy - 20, Align::Centre, TextStyleId::Label, p.text2,
+                trackLayer ? "NO MOTION ON THIS TRACK" : "RACK / SEND MOTION: TRACK LAYER ONLY");
         dl.text(640, cy + 12, Align::Centre, TextStyleId::Caption, p.text3,
-                "Enable REC and turn a knob while playing, or tap ADD PARAM to draw");
+                trackLayer ? "Enable REC and turn a knob while playing, or tap ADD PARAM to draw"
+                           : "Switch to TRK layer to record or draw per-track motion lanes");
     }
     for (int row = 0; row < kVisibleLanes; ++row)
     {

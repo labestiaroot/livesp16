@@ -63,7 +63,13 @@ struct VisualModel
     int sourceTrack = 1;
     float envelope = 0;
     double lastTriggerMs = -1e9;
-    std::uint32_t sourceColour = 0; // the source track's colour (0 = the slot ink)
+    std::uint32_t sourceColour = 0;     // the source track's colour (0 = the slot ink)
+    int sidechainKind = 0;              // model::BusKind (0=None, 1=Track, 2=Rack, 3=Send, 4=Master)
+    int sidechainIndex = 0;             // 0..15
+    int sidechainRack = -1;             // -1=host rack, 0..15=cross-rack
+    std::uint8_t sidechainTap = 0;      // model::SidechainTap (0=PostFader, 1=PreFader, 2=PostInsert)
+    int sourceRack = 1;                 // 1..16 (host rack for legacy SOURCE)
+    std::array<char, 24> sourceLabel{}; // formatted universal SC or legacy Rxx Tyy label
 
     // pitchSplice (VINTAGE PITCH): the read clock's ratio (0.5 … 2) and its knob values, the added read delay, the
     // feedback −1 … +1 (negative = inverted phase), AGE 0 … 1, and live: the A/D LIMIT activity 0 … 1
@@ -123,6 +129,11 @@ struct VisualInputs
     const viewmodel::FxTelemetrySnapshot* fxTelemetry = nullptr;
     std::array<std::string_view, 6> knobLabels{}; // lint-ok: the six knob columns (base::kKnobs)
     bool sidechainEnabled = false;
+    int sidechainKind = 0;
+    int sidechainIndex = 0;
+    int sidechainRack = -1;
+    std::uint8_t sidechainTap = 0;
+    int activeRack = 1; // 1..16
     int selectedBand = -1;
     int activeMacro = -1;
 };
