@@ -54,7 +54,8 @@ struct Harness : snapshot::ShellFixture
     {
         const auto& p = gui::theme::palette(shell->state().dark);
         for (const auto& c : dl.commands())
-            if (c.op == gui::DrawCmd::Op::Fill && c.argb == p.overlay && c.rect.w == gui::layout::canvas.w && c.rect.h == gui::layout::canvas.h)
+            if (c.op == gui::DrawCmd::Op::Fill && c.argb == p.overlay && c.rect.w == gui::layout::canvas.w &&
+                c.rect.h == gui::layout::canvas.h)
                 return true;
         return false;
     }
@@ -230,7 +231,7 @@ TEST_CASE("popup stack: the name Dialog types from the keyboard, validates and c
     auto keyCentre = [&](int i)
     {
         const auto r = dialog->keyboard().key(i).rect;
-        return std::pair {r.x + r.w / 2, r.y + r.h / 2};
+        return std::pair{r.x + r.w / 2, r.y + r.h / 2};
     };
     auto [sx, sy] = keyCentre(12); // row 1: a s d …
     h.touch(sx, sy);
@@ -295,7 +296,8 @@ TEST_CASE("popup stack: toasts never block input and hide after 2 s; progress sh
     CHECK_FALSE(cancelled);
 }
 
-TEST_CASE("popup stack: popup bindings rebind the strip, nesting stops at two (UID-125, UID-914)", "[gui][shell][popup]")
+TEST_CASE("popup stack: popup bindings rebind the strip, nesting stops at two (UID-125, UID-914)",
+          "[gui][shell][popup]")
 {
     static constexpr gui::PopupBinding bindings[] = {{0, "playback.pitch"}, {2, "track.pan"}};
     Harness h;
@@ -319,7 +321,8 @@ TEST_CASE("popup stack: popup bindings rebind the strip, nesting stops at two (U
     CHECK(h.shell->strip().model().columns[0].spec == h.values.spec("track.volume")); // the screen's own strip again
 }
 
-TEST_CASE("popup stack: caution chips persist and SHIFT + BACK opens the CAUTIONS list (UID-909)", "[gui][shell][popup]")
+TEST_CASE("popup stack: caution chips persist, SHIFT + BACK ignored, chip tap opens CAUTIONS (UID-909)",
+          "[gui][shell][popup]")
 {
     Harness h;
     h.shell->setCaution("disk", "DISK FULL");
@@ -329,9 +332,14 @@ TEST_CASE("popup stack: caution chips persist and SHIFT + BACK opens the CAUTION
     CHECK(h.drewText("+2"));
     CHECK(h.drewText("CPU OVERLOAD"));
     CHECK_FALSE(h.drewText("DISK FULL"));
+    // SHIFT + BACK is owned by surface::InputRouter (global Undo), so Shell no longer opens CAUTIONS on it.
     h.press(Control::Shift);
     h.press(Control::Back);
     h.release(Control::Shift);
+    h.frame();
+    CHECK(h.shell->popupDepth() == 0);
+    // Shell::showCautions() is private; tapping the status-row notification slot is its public trigger.
+    h.touch((gui::layout::notifyX0 + gui::layout::notifyX1) / 2.0f, gui::layout::statusCentreY);
     h.frame();
     REQUIRE(h.shell->popupDepth() == 1);
     CHECK(h.drewText("CAUTIONS"));

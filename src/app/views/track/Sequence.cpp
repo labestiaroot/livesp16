@@ -1,13 +1,17 @@
 // SEQUENCE (sequence/Commands.md): view "sequence" (the selected track's cells of the current pattern, the playing
 // step) and the commands seq.shift, seq.confirmClear, seq.quantize over
 // domain/StepEdits.
+#include "app/SurfaceHost.h"
 #include "app/views/track/TrackShared.h"
 
+#include "domain/Performer.h"
+#include "domain/SliceEdits.h"
 #include "domain/StepEdits.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
 #include "gui/screens/sequence/SequenceView.h"
 #include "model/Project.h"
+#include "model/TrackLoop.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +80,41 @@ struct SequencePart
                 v.retrigSpeed = value;
         }
         view.playStep = sh.playStep(view.length, &view.playFraction);
+        const auto ti = static_cast<std::size_t>(t);
+        const auto span = model::trackloop::effectiveLoop(static_cast<int>(pat.trackLoops.start[ti]),
+                                                          static_cast<int>(pat.trackLoops.length[ti]), view.length);
+        view.trackLoopStart = span.start;
+        view.trackLoopLen = span.len;
+        const auto rate = pat.trackLoops.rate[ti];
+        view.trackRate = static_cast<std::uint8_t>(rate) <= static_cast<std::uint8_t>(model::TrackRate::Div4)
+                             ? static_cast<int>(rate)
+                             : static_cast<int>(model::TrackRate::Div16);
+        const auto reset = pat.trackLoops.reset;
+        view.phaseReset = static_cast<std::uint8_t>(reset) <= static_cast<std::uint8_t>(model::PhaseReset::Bars16)
+                              ? static_cast<int>(reset)
+                              : static_cast<int>(model::PhaseReset::Free);
+        for (int s = 0; s < base::kStepsPerPattern; ++s)
+        {
+            const auto si = static_cast<std::size_t>(s);
+            view.stepCond[si] = static_cast<std::uint8_t>(pat.stepExtras.effectiveCond(s, t));
+            view.stepProb[si] = pat.stepExtras.effectiveProb(s, t);
+        }
+        bool canRand = false;
+        if (sh.ctx.surface != nullptr)
+            canRand = sh.ctx.surface->performer().canRandomizeSlices(sh.scene(), sh.pattern(), t);
+        else if (scene.tracks[ti].type == model::TrackType::Sample &&
+                 domain::slice::sliceCount(scene.tracks[ti].slices) >= 2)
+        {
+            for (int s = 0; s < view.length; ++s)
+            {
+                if (cells[static_cast<std::size_t>(s)].trig == model::Trig::Full)
+                {
+                    canRand = true;
+                    break;
+                }
+            }
+        }
+        view.canRandomizeSlices = canRand;
         return &view;
     }
 
@@ -84,13 +123,31 @@ struct SequencePart
         return {sh.scene(), sh.pattern(), track & (base::kTracks - 1)};
     }
 
+    domain::TrackPattern resolveEdit(int trackArg) const noexcept
+    {
+        const int sc = sh.scene();
+        const int tr = (trackArg >= 0 ? trackArg : sh.track()) & (base::kTracks - 1);
+        const int pat =
+            sh.ctx.surface != nullptr ? sh.ctx.surface->router().steps().editPatternFor(sc, tr) : sh.pattern();
+        return {sc, pat, tr};
+    }
+
+    template <class Fn> auto withPerformer(Fn&& fn) const
+    {
+        if (sh.ctx.surface != nullptr)
+            return fn(sh.ctx.surface->performer());
+        domain::Performer perf(sh.bus(), nullptr);
+        return fn(perf);
+    }
+
     bool confirmClear(const gui::UiCommand& c)
     {
         const auto where = at(c.a);
         const int bar = std::clamp(c.b, 0, 3);
         const std::uint32_t mask = c.c != 0 ? static_cast<std::uint32_t>(c.c) : 0xFFFFu;
         const auto steps = domain::barSteps(bar, mask);
-        const auto& pat = sh.project().scenes[static_cast<std::size_t>(where.scene)]
+        const auto& pat = sh.project()
+                              .scenes[static_cast<std::size_t>(where.scene)]
                               .patterns[static_cast<std::size_t>(where.pattern)];
         const int n = domain::countTriggers(pat, where.track, steps);
         if (n == 0)
@@ -110,7 +167,8 @@ struct SequencePart
         m.lines.emplace_back(line);
         m.buttons = {{"CANCEL", gui::ButtonStyle::Plain}, {"CLEAR", gui::ButtonStyle::Destructive}};
         m.defaultButton = 0; // CANCEL is the default of a destructive question
-        m.onResult = [run](int button) {
+        m.onResult = [run](int button)
+        {
             if (button == 1)
                 run();
         };
@@ -124,15 +182,94 @@ void registerSequence(UiRouter& r, Shared& sh)
 {
     auto part = std::make_shared<SequencePart>(sh);
     r.addView(params::RouteId::Sequence, [part] { return static_cast<const void*>(part->fill()); });
-    r.addCommand("seq.shift", [part](const gui::UiCommand& c) {
-        domain::shiftSteps(part->sh.bus(), part->at(c.a), c.b < 0 ? -1 : std::clamp(c.b, 0, 3), c.c);
-        return true;
-    });
+    r.addCommand("seq.shift",
+                 [part](const gui::UiCommand& c)
+                 {
+                     domain::shiftSteps(part->sh.bus(), part->at(c.a), c.b < 0 ? -1 : std::clamp(c.b, 0, 3), c.c);
+                     return true;
+                 });
     r.addCommand("seq.confirmClear", [part](const gui::UiCommand& c) { return part->confirmClear(c); });
-    r.addCommand("seq.quantize", [part](const gui::UiCommand& c) {
-        const std::uint32_t mask = c.c != 0 ? static_cast<std::uint32_t>(c.c) : 0xFFFFu;
-        domain::quantizeOffsets(part->sh.bus(), part->at(c.a), domain::barSteps(std::clamp(c.b, 0, 3), mask));
-        return true;
-    });
+    r.addCommand("seq.quantize",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const std::uint32_t mask = c.c != 0 ? static_cast<std::uint32_t>(c.c) : 0xFFFFu;
+                     domain::quantizeOffsets(part->sh.bus(), part->at(c.a),
+                                             domain::barSteps(std::clamp(c.b, 0, 3), mask));
+                     return true;
+                 });
+    r.addCommand("seq.randomizeSlices",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(c.a);
+                     const int n =
+                         part->withPerformer([&](domain::Performer& perf)
+                                             { return perf.randomizeSlices(where.scene, where.pattern, where.track); });
+                     if (n <= 0)
+                         return false;
+                     char msg[64];
+                     std::snprintf(msg, sizeof msg, "Randomized %d slices", n);
+                     part->sh.toast(msg);
+                     return true;
+                 });
+    r.addCommand("seq.setStepCond",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(c.a);
+                     const auto cond =
+                         static_cast<model::StepCondition>(std::clamp(c.c, 0, model::kStepConditionCount - 1));
+                     if (c.b < 0)
+                         return part->withPerformer(
+                             [&](domain::Performer& perf)
+                             { return perf.setTrackCondition(where.scene, where.pattern, where.track, cond); });
+                     if (c.b >= base::kStepsPerPattern)
+                         return false;
+                     return part->withPerformer(
+                         [&](domain::Performer& perf)
+                         { return perf.setStepCondition(where.scene, where.pattern, where.track, c.b, cond); });
+                 });
+    r.addCommand("seq.setStepProb",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(c.a);
+                     const auto prob = static_cast<std::uint8_t>(std::clamp(c.c, 0, 100));
+                     if (c.b < 0)
+                         return part->withPerformer(
+                             [&](domain::Performer& perf)
+                             { return perf.setTrackProbability(where.scene, where.pattern, where.track, prob); });
+                     if (c.b >= base::kStepsPerPattern)
+                         return false;
+                     return part->withPerformer(
+                         [&](domain::Performer& perf)
+                         { return perf.setStepProbability(where.scene, where.pattern, where.track, c.b, prob); });
+                 });
+    r.addCommand("seq.setPhaseReset",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(-1);
+                     const auto reset = static_cast<model::PhaseReset>(
+                         std::clamp(c.a, 0, static_cast<int>(model::PhaseReset::Bars16)));
+                     return part->withPerformer([&](domain::Performer& perf)
+                                                { return perf.setPhaseReset(where.scene, where.pattern, reset); });
+                 });
+    r.addCommand("seq.setTrackRate",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(c.a);
+                     const auto rate =
+                         static_cast<model::TrackRate>(std::clamp(c.b, 0, static_cast<int>(model::TrackRate::Div4)));
+                     return part->withPerformer(
+                         [&](domain::Performer& perf)
+                         { return perf.setTrackRate(where.scene, where.pattern, where.track, rate); });
+                 });
+    r.addCommand("seq.setTrackLoop",
+                 [part](const gui::UiCommand& c)
+                 {
+                     const auto where = part->resolveEdit(c.a);
+                     const int start = std::clamp(c.b, 0, base::kStepsPerPattern - 1);
+                     const int len = std::clamp(c.c, 0, base::kStepsPerPattern);
+                     return part->withPerformer(
+                         [&](domain::Performer& perf)
+                         { return perf.setTrackLoop(where.scene, where.pattern, where.track, start, len); });
+                 });
 }
 } // namespace app::track

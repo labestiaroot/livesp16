@@ -58,6 +58,7 @@ class PluginHost;
 class PowerHost;
 class SampleHost;
 class SettingsValues;
+class SurfaceHost;
 struct StripLive;
 
 // What an area's providers may reach. Pointers may be null (no engine without a device is still an engine; no document
@@ -82,6 +83,7 @@ struct AppContext
     hal::AnalogLoop* analogLoop = nullptr;   // the unit's analog filter board (null: a computer, tests)
     const hal::AudioDevice* audio = nullptr; // the master audio device (null: no device, tests)
     gui::ScreenHost* host = nullptr;
+    SurfaceHost* surface = nullptr;
     std::function<void()> exitToBootmenu;
     // Why the open project may not be replaced now (OPEN, CREATE NEW): a live take not saved or unloaded, a take still
     // being recorded (the sampling session sets it). "" or null: it may.

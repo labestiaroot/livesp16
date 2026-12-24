@@ -179,6 +179,9 @@ void Engine::publishFeed() noexcept
     feedAcc_.dspLoad = governor_.load();
     feedAcc_.onDemandBytes = static_cast<std::uint32_t>(governor_.onDemandBytes());
     feedAcc_.xyFxActive = xyFx_.running() || xyFx_.engaged();
+    feedAcc_.muteLatchCommitSeq = muteLatchCommitSeq_;
+    feedAcc_.muteLatchCommittedRackMask = lastCommittedRackMuteMask_;
+    feedAcc_.muteLatchCommittedTrackMask = lastCommittedTrackMuteMask_;
     feed_.store(feedAcc_);
     feedAcc_.sceneTriggeredMask = 0;
     feedAcc_.clip = 0;
@@ -311,6 +314,29 @@ void Engine::stepTransport() noexcept
     arranger_.process(ctx_, b.timing, switcher_, transport_, arrangementPlan_);
     const double tempoBefore = transport_.bpm();
     const auto r = switcher_.process(ctx_, b.timing, transport_, mixer_, events_);
+    if (r.muteLatchCommitted)
+    {
+        for (int rack = 0; rack < base::kRacks; ++rack)
+        {
+            if ((r.committedRackMuteMask & (1u << rack)) != 0u)
+            {
+                auto rp = mixer_.rackBus(rack);
+                rp.mute = ! rp.mute;
+                mixer_.setRackBus(rack, rack, rp, r.frame);
+            }
+            std::uint32_t tm = r.committedTrackMuteMask[static_cast<std::size_t>(rack)];
+            for (; tm != 0u; tm &= tm - 1u)
+            {
+                const int t = __builtin_ctz(tm);
+                auto sp = mixer_.strip(rack, t);
+                sp.mute = ! sp.mute;
+                mixer_.setStrip(rack, t, sp, r.frame);
+            }
+        }
+        ++muteLatchCommitSeq_;
+        lastCommittedRackMuteMask_ = r.committedRackMuteMask;
+        lastCommittedTrackMuteMask_ = r.committedTrackMuteMask;
+    }
     if (arranger_.engaged())
         arranger_.afterSwitch(ctx_, b.timing, transport_, tempoBefore);
     sequencer_.syncPatternsFrom(switcher_);

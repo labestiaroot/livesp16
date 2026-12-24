@@ -114,6 +114,9 @@ struct UiState
     // (gui/popups/InputSourcesView.h); a THRU track's `missing` is set by the app from it.
 
     UiSessionMemory sessionMemory{};
+    bool armMuteMode = false;
+    std::uint16_t armedRackMuteMask = 0;
+    std::array<std::uint16_t, base::kRacks> armedTrackMuteMask{};
 
     std::uint16_t effectiveStepHeldMask() const noexcept
     {

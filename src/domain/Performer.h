@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace edit
 {
@@ -180,6 +181,16 @@ public:
     bool muteOtherRacks(int keepRack);
     bool setRackVolume(int scene, int rack, int volume);
 
+    // ---- mute latch (2-layer 16x16) ----
+    bool toggleArmRackMute(int rack);
+    bool toggleArmTrackMute(int rack, int track);
+    void clearArmedMutes();
+    std::uint16_t armedRackMuteMask() const noexcept { return armedRackMuteMask_; }
+    std::uint16_t armedTrackMuteMask(int rack) const noexcept;
+    const std::array<std::uint16_t, base::kRacks>& armedTrackMuteMasks() const noexcept { return armedTrackMuteMask_; }
+    bool applyCommittedMuteLatch(std::uint16_t committedRackMask,
+                                 const std::array<std::uint16_t, base::kRacks>& committedTrackMask);
+
     // ---- edits (true = the document changed) ----
     bool toggleMute(int scene, int track);
     bool toggleSolo(int scene, int track);
@@ -191,6 +202,7 @@ public:
     // PARAM step stays one). False: nothing changed.
     bool setStepTrigger(int scene, int pattern, int track, int step, bool on, int entry = 1);
     bool toggleSliceStep(int scene, int pattern, int track, int step, int slice, int entry = 1);
+    int randomizeSlices(int scene, int pattern, int track);
     bool setTrackLoop(int scene, int pattern, int track, int start, int length);
     bool setTrackRate(int scene, int pattern, int track, model::TrackRate rate);
     bool setPhaseReset(int scene, int pattern, model::PhaseReset reset);
@@ -201,6 +213,8 @@ public:
     bool undo();
     bool redo();
     bool undoRecordingPass();
+    std::string_view undoLabel() const noexcept;
+    std::string_view redoLabel() const noexcept;
 
     // ---- queries ----
     TrackLook track(int scene, int track) const noexcept;
@@ -214,6 +228,7 @@ public:
     bool scaleRoot(int scene, int track,
                    int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
     int sliceCount(int scene, int track) const noexcept;
+    bool canRandomizeSlices(int scene, int pattern, int track) const noexcept;
     int sliceForPad(int scene, int track, int pad) const noexcept;
     int sliceColour(int scene, int track, int slice) const noexcept;
     int stepSlice(int scene, int pattern, int track, int step) const noexcept;
@@ -222,6 +237,9 @@ public:
     // of its SLICE lock. −1: no trigger there, or no pad plays it.
     int stepPad(int scene, int pattern, int track, int step, PadMode mode) const noexcept;
     model::TrackLoops trackLoops(int scene, int pattern) const noexcept;
+    model::trackloop::LoopSpan trackLoop(int scene, int pattern, int track) const noexcept;
+    model::TrackRate trackRate(int scene, int pattern, int track) const noexcept;
+    model::PhaseReset phaseReset(int scene, int pattern) const noexcept;
     model::StepCondition stepCondition(int scene, int pattern, int track, int step) const noexcept;
     std::uint8_t stepProbability(int scene, int pattern, int track, int step) const noexcept;
     model::StepCondition trackCondition(int scene, int pattern, int track) const noexcept;
@@ -251,5 +269,8 @@ private:
     int stripMode_ = 0, modeBeforeScratch_ = 0, stripPos_ = 0, stripLatched_ = -1, stripApplyTo_ = -1, mainVolume_ = -1;
     int stripRepeatZones_ = 0, stripRepeatPriority_ = 0, stripScratchDirect_ = -1;
     bool stripHold_ = false, stripContact_ = false, feedPlaying_ = false, xyFxStripActive_ = false;
+    std::uint16_t armedRackMuteMask_ = 0;
+    std::array<std::uint16_t, base::kRacks> armedTrackMuteMask_{};
+    std::uint32_t sliceRngCounter_ = 0;
 };
 } // namespace domain

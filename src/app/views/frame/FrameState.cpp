@@ -3,6 +3,7 @@
 
 #include "app/EngineHost.h"
 #include "app/MidiHost.h"
+#include "app/SurfaceHost.h"
 #include "engine/Engine.h"
 #include "engine/fx/XyFx.h"
 
@@ -225,6 +226,24 @@ const gui::screens::MixerView* FrameState::mixerView()
         const auto ri = frameAt(r);
         mixer.rackSendAPre[ri] = proj.scenes[ri].bus.sendAPreFader;
         mixer.rackSendBPre[ri] = proj.scenes[ri].bus.sendBPreFader;
+    }
+    if (ctx.surface != nullptr)
+    {
+        mixer.armMuteMode = ctx.surface->router().pads().armMuteMode();
+        mixer.armedRackMuteMask = ctx.surface->performer().armedRackMuteMask();
+        mixer.armedTrackMuteMask = ctx.surface->performer().armedTrackMuteMask(activeScene);
+    }
+    else if (const auto* st = ctx.state())
+    {
+        mixer.armMuteMode = st->armMuteMode;
+        mixer.armedRackMuteMask = st->armedRackMuteMask;
+        mixer.armedTrackMuteMask = st->armedTrackMuteMask[frameAt(activeScene)];
+    }
+    else
+    {
+        mixer.armMuteMode = false;
+        mixer.armedRackMuteMask = 0;
+        mixer.armedTrackMuteMask = 0;
     }
     return &mixer;
 }

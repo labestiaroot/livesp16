@@ -981,22 +981,27 @@ TEST_CASE("COV3 sequence: grid/bars/steps/locks/shift/touch/clear/quantize", "[g
     CHECK(h.values.lockOf("seq.retriggerSpeed", scope, 2, v2));
     CHECK(h.values.lockOf("seq.retriggerSpeed", scope, 3, v3));
 
-    // SHIFT column: SHIFT AREA = BAR gives the shown bar, ALL gives -1.
+    // Unshifted Knob 4 emits seq.shift (shiftArea=0 gives b=0,c=1; shiftArea=1 gives b=-1).
     h.cmds.clear();
     h.values.set("seq.shiftArea", scope, 0.0f);
-    h.press(hal::Control::Shift);
     h.knob(4, 1);
-    h.release(hal::Control::Shift);
     REQUIRE(h.countCmd("seq.shift") == 1);
     CHECK(h.lastCmd("seq.shift").b == 0);
     CHECK(h.lastCmd("seq.shift").c == 1);
     h.cmds.clear();
     h.values.set("seq.shiftArea", scope, 1.0f);
-    h.press(hal::Control::Shift);
     h.knob(4, -1);
-    h.release(hal::Control::Shift);
     REQUIRE(h.countCmd("seq.shift") == 1);
     CHECK(h.lastCmd("seq.shift").b == -1);
+
+    // SHIFT + Knob 4 emits seq.setPhaseReset (a=1) and 0 seq.shift commands.
+    h.cmds.clear();
+    h.press(hal::Control::Shift);
+    h.knob(4, 1);
+    h.release(hal::Control::Shift);
+    REQUIRE(h.countCmd("seq.setPhaseReset") == 1);
+    CHECK(h.lastCmd("seq.setPhaseReset").a == 1);
+    CHECK(h.countCmd("seq.shift") == 0);
 
     // Touch swipe over cells 5 -> 6 -> 7 -> 6 toggles each visited cell once; a tap toggles cell 8.
     const auto cell5 = gui::StepGrid::cell(5);
@@ -1759,7 +1764,8 @@ TEST_CASE("COV3 set slice: empty/loaded/rail/strip/pad/zoom", "[gui][cov3][setsl
     h.shell->back();
     h.frame();
 
-    // Strip turns: Knob1 selects, Knob2 moves coarse / SHIFT fine, Knob3/4 no-op, Knob5 AREA, Knob6 colour wraps.
+    // Strip turns: Knob1 selects, Knob2 moves coarse / SHIFT fine, Knob3 (START) moves coarse / SHIFT fine, Knob4 (END)
+    // stays read-only, Knob5 AREA, Knob6 colour wraps.
     h.knob(1, 1);
     h.frame();
     CHECK(std::string(h.stripCol(0).valueText) == "2");
@@ -1772,9 +1778,47 @@ TEST_CASE("COV3 set slice: empty/loaded/rail/strip/pad/zoom", "[gui][cov3][setsl
     h.release(hal::Control::Shift);
     REQUIRE(h.countCmd("slice.moveFine") == 1);
     h.cmds.clear();
+    CHECK_FALSE(h.stripCol(2).readOnly);
     h.knob(3, 1);
+    REQUIRE(h.countCmd("slice.move") == 1);
+    CHECK(h.lastCmd("slice.move").b == 1);
+    h.cmds.clear();
+    h.press(hal::Control::Shift);
+    h.knob(3, 1);
+    h.release(hal::Control::Shift);
+    REQUIRE(h.countCmd("slice.moveFine") == 1);
+    CHECK(h.lastCmd("slice.moveFine").b == 1);
+    h.cmds.clear();
+    CHECK(h.stripCol(3).readOnly);
     h.knob(4, 1);
     CHECK(h.cmds.empty());
+    h.cmds.clear();
+
+    // Slice 1: Knob3 (START) unlocked (slice.move / slice.moveFine), Knob4 (END) read-only, DELETE disabled.
+    h.knob(1, -1);
+    h.frame();
+    CHECK(std::string(h.stripCol(0).valueText) == "1");
+    CHECK_FALSE(h.stripCol(2).readOnly);
+    CHECK(h.stripCol(3).readOnly);
+    h.cmds.clear();
+    h.knob(3, 1);
+    REQUIRE(h.countCmd("slice.move") == 1);
+    CHECK(h.lastCmd("slice.move").b == 0);
+    h.cmds.clear();
+    h.press(hal::Control::Shift);
+    h.knob(3, 1);
+    h.release(hal::Control::Shift);
+    REQUIRE(h.countCmd("slice.moveFine") == 1);
+    CHECK(h.lastCmd("slice.moveFine").b == 0);
+    h.cmds.clear();
+    h.knob(4, 1);
+    CHECK(h.cmds.empty());
+    h.cmds.clear();
+    h.tapRect(L::railItem(1));
+    CHECK(h.countCmd("slice.delete") == 0);
+    h.cmds.clear();
+    h.knob(1, 1);
+    h.frame();
     h.cmds.clear();
     h.knob(5, 1);
     REQUIRE(h.countCmd("slice.area") == 1);

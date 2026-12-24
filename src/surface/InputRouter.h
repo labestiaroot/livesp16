@@ -42,17 +42,17 @@ class ShellPort;
 // The UTILITY settings the surface follows (the app reads them from its settings each frame).
 struct SurfaceOptions
 {
-    domain::PadFeel feel {};
-    double modeHoldMs = 0;  // PAD MODE SELECT RESPONSE: 0 IMMEDIATELY, 1000 OVER 1sec
-    int preCountBars = 0;   // PRE-COUNT
+    domain::PadFeel feel{};
+    double modeHoldMs = 0; // PAD MODE SELECT RESPONSE: 0 IMMEDIATELY, 1000 OVER 1sec
+    int preCountBars = 0;  // PRE-COUNT
     LampBrightness brightness = LampBrightness::Normal;
     // MUTE LED BRIGHTNESS: a muted pad's lamp level (surface::mutedPadLevel), 0 = off.
     std::uint8_t mutedPadLevel = 0;
-    bool accelerate = true;         // knob acceleration on the hardware panel's encoders
+    bool accelerate = true;          // knob acceleration on the hardware panel's encoders
     bool accelerateSelector = false; // opt-in rotary selector acceleration (SHIFT always preserves 1x)
-    int stripApplyTo = 0;   // STRIP ACTS ON (model::ribbon::ApplyTo: HELD PADS, SELECTED TRACK, ALL TRACKS)
-    int stripRepeatZones = 0;    // REPEAT ZONES (model::ribbon::RepeatZones)
-    int stripRepeatPriority = 0; // REPEAT PRIORITY (model::ribbon::RepeatPriority)
+    int stripApplyTo = 0;            // STRIP ACTS ON (model::ribbon::ApplyTo: HELD PADS, SELECTED TRACK, ALL TRACKS)
+    int stripRepeatZones = 0;        // REPEAT ZONES (model::ribbon::RepeatZones)
+    int stripRepeatPriority = 0;     // REPEAT PRIORITY (model::ribbon::RepeatPriority)
 };
 
 // What the lamps need of the engine beyond the model (the app fills it from the engine feed).
@@ -67,14 +67,17 @@ struct LampFeed
     std::uint16_t activeRacksMask = 0;
     std::uint16_t playingRacksMask = 0;
     std::uint16_t sceneTriggeredMask = 0;
+    double heardPpq = 0.0;
+    double focusedTrackOriginPpq = 0.0;
 };
 
 class InputRouter
 {
 public:
-    static constexpr double kSafeEjectHoldMs = 2000.0;    // USB STOP held (BM)
-    static constexpr double kBootmenuExitHoldMs = 1500.0; // SHIFT + USB STOP held (livesp16)
-    static constexpr double kHoldWatchdogMs = 15000.0;    // BL-11: bounded watchdog for stuck SCENE/PATTERN hold
+    static constexpr double kSafeEjectHoldMs = 2000.0;       // USB STOP held (BM)
+    static constexpr double kBootmenuExitHoldMs = 1500.0;    // SHIFT + USB STOP held (livesp16)
+    static constexpr double kShiftHomeUtilityHoldMs = 600.0; // SHIFT + HOME hold opens UTILITY (livesp16)
+    static constexpr double kHoldWatchdogMs = 15000.0;       // BL-11: bounded watchdog for stuck SCENE/PATTERN hold
 
     InputRouter(domain::Performer& perf, ShellPort& shell);
 
@@ -93,6 +96,7 @@ public:
 
     bool shift() const noexcept { return shift_; }
     const PadModes& pads() const noexcept { return pads_; }
+    PadModes& pads() noexcept { return pads_; }
     const StepKeys& steps() const noexcept { return steps_; }
     domain::Performer& performer() noexcept { return perf_; }
 
@@ -110,7 +114,7 @@ private:
     StepKeys steps_;
     EncoderAccel accel_;
     EncoderAccel selectorAccel_;
-    SurfaceOptions options_ {};
+    SurfaceOptions options_{};
     bool shift_ = false;
     bool direct_ = false;
     bool sceneViewPlayOverride_ = false;
@@ -130,5 +134,8 @@ private:
     bool ejected_ = false;
     double bootmenuExitDownMs_ = -1; // SHIFT + USB STOP held since, −1 = up
     bool bootmenuExited_ = false;
+    bool shiftHomeDown_ = false;
+    double shiftHomePressMs_ = 0.0;
+    bool shiftHomeUtilityFired_ = false;
 };
 } // namespace surface

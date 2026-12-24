@@ -2103,7 +2103,7 @@ TEST_CASE("COV3: ShellInput shortcuts, shift chords, rail focus/activation, popu
     rig.press(hal::Control::ExtUtility);
     CHECK(rig.shell->current().id == "utility");
     rig.press(hal::Control::Home);
-    CHECK(rig.shell->current().id == "utility");
+    CHECK(rig.shell->current().id == "home");
     rig.release(hal::Control::Shift);
     rig.press(hal::Control::ExtUtility);
     CHECK(rig.shell->current().id == "utility");
@@ -2129,19 +2129,23 @@ TEST_CASE("COV3: ShellInput shortcuts, shift chords, rail focus/activation, popu
     rig.press(hal::Control::Home);
     rig.frame();
 
-    // Caution chip tap in status row + SHIFT+BACK open cautions list.
+    // Caution chip tap in status row opens cautions list; SHIFT+BACK is no longer hijacked by ShellInput.
     rig.shell->setCaution("warn1", "Test caution");
     rig.frame();
     rig.tap(400.0f, 16.0f);
     CHECK(rig.shell->popupDepth() == 1);
     rig.press(hal::Control::Back);
     rig.frame();
+    CHECK(rig.shell->popupDepth() == 0);
     rig.press(hal::Control::Shift);
     rig.press(hal::Control::Back);
     rig.release(hal::Control::Shift);
-    CHECK(rig.shell->popupDepth() == 1);
+    CHECK(rig.shell->popupDepth() == 0);
+    rig.press(hal::Control::ExtUtility);
+    rig.frame();
     rig.press(hal::Control::Back);
     rig.frame();
+    CHECK(rig.shell->current().id == "home");
 
     // ContextBar touch targets: SlotA (Project on home), Position (no-op), Mixer, Buses, Song, XyFx, Utility, SlotA.
     rig.tapRect(L::slotD);

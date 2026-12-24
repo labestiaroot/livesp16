@@ -80,7 +80,11 @@ struct FakeShell final : surface::ShellPort
     bool inSceneView() const override { return inScene; }
     bool inTrackView() const override { return inTrack; }
     bool inMixer() const override { return inMix; }
-    void openSceneView() override { ++sceneViewOpens; inScene = true; }
+    void openSceneView() override
+    {
+        ++sceneViewOpens;
+        inScene = true;
+    }
     void openSceneInMixerOrSceneView(int s) override
     {
         focusSceneIdx = s;
@@ -134,7 +138,7 @@ struct FakeShell final : surface::ShellPort
 void runBlocks(engine::Engine& e, int blocks)
 {
     std::vector<std::vector<float>> bufs(engine::Engine::kOutputs, std::vector<float>(engine::kBlockFrames));
-    std::array<float*, engine::Engine::kOutputs> out {};
+    std::array<float*, engine::Engine::kOutputs> out{};
     for (int c = 0; c < engine::Engine::kOutputs; ++c)
         out[static_cast<std::size_t>(c)] = bufs[static_cast<std::size_t>(c)].data();
     for (int k = 0; k < blocks; ++k)
@@ -150,16 +154,17 @@ void runBlocks(engine::Engine& e, int blocks)
 
 struct Rig
 {
-    std::unique_ptr<engine::Engine> engine = [] {
+    std::unique_ptr<engine::Engine> engine = []
+    {
         auto e = std::make_unique<engine::Engine>();
-        e->prepare(engine::EngineConfig {});
+        e->prepare(engine::EngineConfig{});
         return e;
     }();
-    engine::bridge::EngineBridge bridge {*engine};
+    engine::bridge::EngineBridge bridge{*engine};
     edit::CommandBus bus;
-    domain::Performer perf {bus, &bridge};
+    domain::Performer perf{bus, &bridge};
     FakeShell shell;
-    surface::InputRouter router {perf, shell};
+    surface::InputRouter router{perf, shell};
     double now = 1000.0;
 
     void ev(Kind k, Control c, int value = 100, std::uint8_t source = hal::kSourceKeyboard)
@@ -193,10 +198,7 @@ struct Rig
         return bus.project().scenes[static_cast<std::size_t>(s)].tracks[static_cast<std::size_t>(t)];
     }
     const model::Track& track(int t) const { return track(0, t); }
-    const model::RackBus& rackBus(int s) const
-    {
-        return bus.project().scenes[static_cast<std::size_t>(s)].bus;
-    }
+    const model::RackBus& rackBus(int s) const { return bus.project().scenes[static_cast<std::size_t>(s)].bus; }
 };
 } // namespace
 
@@ -204,7 +206,8 @@ TEST_CASE("key chords: the first matching row in its context")
 {
     using surface::ChordAction;
     using surface::ChordContext;
-    const auto find = [](Control c, std::uint8_t held, PadMode m = PadMode::Play, std::uint32_t cap = 0) {
+    const auto find = [](Control c, std::uint8_t held, PadMode m = PadMode::Play, std::uint32_t cap = 0)
+    {
         ChordContext ctx;
         ctx.held = held;
         ctx.mode = m;
@@ -228,7 +231,8 @@ TEST_CASE("key chords: the first matching row in its context")
     CHECK(find(Control::Pad3, surface::kHeldPattern | surface::kHeldShift) == int(ChordAction::ClearTriggers));
     CHECK(find(Control::Pad3, surface::kHeldNone) == -1);
     CHECK(find(Control::Pattern, surface::kHeldShift) == int(ChordAction::PatternLength));
-    CHECK(find(Control::Home, surface::kHeldShift) == int(ChordAction::Shell));
+    CHECK(find(Control::Back, surface::kHeldShift) == int(ChordAction::Undo));
+    CHECK(find(Control::Home, surface::kHeldShift) == int(ChordAction::RedoOrUtility));
     CHECK(find(Control::UsbStop, surface::kHeldShift) == int(ChordAction::ExitToBootmenu));
     CHECK(find(Control::UsbStop, surface::kHeldNone) == int(ChordAction::SafeEject));
     for (const auto& ch : surface::kChords)
@@ -240,8 +244,8 @@ TEST_CASE("PLAY mode: a pad plays and selects its track; releases always reach t
     Rig r;
     r.press(Control::Pad5, 90);
     CHECK(r.shell.selected == 4);
-    CHECK(r.playedTracks() == std::vector<int> {4});
-    CHECK(r.shell.hits == std::vector<int> {4});
+    CHECK(r.playedTracks() == std::vector<int>{4});
+    CHECK(r.shell.hits == std::vector<int>{4});
     r.release(Control::Pad5);
     CHECK(r.bridge.dropped() == 0);
     CHECK(r.shell.forwarded.empty()); // the pads are the surface's
@@ -258,7 +262,7 @@ TEST_CASE("TRACK mode selects and plays; MUTE mode toggles mutes; the lit key tu
     CHECK(r.router.pads().mode() == PadMode::Track);
     r.press(Control::Pad3);
     CHECK(r.shell.selected == 2);
-    CHECK(r.playedTracks() == std::vector<int> {2}); // a fill across the tracks with the strip's REPEAT
+    CHECK(r.playedTracks() == std::vector<int>{2}); // a fill across the tracks with the strip's REPEAT
     r.release(Control::Pad3);
     r.tap(Control::PadModeMute);
     CHECK(r.router.pads().mode() == PadMode::Mute);
@@ -339,8 +343,8 @@ TEST_CASE("MUTE held: the pads toggle solos and the release restores the mode th
 TEST_CASE("SLICE is refused on a MIDI track and ends when one becomes selected (manual p.49)")
 {
     Rig r;
-    r.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType,
-                                                   base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {2}), 2.0));
+    r.bus.execute(std::make_unique<edit::SetParam>(
+        params::ParamId::TrackType, base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{2}), 2.0));
     r.shell.selected = 2;
     r.tap(Control::PadModeSlice);
     CHECK(r.router.pads().mode() == PadMode::Play);
@@ -353,7 +357,7 @@ TEST_CASE("SLICE is refused on a MIDI track and ends when one becomes selected (
     runBlocks(*r.engine, 1);
     r.press(Control::Pad9); // SLICE: the pad plays the selected track, the selection stays
     CHECK(r.shell.selected == 0);
-    CHECK(r.playedTracks() == std::vector<int> {0});
+    CHECK(r.playedTracks() == std::vector<int>{0});
     r.release(Control::Pad9);
     r.shell.selected = 2; // selected on the screen
     r.router.frame(r.now);
@@ -411,7 +415,7 @@ TEST_CASE("SHIFT chords open screens; SHIFT + SCENE again closes SCENE MANAGER")
     CHECK(r.shell.opened.back() == Destination::LiveSampling);
     CHECK(r.router.pads().mode() == PadMode::Play); // the chord is not a mode key press
     r.tap(Control::Home);
-    CHECK(r.shell.forwardedControl(Control::Home)); // SHIFT + HOME: the shell's UTILITY
+    CHECK_FALSE(r.shell.forwardedControl(Control::Home)); // SHIFT + HOME: RedoOrUtility
     r.release(Control::Shift);
     r.tap(Control::PadModeScale);
     r.press(Control::Shift);
@@ -434,7 +438,8 @@ TEST_CASE("SHIFT + pad pauses that track: the note goes to the engine with SHIFT
     r.release(Control::Shift);
 }
 
-TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches scoped pattern; SHIFT+PATTERN+PAD clears triggers")
+TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches scoped pattern; SHIFT+PATTERN+PAD clears "
+          "triggers")
 {
     Rig r;
     // Clean tap PATTERN -> contextual pattern editor toggle (does not enter legacy KeyMode::Pattern).
@@ -453,7 +458,8 @@ TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches sc
     CHECK(r.shell.forwarded.empty()); // the step keys were PATTERN hold's
     CHECK(r.router.steps().mode() == surface::KeyMode::Off);
 
-    // Bare PATTERN + PAD 6 (without SHIFT) MUST NOT clear triggers; it opens SEQ for Scene 5 on release and silences pads.
+    // Bare PATTERN + PAD 6 (without SHIFT) MUST NOT clear triggers; it opens SEQ for Scene 5 on release and silences
+    // pads.
     r.perf.setStepTrigger(0, 3, 5, 0, true);
     r.perf.setStepTrigger(5, 3, 5, 0, true);
     REQUIRE(r.perf.stepTrig(0, 3, 5, 0) == 1);
@@ -462,10 +468,11 @@ TEST_CASE("PATTERN v4.4: clean tap toggles editor; Hold PATTERN+STEP switches sc
     r.tap(Control::Pad6);
     r.release(Control::Pattern);
     CHECK(r.perf.stepTrig(0, 3, 5, 0) == 1);
-    CHECK(r.shell.openedSeqScenes == std::vector<int> {5});
+    CHECK(r.shell.openedSeqScenes == std::vector<int>{5});
     CHECK(r.playedTracks().empty());
 
-    // SHIFT + PATTERN + PAD 6 clears triggers on focused Scene 5 cleanly without touching Scene 0 or triggering pad audio.
+    // SHIFT + PATTERN + PAD 6 clears triggers on focused Scene 5 cleanly without touching Scene 0 or triggering pad
+    // audio.
     r.press(Control::Shift);
     r.press(Control::Pattern);
     r.tap(Control::Pad6);
@@ -499,7 +506,7 @@ TEST_CASE("SCENE v4.4: clean tap opens/resets SceneView; Hold SCENE+PAD jumps si
     CHECK(r.perf.padsSilent());
     CHECK(r.playedTracks().empty());
     r.release(Control::Scene);
-    CHECK(r.shell.openedScenesInMixerOrView == std::vector<int> {2});
+    CHECK(r.shell.openedScenesInMixerOrView == std::vector<int>{2});
 
     // Clean tap SCENE while focused in SceneView State 1 resets to State 0 (focusedScene == -1).
     r.tap(Control::Scene);
@@ -511,7 +518,7 @@ TEST_CASE("SCENE v4.4: clean tap opens/resets SceneView; Hold SCENE+PAD jumps si
     r.tap(Control::Pad5);
     r.release(Control::Scene);
     CHECK(r.playedTracks().empty());
-    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{2, 4}});
+    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>>{{2, 4}});
 }
 
 TEST_CASE("SHIFT + PATTERN: pattern-length mode on the step and BAR keys (SCN-011)")
@@ -657,7 +664,8 @@ TEST_CASE("direct pads: the fast path sounds the pad, the surface only selects; 
     domain::PadTriggers triggers(r.bridge);
     r.router.setDirectPads(true);
     // A panel pad: the reader thread's hit first, then the event through the UI loop.
-    const auto pad = [&](int n, bool down) {
+    const auto pad = [&](int n, bool down)
+    {
         if (down)
             triggers.padHit(base::PadIndex::fromNumber(n), 100, 0);
         else
@@ -665,9 +673,9 @@ TEST_CASE("direct pads: the fast path sounds the pad, the surface only selects; 
         r.ev(down ? Kind::Press : Kind::Release, hal::pad(n), down ? 100 : 0, hal::kSourcePanel);
     };
     pad(5, true);
-    CHECK(r.playedTracks() == std::vector<int> {4}); // once: the surface posted nothing of its own
+    CHECK(r.playedTracks() == std::vector<int>{4}); // once: the surface posted nothing of its own
     CHECK(r.shell.selected == 4);
-    CHECK(r.shell.hits == std::vector<int> {4}); // the HOME flash still comes from the surface
+    CHECK(r.shell.hits == std::vector<int>{4}); // the HOME flash still comes from the surface
     pad(5, false);
     CHECK(r.playedTracks().empty());
 
@@ -694,12 +702,12 @@ TEST_CASE("direct pads: the fast path sounds the pad, the surface only selects; 
 
     // A MIDI controller's pad never takes the fast path: the surface posts its note.
     r.ev(Kind::Press, Control::Pad7, 100, hal::kSourceMidi);
-    CHECK(r.playedTracks() == std::vector<int> {6});
+    CHECK(r.playedTracks() == std::vector<int>{6});
     r.ev(Kind::Release, Control::Pad7, 0, hal::kSourceMidi);
 
     r.router.setDirectPads(false);
     r.press(Control::Pad8);
-    CHECK(r.playedTracks() == std::vector<int> {7});
+    CHECK(r.playedTracks() == std::vector<int>{7});
     r.release(Control::Pad8);
 }
 
@@ -713,7 +721,7 @@ TEST_CASE("touch strip: MODE cycles and cancels HOLD, the strip reaches the engi
     CHECK(r.engine->ribbon().contact());
     CHECK(r.engine->ribbon().position() == 100);
     CHECK(r.perf.stripLeds() == r.engine->ribbon().ledMask()); // the lamps and the engine agree
-    CHECK(r.perf.stripLeds() == 0x7F);                          // PITCH: up to the touched segment
+    CHECK(r.perf.stripLeds() == 0x7F);                         // PITCH: up to the touched segment
     strip(Kind::Value, 20);
     strip(Kind::Release, 0);
     runBlocks(*r.engine, 1);
@@ -739,9 +747,9 @@ TEST_CASE("touch strip: MODE cycles and cancels HOLD, the strip reaches the engi
         r.tap(Control::StripMode);
     CHECK(r.perf.stripMode() == 0); // USER2 → PITCH
 
-    surface::LampFrame f {};
+    surface::LampFrame f{};
     strip(Kind::Touch, 127);
-    r.router.lamps(f, surface::LampFeed {}, r.now);
+    r.router.lamps(f, surface::LampFeed{}, r.now);
     CHECK(f[Control::StripModePitch].mode == surface::LampMode::On);
     CHECK(f[Control::StripModeRepeat].mode == surface::LampMode::Off);
     CHECK(f[Control::StripLed8].mode == surface::LampMode::On);
@@ -770,8 +778,8 @@ TEST_CASE("analog filter: ACTIVE and the pots go to the app's handler, not the s
     CHECK_FALSE(r.shell.forwardedControl(Control::AfsActive));
     CHECK_FALSE(r.shell.forwardedControl(Control::AfsDrive));
 
-    surface::LampFrame f {};
-    r.router.lamps(f, surface::LampFeed {}, r.now);
+    surface::LampFrame f{};
+    r.router.lamps(f, surface::LampFeed{}, r.now);
     CHECK(f[Control::AfsActive].mode == surface::LampMode::Off);
     CHECK(f[Control::AfsOver].mode == surface::LampMode::Off);
     surface::LampFeed feed;
@@ -872,7 +880,7 @@ TEST_CASE("SLICE pad mode: sets selectedSlice/activeSlice and drives StepKeys to
 
     // Note track cannot enter SLICE mode.
     r.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::TrackType,
-                                                   base::Scope::ofTrack(base::SceneIndex {0}, base::TrackIndex {1}),
+                                                   base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{1}),
                                                    static_cast<double>(model::TrackType::Midi)));
     r.shell.selectTrack(1);
     r.router.frame(r.now);
@@ -1006,7 +1014,8 @@ TEST_CASE("InputRouter: Selector acceleration respects accelerateSelector, panel
           "[surface][selector]")
 {
     Rig r;
-    const auto sendSelector = [&](int count, std::uint8_t src, std::int64_t stepNs) {
+    const auto sendSelector = [&](int count, std::uint8_t src, std::int64_t stepNs)
+    {
         r.shell.forwarded.clear();
         int total = 0;
         for (int i = 0; i < count; ++i)
@@ -1066,7 +1075,7 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     CHECK(r.playedTracks().empty());
     r.release(Control::Pattern);
     CHECK_FALSE(r.perf.padsSilent());
-    CHECK(r.shell.openedSeqScenes == std::vector<int> {2});
+    CHECK(r.shell.openedSeqScenes == std::vector<int>{2});
 
     //    - 2 pads -> release: opens Pattern Editor for (S, T) (silent).
     r.press(Control::Pattern);
@@ -1074,7 +1083,7 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     r.tap(Control::Pad5);
     CHECK(r.playedTracks().empty());
     r.release(Control::Pattern);
-    CHECK(r.shell.openedTrackPatEditors == std::vector<std::pair<int, int>> {{2, 4}});
+    CHECK(r.shell.openedTrackPatEditors == std::vector<std::pair<int, int>>{{2, 4}});
 
     //    - 3 pads (without releasing PATTERN): immediate 3D teleport (R_S > T_T > P_P) + Track pattern switch.
     r.press(Control::Pattern);
@@ -1082,7 +1091,7 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     r.tap(Control::Pad4); // Track 3
     r.tap(Control::Pad7); // Pattern 6
     CHECK(r.playedTracks().empty());
-    CHECK(r.shell.openedTrackPatterns == std::vector<std::tuple<int, int, int>> {{1, 3, 6}});
+    CHECK(r.shell.openedTrackPatterns == std::vector<std::tuple<int, int, int>>{{1, 3, 6}});
     runBlocks(*r.engine, 2);
     CHECK(r.engine->switcher().activePatternFor(1, 3) == 6);
     CHECK(r.engine->switcher().activePatternFor(1, 0) == 0); // sibling track untouched
@@ -1162,7 +1171,7 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     runBlocks(*r.engine, 1);
     r.tap(Control::Pad8); // auditions track 7 in SceneView
     CHECK(r.shell.selected == 7);
-    CHECK(r.playedTracks() == std::vector<int> {7});
+    CHECK(r.playedTracks() == std::vector<int>{7});
     r.release(Control::Shift);
     r.tap(Control::PadModeScale); // back to Play
 
@@ -1188,7 +1197,7 @@ TEST_CASE("TWL-03 3-Modifier Matrix: PATTERN 3-step cascade, 3-scope switch, SCE
     r.tap(Control::Pad8);
     r.release(Control::PadModeTrack);
     CHECK(r.playedTracks().empty());
-    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>> {{1, 7}});
+    CHECK(r.shell.openedTrackViews == std::vector<std::pair<int, int>>{{1, 7}});
     CHECK(r.shell.inTrack);
 
     // PadMode::Mute in SceneView mutes focused Scene 1 without muting Scene 0 or entering TrackView.
@@ -1253,7 +1262,8 @@ TEST_CASE("BUG1+A1: Scene N focused while Scene J playing routes PadModes, StepK
     for (int t = 0; t < base::kTracks; ++t)
         CHECK_FALSE(r.track(0, t).mute);
 
-    // 2. PadModes::Slice queries & step toggling use focused Scene 3's slice count and pattern, leaving Scene 0 untouched.
+    // 2. PadModes::Slice queries & step toggling use focused Scene 3's slice count and pattern, leaving Scene 0
+    // untouched.
     r.shell.inScene = false;
     r.shell.inTrack = true;
     r.shell.selected = 0;
@@ -1346,7 +1356,8 @@ TEST_CASE("B2: short UsbStop tap neither forwards UsbStop to ShellPort nor trigg
     CHECK_FALSE(r.shell.forwardedControl(Control::UsbStop));
 }
 
-TEST_CASE("M-MR-08: Global Selector scroll stress (24+ turns while playing) never triggers Scene switches or engine SwitchMsg",
+TEST_CASE("M-MR-08: Global Selector scroll stress (24+ turns while playing) never triggers Scene switches or engine "
+          "SwitchMsg",
           "[surface][multirack][mr04][m-mr-08]")
 {
     Rig r;
@@ -1382,8 +1393,9 @@ TEST_CASE("M-MR-08: Global Selector scroll stress (24+ turns while playing) neve
     CHECK(feedAfter.pendingScene == -1);
 }
 
-TEST_CASE("MR-04.4: StepKeys hold+P-lock preserves trigger on release and mid-hold Rack focus change clears heldMask cleanly",
-          "[surface][multirack][mr04][steps]")
+TEST_CASE(
+    "MR-04.4: StepKeys hold+P-lock preserves trigger on release and mid-hold Rack focus change clears heldMask cleanly",
+    "[surface][multirack][mr04][steps]")
 {
     Rig r;
     r.shell.focusSceneIdx = 0;
@@ -1400,7 +1412,8 @@ TEST_CASE("MR-04.4: StepKeys hold+P-lock preserves trigger on release and mid-ho
     CHECK(r.router.steps().heldStep() == 0);
     CHECK(r.perf.stepTrig(0, 0, 0, 4) == 1);
 
-    // 2. Hold STEP 3 on Rack 0, switch focusSceneIdx to Rack 2 mid-hold, turn knob, release STEP 3 -> no stuck heldMask,
+    // 2. Hold STEP 3 on Rack 0, switch focusSceneIdx to Rack 2 mid-hold, turn knob, release STEP 3 -> no stuck
+    // heldMask,
     //    and Rack 2 gets zero leaked triggers or locks.
     r.press(Control::Step3);
     REQUIRE(r.perf.stepTrig(0, 0, 0, 2) == 1);
@@ -1415,12 +1428,13 @@ TEST_CASE("MR-04.4: StepKeys hold+P-lock preserves trigger on release and mid-ho
     CHECK(r.perf.stepTrig(2, 0, 0, 2) == 0);
 }
 
-TEST_CASE("WF-MR-07: physical SP-16 panel combos (SHIFT+REC Undo, SHIFT+StripMode, SHIFT+TRACK) use reference=true controls only",
+TEST_CASE("WF-MR-07: physical SP-16 panel combos (SHIFT+REC Undo, SHIFT+StripMode, SHIFT+TRACK) use reference=true "
+          "controls only",
           "[surface][multirack][wf07]")
 {
-    for (const Control c : {Control::Shift, Control::Rec, Control::StripMode, Control::PadModeTrack, Control::Scene,
-                            Control::Pattern, Control::Selector, Control::SelectorPush, Control::Step1, Control::Pad1,
-                            Control::Knob1})
+    for (const Control c :
+         {Control::Shift, Control::Rec, Control::StripMode, Control::PadModeTrack, Control::Scene, Control::Pattern,
+          Control::Selector, Control::SelectorPush, Control::Step1, Control::Pad1, Control::Knob1})
     {
         INFO(hal::nameOf(c));
         CHECK(hal::info(c).reference);
@@ -1457,8 +1471,9 @@ TEST_CASE("WF-MR-07: physical SP-16 panel combos (SHIFT+REC Undo, SHIFT+StripMod
     CHECK(r.shell.opened.back() == Destination::LiveSampling);
 }
 
-TEST_CASE("SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/TrackView/Sequence and clamp to pattern bars",
-          "[surface][prd2][spec-d2-13]")
+TEST_CASE(
+    "SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/TrackView/Sequence and clamp to pattern bars",
+    "[surface][prd2][spec-d2-13]")
 {
     Rig r;
     // Set pattern length to 64 steps (4 bars).
@@ -1486,7 +1501,8 @@ TEST_CASE("SPEC-D2-13: Physical Bar1..Bar4 route contextually across SceneView/T
     r.tap(Control::Bar4);
     CHECK(r.shell.forwardedControl(Control::Bar4));
 
-    // 4. 2-bar pattern (32 steps): pressing Bar4 without kCaptureBars clamps shownBar to Bar2 (= 1) and does not advance past maxBars.
+    // 4. 2-bar pattern (32 steps): pressing Bar4 without kCaptureBars clamps shownBar to Bar2 (= 1) and does not
+    // advance past maxBars.
     r.shell.capture = 0;
     r.shell.inScene = true;
     REQUIRE(r.perf.setPatternLength(0, 0, 32));
@@ -1537,7 +1553,7 @@ TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to 
         r.shell.inScene = false;
         r.shell.inTrack = false;
         r.shell.inMix = false;
-        r.engine->router().setScene(0); // playing scene 0
+        r.engine->router().setScene(0);       // playing scene 0
         r.engine->router().setFocusedRack(3); // focused rack 3, diverged so setScene preserves it
         REQUIRE(r.engine->router().focusedRack() == 3);
         r.tap(Control::Play);
@@ -1568,7 +1584,7 @@ TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to 
         g.tap(Control::Pad8);
         g.release(Control::PadModeTrack);
         REQUIRE(g.shell.openedTrackViews.size() == 1);
-        CHECK(g.shell.openedTrackViews[0] == std::pair<int, int> {7, 7});
+        CHECK(g.shell.openedTrackViews[0] == std::pair<int, int>{7, 7});
         CHECK(g.playedTracks().empty());
     }
     {
@@ -1579,7 +1595,7 @@ TEST_CASE("PR-B: Global Play pad routes to rack=pad, Focused Play pad routes to 
         r.tap(Control::Pad8);
         r.release(Control::PadModeTrack);
         REQUIRE(r.shell.openedTrackViews.size() == 1);
-        CHECK(r.shell.openedTrackViews[0] == std::pair<int, int> {1, 7});
+        CHECK(r.shell.openedTrackViews[0] == std::pair<int, int>{1, 7});
         CHECK(r.playedTracks().empty());
     }
 }
@@ -1614,7 +1630,7 @@ TEST_CASE("Non-Global focusedScene < 0: MUTE/SOLO/Play pads stay on the editScen
     CHECK_FALSE(g.rackBus(3).solo);
     g.release(Control::PadModeMute);
     CHECK(g.router.pads().mode() == PadMode::Mute); // a pad was used: the release restores the mode the press found
-    g.tap(Control::PadModeMute); // the lit key turns its mode off
+    g.tap(Control::PadModeMute);                    // the lit key turns its mode off
     REQUIRE(g.router.pads().mode() == PadMode::Play);
 
     // Play Pad5 sounds the edit scene's Track 5: the engine's focused rack (the playing scene 0), never Rack =

@@ -195,6 +195,9 @@ struct UiFeed
     bool xyFxActive = false;                // XY FX running or engaged (PR-HF4)
     std::uint64_t voiceDroppedEvents = 0;   // SSOT-05: the 64-lane pool's voice event-queue drops (droppedVoiceEvents)
     std::uint64_t stretchLaneFallbacks = 0; // SSOT-05: MASTER TEMPO notes that fell back to RESAMPLE (no lane)
+    std::uint32_t muteLatchCommitSeq = 0;
+    std::uint16_t muteLatchCommittedRackMask = 0;
+    std::array<std::uint16_t, base::kRacks> muteLatchCommittedTrackMask{};
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 
@@ -534,6 +537,9 @@ private:
     int metronomeMonitor_ = 0;
     std::uint16_t installedScenes_ = 0;
     int ribbonBottom_ = -200, ribbonTop_ = 200; // model::RibbonSettings defaults
+    std::uint32_t muteLatchCommitSeq_ = 0;
+    std::uint16_t lastCommittedRackMuteMask_ = 0;
+    std::array<std::uint16_t, base::kRacks> lastCommittedTrackMuteMask_{};
 
     std::unique_ptr<BlockBuffers> b_;
     BlockContext ctx_{};

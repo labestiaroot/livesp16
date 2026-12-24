@@ -57,7 +57,7 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     m.paused = t == domain::TransportState::Paused;
     const auto km = steps_.mode();
     m.sceneMode = sceneHeld_ || shell_.inSceneView();
-    m.patternMode = patternHeld_ || km == KeyMode::Pattern || km == KeyMode::Length;
+    m.patternMode = patternHeld_ || km == KeyMode::Pattern || km == KeyMode::Length || km == KeyMode::TrackLength;
     m.hold = perf_.stripHold();
     m.stripMode = static_cast<StripMode>(std::clamp(perf_.stripMode(), 0, static_cast<int>(StripMode::Scratch)));
     m.afsActive = feed.afsActive;
@@ -87,10 +87,20 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
     {
         const int cur = perf_.currentScene();
         const int pend = perf_.pendingScene();
+        const std::uint16_t armedRacks = perf_.armedRackMuteMask();
+        const int patLen = std::max(1, perf_.patternLength(cur, perf_.currentPattern()));
+        const LampMode armedBlink = (feed.playing && feed.playStep >= 0 && feed.playStep > patLen - 4)
+                                        ? LampMode::BlinkFast
+                                        : LampMode::BlinkSlow;
         for (int s = 0; s < base::kPads; ++s)
         {
             const auto& rb = perf_.rackBus(s, s);
             const std::uint32_t rgb = ledColour(rb.colour >= 0 ? rb.colour : perf_.sceneColour(s));
+            if ((armedRacks & (1u << s)) != 0u)
+            {
+                f[hal::pad(s + 1)] = LampState{armedBlink, rgb, 0};
+                continue;
+            }
             if (s == pend)
             {
                 f[hal::pad(s + 1)] = LampState{LampMode::BlinkSlow, rgb, 0};
@@ -135,6 +145,11 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         const bool isCurrentScene = targetScene == scene;
         const bool targetRackMuted = rackSilenced(targetScene);
         const int pat = perf_.currentPattern();
+        const std::uint16_t armedTracks = perf_.armedTrackMuteMask(targetScene);
+        const int patLen = std::max(1, perf_.patternLength(targetScene, pat));
+        const LampMode armedBlink = (feed.playing && feed.playStep >= 0 && feed.playStep > patLen - 4)
+                                        ? LampMode::BlinkFast
+                                        : LampMode::BlinkSlow;
         const auto activePadMode = pads_.mode();
         const auto activeLampMode = (activePadMode == domain::PadMode::Track || activePadMode == domain::PadMode::Mute)
                                         ? lampMode(activePadMode, pads_.muteHeld())
@@ -142,6 +157,11 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         for (int pad = 0; pad < base::kPads; ++pad)
         {
             const auto look = perf_.track(targetScene, pad);
+            if ((armedTracks & (1u << pad)) != 0u)
+            {
+                f[hal::pad(pad + 1)] = LampState{armedBlink, ledColour(look.colour), 0};
+                continue;
+            }
             const bool silenced = look.muted || look.effectiveMuted || (anyS && ! look.soloed) || targetRackMuted;
             PadLamp p;
             p.hasContent = look.hasContent;
@@ -250,6 +270,11 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             const auto lampModeVal = lampMode(pads_.mode(), pads_.muteHeld());
             const auto padMode = onSelected ? pads_.mode() : domain::PadMode::Play;
             const int pattern = perf_.currentPattern();
+            const std::uint16_t armedTracks = onSelected ? std::uint16_t{0} : perf_.armedTrackMuteMask(lampScene);
+            const int patLen = std::max(1, perf_.patternLength(lampScene, pattern));
+            const LampMode armedBlink = (feed.playing && feed.playStep >= 0 && feed.playStep > patLen - 4)
+                                            ? LampMode::BlinkFast
+                                            : LampMode::BlinkSlow;
             const auto stepPad = [&](int track) {
                 return feed.playing && feed.playStep >= 0
                            ? perf_.stepPad(lampScene, pattern, track, feed.playStep, padMode)
@@ -260,6 +285,11 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
             {
                 const int track = onSelected ? selected : pad;
                 const auto look = perf_.track(lampScene, track);
+                if (! onSelected && (armedTracks & (1u << pad)) != 0u)
+                {
+                    f[hal::pad(pad + 1)] = LampState{armedBlink, ledColour(look.colour), 0};
+                    continue;
+                }
                 const bool silenced = look.muted || look.effectiveMuted || (anySolo && ! look.soloed) || lampRackMuted;
                 PadLamp p;
                 p.hasContent = look.hasContent;
@@ -287,6 +317,6 @@ void InputRouter::lamps(LampFrame& f, const LampFeed& feed, double nowMs) const
         }
     }
     steps_.lamps(f, feed.playStep, feed.beatPhase, feed.playing, pads_.mode() == domain::PadMode::Slice,
-                 pads_.activeSlice());
+                 pads_.activeSlice(), feed.heardPpq, feed.focusedTrackOriginPpq);
 }
 } // namespace surface

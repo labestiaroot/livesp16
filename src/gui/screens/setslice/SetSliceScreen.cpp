@@ -9,7 +9,8 @@
 //            the current slice (SHIFT: vertical); a tap on the editor selects the slice under it; a tap on the
 //            overview moves the window; a pad hit in SLICE mode selects its slice (SliceView::lastPadSlice).
 //   strip    SLICE No. (1–N) · POSITION (moves the current slice's start, ‹ ›: coarse = frames / 128 per detent, SHIFT
-//            = 1 frame) · START · END (read-only frames, time sub-readout) · AREA (which 16 slices the pads play, ‹ ›).
+//            = 1 frame) · START (editable start frame, time sub-readout) · END (read-only frames, time sub-readout) ·
+//            AREA (which 16 slices the pads play, ‹ ›).
 //            These are the screen's own columns (v1's UI-only slice.* view values), not parameters.
 // v2: the slices come from the "slices" view, the edits are UiCommands (setslice/Commands.md) — the domain applies
 // them as one undo step each, with the zero-crossing snap of coarse moves (SLC-006).
@@ -38,8 +39,8 @@ namespace
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
 
-constexpr RectF kPlot {WaveformEditor::kEditor.x + 8.0f, WaveformEditor::kEditor.y,
-                       WaveformEditor::kEditor.w - 16.0f, WaveformEditor::kEditor.h};
+constexpr RectF kPlot{WaveformEditor::kEditor.x + 8.0f, WaveformEditor::kEditor.y, WaveformEditor::kEditor.w - 16.0f,
+                      WaveformEditor::kEditor.h};
 constexpr int kMaxSlices = base::kStepsPerPattern; // up to 64 slices (SLC-001)
 constexpr int kPadsPerArea = base::kPads;          // an AREA is the 16 slices the pads play
 constexpr std::int64_t kCoarseDetents = 128;       // PLY-002: a POSITION detent = frames / 128
@@ -53,8 +54,8 @@ int formatRelative(const void*, float, char* buf, int n) noexcept
 {
     return std::snprintf(buf, static_cast<std::size_t>(n > 0 ? n : 0), "\xE2\x80\xB9 \xE2\x80\xBA"); // ‹ ›
 }
-constexpr ColumnSpec column(std::string_view label, float lo, float hi, int (*format)(const void*, float, char*,
-                                                                                      int) noexcept) noexcept
+constexpr ColumnSpec column(std::string_view label, float lo, float hi,
+                            int (*format)(const void*, float, char*, int) noexcept) noexcept
 {
     ColumnSpec c;
     c.label = label;
@@ -67,10 +68,10 @@ constexpr ColumnSpec column(std::string_view label, float lo, float hi, int (*fo
 // The strip's columns (v1 core/params/catalogue/slice.cpp view values), keyed as v1 named them.
 constexpr std::string_view kKeys[] = {"slice.selected", "slice.position", "slice.start",
                                       "slice.end",      "slice.area",     "slice.colour"};
-const ColumnSpec kColumns[] = {column("SLICE No.", 1, kMaxSlices, &formatInt), column("POSITION", -1, 1, &formatRelative),
-                               column("START", 0, kMaxExactFrames, &formatInt),
-                               column("END", 0, kMaxExactFrames, &formatInt), column("AREA", -1, 1, &formatRelative),
-                               column("COLOUR", 1, base::kTracks, &formatInt)};
+const ColumnSpec kColumns[] = {
+    column("SLICE No.", 1, kMaxSlices, &formatInt),  column("POSITION", -1, 1, &formatRelative),
+    column("START", 0, kMaxExactFrames, &formatInt), column("END", 0, kMaxExactFrames, &formatInt),
+    column("AREA", -1, 1, &formatRelative),          column("COLOUR", 1, base::kTracks, &formatInt)};
 constexpr float kDefaults[] = {1, 0, 0, 0, 0, 1};
 
 class SetSliceBody final : public Widget, public RailOwner, public StripOwner
@@ -149,7 +150,8 @@ public:
             }
             if (v.frames > 0 && v.canAdd) // the domain adds a point inside the current slice and reports it in the view
             {
-                host_->command({"slice.add", v.track, v.selected, static_cast<int>(std::max<std::int64_t>(-1, playFrame(v)))});
+                host_->command(
+                    {"slice.add", v.track, v.selected, static_cast<int>(std::max<std::int64_t>(-1, playFrame(v)))});
                 selectNext_ = true;
             }
             return true; // disabled: nothing
@@ -216,7 +218,7 @@ public:
             c.value = static_cast<float>(f);
             c.valueText = text_[k].data();
             c.subReadout = timeText(f, v.rate, sub_[k - 2]);
-            c.readOnly = true;
+            c.readOnly = (column == 3);
             break;
         }
         case 5:
@@ -233,10 +235,10 @@ public:
     }
     long long stripSteps(int column, const ColumnSpec&, bool fine) const override
     {
-        if (column != 1 || fine)
+        if ((column != 1 && column != 2) || fine)
             return 0; // SLICE No. and AREA walk entry by entry
         const auto v = view();
-        return v.frames > 0 ? v.frames / coarseStep(v.frames) : 0; // POSITION: frames / 128 a detent
+        return v.frames > 0 ? v.frames / coarseStep(v.frames) : 0; // POSITION / START: frames / 128 a detent
     }
     bool stripTurn(int column, const ColumnSpec&, int detents, bool fine) override
     {
@@ -250,6 +252,7 @@ public:
             selected_ = std::clamp(v.selected + detents, 0, std::max(0, count - 1));
             return true;
         case 1:
+        case 2:
         {
             if (v.frames <= 0 || count == 0)
                 return true;
@@ -280,7 +283,7 @@ public:
             return true;
         }
         default:
-            return true; // START / END are readouts
+            return true; // END is a readout
         }
     }
 
@@ -319,14 +322,14 @@ private:
     struct View
     {
         int track = 0; // 0-based
-        SampleView sample {};
+        SampleView sample{};
         std::int64_t frames = 0;
         double rate = 44100;
-        std::span<const std::int64_t> starts {};
+        std::span<const std::int64_t> starts{};
         std::uint64_t edited = 0, deletable = 0;
         bool canAdd = false;
         int area = 0, selected = 0;
-        std::array<std::int8_t, kMaxSlices> colours {};
+        std::array<std::int8_t, kMaxSlices> colours{};
     };
 
     static std::int64_t coarseStep(std::int64_t frames) noexcept
@@ -401,7 +404,8 @@ private:
         const double maxZoom = std::max(1.0, static_cast<double>(v.frames) / 944.0);
         zoomX_ = std::clamp(zoomX_ * std::pow(2.0, detents / 2.0), 1.0, maxZoom);
         if (v.frames > 0 && ! v.starts.empty()) // about the current slice's start (SLC-006)
-            centre_ = static_cast<double>(v.starts[static_cast<std::size_t>(v.selected)]) / static_cast<double>(v.frames);
+            centre_ =
+                static_cast<double>(v.starts[static_cast<std::size_t>(v.selected)]) / static_cast<double>(v.frames);
     }
     bool touchAt(const hal::ControlEvent& e)
     {
@@ -540,9 +544,9 @@ private:
     mutable bool selectNext_ = false;
     mutable double seenHit_ = 0;
     mutable bool focusSet_ = false;
-    mutable std::array<std::int64_t, kMaxSlices + 1> points_ {};
-    mutable std::array<std::array<char, 24>, 5> text_ {};
-    mutable std::array<std::array<char, 24>, 2> sub_ {};
+    mutable std::array<std::int64_t, kMaxSlices + 1> points_{};
+    mutable std::array<std::array<char, 24>, 5> text_{};
+    mutable std::array<std::array<char, 24>, 2> sub_{};
 };
 
 std::unique_ptr<Widget> makeSliceEditor(const ScreenSpec&, const BodyArgs& a)
@@ -558,15 +562,15 @@ constexpr RailItemSpec kSliceRail[] = {{RailItemSpec::Kind::Button, "ADD SLICE"}
 void registerSetSlice(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("SliceEditor", &makeSliceEditor);
-    screens.add(ScreenSpec {.id = "track.playback.setSlice",
-                            .title = "SET SLICE",
-                            .parent = "track.playback",
-                            .body = BodyTemplate::RailContent,
-                            .contextBar = ContextBarKind::TrackContext,
-                            .rail = kSliceRail,
-                            .bodyComponent = "SliceEditor",
-                            .strip = {"SET SLICE",
-                                      {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area",
-                                       "slice.colour"}}});
+    screens.add(ScreenSpec{
+        .id = "track.playback.setSlice",
+        .title = "SET SLICE",
+        .parent = "track.playback",
+        .body = BodyTemplate::RailContent,
+        .contextBar = ContextBarKind::TrackContext,
+        .rail = kSliceRail,
+        .bodyComponent = "SliceEditor",
+        .strip = {"SET SLICE",
+                  {"slice.selected", "slice.position", "slice.start", "slice.end", "slice.area", "slice.colour"}}});
 }
 } // namespace gui::screens

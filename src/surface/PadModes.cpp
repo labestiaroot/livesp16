@@ -98,6 +98,7 @@ void PadModes::sync()
 {
     // "SLICE mode cannot be used for MIDI tracks" (manual p.49): a note track selected while it is on ends it.
     if ((mode_ == PadMode::Slice || (muteDown_ && modeBeforeMute_ == PadMode::Slice) ||
+         (armMuteMode_ && modeBeforeArmMute_ == PadMode::Slice) ||
          (trackDown_ && modeBeforeTrack_ == PadMode::Slice)) &&
         selectedIsNoteTrack())
     {
@@ -105,6 +106,8 @@ void PadModes::sync()
             mode_ = PadMode::Play;
         if (modeBeforeMute_ == PadMode::Slice)
             modeBeforeMute_ = PadMode::Play;
+        if (modeBeforeArmMute_ == PadMode::Slice)
+            modeBeforeArmMute_ = PadMode::Play;
         if (modeBeforeTrack_ == PadMode::Slice)
             modeBeforeTrack_ = PadMode::Play;
         heldSliceMask_ = 0;
@@ -164,14 +167,14 @@ void PadModes::onModeKey(PadMode m)
     post();
 }
 
-bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs)
+bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs, bool shift)
 {
     const PadMode m = modeOf(key);
     if (m == PadMode::Play)
         return false;
     if (m == PadMode::Mute)
     {
-        onMuteKey(pressed, nowMs);
+        onMuteKey(pressed, nowMs, shift);
         return true;
     }
     if (m == PadMode::Track)
@@ -198,7 +201,7 @@ bool PadModes::modeKey(hal::Control key, bool pressed, double nowMs)
     return true;
 }
 
-void PadModes::onMuteKey(bool pressed, double nowMs)
+void PadModes::onMuteKey(bool pressed, double nowMs, bool shift)
 {
     if (pressed)
     {
@@ -206,6 +209,7 @@ void PadModes::onMuteKey(bool pressed, double nowMs)
             return; // a repeated press without its release
         muteDown_ = true;
         soloUsed_ = false;
+        muteShiftDown_ = shift;
         muteDownMs_ = nowMs;
         modeBeforeMute_ = mode_;
         if (holdMs_ > 0)
@@ -214,20 +218,35 @@ void PadModes::onMuteKey(bool pressed, double nowMs)
             heldSinceMs_ = nowMs;
             post();
         }
-        else
+        else if (! shift)
             onModeKey(PadMode::Mute);
+        else
+            post();
         return;
     }
     if (! muteDown_)
         return;
     muteDown_ = false;
+    const bool wasShift = muteShiftDown_;
+    muteShiftDown_ = false;
     if (heldMode_ == PadMode::Mute)
     {
         heldMode_ = PadMode::Play;
         heldSinceMs_ = -1.0;
     }
     if (soloUsed_)
-        mode_ = modeBeforeMute_; // a solo gesture, not a mode change
+        mode_ = modeBeforeMute_; // a solo / mute-others / arm-mute gesture, not a mode change
+    else if (wasShift)
+    {
+        armMuteMode_ = ! armMuteMode_;
+        if (armMuteMode_)
+        {
+            modeBeforeArmMute_ = modeBeforeMute_;
+            mode_ = PadMode::Mute;
+        }
+        else if (mode_ == PadMode::Mute)
+            mode_ = modeBeforeArmMute_;
+    }
     post();
 }
 
@@ -329,7 +348,9 @@ void PadModes::pad(int pad, int velocity, bool pressed, double nowMs)
             hit(pad, pad, nowMs);
         break;
     case PadMode::Mute:
-        if (isGlobalRackView(shell_))
+        if (armMuteMode_)
+            armMute(pad);
+        else if (isGlobalRackView(shell_))
             // Rack = pad on the rackBus(s, s) diagonal — the identity LampModel's rack lamps paint.
             perf_.toggleRackMute(pad, pad);
         else
@@ -406,6 +427,25 @@ void PadModes::muteOthers(int pad, double nowMs)
         perf_.muteOtherRacks(pad);
     else
         perf_.muteOthers(editScene(shell_, perf_.currentScene()), pad);
+}
+
+void PadModes::armMute(int pad)
+{
+    if (pad < 0 || pad >= base::kPads)
+        return;
+    if (muteDown_)
+    {
+        soloUsed_ = true;
+        if (heldMode_ == PadMode::Mute)
+        {
+            heldMode_ = PadMode::Play;
+            heldSinceMs_ = -1.0;
+        }
+    }
+    if (isGlobalRackView(shell_))
+        perf_.toggleArmRackMute(pad);
+    else
+        perf_.toggleArmTrackMute(editScene(shell_, perf_.currentScene()), pad);
 }
 
 void PadModes::pause(int pad, int velocity, double nowMs)

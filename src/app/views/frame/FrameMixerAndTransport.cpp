@@ -3,6 +3,7 @@
 
 #include "app/EngineHost.h"
 #include "app/MidiHost.h"
+#include "app/SurfaceHost.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
 #include "engine/scene/SceneImage.h"
@@ -86,9 +87,100 @@ void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameStat
                          s->ctx.host->state().mixerLayer = c.a != 0 ? 1 : 0;
                      return true;
                  });
+    r.addCommand("mixer.toggleArmMute",
+                 [s](const UiCommand&)
+                 {
+                     bool on = false;
+                     if (s->ctx.surface != nullptr)
+                         on = s->ctx.surface->router().pads().toggleArmMuteMode();
+                     else if (s->ctx.host != nullptr)
+                         on = ! s->ctx.host->state().armMuteMode;
+                     else
+                         return false;
+                     if (s->ctx.host != nullptr)
+                         s->ctx.host->state().armMuteMode = on;
+                     return true;
+                 });
+    r.addCommand("mixer.armRackMute",
+                 [s](const UiCommand& c)
+                 {
+                     if (c.a < 0 || c.a >= base::kRacks)
+                         return false;
+                     if (s->ctx.surface != nullptr)
+                     {
+                         s->ctx.surface->performer().toggleArmRackMute(c.a);
+                         if (s->ctx.host != nullptr)
+                             s->ctx.host->state().armedRackMuteMask = s->ctx.surface->performer().armedRackMuteMask();
+                         return true;
+                     }
+                     if (s->ctx.host != nullptr)
+                     {
+                         auto& st = s->ctx.host->state();
+                         st.armedRackMuteMask =
+                             static_cast<std::uint16_t>(st.armedRackMuteMask ^ (std::uint16_t{1} << c.a));
+                         if (s->ctx.engine != nullptr)
+                             s->ctx.engine->bridge().setArmedMutes(st.armedRackMuteMask, st.armedTrackMuteMask);
+                         return true;
+                     }
+                     return false;
+                 });
+    r.addCommand("mixer.armTrackMute",
+                 [s](const UiCommand& c)
+                 {
+                     if (c.a < 0 || c.a >= base::kTracks)
+                         return false;
+                     const int focusedRack = s->current().first & (base::kRacks - 1);
+                     if (s->ctx.surface != nullptr)
+                     {
+                         s->ctx.surface->performer().toggleArmTrackMute(focusedRack, c.a);
+                         if (s->ctx.host != nullptr)
+                             s->ctx.host->state().armedTrackMuteMask[frameAt(focusedRack)] =
+                                 s->ctx.surface->performer().armedTrackMuteMask(focusedRack);
+                         return true;
+                     }
+                     if (s->ctx.host != nullptr)
+                     {
+                         auto& st = s->ctx.host->state();
+                         auto& mask = st.armedTrackMuteMask[frameAt(focusedRack)];
+                         mask = static_cast<std::uint16_t>(mask ^ (std::uint16_t{1} << c.a));
+                         if (s->ctx.engine != nullptr)
+                             s->ctx.engine->bridge().setArmedMutes(st.armedRackMuteMask, st.armedTrackMuteMask);
+                         return true;
+                     }
+                     return false;
+                 });
     r.addCommand("mixer.clearMuteSolo",
                  [s](const UiCommand&)
                  {
+                     bool hadArmed = false;
+                     if (s->ctx.surface != nullptr)
+                     {
+                         auto& perf = s->ctx.surface->performer();
+                         hadArmed = perf.armedRackMuteMask() != 0u;
+                         for (int rIdx = 0; rIdx < base::kRacks && ! hadArmed; ++rIdx)
+                             hadArmed = perf.armedTrackMuteMask(rIdx) != 0u;
+                         perf.clearArmedMutes();
+                         if (s->ctx.host != nullptr)
+                         {
+                             s->ctx.host->state().armedRackMuteMask = 0;
+                             s->ctx.host->state().armedTrackMuteMask.fill(0);
+                         }
+                     }
+                     else if (s->ctx.host != nullptr)
+                     {
+                         auto& st = s->ctx.host->state();
+                         hadArmed = st.armedRackMuteMask != 0u;
+                         for (const auto m : st.armedTrackMuteMask)
+                             if (m != 0u)
+                                 hadArmed = true;
+                         if (hadArmed)
+                         {
+                             st.armedRackMuteMask = 0;
+                             st.armedTrackMuteMask.fill(0);
+                             if (s->ctx.engine != nullptr)
+                                 s->ctx.engine->bridge().setArmedMutes(st.armedRackMuteMask, st.armedTrackMuteMask);
+                         }
+                     }
                      const auto& p = s->project();
                      const int activeRack = s->current().first & (base::kRacks - 1);
                      auto group = std::make_unique<edit::CommandGroup>("CLEAR MUTE/SOLO");
@@ -115,7 +207,13 @@ void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameStat
                          }
                      }
                      if (group->empty())
-                         return false;
+                     {
+                         if (! hadArmed)
+                             return false;
+                         if (s->ctx.host != nullptr)
+                             s->ctx.host->showToast("MUTE / SOLO CLEARED");
+                         return true;
+                     }
                      if (! s->run(std::move(group)))
                          return false;
                      if (s->ctx.host != nullptr)

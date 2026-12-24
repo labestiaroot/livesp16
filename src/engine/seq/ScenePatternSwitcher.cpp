@@ -48,6 +48,9 @@ void ScenePatternSwitcher::reset() noexcept
     playingRacksMask_ = 0xFFFFu;
     ++patternVersion_;
     lastSwitchFrame_ = 0;
+    armedRackMuteMask_ = 0;
+    armedTrackMuteMask_.fill(0);
+    lastWrapPpq_ = -1.0;
 }
 
 void ScenePatternSwitcher::request(int scene, int pattern, bool applyBpm) noexcept
@@ -85,7 +88,7 @@ void ScenePatternSwitcher::installScenePatterns(int scene, std::uint8_t scenePat
     if (! validScene(scene))
         return;
     const auto si = static_cast<std::size_t>(scene);
-    const std::uint8_t fallback = validPattern(scenePattern) ? scenePattern : std::uint8_t {0};
+    const std::uint8_t fallback = validPattern(scenePattern) ? scenePattern : std::uint8_t{0};
     for (int t = 0; t < kTracks; ++t)
     {
         const auto ti = static_cast<std::size_t>(t);
@@ -104,27 +107,27 @@ void ScenePatternSwitcher::requestForScope(model::PatternScope scope, int scene,
     constexpr auto kAllScenesMask = static_cast<std::uint16_t>((1u << kScenes) - 1u);
     switch (scope)
     {
-        case model::PatternScope::Global:
-            for (auto& row : queuedTrackPattern_)
-                row.fill(pat);
-            scopedPendingTrackMask_.fill(kAllTracksMask);
-            scopedPendingScenesMask_ = kAllScenesMask;
-            break;
-        case model::PatternScope::Scene:
-            if (! validScene(scene))
-                return;
-            queuedTrackPattern_[static_cast<std::size_t>(scene)].fill(pat);
-            scopedPendingTrackMask_[static_cast<std::size_t>(scene)] = kAllTracksMask;
-            scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ | (1u << scene));
-            break;
-        case model::PatternScope::Track:
-            if (! validScene(scene) || ! validTrack(track))
-                return;
-            queuedTrackPattern_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = pat;
-            scopedPendingTrackMask_[static_cast<std::size_t>(scene)] =
-                static_cast<std::uint16_t>(scopedPendingTrackMask_[static_cast<std::size_t>(scene)] | (1u << track));
-            scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ | (1u << scene));
-            break;
+    case model::PatternScope::Global:
+        for (auto& row : queuedTrackPattern_)
+            row.fill(pat);
+        scopedPendingTrackMask_.fill(kAllTracksMask);
+        scopedPendingScenesMask_ = kAllScenesMask;
+        break;
+    case model::PatternScope::Scene:
+        if (! validScene(scene))
+            return;
+        queuedTrackPattern_[static_cast<std::size_t>(scene)].fill(pat);
+        scopedPendingTrackMask_[static_cast<std::size_t>(scene)] = kAllTracksMask;
+        scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ | (1u << scene));
+        break;
+    case model::PatternScope::Track:
+        if (! validScene(scene) || ! validTrack(track))
+            return;
+        queuedTrackPattern_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)] = pat;
+        scopedPendingTrackMask_[static_cast<std::size_t>(scene)] =
+            static_cast<std::uint16_t>(scopedPendingTrackMask_[static_cast<std::size_t>(scene)] | (1u << track));
+        scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ | (1u << scene));
+        break;
     }
 }
 
@@ -132,31 +135,30 @@ void ScenePatternSwitcher::cancelScoped(model::PatternScope scope, int scene, in
 {
     switch (scope)
     {
-        case model::PatternScope::Global:
-            for (auto& row : queuedTrackPattern_)
-                row.fill(-1);
-            scopedPendingTrackMask_.fill(0);
-            scopedPendingScenesMask_ = 0;
-            break;
-        case model::PatternScope::Scene:
-            if (! validScene(scene))
-                return;
-            queuedTrackPattern_[static_cast<std::size_t>(scene)].fill(-1);
-            scopedPendingTrackMask_[static_cast<std::size_t>(scene)] = 0;
-            scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ & ~(1u << scene));
-            break;
-        case model::PatternScope::Track:
-            if (! validScene(scene) || ! validTrack(track))
-                return;
-            {
-                const auto si = static_cast<std::size_t>(scene);
-                queuedTrackPattern_[si][static_cast<std::size_t>(track)] = -1;
-                scopedPendingTrackMask_[si] =
-                    static_cast<std::uint16_t>(scopedPendingTrackMask_[si] & ~(1u << track));
-                if (scopedPendingTrackMask_[si] == 0)
-                    scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ & ~(1u << scene));
-            }
-            break;
+    case model::PatternScope::Global:
+        for (auto& row : queuedTrackPattern_)
+            row.fill(-1);
+        scopedPendingTrackMask_.fill(0);
+        scopedPendingScenesMask_ = 0;
+        break;
+    case model::PatternScope::Scene:
+        if (! validScene(scene))
+            return;
+        queuedTrackPattern_[static_cast<std::size_t>(scene)].fill(-1);
+        scopedPendingTrackMask_[static_cast<std::size_t>(scene)] = 0;
+        scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ & ~(1u << scene));
+        break;
+    case model::PatternScope::Track:
+        if (! validScene(scene) || ! validTrack(track))
+            return;
+        {
+            const auto si = static_cast<std::size_t>(scene);
+            queuedTrackPattern_[si][static_cast<std::size_t>(track)] = -1;
+            scopedPendingTrackMask_[si] = static_cast<std::uint16_t>(scopedPendingTrackMask_[si] & ~(1u << track));
+            if (scopedPendingTrackMask_[si] == 0)
+                scopedPendingScenesMask_ = static_cast<std::uint16_t>(scopedPendingScenesMask_ & ~(1u << scene));
+        }
+        break;
     }
 }
 
@@ -200,10 +202,17 @@ void ScenePatternSwitcher::applyQueue(float value) noexcept
     const int v = static_cast<int>(value < 0.0f ? value - 0.5f : value + 0.5f);
     switch (v)
     {
-        case kQueueCancel: cancel(); return;
-        case kQueueBlock: setSwitchable(false); return;
-        case kQueueUnblock: setSwitchable(true); return;
-        default: break;
+    case kQueueCancel:
+        cancel();
+        return;
+    case kQueueBlock:
+        setSwitchable(false);
+        return;
+    case kQueueUnblock:
+        setSwitchable(true);
+        return;
+    default:
+        break;
     }
     if (v < 0 || v >= 2 * kQueueApplyBpm)
         return;
@@ -256,6 +265,23 @@ void ScenePatternSwitcher::setPatternMuteSolo(int scene, int pattern, std::uint1
     ++patternVersion_; // W9: a mask edit is a pattern-grid change — Sequencer::syncPatternsFrom re-syncs cleanly
     if (scene == state_.scene && pattern == state_.pattern)
         masksDirty_ = true; // an edit of the playing pattern: the mixer hears it at the next block start
+}
+
+void ScenePatternSwitcher::setArmedMutes(std::uint16_t rackMask,
+                                         const std::array<std::uint16_t, base::kRacks>& trackMask) noexcept
+{
+    armedRackMuteMask_ = rackMask;
+    armedTrackMuteMask_ = trackMask;
+}
+
+bool ScenePatternSwitcher::hasArmedMutes() const noexcept
+{
+    if (armedRackMuteMask_ != 0u)
+        return true;
+    for (const auto m : armedTrackMuteMask_)
+        if (m != 0u)
+            return true;
+    return false;
 }
 
 double ScenePatternSwitcher::nextBoundary(double p0) const noexcept
@@ -317,18 +343,33 @@ SwitchResult ScenePatternSwitcher::advance(const BlockContext& ctx, BlockBuffers
     double& start = state_.patternStartPpq;
 
     if (ctx.startedThisBlock && validPpq && p0 <= kEps)
+    {
         start = 0.0; // PLAY from the top, or the pre-count (PPQ −4 × bars … 0): the pass starts at PPQ 0
+        lastWrapPpq_ = -1.0;
+    }
+    bool wrapOccurred = false;
+    int wrapFrame = 0;
     if (running)
     {
         const double lenQ = lengthQuarters(state_.scene, state_.pattern);
         if (p0 >= 0.0 && p0 < start - kEps) // located backwards: step back whole passes, keep the phase
+        {
             start -= std::ceil((start - p0) / lenQ - kEps) * lenQ;
+            lastWrapPpq_ = -1.0;
+        }
+        const double startBeforeAdvance = start;
         if (p0 >= start + lenQ - kEps) // passes completed before this block (wraps, a shortened pattern, a locate)
             start += std::floor((p0 - start) / lenQ + kEps) * lenQ;
+        if (start > startBeforeAdvance + kEps && start > lastWrapPpq_ + kEps)
+        {
+            wrapOccurred = true;
+            wrapFrame = 0;
+            lastWrapPpq_ = start;
+        }
+        const double frames = ctx.frames > 0 ? static_cast<double>(ctx.frames) : static_cast<double>(kBlockFrames);
+        const double ppqPerFrame = (p1 - p0) / frames;
         if (pending)
         {
-            const double frames = ctx.frames > 0 ? static_cast<double>(ctx.frames) : static_cast<double>(kBlockFrames);
-            const double ppqPerFrame = (p1 - p0) / frames;
             const double b = nextBoundary(p0);
             // In this block iff its frame is < kBlockFrames (the same rounding as frameAt; the next block finds it at
             // frame 0).
@@ -350,7 +391,30 @@ SwitchResult ScenePatternSwitcher::advance(const BlockContext& ctx, BlockBuffers
                 timing.boundary.has = true;
                 timing.boundary.frame = static_cast<std::uint8_t>(frame);
                 timing.boundary.ppq = b;
+                wrapOccurred = true;
+                wrapFrame = frame;
+                lastWrapPpq_ = b;
             }
+        }
+        if (! r.switched && ! wrapOccurred)
+        {
+            const double passEnd = start + lenQ;
+            if (ppqPerFrame > 0.0 && passEnd > lastWrapPpq_ + kEps && (passEnd - p0) / ppqPerFrame + 1e-6 < frames)
+            {
+                wrapOccurred = true;
+                wrapFrame = frameAt(passEnd, p0, ppqPerFrame);
+                lastWrapPpq_ = passEnd;
+            }
+        }
+        if (wrapOccurred && hasArmedMutes())
+        {
+            r.muteLatchCommitted = true;
+            r.committedRackMuteMask = armedRackMuteMask_;
+            r.committedTrackMuteMask = armedTrackMuteMask_;
+            if (! r.switched)
+                r.frame = wrapFrame;
+            armedRackMuteMask_ = 0;
+            armedTrackMuteMask_.fill(0);
         }
     }
     else if (pending && ! (ctx.playing && ! timing.preCount))

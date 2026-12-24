@@ -9,6 +9,7 @@
 #include "fx/Knobs.h"
 #include "model/Project.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -323,13 +324,32 @@ void FxKeys::setLock(std::string_view key, std::uint16_t scope, int step, float 
 {
     const auto* e = find(key);
     if (e == nullptr || e->def == nullptr || (e->slot != 0 && e->slot != 1) || step < 1 ||
-        step > base::kStepsPerPattern)
+        step > base::kStepsPerPattern || ! std::isfinite(value))
         return;
-    const edit::StepAt at{base::SceneIndex{scope >> 4 & (base::kScenes - 1)}, base::PatternIndex{shared_.pattern()},
-                          base::TrackIndex{scope & (base::kTracks - 1)}, step - 1};
+    const auto sceneIdx = base::SceneIndex{scope >> 4 & (base::kScenes - 1)};
+    const auto patIdx = base::PatternIndex{shared_.pattern()};
+    const auto trackIdx = base::TrackIndex{scope & (base::kTracks - 1)};
+    const auto slot = lockSlotOf(e->slot, e->def->k);
     edit::SetStepLock::Lock lock{};
     lock.value = static_cast<double>(e->spec.clamp(value));
-    shared_.bus().execute(std::make_unique<edit::SetStepLock>(at, lockSlotOf(e->slot, e->def->k), lock));
+    const auto* st = shared_.ctx.state();
+    const std::uint16_t heldMask = st != nullptr ? st->effectiveStepHeldMask() : std::uint16_t{0};
+    if (std::popcount(heldMask) > 1 && ! shared_.bus().inGroup())
+    {
+        const int barOffset = (st->shownBar & 3) * (base::kStepsPerPattern / 4);
+        shared_.bus().beginGroup("MULTI-STEP LOCK");
+        for (int k = 0; k < base::kPads; ++k)
+        {
+            if (((heldMask >> k) & 1u) == 0u)
+                continue;
+            const edit::StepAt at{sceneIdx, patIdx, trackIdx, barOffset + k};
+            shared_.bus().execute(std::make_unique<edit::SetStepLock>(at, slot, lock));
+        }
+        shared_.bus().endGroup();
+        return;
+    }
+    const edit::StepAt at{sceneIdx, patIdx, trackIdx, step - 1};
+    shared_.bus().execute(std::make_unique<edit::SetStepLock>(at, slot, lock));
 }
 
 std::string_view FxKeys::knobKey(int slot, const fx::EffectDescriptor& d, std::string_view param, bool sync) const

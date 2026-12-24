@@ -6,6 +6,7 @@
 #include "hal/Controls.h"
 
 #include <cstdint>
+#include <string_view>
 
 namespace surface
 {
@@ -84,6 +85,8 @@ public:
     virtual int patternScope() const { return 0; }
     virtual void cyclePatternScope() {}
     virtual void openMixerOrToggleLayer() {}
+    virtual void openUtility() {}
+    virtual void showToast(std::string_view /*text*/) {}
 };
 
 inline int editScene(const ShellPort& shell, int fallbackScene) noexcept

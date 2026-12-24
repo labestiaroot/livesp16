@@ -36,12 +36,13 @@ public:
     // 0 = IMMEDIATELY (a mode key switches on press); > 0 = the key must be held that long (OVER 1sec).
     void setModeHoldMs(double ms) noexcept;
     // A pad-mode key press / release; true = consumed (always, for the four keys).
-    bool modeKey(hal::Control key, bool pressed, double nowMs);
+    bool modeKey(hal::Control key, bool pressed, double nowMs, bool shift = false);
     // A pad press (velocity raw) or release in the current mode.
     void pad(int pad, int velocity, bool pressed, double nowMs);
     // Chord actions on a pad press.
     void solo(int pad, double nowMs);
     void muteOthers(int pad, double nowMs);
+    void armMute(int pad);
     void pause(int pad, int velocity, double nowMs);    // SHIFT + pad: the engine pauses that track
     void audition(int pad, int velocity, double nowMs); // SHIFT + pad in SceneView: select and audition that track
     void usedWhileHeld() noexcept { soloUsed_ = true; } // a chord used a pad while MUTE was held
@@ -60,6 +61,13 @@ public:
     float modeHoldProgress(double nowMs) const noexcept;
     bool muteHeld() const noexcept { return muteDown_; }
     bool trackHeld() const noexcept { return trackDown_; }
+    bool armMuteMode() const noexcept { return armMuteMode_; }
+    void setArmMuteMode(bool on) noexcept { armMuteMode_ = on; }
+    bool toggleArmMuteMode() noexcept
+    {
+        armMuteMode_ = ! armMuteMode_;
+        return armMuteMode_;
+    }
     double muteHeldSinceMs() const noexcept { return muteDown_ ? muteDownMs_ : -1.0; }
     int selectedSlice() const noexcept;
     int activeSlice() const noexcept;
@@ -80,7 +88,7 @@ public:
 
 private:
     void onModeKey(domain::PadMode m);
-    void onMuteKey(bool pressed, double nowMs);
+    void onMuteKey(bool pressed, double nowMs, bool shift);
     void onTrackKey(bool pressed, double nowMs);
     void post(); // the effective mode to the engine (MUTE while MUTE is held)
     bool selectedIsNoteTrack() const noexcept;
@@ -94,7 +102,10 @@ private:
     domain::PadMode heldMode_ = domain::PadMode::Play; // the key held under OVER 1sec (Play = none)
     double heldSinceMs_ = -1;
     bool muteDown_ = false, soloUsed_ = false;
+    bool muteShiftDown_ = false;
+    bool armMuteMode_ = false;
     domain::PadMode modeBeforeMute_ = domain::PadMode::Play;
+    domain::PadMode modeBeforeArmMute_ = domain::PadMode::Play;
     double muteDownMs_ = 0;
     bool trackDown_ = false, trackUsed_ = false;
     domain::PadMode modeBeforeTrack_ = domain::PadMode::Play;

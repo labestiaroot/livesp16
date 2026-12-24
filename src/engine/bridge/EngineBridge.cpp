@@ -162,6 +162,15 @@ bool EngineBridge::setFxSidechain(int scene, int slot, model::SidechainSource so
     return post(m);
 }
 
+void EngineBridge::setArmedMutes(std::uint16_t rackMask,
+                                 const std::array<std::uint16_t, base::kRacks>& trackMask) noexcept
+{
+    MuteLatchMsg m;
+    m.armedRackMask = rackMask;
+    m.armedTrackMask = trackMask;
+    (void)post(m);
+}
+
 int EngineBridge::activePatternFor(int scene, int track) const noexcept
 {
     return static_cast<int>(engine_.switcher().activePatternFor(scene, track));
@@ -460,7 +469,7 @@ void EngineBridge::drain(Engine& e) noexcept
 bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
 {
     applied_.store(applied_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
-    static_assert(std::variant_size_v<EngineMsg> == 9);
+    static_assert(std::variant_size_v<EngineMsg> == 10);
     if (const auto* p = std::get_if<ParamMsg>(&m))
     {
         if (! applyParam(e, p->id, p->scope, p->value))
@@ -520,6 +529,11 @@ bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
         item.channel = rt->channel;
         item.flags = rt->flags;
         e.ribbon().setItem(rt->set, rt->place, item);
+        return true;
+    }
+    if (const auto* ml = std::get_if<MuteLatchMsg>(&m))
+    {
+        e.switcher().setArmedMutes(ml->armedRackMask, ml->armedTrackMask);
         return true;
     }
     return true;

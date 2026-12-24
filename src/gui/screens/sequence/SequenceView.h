@@ -8,14 +8,22 @@
 #include "base/Limits.h"
 
 #include <array>
+#include <cstdint>
 
 namespace gui::screens
 {
 struct SequenceView
 {
-    int length = kStepsPerBar;                                 // pattern length in steps (4–64)
-    std::array<StepCellView, base::kStepsPerPattern> cells {}; // the selected track's steps (0-based)
-    int playStep = 0;                                          // 1–64 while the transport plays this pattern, 0 = none
-    float playFraction = 0;                                    // position inside the playing step 0–1
+    int length = kStepsPerBar;                                // pattern length in steps (4–64)
+    std::array<StepCellView, base::kStepsPerPattern> cells{}; // the selected track's steps (0-based)
+    int playStep = 0;                                         // 1–64 while the transport plays this pattern, 0 = none
+    float playFraction = 0;                                   // position inside the playing step 0–1
+    int trackLoopStart = 0;
+    int trackLoopLen = kStepsPerBar;
+    int trackRate = 0;
+    int phaseReset = 0;
+    std::array<std::uint8_t, base::kStepsPerPattern> stepCond{};
+    std::array<std::uint8_t, base::kStepsPerPattern> stepProb{};
+    bool canRandomizeSlices = false;
 };
 } // namespace gui::screens

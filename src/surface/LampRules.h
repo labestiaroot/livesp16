@@ -1,8 +1,8 @@
-// Lamp and colour rules of the panel (plan §12.3; ported from v1 io/controllers/LampRules, spec 03-ui/control-surface.md
-// Part 3, UI-150…161): the lamp states (off, on, dim, faint, blink 2 Hz / 6 Hz, flash, pulse), the fixed signal colours,
-// the LED palette of the track colours, the brightness preference, and the per-group rules that turn transport, mode
-// and sequence facts into lamp states. surface/LampModel fills a LampFrame with these rules once per UI frame; apply()
-// resolves every lamp at `nowMs` and stages it on the hal::Panel.
+// Lamp and colour rules of the panel (plan §12.3; ported from v1 io/controllers/LampRules, spec
+// 03-ui/control-surface.md Part 3, UI-150…161): the lamp states (off, on, dim, faint, blink 2 Hz / 6 Hz, flash, pulse),
+// the fixed signal colours, the LED palette of the track colours, the brightness preference, and the per-group rules
+// that turn transport, mode and sequence facts into lamp states. surface/LampModel fills a LampFrame with these rules
+// once per UI frame; apply() resolves every lamp at `nowMs` and stages it on the hal::Panel.
 //
 // The pads follow one brightness ladder in every pad mode (padLamp, own-design over UI-151/152):
 //   off      the track is muted, soloed or not (the corrections list, A p.83: a muted pad is not lit as audible);
@@ -34,7 +34,18 @@ class Panel;
 namespace surface
 {
 // Level: a steady `level`. Pulse: breathes between `level` and full over kPulseMs, in phase for every lamp.
-enum class LampMode : std::uint8_t { Off, On, Dim, BlinkSlow, BlinkFast, Flash, Faint, Level, Pulse };
+enum class LampMode : std::uint8_t
+{
+    Off,
+    On,
+    Dim,
+    BlinkSlow,
+    BlinkFast,
+    Flash,
+    Faint,
+    Level,
+    Pulse
+};
 
 struct LampState
 {
@@ -43,7 +54,7 @@ struct LampState
     double sinceMs = 0;             // flash start; blink phase origin
     std::uint8_t level = 255;       // Level: the level; Pulse: the lowest level; Flash: the level it settles at
     LampMode settle = LampMode::On; // Flash: the state it fades back to
-    bool operator== (const LampState&) const noexcept = default;
+    bool operator==(const LampState&) const noexcept = default;
 };
 
 struct LampOutput
@@ -52,7 +63,13 @@ struct LampOutput
     std::uint8_t level = 0; // 0 = off … 255 = full
 };
 
-enum class LampBrightness : std::uint8_t { Normal, Dimmed1, Dimmed2, Dimmed3 }; // UI-159 (`lamps.brightness`)
+enum class LampBrightness : std::uint8_t
+{
+    Normal,
+    Dimmed1,
+    Dimmed2,
+    Dimmed3
+}; // UI-159 (`lamps.brightness`)
 
 namespace lampcolour // UI-160 fixed signal colours (own values; the reference's were not recovered)
 {
@@ -78,14 +95,14 @@ inline constexpr std::uint8_t kFaintLevel = 6;                  // the smallest 
 inline constexpr std::uint8_t kPulseSelectedLevel = 170;        // a selected soloed pad breathes near full (own)
 // MUTE LED BRIGHTNESS (`lamps.mutedBrightness`, own): a muted pad's level for OFF (the default), FAINT, LOW, MEDIUM and
 // HIGH. Each step doubles the one before, so the steps look even, and HIGH stays near half of kDimLevel, so a muted pad
-// never looks like an audible one. FAINT is the light a pad a solo elsewhere silences keeps, so under a solo a muted pad
-// is dark whatever the setting (padLamp).
+// never looks like an audible one. FAINT is the light a pad a solo elsewhere silences keeps, so under a solo a muted
+// pad is dark whatever the setting (padLamp).
 inline constexpr std::array<std::uint8_t, 5> kMutedPadLevels = {0, kFaintLevel, 12, 24, 48};
 constexpr std::uint8_t mutedPadLevel(int setting) noexcept // the setting's index → the level (out of range: OFF)
 {
     return setting > 0 && setting < static_cast<int>(kMutedPadLevels.size())
                ? kMutedPadLevels[static_cast<std::size_t>(setting)]
-               : std::uint8_t {0};
+               : std::uint8_t{0};
 }
 
 inline constexpr std::uint8_t kHardwareRgbMax = 74; // 0x4A: subucom_spi0.1 TX[1..96] clamp
@@ -102,9 +119,9 @@ LampOutput resolve(const LampState&, double nowMs, LampBrightness = LampBrightne
 // One state per control (only controls with a lamp are sent).
 struct LampFrame
 {
-    std::array<LampState, hal::kControlCount> lamps {};
-    LampState& operator[] (hal::Control c) noexcept { return lamps[static_cast<std::size_t>(c)]; }
-    const LampState& operator[] (hal::Control c) const noexcept { return lamps[static_cast<std::size_t>(c)]; }
+    std::array<LampState, hal::kControlCount> lamps{};
+    LampState& operator[](hal::Control c) noexcept { return lamps[static_cast<std::size_t>(c)]; }
+    const LampState& operator[](hal::Control c) const noexcept { return lamps[static_cast<std::size_t>(c)]; }
 };
 
 // Resolves every lamp control and stages it on the panel, then commitLamps().
@@ -112,8 +129,23 @@ void apply(const LampFrame&, double nowMs, LampBrightness, hal::Panel&);
 
 // ---- rules ----
 
-enum class LampPadMode : std::uint8_t { Play, Track, Mute, Slice, Scale, Solo }; // Solo: MUTE held
-enum class StripMode : std::uint8_t { Pitch, Repeat, User1, User2, Scratch = 4 };
+enum class LampPadMode : std::uint8_t
+{
+    Play,
+    Track,
+    Mute,
+    Slice,
+    Scale,
+    Solo
+}; // Solo: MUTE held
+enum class StripMode : std::uint8_t
+{
+    Pitch,
+    Repeat,
+    User1,
+    User2,
+    Scratch = 4
+};
 
 // UI-156: pad-mode keys white while on; REC red while armed, blinking during the pre-count; PLAY green while running,
 // blinking while paused; SCENE / PATTERN white while on; HOLD lit; ACTIVE red; strip MODE indicators one-hot; OVER.
@@ -158,11 +190,18 @@ void sequenceStepLamps(std::span<const std::uint8_t, 16> trig, std::uint16_t loc
                        std::span<const std::uint32_t, 16> rgb, std::uint16_t blinkMask, int playStep,
                        LampFrame&) noexcept;
 // UI-154/161: PATTERN mode (the current scene's patterns) and SCENE mode (scenes): one state per key.
-enum class SlotState : std::uint8_t { Empty, Recorded, Current, Pending };
-void slotStepLamps(std::span<const SlotState, 16> slots, std::span<const std::uint32_t, 16> rgb,
-                   LampFrame&) noexcept;
+enum class SlotState : std::uint8_t
+{
+    Empty,
+    Recorded,
+    Current,
+    Pending
+};
+void slotStepLamps(std::span<const SlotState, 16> slots, std::span<const std::uint32_t, 16> rgb, LampFrame&) noexcept;
 // UI-154 pattern-length mode: every step key white, BAR keys 1…bars blue.
 void lengthModeLamps(int bars, LampFrame&) noexcept;
+// Track-length mode (PR-B6B): loop endpoints full white, interior in trackRgb, outside loop or >= patLen Off.
+void trackLengthLamps(int start, int len, int bar, int patLen, std::uint32_t trackRgb, LampFrame&) noexcept;
 // UI-155: BAR keys lit inside the pattern length, the shown bar brighter; the position lamp shows the playing bar and
 // pulses on the beat (beatPhase 0…1, on for the first half).
 void barLamps(int lengthBars, int shownBar, int playingBar, bool playing, double beatPhase, LampFrame&) noexcept;

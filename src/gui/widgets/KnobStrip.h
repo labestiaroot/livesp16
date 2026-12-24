@@ -5,8 +5,8 @@
 // column n = encoder n; 1 lpx border-strong separators between column groups (y 676–764). Never hidden.
 #pragma once
 
-#include "gui/widgets/ParamColumn.h"
 #include "gui/core/Widget.h"
+#include "gui/widgets/ParamColumn.h"
 
 #include <array>
 #include <cstdint>
@@ -18,6 +18,7 @@ struct KnobStripModel
 {
     std::string_view tab{};
     int stepHeld = 0;           // > 0: tab "STEP n" on mod (UID-166)
+    int stepHeldCount = 0;      // > 1: tab "STEPS xN" on mod
     std::uint8_t groupMask = 0; // bit n set = separator before column n (1…5), e.g. MIXER 1–3 | 4–6 = bit 3
     std::array<ParamColumnModel, 6> columns{};
 };

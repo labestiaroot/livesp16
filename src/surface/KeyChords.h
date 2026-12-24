@@ -1,8 +1,9 @@
 // The key chords of the panel (plan §12.3): the single place for the manual's Appendix 2 combinations (A p.89) and the
 // freesp16 extras. A chord is a held modifier (SHIFT, PATTERN, the MUTE mode key) plus a pressed control, valid in a
 // context (a lit mode key, the pad mode, what the screen captures). surface::InputRouter looks every press up here
-// first; the most specific matching row (highest std::popcount(ch.held)) wins, breaking ties by table order. Rows whose action is Shell are the shell's
-// own chords (fine adjust, folder jump, zoom, SHIFT + HOME …): the router passes the event on and does nothing else.
+// first; the most specific matching row (highest std::popcount(ch.held)) wins, breaking ties by table order. Rows whose
+// action is Shell are the shell's own chords (fine adjust, folder jump, zoom, SHIFT + HOME …): the router passes the
+// event on and does nothing else.
 #pragma once
 
 #include "domain/Performer.h"
@@ -45,19 +46,21 @@ enum class ChordAction : std::uint8_t
     PauseTrack,        // that pad's track pauses (the engine: SHIFT + pad)
     ExitToBootmenu,    // held 1.5 s: exit to the boot menu (SHIFT + USB STOP)
     SafeEject,         // held 2 s: safe eject of the removable media
+    Undo,              // SHIFT + BACK: global undo
+    RedoOrUtility,     // SHIFT + HOME: tap = global redo, hold >= 600 ms = UTILITY
     Shell,             // the shell's own chord: passed on unchanged
 };
 
 enum class Target : std::uint8_t
 {
-    Control,  // exactly `control`
+    Control, // exactly `control`
     AnyPad,
     AnyKnob,
 };
 
 struct Chord
 {
-    std::uint8_t held;  // Held bits that must be down
+    std::uint8_t held; // Held bits that must be down
     Target target;
     hal::Control control; // Target::Control
     When when;
@@ -78,7 +81,8 @@ inline constexpr Chord kChords[] = {
     {kHeldShift,             Target::Control, Control::SelectorPush,   When::Always,      ChordAction::Shell,             "A p.89"}, // ARRANGER start from
     {kHeldShift,             Target::Control, Control::Rec,            When::RecFree,     ChordAction::UndoRecordingPass, "A p.23, p.89"},
     {kHeldShift,             Target::Control, Control::Pattern,        When::Always,      ChordAction::PatternLength,     "A p.89"},
-    {kHeldShift,             Target::Control, Control::Home,           When::Always,      ChordAction::Shell,             "A p.89"}, // UTILITY
+    {kHeldShift,             Target::Control, Control::Home,           When::Always,      ChordAction::RedoOrUtility,     "livesp16"}, // tap=Redo, hold 600ms=UTILITY
+    {kHeldShift,             Target::Control, Control::Back,           When::Always,      ChordAction::Undo,              "livesp16"}, // global undo
     {kHeldShift,             Target::Control, Control::PadModeTrack,   When::Always,      ChordAction::LiveSampling,      "A p.89"},
     {kHeldShift,             Target::Control, Control::Scene,          When::Always,      ChordAction::SceneManager,      "freesp16"},
     {kHeldShift,             Target::Control, Control::PadModeScale,   When::ScaleLit,    ChordAction::SetScale,          "freesp16"},
