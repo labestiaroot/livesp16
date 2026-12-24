@@ -267,6 +267,7 @@ public:
 private:
     void transportCmd(int kind, double value) noexcept;
     bool commitRackBus(int scene, int rack, const model::RackBus& next, bool coalesce);
+    int postPadNote(int rackOrNeg1, int pad, int rawVelocity) noexcept;
 
     edit::CommandBus& bus_;
     engine::bridge::EngineBridge* bridge_;

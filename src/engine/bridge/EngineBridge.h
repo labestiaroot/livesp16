@@ -98,6 +98,7 @@ public:
     bool selectStretchBackend(std::string_view backend);
     // D7: an instance of `type` for FX `slot` unless the slot holds one or one is on its way. False = not sent.
     bool prefetchFx(int slot, int type);
+    bool prefetchFxForRack(int rack, int slot, int type);
     bool prefetchFxPhysical(int physSlot, int type);
     // D7: prefetchFx for every slot of a scene's FX (before its install or a switch to it). Returns the number sent.
     int prefetchFxScene(const fxbank::FxSlotState& scene);
@@ -190,7 +191,6 @@ private:
     std::array<std::atomic<std::uint64_t>, fxbank::kSparseFxSlots> fxHandled_{};
     std::array<std::int8_t, base::kRacks * fxbank::kInsertSlots> unallocTrackSent_{};
     bool sendFxPhysical(int physSlot, int type);
-    bool prefetchFxForRack(int rack, int slot, int type);
     void refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept;
 
     std::atomic<std::uint64_t> block_{0}, switchSeq_{0};

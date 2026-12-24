@@ -15,14 +15,16 @@ namespace app::track
 {
 EffectsPart::EffectsPart(Shared& s) : sh(s), keys(sh), plugins(sh)
 {
-    plugins.setDeviceContext([this]() -> PluginFx::DeviceContext {
-        const int rack = effectiveRack();
-        const int track = effectiveTrack();
-        domain::ChainAddress addr {};
-        if (! resolveDeviceAddress(static_cast<int>(activeScope), activeUnit, rack, track, addr))
-            return {};
-        return {true, rack, addr};
-    });
+    plugins.setDeviceContext(
+        [this]() -> PluginFx::DeviceContext
+        {
+            const int rack = effectiveRack();
+            const int track = effectiveTrack();
+            domain::ChainAddress addr{};
+            if (! resolveDeviceAddress(static_cast<int>(activeScope), activeUnit, rack, track, addr))
+                return {};
+            return {true, rack, addr};
+        });
     resetSpectrum();
 }
 
@@ -62,11 +64,16 @@ int EffectsPart::effectiveBus(gui::screens::DeviceScope scope) const noexcept
 {
     switch (scope)
     {
-    case gui::screens::DeviceScope::Track: return effectiveTrack();
-    case gui::screens::DeviceScope::Scene: return effectiveRack();
-    case gui::screens::DeviceScope::SendA: return 0;
-    case gui::screens::DeviceScope::SendB: return 1;
-    case gui::screens::DeviceScope::Master: return 0;
+    case gui::screens::DeviceScope::Track:
+        return effectiveTrack();
+    case gui::screens::DeviceScope::Scene:
+        return effectiveRack();
+    case gui::screens::DeviceScope::SendA:
+        return 0;
+    case gui::screens::DeviceScope::SendB:
+        return 1;
+    case gui::screens::DeviceScope::Master:
+        return 0;
     }
     return 0;
 }
@@ -78,7 +85,7 @@ bool EffectsPart::onHomeScreen() const noexcept
 
 bool EffectsPart::useDeviceTarget() const noexcept
 {
-    const auto curId = sh.ctx.host != nullptr ? sh.ctx.host->current().id : std::string_view {};
+    const auto curId = sh.ctx.host != nullptr ? sh.ctx.host->current().id : std::string_view{};
     return curId.empty() || curId == "device.fx" || curId == "device.matrix";
 }
 
@@ -113,12 +120,9 @@ bool EffectsPart::useDeviceTarget(gui::screens::DeviceScope scope, int rack, int
             return false;
         bus = 1;
         break;
-    default: return false;
+    default:
+        return false;
     }
-    activeScope = scope;
-    setPinnedRack(rack);
-    activeBus = (scope == gui::screens::DeviceScope::Track) ? bus : -1;
-    activeUnit = unit;
     std::string_view resolvedCaller = caller;
     if (resolvedCaller.empty() && sh.ctx.host != nullptr)
     {
@@ -126,10 +130,14 @@ bool EffectsPart::useDeviceTarget(gui::screens::DeviceScope scope, int rack, int
         if (cur == "device.matrix" || cur == "device.fx")
             resolvedCaller = cur;
     }
+    activeScope = scope;
+    if (resolvedCaller == "device.matrix" || (sh.ctx.host != nullptr && sh.ctx.host->current().id == "device.matrix") ||
+        (resolvedCaller.empty() && scope == gui::screens::DeviceScope::Scene))
+        setPinnedRack(rack);
+    activeBus = (scope == gui::screens::DeviceScope::Track) ? bus : -1;
+    activeUnit = unit;
     if (! resolvedCaller.empty())
         deviceCaller = resolvedCaller;
-    if (sh.ctx.host != nullptr && ! deviceCaller.empty())
-        sh.ctx.host->state().deviceReturnScreen = deviceCaller;
     return true;
 }
 
@@ -216,7 +224,7 @@ void EffectsPart::updateSpectrum() noexcept
             telemetrySnapshot.wavePre[i] = std::isfinite(preVal) ? std::clamp(preVal, -1.0f, 1.0f) : 0.0f;
             telemetrySnapshot.wavePost[i] = std::isfinite(postVal) ? std::clamp(postVal, -1.0f, 1.0f) : 0.0f;
         }
-        std::array<float, kSpectrumWindow> windowed {};
+        std::array<float, kSpectrumWindow> windowed{};
         float maxAbs = 0.0f;
         for (std::size_t n = 0; n < kSpectrumWindow; ++n)
         {
@@ -338,8 +346,8 @@ bool EffectsPart::meter(const gui::UiCommand& c)
 
     if (logical != metered || rack != meteredRack)
     {
-        if (! sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot,
-                                              static_cast<float>(logical), true, rack))
+        if (! sh.ctx.engine->bridge().control(engine::bridge::ControlId::FxMeteredSlot, static_cast<float>(logical),
+                                              true, rack))
             return false;
     }
     metered = logical;
@@ -357,7 +365,7 @@ const gui::screens::FxLiveView* EffectsPart::fillLive()
     if (feed.fx.meteredSlot != metered || feed.fx.meteredRack != meteredRack)
     {
         // Drain pre-switch blocks so stale samples from the previous slot never bleed into the new slot.
-        engine::fxbank::SpectrumTap::Block discard {};
+        engine::fxbank::SpectrumTap::Block discard{};
         auto& tap = sh.ctx.engine->engine().spectrumTap();
         while (tap.popBlock(discard))
         {
