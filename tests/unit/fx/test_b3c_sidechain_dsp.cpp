@@ -438,7 +438,8 @@ TEST_CASE("b3c.ducker: partial channels, nullptr legacy triggerMask parity and M
     CHECK(dMidi.state() != 0);
     CHECK(dMidi.gain() < 1.0f);
 
-    // 2. While SC is held high (disarmed), a sequencer triggerMask hit still fires via `trigger || audioTrigger`.
+    // 2. PR-B7A P0-2 contract: when external SC is connected (sidechainL || sidechainR), Ducker triggers
+    // EXCLUSIVELY from audioTrigger and ignores legacy SOURCE / ctx.triggerMask.
     for (int blk = 0; blk < 64; ++blk)
     {
         l.fill(0.5f);
@@ -446,8 +447,31 @@ TEST_CASE("b3c.ducker: partial channels, nullptr legacy triggerMask parity and M
         dMidi.process(l.data(), r.data(), ctx);
     }
     REQUIRE(dMidi.state() == 0);
+    // 2a. SC held high (disarmed): simultaneous triggerMask hit MUST be ignored.
     ctx.triggerMask = 1u;
     ctx.triggerOffset[0] = 0;
+    l.fill(0.5f);
+    r.fill(0.5f);
+    dMidi.process(l.data(), r.data(), ctx);
+    CHECK(dMidi.state() == 0);
+    CHECK(dMidi.gain() == 1.0f);
+    CHECK(l[0] == 0.5f);
+
+    // 2b. SC silent (0.0f, armed): simultaneous triggerMask hit MUST still be ignored.
+    sc.fill(0.0f);
+    ctx.sidechainL = sc.data();
+    ctx.sidechainR = sc.data();
+    dMidi.process(l.data(), r.data(), ctx); // drop below kScTriggerOff to re-arm
+    l.fill(0.5f);
+    r.fill(0.5f);
+    dMidi.process(l.data(), r.data(), ctx);
+    CHECK(dMidi.state() == 0);
+    CHECK(dMidi.gain() == 1.0f);
+    CHECK(l[0] == 0.5f);
+
+    // 2c. External SC disconnected (nullptr, nullptr): legacy sequencer triggerMask triggers Ducker again.
+    ctx.sidechainL = nullptr;
+    ctx.sidechainR = nullptr;
     l.fill(0.5f);
     r.fill(0.5f);
     dMidi.process(l.data(), r.data(), ctx);

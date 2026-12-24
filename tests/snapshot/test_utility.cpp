@@ -52,7 +52,7 @@ TEST_CASE("snapshot.utility: CHANNEL MAPPING (MIDI IN) renders PR-B3B Two-Layer 
     CHECK(has("MAPPING MODE"));
     CHECK(has("BY TRACK"));
     CHECK(has("RACK SELECTOR"));
-    CHECK(has("TRACK 01"));
+    CHECK(has("R01 T01"));
     CHECK(has("RESET"));
     const auto img = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(img, snapshot::render(dl, 1280, 768), "utility-channelMapIn-b3b").same());
@@ -74,7 +74,7 @@ TEST_CASE("snapshot.utility: CHANNEL MAPPING (MIDI OUT) renders PR-B3B Two-Layer
     CHECK(has("MAPPING MODE"));
     CHECK(has("BY TRACK"));
     CHECK(has("RACK SELECTOR"));
-    CHECK(has("TRACK 01"));
+    CHECK(has("R01 T01"));
     CHECK(has("RESET"));
     const auto img = snapshot::render(dl, 1280, 768);
     CHECK(snapshot::compare(img, snapshot::render(dl, 1280, 768), "utility-channelMapOut-b3b").same());
@@ -335,7 +335,7 @@ TEST_CASE("snapshot.utility: project values are written on commit only", "[snaps
     snapshot::ShellFixture fx;
     REQUIRE(fx.shell->open("utility.channelMapIn"));
     fx.settle();
-    turn(fx, 4); // MAPPING MODE (0) -> RACK SELECTOR (1) -> TRACK 01 (2) -> TRACK 02 (3) -> TRACK 03 (4)
+    turn(fx, 4); // MAPPING MODE (0) -> RACK SELECTOR (1) -> R01 T01 (2) -> R01 T02 (3) -> R01 T03 (4)
     CHECK(fx.values.get("midi.in.rackTrackChannel", 2) == 3);
     push(fx);
     turn(fx, -3); // OFF, shown only

@@ -200,8 +200,8 @@ TEST_CASE("b3b gui: MixerScreen renders and toggles SND A/B PRE/POST in Rack and
     rig.frame(2);
 
     // Defaults are Post-Fader.
-    CHECK(rig.hasText("SND A: POST"));
-    CHECK(rig.hasText("SND B: POST"));
+    CHECK(rig.hasText("R03 SND A: POST"));
+    CHECK(rig.hasText("R03 SND B: POST"));
 
     // Tap SND A button (kSendAPreBtn {552, 128, 152, 40} center 628, 148) -> emits rack.toggleSendAPreFader for Rack 2.
     rig.cmds.clear();
@@ -210,7 +210,7 @@ TEST_CASE("b3b gui: MixerScreen renders and toggles SND A/B PRE/POST in Rack and
     mv.rackSendAPre[2] = true;
     CHECK(rig.shell->body()->dirty(rig.now));
     rig.frame();
-    CHECK(rig.hasText("SND A: PRE"));
+    CHECK(rig.hasText("R03 SND A: PRE"));
 
     // Tap SND B button (kSendBPreBtn {712, 128, 152, 40} center 788, 148) -> emits rack.toggleSendBPreFader for Rack 2.
     rig.cmds.clear();
@@ -218,27 +218,27 @@ TEST_CASE("b3b gui: MixerScreen renders and toggles SND A/B PRE/POST in Rack and
     CHECK(rig.hasCmd("rack.toggleSendBPreFader", 2, 0, 0));
     mv.rackSendBPre[2] = true;
     rig.frame();
-    CHECK(rig.hasText("SND B: PRE"));
+    CHECK(rig.hasText("R03 SND B: PRE"));
 
     // Switch to TRACKS layer (tab 1 center 260, 150).
     rig.tap(260.0f, 150.0f);
     rig.shell->state().selectedTrack = 4;
     rig.frame();
-    CHECK(rig.hasText("SND A: POST"));
-    CHECK(rig.hasText("SND B: POST"));
+    CHECK(rig.hasText("T04 SND A: POST"));
+    CHECK(rig.hasText("T04 SND B: POST"));
 
     const auto scopeT4 = rig.shell->state().trackScope(4);
     rig.tap(628.0f, 148.0f);
     CHECK(rig.values.get("send.preFader", scopeT4) == Catch::Approx(1.0f));
-    CHECK(rig.hasText("SND A: PRE"));
+    CHECK(rig.hasText("T04 SND A: PRE"));
 
     rig.tap(788.0f, 148.0f);
     CHECK(rig.values.get("send.preFaderB", scopeT4) == Catch::Approx(1.0f));
-    CHECK(rig.hasText("SND B: PRE"));
+    CHECK(rig.hasText("T04 SND B: PRE"));
 
     rig.tap(628.0f, 148.0f);
     CHECK(rig.values.get("send.preFader", scopeT4) == Catch::Approx(0.0f));
-    CHECK(rig.hasText("SND A: POST"));
+    CHECK(rig.hasText("T04 SND A: POST"));
 }
 
 TEST_CASE("b3b gui: AfsProcessorScreen direct MASTER/RACK/TRACK pills, bypass, PRE/POST FX, MOVE HERE & MEASURE",
@@ -397,13 +397,13 @@ TEST_CASE(
 
     // Verify buildRows() directly in both BY TRACK and BY RACK modes.
     auto rowsByTrack = gui::screens::utility::buildRows("utility.channelMapIn", rig.values, &uv, false, 3);
-    REQUIRE(rowsByTrack.size() == 19); // MAPPING MODE + RACK SELECTOR + TRACK 01..16 + RESET
+    REQUIRE(rowsByTrack.size() == 19); // MAPPING MODE + RACK SELECTOR + R04 T01..T16 + RESET
     CHECK(rowsByTrack[0].label == "MAPPING MODE");
     CHECK(rowsByTrack[1].label == "RACK SELECTOR");
     CHECK(rowsByTrack[1].bind.store == gui::screens::utility::Binding::Store::MidiRack);
-    CHECK(rowsByTrack[2].label == "TRACK 01");
+    CHECK(rowsByTrack[2].label == "R04 T01");
     CHECK(rowsByTrack[2].bind.scope == 3 * base::kTracks);
-    CHECK(rowsByTrack[17].label == "TRACK 16");
+    CHECK(rowsByTrack[17].label == "R04 T16");
     CHECK(rowsByTrack[18].label == "RESET");
     CHECK(rowsByTrack[18].info == "=R04");
 

@@ -313,7 +313,7 @@ TEST_CASE("b3d ui: LfoScreen 2-panel layout, T1..T4 states, bipolar depth drag, 
     CHECK(hasText(rig.dl, "ACTIVE"));
 
     // Right panel header, learn button, badges, active/stale/empty visual states, bipolar fills.
-    CHECK(hasText(rig.dl, "MOD MATRIX"));
+    CHECK(hasText(rig.dl, "MOD MATRIX \xC2\xB7 R01 T03"));
     CHECK(hasText(rig.dl, "+ MAP"));
     CHECK(hasText(rig.dl, "T1"));
     CHECK(hasText(rig.dl, "T2"));
@@ -422,7 +422,7 @@ TEST_CASE("b3d ui: LfoScreen 2-panel layout, T1..T4 states, bipolar depth drag, 
     rig.frame();
     CHECK(hasText(rig.dl, "CANCEL"));
     CHECK(hasText(rig.dl, "LEARN: TURN KNOB / SELECT PARAM"));
-    CHECK(hasText(rig.dl, "ARMED ON T2"));
+    CHECK(hasText(rig.dl, "R01 T03 \xC2\xB7 ARMED ON T2"));
 
     rig.cmds.clear();
     rig.tap(lfoBadgeRect(3).x + 22.0f, lfoBadgeRect(3).y + 22.0f);
@@ -624,7 +624,7 @@ TEST_CASE("b3d ui: MotionScreen TRK/RCK/SND pills emit motion.setLayer & isolate
     REQUIRE(rig.shell->open("track.motion"));
     rig.frame();
 
-    CHECK(hasText(rig.dl, "T01 MOT"));
+    CHECK(hasText(rig.dl, "R01 T01 MOT"));
     CHECK(hasText(rig.dl, "TRK"));
     CHECK(hasText(rig.dl, "RCK"));
     CHECK(hasText(rig.dl, "SND"));
@@ -700,7 +700,7 @@ TEST_CASE("b3d ui: MotionScreen TRK/RCK/SND pills emit motion.setLayer & isolate
     mv.lanes = 1u;
     mv.slots = trackSlots;
     rig.frame();
-    CHECK(hasText(rig.dl, "T01 MOT"));
+    CHECK(hasText(rig.dl, "R01 T01 MOT"));
     rig.values.resetCounters();
     rig.tap(600.0f, 220.0f); // zero-jump on kDown: tap selects without writing a lock
     CHECK(rig.values.setLockCount() == 0);

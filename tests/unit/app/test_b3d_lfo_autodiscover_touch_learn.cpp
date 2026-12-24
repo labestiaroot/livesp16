@@ -422,7 +422,7 @@ TEST_CASE("b3d app: FrameXyFx, Motion & SystemArea Two-Layer integration", "[app
     dl.clear();
     gui.shell().frame(dl, nowMs += 100.0);
     CHECK(motionView(gui).layer == 0);
-    CHECK(hasText(dl, "T01 MOT"));
+    CHECK(hasText(dl, "R01 T01 MOT"));
 
     REQUIRE(gui.router().command({gui::cmd::kMotionSetLayer, 1, 0, 0}));
     {

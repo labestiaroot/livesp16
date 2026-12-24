@@ -1219,21 +1219,23 @@ TEST_CASE("cov2.sidechain.focused_rack: setFocusedRack resyncs trackWaves and sp
     REQUIRE(graph.isSparseCompiled());
     const std::uint64_t c0 = graph.compileCount();
 
-    // With focusedRack == 0: Rack 0 forward edge is N, Rack 2 edges are N-1.
+    // PR-B7A P0-3 contract: ALL 16 racks sort their own trackWaves[r] intra-tier DAG in block N,
+    // so same-rack forward edges keep usesPrevBlockSparse == false on EVERY rack regardless of focusedRack.
     CHECK_FALSE(graph.usesPrevBlockSparse(sR0T1));
-    CHECK(graph.usesPrevBlockSparse(sR2T1));
-    CHECK(graph.usesPrevBlockSparse(sR2T2));
+    CHECK_FALSE(graph.usesPrevBlockSparse(sR2T1));
+    CHECK_FALSE(graph.usesPrevBlockSparse(sR2T2));
     CHECK(waveOf(graph, false, 0) < waveOf(graph, false, 1));
+    CHECK(graph.trackWaveCount(2) >= 3);
 
     // Same rack (including wrapped 16 -> 0) is a no-op.
     graph.setFocusedRack(0);
     graph.setFocusedRack(16);
     CHECK(graph.compileCount() == c0);
 
-    // Switch focusedRack to 2 while sparse is active: Rack 2 becomes intra-tier N DAG, Rack 0 flips to N-1.
+    // Switch focusedRack to 2 while sparse is active: BOTH Rack 0 and Rack 2 remain intra-tier N DAGs.
     graph.setFocusedRack(2);
     CHECK(graph.compileCount() == c0 + 1u);
-    CHECK(graph.usesPrevBlockSparse(sR0T1));
+    CHECK_FALSE(graph.usesPrevBlockSparse(sR0T1));
     CHECK_FALSE(graph.usesPrevBlockSparse(sR2T1));
     CHECK_FALSE(graph.usesPrevBlockSparse(sR2T2));
     CHECK(waveOf(graph, false, 0) < waveOf(graph, false, 1));

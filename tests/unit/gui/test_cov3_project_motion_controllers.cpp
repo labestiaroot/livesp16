@@ -1223,7 +1223,7 @@ TEST_CASE("COV3 MotionScreen: empty NO LANES state, moveFocus skipping disabled 
     rig.frame();
     CHECK(hasText(rig.dl, "NO LANES"));
     CHECK(hasText(rig.dl, "NO MOTION ON THIS TRACK"));
-    CHECK(hasText(rig.dl, "T01 MOT"));
+    CHECK(hasText(rig.dl, "R01 T01 MOT"));
     CHECK(hasText(rig.dl, "TRK"));
     CHECK(hasText(rig.dl, "RCK"));
     CHECK(hasText(rig.dl, "SND"));
@@ -1516,7 +1516,7 @@ TEST_CASE("COV3 MotionScreen: multi-slot lanes, drawAt swipe/OOB, steep ramps, z
     rig.selPush();
     rig.shell->selectTrack(3);
     rig.frame();
-    CHECK(hasText(rig.dl, "T03 MOT"));
+    CHECK(hasText(rig.dl, "R01 T03 MOT"));
     CHECK_FALSE(hasText(rig.dl, "BACK: ALL PARAMETERS"));
 
     // Home leaves even when zoomed (mayLeave("home") == true).
