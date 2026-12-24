@@ -1,11 +1,13 @@
 // The visual kinds' adapters and the renderer factory (v1 visuals/DefaultAdapters.cpp and the "fxvisual.<kind>"
 // widget registrations). Each adapter reads the knob fractions in the page order of the effect that introduced the
 // kind (screens/effects.md "The 12 effects") and maps them to plausible units for the drawing.
+#include "base/Limits.h"
 #include "gui/screens/effects/visuals/VisualModel.h"
 #include "gui/theme/Theme.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace gui::screens::fxvis
 {
@@ -184,8 +186,57 @@ void duck(const VisualInputs& in, VisualModel& m) noexcept
     m.releaseFraction = 0.05f + 0.6f * in.knob01[2];
     m.releaseCurve = 2 * in.knob01[3] - 1;
     m.duckDepth = in.knob01[5];
-    m.sourceTrack = in.options[1] >= 0 ? in.options[1] + 1 : 1;
-    m.sourceColour = theme::trackColour(m.sourceTrack);
+    m.sidechainKind = in.sidechainKind;
+    m.sidechainIndex = in.sidechainIndex;
+    m.sidechainRack = in.sidechainRack;
+    m.sidechainTap = in.sidechainTap;
+    m.sourceRack = std::clamp(in.activeRack, 1, base::kRacks);
+    if (in.sidechainEnabled && in.sidechainKind != 0)
+    {
+        switch (in.sidechainKind)
+        {
+        case 1:
+        {
+            const int r =
+                std::clamp(in.sidechainRack >= 0 ? in.sidechainRack : (m.sourceRack - 1), 0, base::kRacks - 1) + 1;
+            const int t = std::clamp(in.sidechainIndex, 0, base::kTracks - 1) + 1;
+            m.sourceTrack = t;
+            m.sourceColour = theme::trackColour(t);
+            std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SC R%02d>T%02d", r, t);
+            break;
+        }
+        case 2:
+        {
+            const int r = std::clamp(in.sidechainIndex, 0, base::kRacks - 1) + 1;
+            m.sourceTrack = r;
+            m.sourceColour = theme::trackColour(r);
+            std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SC R%02d", r);
+            break;
+        }
+        case 3:
+            m.sourceTrack = 0;
+            m.sourceColour = 0;
+            std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SC SND %c",
+                          (in.sidechainIndex & 1) == 0 ? 'A' : 'B');
+            break;
+        case 4:
+            m.sourceTrack = 0;
+            m.sourceColour = 0;
+            std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SC MST");
+            break;
+        default:
+            m.sourceTrack = 0;
+            m.sourceColour = 0;
+            std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SC EXT");
+            break;
+        }
+    }
+    else
+    {
+        m.sourceTrack = std::clamp(in.options[1] >= 0 ? in.options[1] + 1 : 1, 1, base::kTracks);
+        m.sourceColour = theme::trackColour(m.sourceTrack);
+        std::snprintf(m.sourceLabel.data(), m.sourceLabel.size(), "SRC R%02d T%02d", m.sourceRack, m.sourceTrack);
+    }
 }
 
 // PITCH · FINE · DELAY · FEEDBACK · AGE · MIX (VINTAGE PITCH; the grids of fx/effects/VintagePitch)

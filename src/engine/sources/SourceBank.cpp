@@ -585,6 +585,26 @@ float SourceBank::basePitchCents(int rack, int track) const noexcept
     return (rack == focusedRack_) ? sample_[idx(track)].basePitchCents() : basePitch_[rackIdx(rack)][idx(track)];
 }
 
+void SourceBank::setTrackModCents(int rack, int track, int modSource, float cents) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    if (voicePool_ != nullptr)
+        voicePool_->setTrackModCents(rack, track, modSource, cents);
+    if (voicePool_ == nullptr || rack == focusedRack_)
+        sample_[idx(track)].voice().setModCents(modSource, cents);
+}
+
+void SourceBank::setTrackEnvModulation(int rack, int track, mod::AmpEnvField field, const mod::ModValue* v) noexcept
+{
+    if (! validRack(rack) || ! validTrack(track))
+        return;
+    if (voicePool_ != nullptr)
+        voicePool_->setTrackEnvModulation(rack, track, field, v);
+    if (voicePool_ == nullptr || rack == focusedRack_)
+        envelopes_.setModulation(track, field, v);
+}
+
 bool SourceBank::sounding(int rack, int track) const noexcept
 {
     if (! validRack(rack) || ! validTrack(track))

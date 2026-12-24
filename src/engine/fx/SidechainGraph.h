@@ -132,13 +132,21 @@ public:
     void resolveKey(int fxSlot, const float*& outL, const float*& outR) const noexcept;
     void resolveKeySparse(int physicalSlot, const float*& outL, const float*& outR) const noexcept;
 
-    // Topological waves for Tier A (Tracks) and Tier B (Racks).
-    int trackWaveCount() const noexcept { return active().trackWaveCount; }
-    std::uint16_t trackWave(int w) const noexcept
+    // Topological waves for Tier A (Tracks, per-rack) and Tier B (Racks).
+    int trackWaveCount(int rack) const noexcept
     {
-        const auto& c = active();
-        return (w >= 0 && w < c.trackWaveCount) ? c.trackWaves[static_cast<std::size_t>(w)] : 0u;
+        return (rack >= 0 && rack < base::kRacks) ? active().trackWaveCount[static_cast<std::size_t>(rack)] : 1;
     }
+    std::uint16_t trackWave(int rack, int w) const noexcept
+    {
+        if (rack < 0 || rack >= base::kRacks)
+            return 0u;
+        const auto& c = active();
+        const auto ri = static_cast<std::size_t>(rack);
+        return (w >= 0 && w < c.trackWaveCount[ri]) ? c.trackWaves[ri][static_cast<std::size_t>(w)] : 0u;
+    }
+    int trackWaveCount() const noexcept { return trackWaveCount(focusedRack_); }
+    std::uint16_t trackWave(int w) const noexcept { return trackWave(focusedRack_, w); }
     int rackWaveCount() const noexcept { return active().rackWaveCount; }
     std::uint16_t rackWave(int w) const noexcept
     {
@@ -214,8 +222,24 @@ private:
         std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> trackSourceKey{};
         std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMapCopy{};
 
-        std::array<std::uint16_t, base::kTracks> trackWaves{0xFFFFu};
-        int trackWaveCount = 1;
+        static constexpr std::array<std::array<std::uint16_t, base::kTracks>, base::kRacks>
+        makeDefaultTrackWaves() noexcept
+        {
+            std::array<std::array<std::uint16_t, base::kTracks>, base::kRacks> waves{};
+            for (auto& row : waves)
+                row[0] = 0xFFFFu;
+            return waves;
+        }
+        static constexpr std::array<int, base::kRacks> makeDefaultTrackWaveCount() noexcept
+        {
+            std::array<int, base::kRacks> counts{};
+            for (auto& count : counts)
+                count = 1;
+            return counts;
+        }
+
+        std::array<std::array<std::uint16_t, base::kTracks>, base::kRacks> trackWaves = makeDefaultTrackWaves();
+        std::array<int, base::kRacks> trackWaveCount = makeDefaultTrackWaveCount();
         std::array<std::uint16_t, base::kRackBuses> rackWaves{0xFFFFu};
         int rackWaveCount = 1;
 

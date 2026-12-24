@@ -249,14 +249,14 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
 
     const bool hasWorker = forkJoin_ != nullptr && forkJoin_->hasWorker();
     const bool multiAwake = std::popcount(static_cast<unsigned>(awakeMask_)) > 1;
-    if (sidechain_ != nullptr && sidechain_->trackWaveCount() > 1 && scene_ == focusedRack_)
+    if (sidechain_ != nullptr && sidechain_->trackWaveCount(scene_) > 1)
     {
         bool anyFork = false;
         if (hasWorker && multiAwake && helper_ != 0u)
         {
-            for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+            for (int w = 0; w < sidechain_->trackWaveCount(scene_); ++w)
             {
-                const std::uint32_t wave = sidechain_->trackWave(w);
+                const std::uint32_t wave = sidechain_->trackWave(scene_, w);
                 const std::uint32_t hMask = helper_ & wave;
                 const std::uint32_t aMask = wave & ~hMask;
                 if (hMask != 0u && aMask != 0u)
@@ -269,9 +269,9 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
         const bool managedParallel = fx_ != nullptr && anyFork && ! fx_->parallelProcessing();
         if (managedParallel)
             fx_->setParallelProcessing(true);
-        for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+        for (int w = 0; w < sidechain_->trackWaveCount(scene_); ++w)
         {
-            const std::uint32_t wave = sidechain_->trackWave(w);
+            const std::uint32_t wave = sidechain_->trackWave(scene_, w);
             if (wave == 0u)
                 continue;
             const std::uint32_t hMask = (hasWorker && multiAwake) ? (helper_ & wave) : 0u;
@@ -489,11 +489,11 @@ void TrackSlots::renderRackAllTracks(int rack, const MultiRackCtx& ctx) noexcept
         }
     };
 
-    if (isFocused && sidechain_ != nullptr && sidechain_->trackWaveCount() > 1)
+    if (sidechain_ != nullptr && sidechain_->trackWaveCount(rack) > 1)
     {
-        for (int w = 0; w < sidechain_->trackWaveCount(); ++w)
+        for (int w = 0; w < sidechain_->trackWaveCount(rack); ++w)
         {
-            for (std::uint32_t wm = sidechain_->trackWave(w); wm != 0u; wm &= wm - 1u)
+            for (std::uint32_t wm = sidechain_->trackWave(rack, w); wm != 0u; wm &= wm - 1u)
                 processOneTrack(__builtin_ctz(wm));
         }
     }

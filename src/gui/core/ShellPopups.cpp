@@ -77,8 +77,10 @@ bool Shell::popupHandle(const hal::ControlEvent& e, UiContext& ctx)
             touchOwner_ = TouchOwner::Strip;
             dragColumn_ = strip_.columnAt(touch::x(e), touch::y(e));
             dragY_ = touch::y(e);
+            dragStartX_ = touch::x(e);
             dragStartY_ = touch::y(e);
             touchDrags_ = 0;
+            stripDragged_ = false;
             if (dragColumn_ >= 0 && dragColumn_ < base::kKnobs)
             {
                 touchedMs_[static_cast<std::size_t>(dragColumn_)] = nowMs_;

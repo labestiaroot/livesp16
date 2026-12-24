@@ -53,7 +53,7 @@ TEST_CASE("popup catalog: registry exposes every PopupSpec with unique non-empty
     gui::screens::registerPopups(reg);
     const auto& all = reg.all();
 
-    CHECK(all.size() == 44);
+    CHECK(all.size() == 66);
 
     std::unordered_set<std::string> ids;
     ids.reserve(all.size());
@@ -106,5 +106,5 @@ TEST_CASE("popup catalog: GuiHost exposes the registered screen and popup catalo
     edit::CommandBus bus;
     app::GuiHost host{bus, nullptr, ""};
     CHECK(host.screens().all().size() == 46);
-    CHECK(host.popups().all().size() == 44);
+    CHECK(host.popups().all().size() == 66);
 }

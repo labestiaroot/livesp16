@@ -129,7 +129,8 @@ public:
     int playingSlice(int rack, int track) const noexcept;
     float basePitchCents(int track) const noexcept { return basePitchCents(focusedRack_, track); }
     float basePitchCents(int rack, int track) const noexcept;
-
+    void setTrackModCents(int rack, int track, int modSource, float cents) noexcept;
+    void setTrackEnvModulation(int rack, int track, mod::AmpEnvField field, const mod::ModValue* v) noexcept;
     SampleInstrument& sample(int track) noexcept { return sample_[idx(track)]; }
     const SampleInstrument& sample(int track) const noexcept { return sample_[idx(track)]; }
     ThruSource& thru(int track) noexcept { return thru(focusedRack_, track); }

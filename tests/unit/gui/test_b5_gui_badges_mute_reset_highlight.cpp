@@ -878,7 +878,7 @@ TEST_CASE("B5 G2: SequenceScreen header band and BAR readout handle padMuteView,
     rig.frame();
     CHECK(findFillExact(rig.dl, {gui::StepGrid::kPanel.x, gui::StepGrid::kPanel.y, gui::StepGrid::kPanel.w, 2.0f},
                         p.accent) != nullptr);
-    const auto* muteChip = findTextInBand(rig.dl, "MUTE T06", gui::StepGrid::kPanel.y, gui::StepGrid::kCellY);
+    const auto* muteChip = findTextInBand(rig.dl, "MUTE R01 T06", gui::StepGrid::kPanel.y, gui::StepGrid::kCellY);
     REQUIRE(muteChip != nullptr);
     CHECK(muteChip->argb == p.accent);
 
@@ -899,7 +899,7 @@ TEST_CASE("B5 G2: SequenceScreen header band and BAR readout handle padMuteView,
     rig.shell->state().padMuteView = gui::UiState::PadMuteView::Solo;
     CHECK(rig.shell->body()->dirty(rig.now));
     rig.frame();
-    const auto* soloChip = findTextInBand(rig.dl, "SOLO T06", gui::StepGrid::kPanel.y, gui::StepGrid::kCellY);
+    const auto* soloChip = findTextInBand(rig.dl, "SOLO R01 T06", gui::StepGrid::kPanel.y, gui::StepGrid::kCellY);
     REQUIRE(soloChip != nullptr);
     CHECK(soloChip->argb == p.warn);
 

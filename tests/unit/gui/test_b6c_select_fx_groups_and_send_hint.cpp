@@ -702,9 +702,9 @@ TEST_CASE("B6C FX: effectGroupOf classifies every built-in effect with zero orph
     constexpr std::array<ScopeExpect, 5> scopes{{
         {viewmodel::DeviceScope::Track, fx::SlotKind::Insert, 11, 9, 1},
         {viewmodel::DeviceScope::Scene, fx::SlotKind::Insert, 11, 9, 1},
-        {viewmodel::DeviceScope::SendA, fx::SlotKind::Send, 10, 9, 1},
-        {viewmodel::DeviceScope::SendB, fx::SlotKind::Send, 10, 9, 1},
-        {viewmodel::DeviceScope::Master, fx::SlotKind::Master, 10, 9, 1},
+        {viewmodel::DeviceScope::SendA, fx::SlotKind::Send, 11, 9, 1},
+        {viewmodel::DeviceScope::SendB, fx::SlotKind::Send, 11, 9, 1},
+        {viewmodel::DeviceScope::Master, fx::SlotKind::Master, 11, 9, 1},
     }};
 
     for (const auto& sc : scopes)
@@ -976,15 +976,15 @@ TEST_CASE("B6C SELECT FX: tab switching filters choices cleanly across all 5 sco
         std::string_view studioPickLabel;
     };
     constexpr std::array<ScopeCase, 5> cases{{
-        {viewmodel::DeviceScope::Track, 0, 2, 1, 0, "TRACK 03 \xC2\xB7 SLOT 2", "STOCK (11)", "DUCKER", "saturator",
+        {viewmodel::DeviceScope::Track, 0, 2, 1, 0, "R01 T03 \xC2\xB7 SLOT 2", "STOCK (11)", "DUCKER", "saturator",
          "SATURATOR"},
         {viewmodel::DeviceScope::Scene, 3, 0, 0, 0, "RACK 04 \xC2\xB7 SLOT 1", "STOCK (11)", "DELAY", "studioEq",
          "STUDIO EQ"},
-        {viewmodel::DeviceScope::SendA, 0, 0, 0, 1, "SEND A \xC2\xB7 SLOT 1", "STOCK (10)", "DELAY", "multiDelay",
+        {viewmodel::DeviceScope::SendA, 0, 0, 0, 1, "SEND A \xC2\xB7 SLOT 1", "STOCK (11)", "DELAY", "multiDelay",
          "MULTI DELAY"},
-        {viewmodel::DeviceScope::SendB, 0, 1, 1, 1, "SEND B \xC2\xB7 SLOT 2", "STOCK (10)", "DELAY", "vpitch",
+        {viewmodel::DeviceScope::SendB, 0, 1, 1, 1, "SEND B \xC2\xB7 SLOT 2", "STOCK (11)", "DELAY", "vpitch",
          "VINTAGE PITCH"},
-        {viewmodel::DeviceScope::Master, 0, 0, 2, 2, "MASTER \xC2\xB7 SLOT 3", "STOCK (10)", "DELAY", "masterLimiter",
+        {viewmodel::DeviceScope::Master, 0, 0, 2, 2, "MASTER \xC2\xB7 SLOT 3", "STOCK (11)", "DELAY", "masterLimiter",
          "MASTER LIMITER"},
     }};
 
@@ -1010,8 +1010,7 @@ TEST_CASE("B6C SELECT FX: tab switching filters choices cleanly across all 5 sco
         CHECK(findTextExact(rig.dl, "STUDIO (9)") != nullptr);
         CHECK(findTextExact(rig.dl, "PLUGIN (1)") != nullptr);
         CHECK(findTextExact(rig.dl, sc.scopeOnlyStock) != nullptr);
-        if (sc.kindIdx > 0)
-            CHECK(findTextExact(rig.dl, "DUCKER") == nullptr);
+        CHECK(findTextExact(rig.dl, "DUCKER") != nullptr);
         CHECK(findTextExact(rig.dl, sc.studioPickLabel) == nullptr);
 
         // SHIFT + Selector forward -> STUDIO tab.
@@ -1117,7 +1116,7 @@ TEST_CASE("B6C SELECT FX: 4-lpx geometry and zero overlap across tabs, [OFF / NO
         rig.frame(1, 300.0);
 
         const auto* titleCmd = findTextExact(rig.dl, "SELECT FX");
-        const auto* noteCmd = findTextExact(rig.dl, "TRACK 01 \xC2\xB7 SLOT 1");
+        const auto* noteCmd = findTextExact(rig.dl, "R01 T01 \xC2\xB7 SLOT 1");
         REQUIRE(titleCmd != nullptr);
         REQUIRE(noteCmd != nullptr);
         CHECK_FALSE(rectsOverlap(textBounds(rig.dl, *titleCmd), textBounds(rig.dl, *noteCmd)));

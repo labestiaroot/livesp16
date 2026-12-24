@@ -1,8 +1,8 @@
 // Parameter catalogue of the Ducker (spec 02-features/effects/ducker.md "Parameters", parameters.md
-// FX-060/067/068/069/072/092; 07-ui-design/screens/effects.md). Insert only (FX-1244). Knobs in page order Attack,
-// Attack curve, Release, Release curve, —, Depth (k = page position; k4 is unused, FX-062). Attack and Release have a
-// SYNC form (`<id>.div`, the Sixteen tables of FX-1210, "%.2f" sixteenths; free "%.1f" ms, FX-068) through the
-// DuckerAttack / DuckerRelease families of fx. Curves are shown −100 … +100 (0 = linear), Depth in %.
+// FX-060/067/068/069/072/092; 07-ui-design/screens/effects.md). Insert, Send and Master (FX-1244). Knobs in page
+// order Attack, Attack curve, Release, Release curve, —, Depth (k = page position; k4 is unused, FX-062). Attack and
+// Release have a SYNC form (`<id>.div`, the Sixteen tables of FX-1210, "%.2f" sixteenths; free "%.1f" ms, FX-068)
+// through the DuckerAttack / DuckerRelease families of fx. Curves are shown −100 … +100 (0 = linear), Depth in %.
 //
 // Options (model fields): sync (Bool), type1 Source (TRACK 1 … TRACK 16 → 0 … 15; FX-1262: SelectFxType sets a new
 // Ducker's Source to its own track). FX-1263 "Follow MIDI track" (flag fx.ducker.followMidi) is an engine option only
@@ -93,6 +93,6 @@ constexpr EffectOptionDef kOptions[] = {
 
 } // namespace
 
-const EffectParamSet kDuckerParamSet {"ducker", kParams, kOptions, static_cast<std::uint8_t>(kSlotInsert), {}};
+const EffectParamSet kDuckerParamSet{
+    "ducker", kParams, kOptions, static_cast<std::uint8_t>(kSlotInsert | kSlotSend | kSlotMaster), {}};
 } // namespace fx
-

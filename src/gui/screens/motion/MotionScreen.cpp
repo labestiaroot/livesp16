@@ -26,7 +26,7 @@ RectF MotionBody::bounds() const noexcept
 
 bool MotionBody::dirty(double) const
 {
-    return host_ != nullptr && host_->state().playing;
+    return host_ != nullptr && (host_->state().playing || host_->state().activeScene() != rack_);
 }
 
 const MotionView* MotionBody::view() const noexcept
@@ -60,9 +60,11 @@ const MotionBody::Lane& MotionBody::lane(int i) const noexcept
 void MotionBody::refresh() const
 {
     auto& h = *host_;
-    if (h.state().selectedTrack != track_) // another track: its own lanes
+    const int activeRack = h.state().activeScene();
+    if (h.state().selectedTrack != track_ || activeRack != rack_) // another track or rack: its own lanes
     {
         track_ = h.state().selectedTrack;
+        rack_ = activeRack;
         top_ = 0;
         fresh_ = true;
         zoomSlot_ = -1;

@@ -173,18 +173,23 @@ void LfoBody::drawMatrix(DrawList& dl, const UiContext& ctx) const
     const auto* v = targets();
     const bool learnActive = v != nullptr && v->learnActive;
     const auto trackCol = theme::trackColour(padColour(*host_, host_->state().selectedTrack));
+    const int r1 = std::clamp(host_->state().activeScene(), 0, base::kRacks - 1) + 1;
+    const int t1 = host_->state().selectedTrack;
 
     if (learnActive)
     {
         dl.text(kRightHeader.x, kRightHeader.y + 14.0f, Align::Left, TextStyleId::Caption, p.warn,
                 "LEARN: TURN KNOB / SELECT PARAM");
-        char banner[32];
-        std::snprintf(banner, sizeof banner, "ARMED ON T%d", std::clamp(v->learnSlot, 0, kLfoTargetSlots - 1) + 1);
+        char banner[48];
+        std::snprintf(banner, sizeof banner, "R%02d T%02d \xC2\xB7 ARMED ON T%d", r1, t1,
+                      std::clamp(v->learnSlot, 0, kLfoTargetSlots - 1) + 1);
         dl.text(kRightHeader.x, kRightHeader.y + 34.0f, Align::Left, TextStyleId::Label, p.text1, banner);
     }
     else
     {
-        dl.text(kRightHeader.x, kRightHeader.y + 22.0f, Align::Left, TextStyleId::Label, p.text1, "MOD MATRIX");
+        char hdr[32];
+        std::snprintf(hdr, sizeof hdr, "MOD MATRIX \xC2\xB7 R%02d T%02d", r1, t1);
+        dl.text(kRightHeader.x, kRightHeader.y + 22.0f, Align::Left, TextStyleId::Label, p.text1, hdr);
     }
     dl.fill(kLearnBtn, learnActive ? p.warn : p.surface2, rad);
     dl.stroke(kLearnBtn, learnActive ? p.warn : p.accent, learnActive ? 2.0f : 1.0f, rad);
@@ -269,6 +274,13 @@ void LfoBody::update(double nowMs) const
 {
     auto& h = *host_;
     const auto& st = h.state();
+    const int scope = static_cast<int>(st.trackScope());
+    if (scope != lastScope_)
+    {
+        lastScope_ = scope;
+        lastHit_ = -1e9;
+        anchorMs_ = nowMs;
+    }
     const int t = st.selectedTrack;
     const float speed = param("lfo.speed", 21), depth = param("lfo.depth", 63), phase = param("lfo.phase", 0);
     const int shape = static_cast<int>(std::lround(param("lfo.shape", 0)));

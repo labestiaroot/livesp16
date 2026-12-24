@@ -153,6 +153,14 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **`6`-encoder strip & rail:** `{"env.attack", "env.decay", "env.sustain", "env.release", "env.velocity", "track.triggerMode"}` (`ATTACK | DECAY | SUSTAIN | RELEASE | VELOCITY | TRIGGER`), with **`HOLD`** preserved in the `env.setting` `SETTING` popup and `SYNC` on the rail.
 - **`16x16` multi-rack refit & context badge:** `AmpEnvelopeBody::fitScene_` / `fitTrack_` re-fit the envelope window immediately when the active Rack or Track changes (animated auto-zoom via `ui.envAutoZoom` otherwise), while the header draws the `R%02d T%02d` context badge. Backing model/engine contract in Atlas `02` §3.11 and `.prj` degradation in Atlas `04` §2.
 
+### PR-B7A 16×16 UI Parity, Ducker SOURCE & R%02d Context (`#179`)
+
+- **Ducker all-scope SOURCE & SC identity:** Ducker `SOURCE` popup registered across all `24` slot prefixes with `R%02d T%02d` labels; `DuckEnvelope` visual keyed to universal Sidechain identity (`SC Rxx>Tyy` / `Rxx` / `SND A|B` / `MST`); Ducker enabled on all `5` scopes (Track Insert, Rack Bus, Send A, Send B, Master) with exclusive external Sidechain triggering.
+- **Popup catalog:** `66` registered popup entries (`tests/snapshot/test_popup_catalog.cpp`).
+- **R%02d context badges:** explicit `R%02d` context added to LFO, Mixer SND PRE/POST, XY FX TRACKS, Sequence MUTE/SOLO, MIDI BY TRACK, and FxSelect subtitles; `MotionScreen`/`LfoScreen` refreshes keyed by `(rack, track)`.
+- **ShellPopups modal tap fix:** `dragStartX_`/`stripDragged_` reset on modal strip touch-down.
+- **Engine-side parity (Atlas `02` §3.12):** per-rack `LfoStage`, `FxSlotBank` masks, `SidechainGraph trackWaves[16]`, `MidiStage::lastScene_[16]`, `EngineSync::syncGlobalFx`.
+
 ### 2.4 `PR-D2` (`#49`) Screen & Modal Architecture Overhaul
 
 - **`SceneView` (`home`, Asymmetric Dual `4×4`):** Splits body into `RACKS` (`~44%`) and `TRACKS` (`~56%`) with zero blue `PAD FOCUS` banner, zero `"HOLD PAD"` hint, zero central `EDIT` rail, and zero bottom `1×16` strip (edit tools `COPY/PASTE/DUP/DEL/UNDO/REDO` appear in the transient `SHIFT` overlay). Active matrix carries a `2 lpx` rigid accent frame; inactive matrix dims via `theme::faded()`.

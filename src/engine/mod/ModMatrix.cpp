@@ -144,27 +144,108 @@ ModValue ModMatrix::sum(const Slot& slot) noexcept
     return v;
 }
 
-void ModMatrix::applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& fx) noexcept
+void ModMatrix::applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& fx, int rack) noexcept
 {
-    const int s = logicalFxSlotOf(track, knob, fx);
-    const int type = s >= 0 ? fx.slot(s).pending() : -1;
     const bool empty = slot.sources == 0;
+
+    // Rack-explicit track FX uses 2D APIs so background racks don't depend on focusedRack().
+    if (rack >= 0 && knob.scope == FxKnobScope::Track)
+    {
+        const int p = fx.insertSlotForRack(rack, track, knob.unit);
+        const int type = p >= 0 ? fx.physicalSlot(p).pending() : -1;
+        if (empty)
+        {
+            if (slot.applied && slot.fxType >= 0)
+            {
+                if (slot.fxRack >= 0)
+                    fx.setTrackModulation(slot.fxRack, track, knob.unit, static_cast<int>(slot.fxType), knob.k, 0.0f);
+                else if (slot.fxSlot >= 0)
+                    fx.setSlotModulation(static_cast<int>(slot.fxSlot), slot.fxType, knob.k, 0.0f);
+            }
+            slot.applied = false;
+            slot.stale = false;
+            slot.fxSlot = -1;
+            slot.fxRack = -1;
+            return;
+        }
+        if (slot.applied && slot.fxType >= 0 && slot.fxRack != static_cast<std::int8_t>(rack))
+        {
+            if (slot.fxRack >= 0)
+                fx.setTrackModulation(slot.fxRack, track, knob.unit, static_cast<int>(slot.fxType), knob.k, 0.0f);
+            else if (slot.fxSlot >= 0)
+                fx.setSlotModulation(static_cast<int>(slot.fxSlot), slot.fxType, knob.k, 0.0f);
+            slot.applied = false;
+        }
+        if (p < 0 || type < 0)
+        {
+            slot.stale = true;
+            slot.dirty = true;
+            return;
+        }
+        slot.stale = false;
+        const ModValue v = sum(slot);
+        const float eff = fx.effectiveTrack(rack, track, knob.unit, knob.k);
+        const float amount = v.hasOverride ? v.override01 - eff + v.offset01 : v.offset01;
+        fx.setTrackModulation(rack, track, knob.unit, type, knob.k, amount);
+        slot.fxType = static_cast<std::int8_t>(type);
+        slot.fxSlot = static_cast<std::int16_t>(p);
+        slot.fxRack = static_cast<std::int8_t>(rack);
+        slot.applied = true;
+        slot.dirty = v.hasOverride;
+        return;
+    }
+
+    // Rack-explicit non-track FX: resolve rack slot directly (Rack scope) or use global send slots.
+    int s = -1;
+    if (rack >= 0)
+    {
+        switch (knob.scope)
+        {
+        case FxKnobScope::Track:
+            s = fxbank::insertSlot(track, knob.unit);
+            break; // unreachable due to early return above
+        case FxKnobScope::Rack:
+            s = fxbank::rackSlot(rack, knob.unit);
+            break;
+        case FxKnobScope::SendA:
+            s = fxbank::sendASlot(knob.unit);
+            break;
+        case FxKnobScope::SendB:
+            s = fxbank::sendBSlot(knob.unit);
+            break;
+        }
+    }
+    else
+    {
+        s = logicalFxSlotOf(track, knob, fx);
+    }
+
+    const int type = s >= 0 ? fx.slot(s).pending() : -1;
     if (empty)
     {
         if (slot.applied && slot.fxType >= 0)
         {
-            const int releaseSlot = slot.fxSlot >= 0 ? static_cast<int>(slot.fxSlot) : s;
-            if (releaseSlot >= 0)
-                fx.setSlotModulation(releaseSlot, slot.fxType, knob.k, 0.0f);
+            if (slot.fxRack >= 0 && knob.scope == FxKnobScope::Track)
+                fx.setTrackModulation(slot.fxRack, track, knob.unit, static_cast<int>(slot.fxType), knob.k, 0.0f);
+            else
+            {
+                const int releaseSlot = slot.fxSlot >= 0 ? static_cast<int>(slot.fxSlot) : s;
+                if (releaseSlot >= 0)
+                    fx.setSlotModulation(releaseSlot, slot.fxType, knob.k, 0.0f);
+            }
         }
         slot.applied = false;
         slot.stale = false;
         slot.fxSlot = -1;
+        slot.fxRack = -1;
         return;
     }
     if (slot.applied && slot.fxSlot >= 0 && slot.fxSlot != s && slot.fxType >= 0)
     {
-        fx.setSlotModulation(static_cast<int>(slot.fxSlot), slot.fxType, knob.k, 0.0f);
+        if (slot.fxRack >= 0 && knob.scope == FxKnobScope::Track)
+            fx.setTrackModulation(slot.fxRack, track, knob.unit, static_cast<int>(slot.fxType), knob.k, 0.0f);
+        else
+            fx.setSlotModulation(static_cast<int>(slot.fxSlot), slot.fxType, knob.k, 0.0f);
         slot.applied = false;
         slot.fxSlot = -1;
     }
@@ -181,13 +262,14 @@ void ModMatrix::applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& 
     fx.setSlotModulation(s, type, knob.k, amount);
     slot.fxType = static_cast<std::int8_t>(type);
     slot.fxSlot = static_cast<std::int16_t>(s);
+    slot.fxRack = static_cast<std::int8_t>(rack >= 0 ? rack : -1);
     slot.applied = true;
     slot.dirty = v.hasOverride; // an Override follows the effective value (locks at triggers): every block
 }
 
 // Per dirty slot: FX knob → FxSlotBank::setSlotModulation, else the sink. A slot whose sources are all gone is
 // released once and freed.
-void ModMatrix::applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept
+void ModMatrix::applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink, int rack) noexcept
 {
     for (int track = 0; track < kTracks; ++track)
     {
@@ -200,25 +282,71 @@ void ModMatrix::applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcep
             const FxKnob knob = fxKnobOf(slot.dest);
             if (knob.unit >= 0 && slot.applied)
             {
-                const int s = logicalFxSlotOf(track, knob, fx);
-                if (s != slot.fxSlot || (s >= 0 && fx.slot(s).pending() != slot.fxType))
-                    slot.dirty = true; // the slot's effect or focused rack changed: move modulation cleanly
+                if (rack >= 0 && knob.scope == FxKnobScope::Track)
+                {
+                    const int p = fx.insertSlotForRack(rack, track, knob.unit);
+                    const int pendingType = p >= 0 ? fx.physicalSlot(p).pending() : -1;
+                    if (slot.fxRack != static_cast<std::int8_t>(rack) || slot.fxSlot != static_cast<std::int16_t>(p) ||
+                        pendingType != slot.fxType)
+                        slot.dirty = true;
+                }
+                else
+                {
+                    int s = -1;
+                    if (rack >= 0)
+                    {
+                        switch (knob.scope)
+                        {
+                        case FxKnobScope::Track:
+                            s = fxbank::insertSlot(track, knob.unit);
+                            break;
+                        case FxKnobScope::Rack:
+                            s = fxbank::rackSlot(rack, knob.unit);
+                            break;
+                        case FxKnobScope::SendA:
+                            s = fxbank::sendASlot(knob.unit);
+                            break;
+                        case FxKnobScope::SendB:
+                            s = fxbank::sendBSlot(knob.unit);
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        s = logicalFxSlotOf(track, knob, fx);
+                    }
+                    if (s != slot.fxSlot || (s >= 0 && fx.slot(s).pending() != slot.fxType))
+                        slot.dirty = true; // the slot's effect or focused rack changed: move modulation cleanly
+                }
             }
             if (! slot.dirty)
                 continue;
             slot.dirty = false;
             const bool empty = slot.sources == 0;
             if (knob.unit >= 0)
-                applyFx(track, slot, knob, fx);
+                applyFx(track, slot, knob, fx, rack);
             else if (empty)
             {
                 if (slot.applied)
-                    sink.release(track, slot.dest);
+                {
+                    if (rack >= 0)
+                        sink.releaseRack(rack, track, slot.dest);
+                    else
+                        sink.release(track, slot.dest);
+                }
             }
             else
-                slot.applied = sink.modulate(track, slot.dest, sum(slot)) || slot.applied;
+            {
+                if (rack >= 0)
+                    slot.applied = sink.modulateRack(rack, track, slot.dest, sum(slot)) || slot.applied;
+                else
+                    slot.applied = sink.modulate(track, slot.dest, sum(slot)) || slot.applied;
+            }
             if (empty)
+            {
+                slot.fxRack = -1;
                 t.used = static_cast<std::uint16_t>(t.used & ~(1u << i));
+            }
         }
     }
 }

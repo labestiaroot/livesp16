@@ -35,6 +35,7 @@ MidiStage::MidiStage() noexcept
     for (auto& port : ccCache_)
         for (auto& ch : port)
             ch.fill(-1);
+    lastScene_.fill(-1);
 }
 
 void MidiStage::prepare(double sampleRate) noexcept
@@ -52,6 +53,7 @@ void MidiStage::prepare(double sampleRate) noexcept
     lostHandled_ = false;
     bankPending_ = true;
     startedOnce_ = false;
+    lastScene_.fill(-1);
     nudgeOffset_ = 0.0;
     blockStart_ = 0;
     noteMask_.fill(0);

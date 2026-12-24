@@ -63,6 +63,10 @@ bool LfoBody::handle(const hal::ControlEvent& e, UiContext& ctx)
                     (ctx.nowMs - lastDepthTapMs_) <= kDoubleTapResetMs)
                 {
                     host_->command({cmd::kLfoSetTargetDepth, t0, slot, 0});
+                    char toast[48];
+                    std::snprintf(toast, sizeof toast, "R%02d T%02d T%d DEPTH RESET",
+                                  std::clamp(host_->state().activeScene(), 0, base::kRacks - 1) + 1, t1, slot + 1);
+                    host_->showToast(toast);
                     lastDepthTapSlot_ = -1;
                     lastDepthTapMs_ = -1e9;
                 }
@@ -277,7 +281,10 @@ void LfoBody::publishGraphOverlay(float x, float y, float speed01, float depth01
     {
         std::snprintf(val, sizeof val, "%.2fHz  D:%d", static_cast<double>(lfo::speedHz(speedVal)), depthVal);
     }
-    ov.setText("LFO RATE / DEPTH", val);
+    char lbl[40];
+    std::snprintf(lbl, sizeof lbl, "R%02d T%02d LFO", std::clamp(host_->state().activeScene(), 0, base::kRacks - 1) + 1,
+                  host_->state().selectedTrack);
+    ov.setText(lbl, val);
     host_->setTouchOverlay(ov);
 }
 
@@ -291,13 +298,15 @@ void LfoBody::publishDepthOverlay(float x, float y, int slot, int depth, const t
     ov.ghostValue01 = depthPickup_.startValue01();
     ov.catchDir = depthPickup_.catchDirection();
     ov.targetRect = slotDepthBarRect(slot);
-    char lbl[32]{}, val[24]{};
+    char lbl[48]{}, val[24]{};
     const auto* v = targets();
     const int s = std::clamp(slot, 0, kLfoTargetSlots - 1);
     const std::string_view name = (v != nullptr && ! v->slots[static_cast<std::size_t>(s)].label.empty())
                                       ? v->slots[static_cast<std::size_t>(s)].label
                                       : kSlotBadges[static_cast<std::size_t>(s)];
-    std::snprintf(lbl, sizeof lbl, "T%d %.*s", s + 1, static_cast<int>(name.size()), name.data());
+    std::snprintf(lbl, sizeof lbl, "R%02d T%02d T%d %.*s",
+                  std::clamp(host_->state().activeScene(), 0, base::kRacks - 1) + 1, host_->state().selectedTrack,
+                  s + 1, static_cast<int>(name.size()), name.data());
     if (depth > 0)
         std::snprintf(val, sizeof val, "+%d%%", depth);
     else

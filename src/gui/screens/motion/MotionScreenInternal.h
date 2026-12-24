@@ -199,6 +199,7 @@ private:
     static void segment(DrawList& dl, float xa, float ya, float xb, float yb, std::uint32_t c, float t);
 
     ScreenHost* host_;
+    mutable int rack_ = -1;
     mutable int track_ = 1, layer_ = 0, length_ = MotionView{}.length, cursor_ = 0, focus_ = 0, lastLane_ = 0, top_ = 0;
     mutable int laneCount_ = 0, stripIndex_ = 0, zoomSlot_ = -1; // zoomSlot_: zoomed lane's lock slot, -1 on the lanes
     mutable bool fresh_ = true, bound_ = false;

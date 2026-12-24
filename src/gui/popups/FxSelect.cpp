@@ -439,10 +439,12 @@ std::unique_ptr<PopupWidget> makePopupForSlot(ScreenHost& h, FxSlot slot)
                         : slot == FxSlot::Send ? view->sendGroupCounts
                                                : view->masterGroupCounts;
     const int track = h.state().selectedTrack;
+    const int rack = std::clamp(h.state().activeScene(), 0, base::kRacks - 1) + 1;
     char note[48];
     const auto tab = slotTab(slot);
     if (isInsert(slot))
-        std::snprintf(note, sizeof note, "%.*s \xC2\xB7 TRACK %d", static_cast<int>(tab.size()), tab.data(), track);
+        std::snprintf(note, sizeof note, "%.*s \xC2\xB7 R%02d T%02d", static_cast<int>(tab.size()), tab.data(), rack,
+                      track);
     else
         std::snprintf(note, sizeof note, "%.*s", static_cast<int>(tab.size()), tab.data());
 
@@ -476,7 +478,7 @@ std::unique_ptr<PopupWidget> makePopupForDevice(ScreenHost& h, const screens::De
         std::snprintf(note, sizeof note, "RACK %02d \xC2\xB7 SLOT %d", dv.rack + 1, dv.unit + 1);
         break;
     case screens::DeviceScope::Track:
-        std::snprintf(note, sizeof note, "TRACK %02d \xC2\xB7 SLOT %d", dv.bus + 1, dv.unit + 1);
+        std::snprintf(note, sizeof note, "R%02d T%02d \xC2\xB7 SLOT %d", dv.rack + 1, dv.bus + 1, dv.unit + 1);
         break;
     case screens::DeviceScope::SendA:
         std::snprintf(note, sizeof note, "SEND A \xC2\xB7 SLOT %d", dv.unit + 1);
@@ -586,9 +588,17 @@ std::unique_ptr<PopupWidget> makeSelectFxPlugin(const PopupSpec&, ScreenHost& h)
 
 std::unique_ptr<PopupWidget> makeDuckerSource(const PopupSpec& spec, ScreenHost& h)
 {
+    static constexpr std::array<std::string_view, base::kRacks> kDuckerSourceTitles = {
+        "SOURCE \xC2\xB7 R01", "SOURCE \xC2\xB7 R02", "SOURCE \xC2\xB7 R03", "SOURCE \xC2\xB7 R04",
+        "SOURCE \xC2\xB7 R05", "SOURCE \xC2\xB7 R06", "SOURCE \xC2\xB7 R07", "SOURCE \xC2\xB7 R08",
+        "SOURCE \xC2\xB7 R09", "SOURCE \xC2\xB7 R10", "SOURCE \xC2\xB7 R11", "SOURCE \xC2\xB7 R12",
+        "SOURCE \xC2\xB7 R13", "SOURCE \xC2\xB7 R14", "SOURCE \xC2\xB7 R15", "SOURCE \xC2\xB7 R16",
+    };
     const auto scope = h.state().trackScope();
+    const int rackIdx = std::clamp(h.state().activeScene(), 0, base::kRacks - 1);
+    const int rack1 = rackIdx + 1;
     ListRequest req;
-    req.title = spec.title;
+    req.title = kDuckerSourceTitles[static_cast<std::size_t>(rackIdx)];
     req.current = static_cast<int>(std::lround(h.values().get(spec.id, scope)));
     // ListItem holds string views. Keep the displayed names through project edits and the popup's closing fade.
     auto names = std::make_shared<std::array<std::string, base::kTracks>>();
@@ -597,7 +607,14 @@ std::unique_ptr<PopupWidget> makeDuckerSource(const PopupSpec& spec, ScreenHost&
         const int track = i + 1;
         const auto& summary = h.state().tracks[static_cast<std::size_t>(i)];
         auto& name = (*names)[static_cast<std::size_t>(i)];
-        name = summary.name.empty() ? "TRACK " + std::to_string(track) : std::string(summary.name);
+        char prefix[24];
+        std::snprintf(prefix, sizeof prefix, "R%02d T%02d", rack1, track);
+        name = prefix;
+        if (! summary.name.empty())
+        {
+            name.push_back(' ');
+            name.append(summary.name);
+        }
         req.items.push_back({name, {}, {}, i});
         req.chips.push_back({track, screens::padColour(h, track), ! summary.hasContent, summary.muted});
     }
@@ -614,7 +631,15 @@ void registerFxSelect(PopupRegistry& r)
            .id = "fx.pluginSelect",
            .title = "SELECT EFFECT PLUGIN",
            .create = &makeSelectFxPlugin});
-    for (const std::string_view key : {"fx1.ducker.type1", "fx2.ducker.type1"})
+    static constexpr std::array<std::string_view, 24> kDuckerSourceKeys = {
+        "fx1.ducker.type1",    "fx2.ducker.type1",    "trk2.ducker.type1",   "trk3.ducker.type1",
+        "trk4.ducker.type1",   "trk5.ducker.type1",   "rack0.ducker.type1",  "rack1.ducker.type1",
+        "rack2.ducker.type1",  "rack3.ducker.type1",  "send.ducker.type1",   "senda1.ducker.type1",
+        "senda2.ducker.type1", "senda3.ducker.type1", "sendb0.ducker.type1", "sendb1.ducker.type1",
+        "sendb2.ducker.type1", "sendb3.ducker.type1", "master.ducker.type1", "mst1.ducker.type1",
+        "mst2.ducker.type1",   "mst3.ducker.type1",   "mst4.ducker.type1",   "mst5.ducker.type1",
+    };
+    for (const std::string_view key : kDuckerSourceKeys)
         r.add({.kind = PopupSpec::Kind::List, .id = key, .title = "SOURCE", .create = &makeDuckerSource});
 }
 } // namespace gui::popups

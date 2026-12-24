@@ -322,10 +322,22 @@ public:
                      {armMuteLabel_.view(), arm.mode ? ButtonStyle::Primary : ButtonStyle::Plain});
         if (arm.mode || armedTotal > 0)
             dl.stroke(kArmMuteBtn, ctx.palette.warn, 2.0f, std::min(ctx.style.cornerRadius, 2.0f));
+        if (isRackLayer())
+        {
+            const int r1 = (host_ != nullptr ? (host_->state().activeScene() & (base::kRacks - 1)) : 0) + 1;
+            sendAPreLabel_.format("R%02d SND A: %s", r1, sendAPre ? "PRE" : "POST");
+            sendBPreLabel_.format("R%02d SND B: %s", r1, sendBPre ? "PRE" : "POST");
+        }
+        else
+        {
+            const int t1 = host_ != nullptr ? std::clamp(host_->state().selectedTrack, 1, kTracks) : 1;
+            sendAPreLabel_.format("T%02d SND A: %s", t1, sendAPre ? "PRE" : "POST");
+            sendBPreLabel_.format("T%02d SND B: %s", t1, sendBPre ? "PRE" : "POST");
+        }
         Button::draw(dl, ctx, kSendAPreBtn,
-                     {sendAPre ? "SND A: PRE" : "SND A: POST", sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain});
+                     {sendAPreLabel_.view(), sendAPre ? ButtonStyle::Primary : ButtonStyle::Plain});
         Button::draw(dl, ctx, kSendBPreBtn,
-                     {sendBPre ? "SND B: PRE" : "SND B: POST", sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain});
+                     {sendBPreLabel_.view(), sendBPre ? ButtonStyle::Primary : ButtonStyle::Plain});
         const bool afsOn = afsValue(host_, "afs.active") >= 0.5f;
         const auto owner = formatAfsOwner(host_, analogOwnerBuf_, sizeof analogOwnerBuf_);
         afsLabel_.format("AFS: %.*s", static_cast<int>(owner.size()), owner.data());
@@ -747,6 +759,7 @@ private:
     mutable FixedText<28> afsLabel_{};
     mutable FixedText<24> armMuteLabel_{};
     mutable FixedText<24> clearMuteSoloLabel_{};
+    mutable FixedText<24> sendAPreLabel_{}, sendBPreLabel_{};
     SendHintState sendHint_{};
     mutable double lastNowMs_ = 0.0;
 };

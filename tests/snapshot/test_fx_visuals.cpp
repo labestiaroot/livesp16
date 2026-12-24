@@ -75,7 +75,7 @@ TEST_CASE("fx visuals: each visual kind draws in the effect panel's zone", "[sna
                           {"delay", "delayTaps", "DRY"},
                           {"reverb", "decayCurve", "PRE"},
                           {"compressor", "meters", "TRANSFER"},
-                          {"ducker", "duckEnvelope", "SOURCE TRIGGER"},
+                          {"ducker", "duckEnvelope", "SRC R01 T01"},
                           {"vpitch", "pitchSplice", "READ DELAY"},
                           {"distortion", "none", "POST"},
                           {"lofi", "none", "BITS 1b"}};

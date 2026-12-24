@@ -96,8 +96,8 @@ TEST_CASE("Ducker SOURCE lists all tracks and edits the selected insert", "[app]
     REQUIRE(list.rowCount() == base::kTracks);
     CHECK(list.focusedItem() == Panel::track);
     p.frame();
-    CHECK(p.shows("Kick"));
-    CHECK(p.shows("TRACK 2"));
+    CHECK(p.shows("R02 T01 Kick"));
+    CHECK(p.shows("R02 T02"));
 
     const auto bounds = list.bounds();
     const int gutter = panelPixel(bounds.right() - 8);

@@ -131,7 +131,8 @@ public:
             const RectF chip{StepGrid::kPanel.right() - 160.0f, StepGrid::kPanel.y + 6.0f, 148.0f, 20.0f};
             dl.fill(chip, p.surface2, rad);
             dl.stroke(chip, pmCol, 1.5f, rad);
-            muteChipText_.format(solo ? "SOLO T%02d" : "MUTE T%02d", host_->state().selectedTrack);
+            const int r1 = std::clamp(host_->state().activeScene(), 0, base::kRacks - 1) + 1;
+            muteChipText_.format(solo ? "SOLO R%02d T%02d" : "MUTE R%02d T%02d", r1, host_->state().selectedTrack);
             dl.text(chip.x + chip.w * 0.5f, chip.y + chip.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, pmCol,
                     muteChipText_.view());
         }
