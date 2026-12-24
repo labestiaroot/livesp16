@@ -204,6 +204,9 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         {
             const float pixels = (dragY_ - y) / touch::kToCanvas; // logical px; ±1e-3 absorbs the ×1.6 rounding
             const int detents = static_cast<int>(pixels / 8 + (pixels > 0 ? 1e-3f : -1e-3f));
+            if (detents != 0 || std::fabs(y - dragStartY_) >= touch::kDragThresholdLpx ||
+                std::fabs(x - dragStartX_) >= touch::kDragThresholdLpx)
+                stripDragged_ = true;
             if (detents != 0)
             {
                 updateStripModel(nowMs_);
@@ -232,10 +235,19 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
             log("INPUT touch up %.0f,%.0f (%s, %d drags%s)", static_cast<double>(x), static_cast<double>(y),
                 owners[static_cast<int>(touchOwner_)], touchDrags_, dragColumn_ >= 0 ? ", column" : "");
         const TouchOwner prevOwner = touchOwner_;
+        const int tapColumn = dragColumn_;
+        const bool wasCleanStripTap = (touchOwner_ == TouchOwner::Strip && tapColumn >= 0 && ! stripDragged_);
         touchDrags_ = 0;
         dragColumn_ = -1;
+        stripDragged_ = false;
         touchOwner_ = TouchOwner::None;
         clearTouchOverlay();
+        if (wasCleanStripTap && state_.effectiveStepHeldMask() != 0)
+        {
+            updateStripModel(nowMs_);
+            cycleColumnLockMode(tapColumn, nowMs_);
+            return;
+        }
         if ((prevOwner == TouchOwner::Body || prevOwner == TouchOwner::None) && body_)
             body_->handle(e, ctx);
         return;
@@ -244,9 +256,11 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         return;
     touchOwner_ = TouchOwner::Frame;
     touchY_ = y;
+    dragStartX_ = x;
     dragStartY_ = y;
     touchDrags_ = 0;
     dragColumn_ = -1;
+    stripDragged_ = false;
     if (y < L::statusH)
     {
         if (cautionCount_ > 0 && x >= L::notifyX0 && x < L::notifyX1)
@@ -278,7 +292,9 @@ void Shell::handleTouch(const hal::ControlEvent& e, UiContext& ctx)
         touchOwner_ = TouchOwner::Strip;
         dragColumn_ = strip_.columnAt(x, y);
         dragY_ = y;
+        dragStartX_ = x;
         dragStartY_ = y;
+        stripDragged_ = false;
         if (dragColumn_ >= 0 && dragColumn_ < base::kKnobs)
         {
             touchedMs_[static_cast<std::size_t>(dragColumn_)] = nowMs_;

@@ -7,6 +7,15 @@
 
 namespace gui
 {
+namespace
+{
+bool isInsertFxLockKey(std::string_view key) noexcept
+{
+    return key.starts_with("fx1.") || key.starts_with("fx2.") || key.starts_with("trk2.") || key.starts_with("trk3.") ||
+           key.starts_with("trk4.") || key.starts_with("trk5.");
+}
+} // namespace
+
 // --- strip binding ---------------------------------------------------------------------------------------------------
 void Shell::resolveStrip()
 {
@@ -219,6 +228,39 @@ bool Shell::resetEncoder(int n0, double nowMs)
     return true;
 }
 
+bool Shell::cycleColumnLockMode(int n0, double nowMs)
+{
+    if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
+        return false;
+    const std::uint16_t heldMask = state_.effectiveStepHeldMask();
+    if (heldMask == 0)
+        return false;
+    if (nav_.changes() != seenChanges_)
+        resolveStrip();
+    const auto n = static_cast<std::size_t>(n0);
+    const auto* spec = bound_[n];
+    const auto key = boundKey_[n];
+    const auto& col = strip_.model().columns[n];
+    if (spec == nullptr || ! spec->lockable || col.disabled || col.readOnly || key.empty())
+        return false;
+    const int barOffset = (state_.shownBar & 3) * (base::kStepsPerPattern / 4);
+    const std::uint64_t patMask = static_cast<std::uint64_t>(heldMask) << barOffset;
+    const bool allowRing = isInsertFxLockKey(key);
+    std::uint8_t newMode = 0;
+    if (! values_->cycleLockMode(key, state_.trackScope(), patMask, allowRing, &newMode))
+        return false;
+    touchedMs_[n] = nowMs;
+    strip_.lastTouchMs = nowMs;
+    changedSinceFrame_ = true;
+    updateStripModel(nowMs);
+    const std::string_view label =
+        newMode == 1 ? std::string_view("LATCH") : (newMode == 3 ? std::string_view("RING") : std::string_view("STEP"));
+    log("INPUT knob%d tap lock mode (%.*s -> %.*s)", n0 + 1, static_cast<int>(key.size()), key.data(),
+        static_cast<int>(label.size()), label.data());
+    showToast(newMode == 1 ? "Lock mode: LATCH" : (newMode == 3 ? "Lock mode: RING" : "Lock mode: STEP"));
+    return true;
+}
+
 void Shell::updateStripModel(double nowMs)
 {
     resolveStrip();
@@ -258,6 +300,11 @@ void Shell::updateStripModel(double nowMs)
                 {
                     c.locked = true;
                     c.value = lock;
+                    const std::uint8_t mode = values_->lockModeOf(key, scope, state_.heldPatternStep());
+                    if (mode == 1)
+                        c.subReadout = "LATCH";
+                    else if (mode == 3)
+                        c.subReadout = "RING";
                 }
                 c.disabled = ! spec->lockable;
             }

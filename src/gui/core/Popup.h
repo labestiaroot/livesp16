@@ -60,13 +60,13 @@ public:
     virtual bool modal() const { return true; }             // Toast: false (never blocks, never takes focus)
     virtual bool visibleAt(double nowMs) const              // Progress: nothing for 300 ms
     {
-        (void) nowMs;
+        (void)nowMs;
         return true;
     }
     virtual void cancel() { closed = true; } // BACK / HOME / click outside (when allowed)
     virtual bool text(std::string_view utf8) // a physical keyboard typed text
     {
-        (void) utf8;
+        (void)utf8;
         return false;
     }
     virtual bool textKey(TextKey) { return false; }
@@ -148,7 +148,7 @@ struct DialogRequest
     int primary = 1, cancel = 0;
     std::function<std::string(std::string_view)> validate; // non-empty = error text (rec), primary disabled
     std::function<void(int button, std::string_view text)> onResult;
-    bool showQuickNames = false;                   // PR-D2 D-17: 8 1-tap quick-name chips (KICK..FX)
+    bool showQuickNames = false;                    // PR-D2 D-17: 8 1-tap quick-name chips (KICK..FX)
     std::span<const std::string_view> quickNames{}; // optional custom quick-name chips override
 };
 
@@ -192,5 +192,6 @@ struct ToastRequest
     glyph::Kind glyph = glyph::Kind::Check;
     float progress = -1;           // ≥ 0: inline bar; the toast stays until the job ends
     std::function<void()> onClick; // a toast with a target opens it
+    double durationMs = 0.0;       // <= 0 uses timing::toastMs (2000 ms)
 };
 } // namespace gui

@@ -146,6 +146,7 @@ private:
     std::string_view muteModeSummary();
     void turnEncoder(int n0, int detents, double nowMs);
     bool resetEncoder(int n0, double nowMs);
+    bool cycleColumnLockMode(int n0, double nowMs);
     void activateRail(int index, float x = -1, float y = -1);
     bool railFocusable(int index) const noexcept;
     RectF railRect(int index) const noexcept;
@@ -229,6 +230,8 @@ private:
     } touchOwner_ = TouchOwner::None;
     int dragColumn_ = -1, touchDrags_ = 0;
     float dragY_ = 0, dragStartY_ = 0, touchY_ = 0;
+    float dragStartX_ = 0;
+    bool stripDragged_ = false;
     touch::TouchOverlayState touchOverlay_{};
 
     std::vector<std::unique_ptr<PopupWidget>> stack_;   // bottom → top; the toast is kept apart
