@@ -24,19 +24,30 @@ enum class FxSlot : std::uint8_t
     Master
 };
 
+enum class FxGroup : std::uint8_t
+{
+    Stock = 0,
+    Studio = 1,
+    Plugin = 2
+};
+
 struct FxChoice
 {
     std::string_view label; // the grid label (PanelHints::gridLabel, else the effect's name)
     std::string_view icon;  // the EffectIcon id ("chorus", "ext" …)
     bool extension = false; // a P3 extension: the EXT badge
     bool picker = false;    // PLUGIN: choosing it opens SELECT EFFECT PLUGIN (the plug-in is the choice)
+    FxGroup group = FxGroup::Stock;
 };
 
 struct FxSelectView
 {
     std::span<const FxChoice> insert, send, master; // per slot kind; NONE first
-    std::array<int, 4> current {};                  // per FxSlot: the index of its effect, −1 = none listed
+    std::array<int, 4> current{};                   // per FxSlot: the index of its effect, −1 = none listed
     FxSlot busPage = FxSlot::Send;                  // the bus slot MASTER/SEND FX shows (the page last shown)
+    std::array<int, 3> insertGroupCounts{};
+    std::array<int, 3> sendGroupCounts{};
+    std::array<int, 3> masterGroupCounts{};
 };
 
 // What SELECT EFFECT PLUGIN lists (freesp16 PR #16's effect picker): the effect-capable CLAP plug-ins the scan found,

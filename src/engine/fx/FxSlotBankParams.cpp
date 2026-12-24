@@ -6,10 +6,16 @@ namespace engine::fxbank
 namespace
 {
 constexpr int kK = base::kKnobs;
+constexpr float kGlideDenormalFloor = 1.0e-30f;
 
 float clamp01(float v) noexcept
 {
     return v >= 0.0f ? (v <= 1.0f ? v : 1.0f) : 0.0f; // NaN -> 0 (FX-057)
+}
+
+float flushUnitDenormal(float v) noexcept
+{
+    return v < kGlideDenormalFloor ? 0.0f : v;
 }
 } // namespace
 
@@ -80,10 +86,68 @@ float FxSlotBank::effective(int s, int k) const noexcept
     return (p >= 0 && k >= 0 && k < kK) ? state_[static_cast<std::size_t>(p)].effective[k] : 0.0f;
 }
 
+float FxSlotBank::effectiveTrack(int rack, int track, int unit, int k) const noexcept
+{
+    const int p = insertSlotForRack(rack, track, unit);
+    return (p >= 0 && k >= 0 && k < kK) ? state_[static_cast<std::size_t>(p)].effective[k] : 0.0f;
+}
+
 std::uint8_t FxSlotBank::lockMask(int s) const noexcept
 {
     const int p = mapLogicalToPhysical(focusedRack_, s);
     return p >= 0 ? state_[static_cast<std::size_t>(p)].lockMask : 0;
+}
+
+std::uint8_t FxSlotBank::lockMaskTrack(int rack, int track, int unit) const noexcept
+{
+    const int p = insertSlotForRack(rack, track, unit);
+    return p >= 0 ? state_[static_cast<std::size_t>(p)].lockMask : 0;
+}
+
+bool FxSlotBank::ringActiveForChain(int chain, int unit) const noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits)
+        return false;
+    return trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)].ringActive;
+}
+
+bool FxSlotBank::ringActiveForTrack(int rack, int track, int unit) const noexcept
+{
+    return ringActiveForChain(trackChainFor(rack, track), unit);
+}
+
+int FxSlotBank::ringSilentFramesForChain(int chain, int unit) const noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits)
+        return 0;
+    return trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)].silentFrames;
+}
+
+bool FxSlotBank::glideActiveForChain(int chain, int unit) const noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits)
+        return false;
+    return trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)].glideMask != 0;
+}
+
+bool FxSlotBank::glideActiveForTrack(int rack, int track, int unit) const noexcept
+{
+    return glideActiveForChain(trackChainFor(rack, track), unit);
+}
+
+int FxSlotBank::glideRemainingFramesForChain(int chain, int unit, int k) const noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits || k < 0 || k >= kK)
+        return 0;
+    const auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)];
+    return ((ls.glideMask >> k) & 1u) != 0 ? ls.glideRem[k] : 0;
+}
+
+std::uint8_t FxSlotBank::holdMaskForChain(int chain, int unit) const noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits)
+        return 0;
+    return trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)].holdMask;
 }
 
 model::SidechainSource FxSlotBank::sidechain(int s) const noexcept
@@ -105,6 +169,8 @@ void FxSlotBank::retypePhysical(int p, int type) noexcept
 {
     auto& st = state_[static_cast<std::size_t>(p)];
     st.lockMask = 0;
+    if (p >= 0 && p < kSparseInsertSlots)
+        trackLockState_[static_cast<std::size_t>(p / kInsertUnits)][static_cast<std::size_t>(p % kInsertUnits)] = {};
     if (type < 0)
         return;
     for (int k = 0; k < kK; ++k)
@@ -146,6 +212,14 @@ void FxSlotBank::setKnobPhysical(int p, int type, int k, float v01) noexcept
         proc.setParam(type, k, v);           // the type's own instance keeps its last value (FX-006)
     else if (((st.lockMask >> k) & 1u) == 0) // FX-081: an edit during a lock changes only the stored value
     {
+        if (p < kSparseInsertSlots)
+        {
+            auto& ls =
+                trackLockState_[static_cast<std::size_t>(p / kInsertUnits)][static_cast<std::size_t>(p % kInsertUnits)];
+            const auto bit = static_cast<std::uint8_t>(1u << k);
+            ls.glideMask = static_cast<std::uint8_t>(ls.glideMask & ~bit);
+            ls.glideRem[k] = 0;
+        }
         st.effective[k] = v;
         pushPhysical(p, type, k);
     }
@@ -207,6 +281,160 @@ void FxSlotBank::setSlotModulationPhysical(int p, int type, int k, float amount)
     }
 }
 
+void FxSlotBank::clearChainUnitLockState(int chain, int unit, bool restoreStored) noexcept
+{
+    if (chain < 0 || chain >= kMaxTrackChains || unit < 0 || unit >= kInsertUnits)
+        return;
+    const int p = sparseInsertSlot(chain, unit);
+    auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(unit)];
+    auto& st = state_[static_cast<std::size_t>(p)];
+    const bool hadState = ls.stepMask != 0 || ls.holdMask != 0 || ls.ringLockedMask != 0 || ls.glideMask != 0 ||
+                          ls.ringActive || ls.silentFrames != 0 || st.lockMask != 0;
+    ls = {};
+    st.lockMask = 0;
+    if (! restoreStored || ! hadState)
+        return;
+    const int t = physicalSlot(p).pending();
+    if (t < 0)
+        return;
+    bool changed = false;
+    for (int k = 0; k < kK; ++k)
+    {
+        const float baseVal = st.stored[static_cast<std::size_t>(t * kK + k)];
+        if (st.effective[k] != baseVal)
+        {
+            st.effective[k] = baseVal;
+            pushPhysical(p, t, k);
+            changed = true;
+        }
+    }
+    if (changed)
+        updateActiveBitPhysical(p);
+}
+
+void FxSlotBank::clearStepLocks() noexcept
+{
+    for (int w = 0; w < kTrackChainMaskWords; ++w)
+    {
+        std::uint64_t m = allocatedChainsMask_[static_cast<std::size_t>(w)];
+        while (m != 0u)
+        {
+            const int bit = std::countr_zero(m);
+            m &= m - 1u;
+            const int chain = (w << 6) + bit;
+            if (chain >= kMaxTrackChains)
+                break;
+            for (int u = 0; u < kInsertUnits; ++u)
+                clearChainUnitLockState(chain, u, true);
+        }
+    }
+}
+
+void FxSlotBank::clearRackStepLocks(int rack) noexcept
+{
+    if (rack < 0 || rack >= base::kRacks)
+        return;
+    const auto& row = fxMap_[static_cast<std::size_t>(rack)];
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const int chain = row[static_cast<std::size_t>(t)];
+        if (chain < 0)
+            continue;
+        for (int u = 0; u < kInsertUnits; ++u)
+            clearChainUnitLockState(chain, u, true);
+    }
+}
+
+void FxSlotBank::clearTrackStepLocks(int rack, int track) noexcept
+{
+    const int chain = trackChainFor(rack, track);
+    if (chain < 0)
+        return;
+    for (int u = 0; u < kInsertUnits; ++u)
+        clearChainUnitLockState(chain, u, true);
+}
+
+void FxSlotBank::advanceTrackUnitGlide(int p, TrackLockUnitState& ls, int frames) noexcept
+{
+    if (ls.glideMask == 0 || ! validSparseSlot(p))
+        return;
+    const int t = physicalSlot(p).pending();
+    if (t < 0 || (ls.lockedType >= 0 && ls.lockedType != t))
+    {
+        ls.glideMask = 0;
+        for (int k = 0; k < kK; ++k)
+            ls.glideRem[k] = 0;
+        return;
+    }
+    const int step = frames > 0 ? frames : 0;
+    auto& st = state_[static_cast<std::size_t>(p)];
+    for (int k = 0; k < kK; ++k)
+    {
+        const auto bit = static_cast<std::uint8_t>(1u << k);
+        if ((ls.glideMask & bit) == 0)
+            continue;
+        const int rem = ls.glideRem[k];
+        const int nextRem = rem > step ? (rem - step) : 0;
+        ls.glideRem[k] = nextRem;
+        const float target = st.stored[static_cast<std::size_t>(t * kK + k)];
+        float v = target;
+        if (nextRem > 0)
+        {
+            const float alpha =
+                static_cast<float>(kStepRevertGlideFrames - nextRem) / static_cast<float>(kStepRevertGlideFrames);
+            v = flushUnitDenormal(clamp01(ls.glideStart[k] + (target - ls.glideStart[k]) * alpha));
+        }
+        else
+        {
+            ls.glideMask = static_cast<std::uint8_t>(ls.glideMask & ~bit);
+        }
+        if (v != st.effective[k])
+        {
+            st.effective[k] = v;
+            pushPhysical(p, t, k);
+        }
+    }
+    if (st.lockMask == 0 && ! ls.ringActive && ls.glideMask == 0 && ls.stepMask == 0 && ls.ringLockedMask == 0)
+        ls.lockedType = -1;
+}
+
+void FxSlotBank::releaseRingTailUnit(int p, TrackLockUnitState& ls) noexcept
+{
+    ls.ringActive = false;
+    ls.silentFrames = 0;
+    const auto released = static_cast<std::uint8_t>(ls.ringLockedMask & ~ls.holdMask);
+    ls.ringLockedMask = 0;
+    if (! validSparseSlot(p))
+        return;
+    auto& st = state_[static_cast<std::size_t>(p)];
+    st.lockMask = static_cast<std::uint8_t>(st.lockMask & ~released);
+    const int t = physicalSlot(p).pending();
+    if (t >= 0)
+    {
+        for (int k = 0; k < kK; ++k)
+        {
+            const auto bit = static_cast<std::uint8_t>(1u << k);
+            if ((released & bit) == 0)
+                continue;
+            const float baseVal = st.stored[static_cast<std::size_t>(t * kK + k)];
+            if (st.effective[k] != baseVal)
+            {
+                ls.glideStart[k] = st.effective[k];
+                ls.glideRem[k] = kStepRevertGlideFrames;
+                ls.glideMask = static_cast<std::uint8_t>(ls.glideMask | bit);
+                ls.lockedType = static_cast<std::int8_t>(t);
+            }
+            else
+            {
+                ls.glideMask = static_cast<std::uint8_t>(ls.glideMask & ~bit);
+                ls.glideRem[k] = 0;
+            }
+        }
+    }
+    if (st.lockMask == 0 && ls.glideMask == 0 && ls.stepMask == 0)
+        ls.lockedType = -1;
+}
+
 void FxSlotBank::applyTrackStepLocksToChain(int chain, const FxStepLocks& locks) noexcept
 {
     if (chain < 0 || chain >= kMaxTrackChains)
@@ -216,23 +444,121 @@ void FxSlotBank::applyTrackStepLocksToChain(int chain, const FxStepLocks& locks)
         const int p = sparseInsertSlot(chain, u);
         const int t = physicalSlot(p).pending();
         auto& st = state_[static_cast<std::size_t>(p)];
+        auto& ls = trackLockState_[static_cast<std::size_t>(chain)][static_cast<std::size_t>(u)];
         if (t < 0)
         {
-            st.lockMask = 0;
+            clearChainUnitLockState(chain, u, false);
             continue;
         }
-        const std::uint8_t mask = locks.type[u] == t ? locks.mask[u] : 0; // FX-080
+        if (ls.lockedType >= 0 && ls.lockedType != t)
+        {
+            ls = {};
+            st.lockMask = 0;
+        }
+        const std::uint8_t inMask = locks.type[u] == t ? locks.mask[u] : 0; // FX-080
+        const auto* sh = physicalSlot(p).shell(t);
+        const bool audioRunning = blockIndex_ > 0 || (sh != nullptr && sh->running());
+        std::uint8_t prevRingMask = 0;
+        if (inMask != 0)
+        {
+            // New step lock on (chain, u): immediately release any active RING tail on this unit.
+            prevRingMask = ls.ringLockedMask;
+            ls.ringActive = false;
+            ls.silentFrames = 0;
+            ls.ringLockedMask = 0;
+        }
+        else if (ls.ringLockedMask != 0 && ! ls.ringActive)
+        {
+            // Previous RING step ended with no new lock on this unit: enter RING tail sustain.
+            ls.ringActive = true;
+            ls.silentFrames = 0;
+        }
+
         for (int k = 0; k < kK; ++k)
         {
-            const bool locked = ((mask >> k) & 1u) != 0;
-            const float v = locked ? clamp01(locks.value[u][k]) : st.stored[static_cast<std::size_t>(t * kK + k)];
-            if (v != st.effective[k])
+            const auto bit = static_cast<std::uint8_t>(1u << k);
+            const float baseVal = st.stored[static_cast<std::size_t>(t * kK + k)];
+            if ((inMask & bit) != 0)
             {
-                st.effective[k] = v;
-                pushPhysical(p, t, k);
+                const float v = clamp01(locks.value[u][k]);
+                const auto mode = static_cast<model::LockChange>(locks.change[u][k]);
+                ls.glideMask = static_cast<std::uint8_t>(ls.glideMask & ~bit);
+                ls.glideRem[k] = 0;
+                ls.stepMask = static_cast<std::uint8_t>(ls.stepMask & ~bit);
+                ls.holdMask = static_cast<std::uint8_t>(ls.holdMask & ~bit);
+                ls.ringLockedMask = static_cast<std::uint8_t>(ls.ringLockedMask & ~bit);
+                if (mode == model::LockChange::Hold || mode == model::LockChange::Glide)
+                {
+                    ls.holdMask = static_cast<std::uint8_t>(ls.holdMask | bit);
+                    ls.holdValue[k] = v;
+                }
+                else if (mode == model::LockChange::Ring)
+                {
+                    ls.ringLockedMask = static_cast<std::uint8_t>(ls.ringLockedMask | bit);
+                    ls.ringValue[k] = v;
+                }
+                else
+                {
+                    ls.stepMask = static_cast<std::uint8_t>(ls.stepMask | bit);
+                }
+                if (v != st.effective[k])
+                {
+                    st.effective[k] = v;
+                    pushPhysical(p, t, k);
+                }
+            }
+            else if ((ls.holdMask & bit) != 0)
+            {
+                const float v = ls.holdValue[k];
+                if (v != st.effective[k])
+                {
+                    st.effective[k] = v;
+                    pushPhysical(p, t, k);
+                }
+            }
+            else if (ls.ringActive && (ls.ringLockedMask & bit) != 0)
+            {
+                const float v = ls.ringValue[k];
+                if (v != st.effective[k])
+                {
+                    st.effective[k] = v;
+                    pushPhysical(p, t, k);
+                }
+            }
+            else if (((ls.stepMask | prevRingMask) & bit) != 0)
+            {
+                ls.stepMask = static_cast<std::uint8_t>(ls.stepMask & ~bit);
+                if (audioRunning && st.effective[k] != baseVal)
+                {
+                    ls.glideStart[k] = st.effective[k];
+                    ls.glideRem[k] = kStepRevertGlideFrames;
+                    ls.glideMask = static_cast<std::uint8_t>(ls.glideMask | bit);
+                }
+                else
+                {
+                    ls.glideMask = static_cast<std::uint8_t>(ls.glideMask & ~bit);
+                    ls.glideRem[k] = 0;
+                    if (st.effective[k] != baseVal)
+                    {
+                        st.effective[k] = baseVal;
+                        pushPhysical(p, t, k);
+                    }
+                }
+            }
+            else if ((ls.glideMask & bit) == 0)
+            {
+                if (st.effective[k] != baseVal)
+                {
+                    st.effective[k] = baseVal;
+                    pushPhysical(p, t, k);
+                }
             }
         }
-        st.lockMask = mask;
+        st.lockMask = static_cast<std::uint8_t>(inMask | ls.holdMask | (ls.ringActive ? ls.ringLockedMask : 0u));
+        ls.lockedType =
+            (st.lockMask != 0 || ls.ringActive || ls.glideMask != 0 || ls.stepMask != 0 || ls.ringLockedMask != 0)
+                ? static_cast<std::int8_t>(t)
+                : static_cast<std::int8_t>(-1);
         updateActiveBitPhysical(p);
     }
 }

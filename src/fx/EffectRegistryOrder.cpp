@@ -46,6 +46,15 @@ std::span<const std::string_view> referenceOrder(SlotKind kind) noexcept
     return kBusOrder;
 }
 
+EffectGroup effectGroupOf(std::string_view id) noexcept
+{
+    if (id == "plugin")
+        return EffectGroup::Plugin;
+    if (contains(kInsertOrder, id) || contains(kBusOrder, id))
+        return EffectGroup::Stock;
+    return EffectGroup::Studio;
+}
+
 std::span<const std::string_view> slotPrefixes(SlotKind kind) noexcept
 {
     switch (kind)

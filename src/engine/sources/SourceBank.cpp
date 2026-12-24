@@ -4,6 +4,7 @@
 #include "engine/voice/GlobalVoicePool.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace engine::sources
 {
@@ -40,6 +41,8 @@ void SourceBank::prepare(double sampleRate, int maxBlock)
             basePitch_[ri][ti] = 0.0f;
         }
     }
+    glidingTracksMask_.fill(0);
+    glidingRacksMask_ = 0;
     rebuildMasks();
 }
 
@@ -73,15 +76,20 @@ void SourceBank::setPlayback(int rack, int track, const voice::PlaybackParams& p
     playback_[ri][ti] = params;
     if (rack == focusedRack_)
         sample_[ti].setPlayback(params);
-    voice::PlaybackParams resolved = playbackLocks_[ri][ti].resolve(params, 0, nullptr, nullptr);
+    playbackLocks_[ri][ti].clearGlides();
+    glidingTracksMask_[ri] = static_cast<std::uint16_t>(glidingTracksMask_[ri] & ~(1u << ti));
+    if (glidingTracksMask_[ri] == 0)
+        glidingRacksMask_ = static_cast<std::uint16_t>(glidingRacksMask_ & ~(1u << ri));
+    voice::PlaybackParams resolved = playbackLocks_[ri][ti].applyHeld(params);
     basePitch_[ri][ti] = resolved.pitchCents;
     if (voicePool_ != nullptr)
     {
         const int activeSlice = voicePool_->playingSlice(rack, track);
         if (activeSlice >= 0)
         {
-            const voice::SampleBuffer* buf =
-                samples_[ri][ti] != nullptr ? samples_[ri][ti] : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
+            const voice::SampleBuffer* buf = samples_[ri][ti] != nullptr
+                                                 ? samples_[ri][ti]
+                                                 : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
             const voice::SliceMap* sliceMap =
                 (sliceMaps_[ri][ti] != nullptr || rack != focusedRack_) ? sliceMaps_[ri][ti] : sample_[ti].sliceMap();
             SampleInstrument::applySliceToParams(sliceMap, buf != nullptr ? buf->frames : 0, resolved, activeSlice);
@@ -169,8 +177,9 @@ void SourceBank::pushToVoicePool(int rack, int track, const notes::NoteEvent& e)
 {
     const auto ri = rackIdx(rack);
     const auto ti = idx(track);
-    const voice::SampleBuffer* buf =
-        samples_[ri][ti] != nullptr ? samples_[ri][ti] : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
+    const voice::SampleBuffer* buf = samples_[ri][ti] != nullptr
+                                         ? samples_[ri][ti]
+                                         : (rack == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
     const voice::PlaybackParams& baseParams =
         (samples_[ri][ti] == nullptr && rack == focusedRack_) ? sample_[ti].playback() : playback_[ri][ti];
     const voice::SliceMap* sliceMap =
@@ -180,12 +189,25 @@ void SourceBank::pushToVoicePool(int rack, int track, const notes::NoteEvent& e)
     const float* values = e.locks != nullptr ? e.locks->values : nullptr;
     const std::uint8_t* change = e.locks != nullptr ? e.locks->change : nullptr;
     voice::PlaybackParams resolved = playbackLocks_[ri][ti].resolve(baseParams, mask, values, change);
+    const bool gliding = playbackLocks_[ri][ti].hasActiveGlide();
+    if (gliding)
+    {
+        playbackLocks_[ri][ti].advanceGlide(resolved, 0);
+        glidingTracksMask_[ri] = static_cast<std::uint16_t>(glidingTracksMask_[ri] | (1u << ti));
+        glidingRacksMask_ = static_cast<std::uint16_t>(glidingRacksMask_ | (1u << ri));
+    }
+    else
+    {
+        glidingTracksMask_[ri] = static_cast<std::uint16_t>(glidingTracksMask_[ri] & ~(1u << ti));
+        if (glidingTracksMask_[ri] == 0)
+            glidingRacksMask_ = static_cast<std::uint16_t>(glidingRacksMask_ & ~(1u << ri));
+    }
 
     int resolvedSlice = -1;
     if (e.kind == notes::NoteKind::On)
     {
         basePitch_[ri][ti] = resolved.pitchCents;
-        constexpr std::uint64_t sliceBit = std::uint64_t {1} << voice::kLockSlotSlice;
+        constexpr std::uint64_t sliceBit = std::uint64_t{1} << voice::kLockSlotSlice;
         int slice = heldSlice_[ri][ti];
         if (values != nullptr && (mask & sliceBit) != 0)
         {
@@ -203,7 +225,7 @@ void SourceBank::pushToVoicePool(int rack, int track, const notes::NoteEvent& e)
             return;
         resolvedSlice = slice;
     }
-    else if ((e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly) && mask != 0)
+    else if ((e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly) && (mask != 0 || gliding))
     {
         basePitch_[ri][ti] = resolved.pitchCents;
         const int activeSlice = voicePool_->playingSlice(rack, track);
@@ -228,39 +250,39 @@ void SourceBank::push(const notes::NoteEvent& e) noexcept
     const auto ti = idx(t);
     switch (types_[ri][ti])
     {
-        case notes::TrackType::Sample:
-            if (voicePool_ != nullptr)
-                pushToVoicePool(r, t, e);
-            else if (r == focusedRack_)
-                sample_[ti].push(e);
+    case notes::TrackType::Sample:
+        if (voicePool_ != nullptr)
+            pushToVoicePool(r, t, e);
+        else if (r == focusedRack_)
+            sample_[ti].push(e);
+        return;
+    case notes::TrackType::Thru:
+        return; // no notes: the input plays
+    case notes::TrackType::Midi:
+    case notes::TrackType::As1:
+    case notes::TrackType::Plugin:
+        if (auto* inst = instruments_[ri][ti]; inst != nullptr)
+        {
+            inst->push(e);
             return;
-        case notes::TrackType::Thru:
-            return; // no notes: the input plays
-        case notes::TrackType::Midi:
-        case notes::TrackType::As1:
-        case notes::TrackType::Plugin:
-            if (auto* inst = instruments_[ri][ti]; inst != nullptr)
+        }
+        if (auto* sink = noteSinks_[ri][ti]; sink != nullptr)
+        {
+            sink->push(e);
+            return;
+        }
+        if (! isMultiRack() && r != focusedRack_)
+        {
+            const auto fi = rackIdx(focusedRack_);
+            if (auto* inst = instruments_[fi][ti]; inst != nullptr)
             {
                 inst->push(e);
                 return;
             }
-            if (auto* sink = noteSinks_[ri][ti]; sink != nullptr)
-            {
+            if (auto* sink = noteSinks_[fi][ti]; sink != nullptr)
                 sink->push(e);
-                return;
-            }
-            if (! isMultiRack() && r != focusedRack_)
-            {
-                const auto fi = rackIdx(focusedRack_);
-                if (auto* inst = instruments_[fi][ti]; inst != nullptr)
-                {
-                    inst->push(e);
-                    return;
-                }
-                if (auto* sink = noteSinks_[fi][ti]; sink != nullptr)
-                    sink->push(e);
-            }
-            return;
+        }
+        return;
     }
 }
 
@@ -410,6 +432,7 @@ void SourceBank::stopPlayback(bool hardStop) noexcept
         const auto ti = idx(t);
         sample_[ti].stopPlayback(false);
         sample_[ti].allNotesOff(0);
+        sample_[ti].resetLocks();
     }
     for (int r = 0; r < base::kScenes; ++r)
     {
@@ -417,6 +440,8 @@ void SourceBank::stopPlayback(bool hardStop) noexcept
         for (int t = 0; t < base::kTracks; ++t)
         {
             const auto ti = idx(t);
+            playbackLocks_[ri][ti].reset();
+            heldSlice_[ri][ti] = -1;
             if (auto* inst = instruments_[ri][ti]; inst != nullptr)
                 inst->allNotesOff(0);
             if (hardStop)
@@ -425,10 +450,77 @@ void SourceBank::stopPlayback(bool hardStop) noexcept
                 sink->allNotesOff(0);
         }
     }
+    glidingTracksMask_.fill(0);
+    glidingRacksMask_ = 0;
     if (hardStop)
         rebuildMasks();
     if (voicePool_ != nullptr)
         voicePool_->stopPlayback(! hardStop);
+}
+
+void SourceBank::resetPlaybackLocksForRack(int rack) noexcept
+{
+    if (! validRack(rack))
+        return;
+    const auto ri = rackIdx(rack);
+    for (int t = 0; t < base::kTracks; ++t)
+    {
+        const auto ti = idx(t);
+        playbackLocks_[ri][ti].reset();
+        heldSlice_[ri][ti] = -1;
+        if (rack == focusedRack_)
+            sample_[ti].resetLocks();
+    }
+    glidingTracksMask_[ri] = 0;
+    glidingRacksMask_ = static_cast<std::uint16_t>(glidingRacksMask_ & ~(1u << ri));
+}
+
+void SourceBank::advancePlaybackGlides(int frames) noexcept
+{
+    if (glidingRacksMask_ == 0 || frames <= 0)
+        return;
+    std::uint16_t rm = glidingRacksMask_;
+    while (rm != 0u)
+    {
+        const int r = std::countr_zero(rm);
+        rm = static_cast<std::uint16_t>(rm & static_cast<std::uint16_t>(rm - 1u));
+        if (r >= base::kScenes)
+            break;
+        const auto ri = static_cast<std::size_t>(r);
+        std::uint16_t tm = glidingTracksMask_[ri];
+        while (tm != 0u)
+        {
+            const int t = std::countr_zero(tm);
+            tm = static_cast<std::uint16_t>(tm & static_cast<std::uint16_t>(tm - 1u));
+            if (t >= base::kTracks)
+                break;
+            const auto ti = static_cast<std::size_t>(t);
+            const voice::PlaybackParams& baseParams =
+                (samples_[ri][ti] == nullptr && r == focusedRack_) ? sample_[ti].playback() : playback_[ri][ti];
+            voice::PlaybackParams cur = playbackLocks_[ri][ti].applyHeld(baseParams);
+            playbackLocks_[ri][ti].advanceGlide(cur, frames);
+            basePitch_[ri][ti] = cur.pitchCents;
+            if (voicePool_ != nullptr)
+            {
+                const int activeSlice = voicePool_->playingSlice(r, t);
+                if (activeSlice >= 0)
+                {
+                    const voice::SampleBuffer* buf = samples_[ri][ti] != nullptr
+                                                         ? samples_[ri][ti]
+                                                         : (r == focusedRack_ ? sample_[ti].voice().sample() : nullptr);
+                    const voice::SliceMap* sliceMap = (sliceMaps_[ri][ti] != nullptr || r != focusedRack_)
+                                                          ? sliceMaps_[ri][ti]
+                                                          : sample_[ti].sliceMap();
+                    SampleInstrument::applySliceToParams(sliceMap, buf != nullptr ? buf->frames : 0, cur, activeSlice);
+                }
+                voicePool_->updateTrackPlayback(r, t, cur);
+            }
+            if (! playbackLocks_[ri][ti].hasActiveGlide())
+                glidingTracksMask_[ri] = static_cast<std::uint16_t>(glidingTracksMask_[ri] & ~(1u << ti));
+        }
+        if (glidingTracksMask_[ri] == 0)
+            glidingRacksMask_ = static_cast<std::uint16_t>(glidingRacksMask_ & ~(1u << ri));
+    }
 }
 
 float SourceBank::playPosition(int rack, int track) const noexcept
@@ -553,10 +645,11 @@ bool SourceBank::renderImpl(int rack, int track, const float* const* in, int num
         return false;
     const auto ri = rackIdx(rack);
     const auto ti = idx(track);
-    bool wrote = (rack == focusedRack_) ? sample_[ti].render(l, r) : false; // SAMPLE note keeps fading after type change
+    bool wrote =
+        (rack == focusedRack_) ? sample_[ti].render(l, r) : false; // SAMPLE note keeps fading after type change
     if (thru_[ri][ti].render(in, numIn, l, r, wrote))
         wrote = true;
-    static const BlockContext kIdle {};
+    static const BlockContext kIdle{};
     const BlockContext& ctx = ctx_ != nullptr ? *ctx_ : kIdle;
     if (auto* inst = instruments_[ri][ti];
         inst != nullptr && (types_[ri][ti] == notes::TrackType::Plugin || inst->sounding()))

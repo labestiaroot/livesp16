@@ -37,13 +37,15 @@ void SampleInstrument::attach(mod::AmpEnvelopeBank* bank, int lane) noexcept
 void SampleInstrument::stop() noexcept
 {
     voice_.stop(0, kFadeMs); // the sounding note fades out (the envelope keeps applying while it does)
+    locks_.clearGlides();
     numStarts_ = 0;
 }
 
 void SampleInstrument::setPlayback(const voice::PlaybackParams& p) noexcept
 {
     base_ = p;
-    const auto resolved = locks_.resolve(base_, 0, nullptr, nullptr); // held locks stay on the sounding note
+    locks_.clearGlides();
+    const auto resolved = locks_.applyHeld(base_); // held locks stay on the sounding note
     basePitch_ = resolved.pitchCents;
     voice_.update(withNoteSlice(resolved));
 }
@@ -53,7 +55,7 @@ void SampleInstrument::setPlayback(const voice::PlaybackParams& p) noexcept
 int SampleInstrument::resolveSlice(const notes::NoteEvent& e, std::uint64_t mask, const float* values,
                                    const std::uint8_t* change) noexcept
 {
-    constexpr std::uint64_t bit = std::uint64_t {1} << voice::kLockSlotSlice;
+    constexpr std::uint64_t bit = std::uint64_t{1} << voice::kLockSlotSlice;
     int slice = heldSlice_;
     if (values != nullptr && (mask & bit) != 0)
     {
@@ -70,7 +72,7 @@ int SampleInstrument::resolveSlice(const notes::NoteEvent& e, std::uint64_t mask
 }
 
 bool SampleInstrument::applySliceToParams(const voice::SliceMap* map, std::int64_t sampleFrames,
-                                            voice::PlaybackParams& p, int slice) noexcept
+                                          voice::PlaybackParams& p, int slice) noexcept
 {
     if (slice < 0)
         return true;
@@ -105,50 +107,61 @@ void SampleInstrument::push(const notes::NoteEvent& e) noexcept
     const std::uint8_t* change = e.locks != nullptr ? e.locks->change : nullptr;
     switch (e.kind)
     {
-        case NoteKind::On:
+    case NoteKind::On:
+    {
+        voice::PlaybackParams params = locks_.resolve(base_, mask, values, change);
+        if (locks_.hasActiveGlide())
+            locks_.advanceGlide(params, 0);
+        basePitch_ = params.pitchCents;
+        const int slice = resolveSlice(e, mask, values, change);
+        if (! applySlice(params, slice))
+            return; // the slice does not exist on this grid: no note
+        bank_->trigger(e, e.gate);
+        if (numStarts_ == kMaxStarts)
+            --numStarts_; // the last one is replaced (TrackVoice keeps 8 events per block too)
+        Start& s = starts_[static_cast<std::size_t>(numStarts_++)];
+        s.frame = static_cast<std::uint8_t>(frame);
+        s.cents = static_cast<float>(e.semitones) * voice::kPitchCentsPerUnit;
+        s.params = params;
+        s.slice = static_cast<std::int8_t>(slice);
+        return;
+    }
+    case NoteKind::Half: // SEQ-011: the envelope restarts on the sounding voice, the sample continues
+        if (! voice_.mainActive() && numStarts_ == 0)
+            return;
+        bank_->trigger(e, e.gate);
+        if (mask != 0 || locks_.hasActiveGlide())
         {
-            voice::PlaybackParams params = locks_.resolve(base_, mask, values, change);
-            basePitch_ = params.pitchCents;
-            const int slice = resolveSlice(e, mask, values, change);
-            if (! applySlice(params, slice))
-                return; // the slice does not exist on this grid: no note
-            bank_->trigger(e, e.gate);
-            if (numStarts_ == kMaxStarts)
-                --numStarts_; // the last one is replaced (TrackVoice keeps 8 events per block too)
-            Start& s = starts_[static_cast<std::size_t>(numStarts_++)];
-            s.frame = static_cast<std::uint8_t>(frame);
-            s.cents = static_cast<float>(e.semitones) * voice::kPitchCentsPerUnit;
-            s.params = params;
-            s.slice = static_cast<std::int8_t>(slice);
-            return;
+            auto resolved = locks_.resolve(base_, mask, values, change);
+            if (locks_.hasActiveGlide())
+                locks_.advanceGlide(resolved, 0);
+            basePitch_ = resolved.pitchCents;
+            voice_.update(withNoteSlice(resolved));
         }
-        case NoteKind::Half: // SEQ-011: the envelope restarts on the sounding voice, the sample continues
-            if (! voice_.mainActive() && numStarts_ == 0)
-                return;
-            bank_->trigger(e, e.gate);
-            if (mask != 0)
-            {
-                const auto resolved = locks_.resolve(base_, mask, values, change);
-                basePitch_ = resolved.pitchCents;
-                voice_.update(withNoteSlice(resolved));
-            }
-            return;
-        case NoteKind::LockOnly:
-            bank_->trigger(e, false);
-            if (mask != 0)
-            {
-                const auto resolved = locks_.resolve(base_, mask, values, change);
-                basePitch_ = resolved.pitchCents;
-                voice_.update(withNoteSlice(resolved));
-            }
-            return;
-        case NoteKind::Off:
-        case NoteKind::AllOff: bank_->trigger(e, false); return; // ignored unless that note was started gated
-        case NoteKind::Choke: choke(frame); return;
-        case NoteKind::Bend:
-        case NoteKind::Pressure:
-        case NoteKind::Cc:
-        case NoteKind::Expr: return; // the sample voice has no per-note expression
+        return;
+    case NoteKind::LockOnly:
+        bank_->trigger(e, false);
+        if (mask != 0 || locks_.hasActiveGlide())
+        {
+            auto resolved = locks_.resolve(base_, mask, values, change);
+            if (locks_.hasActiveGlide())
+                locks_.advanceGlide(resolved, 0);
+            basePitch_ = resolved.pitchCents;
+            voice_.update(withNoteSlice(resolved));
+        }
+        return;
+    case NoteKind::Off:
+    case NoteKind::AllOff:
+        bank_->trigger(e, false);
+        return; // ignored unless that note was started gated
+    case NoteKind::Choke:
+        choke(frame);
+        return;
+    case NoteKind::Bend:
+    case NoteKind::Pressure:
+    case NoteKind::Cc:
+    case NoteKind::Expr:
+        return; // the sample voice has no per-note expression
     }
 }
 
@@ -192,9 +205,17 @@ bool SampleInstrument::render(float* l, float* r) noexcept
     const bool voiced = voice_.active() || voice_.deferred() || numStarts_ != 0;
     if (! voiced || bank_ == nullptr)
     {
+        locks_.clearGlides();
         if (bank_ != nullptr && ! bank_->finished(lane_))
             bank_->reset(lane_); // events for a silent track (a release, a lock) must not reach the next note
         return false;
+    }
+    if (locks_.hasActiveGlide() && numStarts_ == 0)
+    {
+        auto cur = locks_.applyHeld(base_);
+        locks_.advanceGlide(cur, kBlockFrames);
+        basePitch_ = cur.pitchCents;
+        voice_.update(withNoteSlice(cur));
     }
     std::memset(tailL_, 0, sizeof(tailL_));
     std::memset(tailR_, 0, sizeof(tailR_));

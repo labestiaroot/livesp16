@@ -54,6 +54,23 @@ public:
         (void)value;
         return false;
     }
+    virtual std::uint8_t lockModeOf(std::string_view key, std::uint16_t scope, int step) const
+    {
+        (void)key;
+        (void)scope;
+        (void)step;
+        return 0;
+    }
+    virtual bool cycleLockMode(std::string_view key, std::uint16_t scope, std::uint64_t stepMask, bool allowRing,
+                               std::uint8_t* outMode = nullptr)
+    {
+        (void)key;
+        (void)scope;
+        (void)stepMask;
+        (void)allowRing;
+        (void)outMode;
+        return false;
+    }
     // A column greyed by a rule of the current values (v1 ColumnRules: e.g. LOOP while TRIGGER MODE is GATE).
     virtual bool columnDisabled(std::string_view key, std::uint16_t scope) const
     {

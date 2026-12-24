@@ -30,7 +30,7 @@ public:
     SourceBank() noexcept;
     ~SourceBank() override;
     SourceBank(const SourceBank&) = delete;
-    SourceBank& operator= (const SourceBank&) = delete;
+    SourceBank& operator=(const SourceBank&) = delete;
 
     // ---- message thread ----
     void prepare(double sampleRate, int maxBlock);
@@ -86,6 +86,8 @@ public:
     int fadingInstruments(int track) const noexcept { return fadingInstruments(focusedRack_, track); }
     int fadingInstruments(int rack, int track) const noexcept;
     void stopPlayback(bool hardStop) noexcept;
+    void resetPlaybackLocksForRack(int rack) noexcept;
+    void advancePlaybackGlides(int frames) noexcept;
 
     // One block of (rack, track) or focused track into l/r (overwritten); in[0 … numIn) engine inputs. false = silent.
     bool render(int track, const float* const* in, int numIn, float* l, float* r) noexcept
@@ -176,31 +178,33 @@ private:
 
     mod::AmpEnvelopeBank envelopes_;
     std::array<SampleInstrument, base::kTracks> sample_;
-    std::array<std::array<ThruSource, base::kTracks>, base::kScenes> thru_ {};
-    std::array<std::array<notes::TrackType, base::kTracks>, base::kScenes> types_ {};
-    std::array<std::array<notes::NoteSink*, base::kTracks>, base::kScenes> noteSinks_ {};
-    std::array<std::array<InstrumentSource*, base::kTracks>, base::kScenes> instruments_ {};
-    std::array<std::array<std::array<InstrumentSource*, kFading>, base::kTracks>, base::kScenes> fading_ {};
-    std::array<std::array<std::array<float, kFading>, base::kTracks>, base::kScenes> fadingPeak_ {};
+    std::array<std::array<ThruSource, base::kTracks>, base::kScenes> thru_{};
+    std::array<std::array<notes::TrackType, base::kTracks>, base::kScenes> types_{};
+    std::array<std::array<notes::NoteSink*, base::kTracks>, base::kScenes> noteSinks_{};
+    std::array<std::array<InstrumentSource*, base::kTracks>, base::kScenes> instruments_{};
+    std::array<std::array<std::array<InstrumentSource*, kFading>, base::kTracks>, base::kScenes> fading_{};
+    std::array<std::array<std::array<float, kFading>, base::kTracks>, base::kScenes> fadingPeak_{};
     std::uint64_t fadeForcedDrops_ = 0;
 
-    std::array<std::array<const voice::SampleBuffer*, base::kTracks>, base::kScenes> samples_ {};
-    std::array<std::array<const voice::SliceMap*, base::kTracks>, base::kScenes> sliceMaps_ {};
-    std::array<std::array<voice::PlaybackParams, base::kTracks>, base::kScenes> playback_ {};
-    std::array<std::array<voice::PlaybackLocks, base::kTracks>, base::kScenes> playbackLocks_ {};
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> chokeGroups_ {};
-    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> heldSlice_ {};
-    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> liveSlice_ {};
-    std::array<std::array<float, base::kTracks>, base::kScenes> basePitch_ {};
+    std::array<std::array<const voice::SampleBuffer*, base::kTracks>, base::kScenes> samples_{};
+    std::array<std::array<const voice::SliceMap*, base::kTracks>, base::kScenes> sliceMaps_{};
+    std::array<std::array<voice::PlaybackParams, base::kTracks>, base::kScenes> playback_{};
+    std::array<std::array<voice::PlaybackLocks, base::kTracks>, base::kScenes> playbackLocks_{};
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kScenes> chokeGroups_{};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> heldSlice_{};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kScenes> liveSlice_{};
+    std::array<std::array<float, base::kTracks>, base::kScenes> basePitch_{};
 
-    std::array<std::uint16_t, base::kScenes> thruTracksMask_ {};
-    std::array<std::uint16_t, base::kScenes> pluginTracksMask_ {};
+    std::array<std::uint16_t, base::kScenes> thruTracksMask_{};
+    std::array<std::uint16_t, base::kScenes> pluginTracksMask_{};
+    std::array<std::uint16_t, base::kScenes> glidingTracksMask_{};
     std::uint16_t thruRacksMask_ = 0;
     std::uint16_t pluginRacksMask_ = 0;
-    int focusedRack_ {0};
-    std::atomic<bool> multiRack_ {false};
+    std::uint16_t glidingRacksMask_ = 0;
+    int focusedRack_{0};
+    std::atomic<bool> multiRack_{false};
     static_assert(std::atomic<bool>::is_always_lock_free);
-    voice::GlobalVoicePool* voicePool_ {nullptr};
+    voice::GlobalVoicePool* voicePool_{nullptr};
     const BlockContext* ctx_ = nullptr;
 };
 } // namespace engine::sources

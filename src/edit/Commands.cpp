@@ -108,7 +108,11 @@ void SetStepLock::apply(model::Project& project)
     }
     const auto* spec = params::forLock(slot_);
     const double value = raw_ || spec == nullptr ? lock_->value : spec->clamp(lock_->value);
-    pattern.setLock({step, track, slot_, value, lock_->change});
+    const model::LockChange change =
+        (! raw_ && static_cast<std::uint8_t>(lock_->change) > static_cast<std::uint8_t>(model::LockChange::Ring))
+            ? model::LockChange::Revert
+            : lock_->change;
+    pattern.setLock({step, track, slot_, value, change});
 }
 
 std::unique_ptr<Command> SetStepLock::inverse(const model::Project& before) const

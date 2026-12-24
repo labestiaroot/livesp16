@@ -37,7 +37,7 @@ public:
     SampleInstrument() noexcept;
     ~SampleInstrument() override;
     SampleInstrument(const SampleInstrument&) = delete;
-    SampleInstrument& operator= (const SampleInstrument&) = delete;
+    SampleInstrument& operator=(const SampleInstrument&) = delete;
 
     // ---- message thread ----
     void prepare(double sampleRate, int maxBlock);
@@ -56,6 +56,8 @@ public:
     void stopPlayback(bool loopsOnly) noexcept { voice_.stopPlayback(loopsOnly); }
     void choke(int frame) noexcept; // TRK-020: 2 ms fade of the sounding note, pending starts of this block dropped
     void stop() noexcept;           // TRK-002 (type change): the sounding note fades out over 2 ms
+    void resetLocks() noexcept { locks_.reset(); }
+    void clearLockGlides() noexcept { locks_.clearGlides(); }
     // Writes one block into l/r (overwritten). false = silent block (l/r untouched).
     bool render(float* l, float* r) noexcept;
 
@@ -94,14 +96,14 @@ private:
     int lane_ = 0;
     voice::TrackVoice voice_;
     voice::PlaybackLocks locks_;
-    voice::PlaybackParams base_ {};
+    voice::PlaybackParams base_{};
     float basePitch_ = 0.0f;
     std::array<Start, kMaxStarts> starts_; // written before read
     int numStarts_ = 0;
     const voice::SliceMap* sliceMap_ = nullptr;
     int heldSlice_ = -1, liveSlice_ = -1, noteSlice_ = -1; // Hold lock, last pad slice (REPEAT hits), sounding
-    alignas(16) float gain_[kBlockFrames] {};
-    alignas(16) float tailL_[kBlockFrames] {};
-    alignas(16) float tailR_[kBlockFrames] {};
+    alignas(16) float gain_[kBlockFrames]{};
+    alignas(16) float tailL_[kBlockFrames]{};
+    alignas(16) float tailR_[kBlockFrames]{};
 };
 } // namespace engine::sources

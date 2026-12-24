@@ -1060,6 +1060,52 @@ bool Performer::setTrackProbability(int scene, int pattern, int track, std::uint
     return true;
 }
 
+bool Performer::cycleLockMode(int scene, int pattern, int track, std::uint64_t stepMask, model::LockSlot slot,
+                              bool allowRing, model::LockChange* outMode)
+{
+    if (stepMask == 0u || slot >= model::LockSlot::Count_)
+        return false;
+    const int si = wrap(scene, base::kScenes), pi = wrap(pattern, base::kPatterns), ti = wrap(track, base::kTracks);
+    const auto& pat = patternAt(bus_.project(), si, pi);
+    std::array<std::pair<int, double>, base::kStepsPerPattern> locked{};
+    int count = 0;
+    model::LockChange firstMode = model::LockChange::Revert;
+    for (int step0 = 0; step0 < base::kStepsPerPattern; ++step0)
+    {
+        if (((stepMask >> step0) & std::uint64_t{1}) == 0u)
+            continue;
+        const auto* l = pat.lock(step0, ti, slot);
+        if (l == nullptr)
+            continue;
+        if (count == 0)
+            firstMode = l->change;
+        locked[static_cast<std::size_t>(count++)] = {step0, l->value};
+    }
+    if (count == 0)
+        return false;
+    const model::LockChange nextMode = nextLockChange(firstMode, allowRing);
+    const bool ownGroup = ! bus_.inGroup();
+    if (ownGroup)
+        bus_.beginGroup("LOCK MODE");
+    bool wrote = false;
+    const auto sceneIdx = base::SceneIndex{si};
+    const auto patIdx = base::PatternIndex{pi};
+    const auto trackIdx = base::TrackIndex{ti};
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& [step0, val] = locked[static_cast<std::size_t>(i)];
+        const edit::StepAt at{sceneIdx, patIdx, trackIdx, step0};
+        const edit::SetStepLock::Lock lock{val, nextMode};
+        if (bus_.execute(std::make_unique<edit::SetStepLock>(at, slot, lock, edit::Coalesce::No)))
+            wrote = true;
+    }
+    if (ownGroup)
+        bus_.endGroup();
+    if (wrote && outMode != nullptr)
+        *outMode = nextMode;
+    return wrote;
+}
+
 bool Performer::undo()
 {
     return ! bus_.inGroup() && bus_.undo(); // a recording pass is one undo step: not while it is open
@@ -1162,6 +1208,14 @@ std::uint64_t Performer::lockedSteps(int scene, int pattern, int track) const no
         if (l.track == wrap(track, base::kTracks) && l.step < base::kStepsPerPattern)
             mask |= std::uint64_t{1} << l.step;
     return mask;
+}
+
+model::LockChange Performer::lockMode(int scene, int pattern, int track, int step, model::LockSlot slot) const noexcept
+{
+    if (step < 0 || step >= base::kStepsPerPattern || slot >= model::LockSlot::Count_)
+        return model::LockChange::Revert;
+    const auto* l = patternAt(bus_.project(), scene, pattern).lock(step, wrap(track, base::kTracks), slot);
+    return l != nullptr ? l->change : model::LockChange::Revert;
 }
 
 int Performer::sceneColour(int scene) const noexcept

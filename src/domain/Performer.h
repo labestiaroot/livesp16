@@ -78,6 +78,22 @@ inline bool effectiveTrackMuted(bool mute, bool solo, bool anySolo) noexcept
     return mute || (anySolo && ! solo);
 }
 
+// Next step-lock mode in the UI cycle: Revert -> Hold -> (Ring when allowed, else Revert) -> Revert.
+constexpr model::LockChange nextLockChange(model::LockChange current, bool allowRing) noexcept
+{
+    switch (current)
+    {
+    case model::LockChange::Revert:
+        return model::LockChange::Hold;
+    case model::LockChange::Hold:
+    case model::LockChange::Glide:
+        return allowRing ? model::LockChange::Ring : model::LockChange::Revert;
+    case model::LockChange::Ring:
+        return model::LockChange::Revert;
+    }
+    return model::LockChange::Revert;
+}
+
 struct TrackLook
 {
     int colour = 0; // the track colour 0-15
@@ -210,6 +226,8 @@ public:
     bool setTrackCondition(int scene, int pattern, int track, model::StepCondition cond);
     bool setStepProbability(int scene, int pattern, int track, int step, std::uint8_t prob);
     bool setTrackProbability(int scene, int pattern, int track, std::uint8_t prob);
+    bool cycleLockMode(int scene, int pattern, int track, std::uint64_t stepMask, model::LockSlot slot, bool allowRing,
+                       model::LockChange* outMode = nullptr);
     bool undo();
     bool redo();
     bool undoRecordingPass();
@@ -224,7 +242,8 @@ public:
     int patternLength(int scene, int pattern) const noexcept;
     int stepTrig(int scene, int pattern, int track, int step) const noexcept;    // 0 off, 1 full, 2 half, 3 param
     std::uint64_t lockedSteps(int scene, int pattern, int track) const noexcept; // bit s = step s holds locks
-    int sceneColour(int scene) const noexcept;                                   // the scene colour 0–15
+    model::LockChange lockMode(int scene, int pattern, int track, int step, model::LockSlot slot) const noexcept;
+    int sceneColour(int scene) const noexcept; // the scene colour 0–15
     bool scaleRoot(int scene, int track,
                    int pad) const noexcept; // SCALE pads: pad plays a root note of the track's scale
     int sliceCount(int scene, int track) const noexcept;

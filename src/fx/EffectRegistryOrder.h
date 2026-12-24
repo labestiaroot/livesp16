@@ -33,6 +33,14 @@ constexpr std::uint8_t kAllSlotKinds = static_cast<std::uint8_t>(SlotKind::Inser
 using Text = std::string;                               // rt-ok: message-thread registry helpers (ids, readable errors)
 constexpr std::string_view kTestEffectFlag = "fx.test"; // None, GainTest and test-only effects: never listed in the UI
 
+enum class EffectGroup : std::uint8_t
+{
+    Stock = 0,
+    Studio = 1,
+    Plugin = 2
+};
+EffectGroup effectGroupOf(std::string_view id) noexcept;
+
 // FX-040 reference orders (ids; each effect registers its own id).
 std::span<const std::string_view> referenceOrder(SlotKind) noexcept;
 
