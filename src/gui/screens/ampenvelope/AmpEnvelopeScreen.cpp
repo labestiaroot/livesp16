@@ -1,16 +1,16 @@
 // AMP ENVELOPE (07-ui-design/screens/amp-envelope-lfo.md; UI-230…234; design ids UID-725…). Template rail+content,
 // context bar trackContext. EnvelopeEditor over the graph panel; rail slot 1 empty (reserved for PRESET, ENV-012 P2),
-// SETTING (slot 2, opens the SETTING popup: Attack Curve, Release Curve, Retrigger) and SYNC (slot 3, env.sync): the
-// shell's rail with a hole at slot 1 (ui/shell/RailOwner.h), SETTING runs this screen's popup (railActivate). Strip
-// VELOCITY, ATTACK, HOLD, RELEASE, TRIGGER MODE.
-// Times come from the model's envSeconds (params/Display.h) (display index 0–127, 128 = INFINITY). The time window
-// auto-fits so the release ends at ≈ 85 % on entry / track change; with UTILITY › AMP ENV AUTO ZOOM ON it also re-fits
-// 600 ms after the last change (never during a drag: the axis is frozen from touch down to up), animated `base`; OFF
-// (the default) it stays and only widens at once when the envelope outgrows it. The rotary moves the active handle A →
-// H → R; push opens SETTING; dragging A / H / R horizontally sets ATTACK / HOLD / RELEASE (past the right end = INF), A
-// vertically sets VELOCITY. UID-726…731: with SYNC the time axis is labelled in note values (UID-728), and a playhead
-// dot rides the envelope of the track's last trigger (amp-envelope-lfo.md "Playing"). The graph widget is the complete
-// EnvelopeEditor (no separate `EnvelopeGraph` widget).
+// SETTING (slot 2, opens the SETTING popup: Hold, Attack Curve, Release Curve, Sync, Retrigger, Velocity Sens, Bypass)
+// and SYNC (slot 3, env.sync): the shell's rail with a hole at slot 1 (ui/shell/RailOwner.h), SETTING runs this
+// screen's popup (railActivate). Strip: ATTACK, DECAY, SUSTAIN, RELEASE, VELOCITY, TRIGGER MODE. Times come from the
+// model's envSeconds/envSecondsExact (params/Display.h) (display index 0–127, 128 = INFINITY). The time window
+// auto-fits so the release ends at ≈ 85 % on entry / scene or track change; with UTILITY › AMP ENV AUTO ZOOM ON it also
+// re-fits 600 ms after the last change (never during a drag: the axis is frozen from touch down to up), animated
+// `base`; OFF (the default) it stays and only widens at once when the envelope outgrows it. The rotary moves the active
+// handle A → D → S → R; push opens SETTING; dragging A / D / S / R edits ATTACK+VELOCITY / DECAY+SUSTAIN / SUSTAIN (or
+// HOLD in AHR mode) / RELEASE (past the right end = INF for R or AHR H). UID-726…731: with SYNC the time axis is
+// labelled in note values (UID-728), and a playhead dot rides the envelope of the track's last trigger
+// (amp-envelope-lfo.md "Playing"). The graph widget is the complete EnvelopeEditor (no separate `EnvelopeGraph`).
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Owners.h"
@@ -40,7 +40,6 @@ namespace env = ::params::display::ampenv;
 using Kind = hal::ControlEvent::Kind;
 constexpr double kRefitMs = 600; // amp-envelope-lfo.md: re-fit 600 ms after the last change
 constexpr int kRailSetting = 1;  // rail: hole (PRESET, P2) · SETTING · SYNC
-constexpr std::string_view kStageIds[] = {"env.attack", "env.hold", "env.release"};
 
 // PR-D2 D-12/D-13: Centered floating modal (activeModalRect {88,120,1104,544} above KnobStrip; inner
 // {104,188,1072,464}).
@@ -82,7 +81,7 @@ public:
             std::max(sh.feeds().lastHitMs(t),
                      sh.state().tracks[static_cast<std::size_t>((t - 1) & (base::kTracks - 1))].lastHitMs);
         const float since = static_cast<float>((nowMs - hit) / 1000.0);
-        const float end = m.holdInf || m.releaseInf ? 1e9f : std::max(m.attackS, m.holdS) + m.releaseS;
+        const float end = (m.releaseInf || (! m.isAdsrActive() && m.holdInf)) ? 1e9f : EnvelopeEditor::releaseEndS(m);
         m.playheadS = hit > 0 && since >= 0 && since <= end && since <= window_ ? since : -1;
         playing_ = m.playheadS >= 0;
         // Step hold: the locked shape (UID-166).
@@ -106,9 +105,10 @@ public:
                 m.lockGhost = &ghost_;
         }
         // Window: fitted; re-fitted kRefitMs after the last change, animated over motion.base.
-        const float values[4] = {m.attackS, m.holdS, m.releaseS, m.holdInf ? 1.0f : (m.releaseInf ? 2.0f : 0.0f)};
+        const float values[kTrackedValues] = {m.attackS,   m.holdS,    static_cast<float>(m.decayS),
+                                              m.sustain01, m.releaseS, m.holdInf ? 1.0f : (m.releaseInf ? 2.0f : 0.0f)};
         bool changed = false;
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k < kTrackedValues; ++k)
             if (values[k] != last_[k])
             {
                 changed = true;
@@ -121,9 +121,12 @@ public:
                 window_ = from_ = to_ = EnvelopeEditor::fitWindow(m);
         }
         const float fit = EnvelopeEditor::fitWindow(m);
-        if (host_->state().selectedTrack != fitTrack_) // another track: its own fit at once
+        const int curScene = host_->state().activeScene();
+        const int curTrack = host_->state().selectedTrack;
+        if (curScene != fitScene_ || curTrack != fitTrack_) // another scene or track: its own fit at once
         {
-            fitTrack_ = host_->state().selectedTrack;
+            fitScene_ = curScene;
+            fitTrack_ = curTrack;
             window_ = from_ = to_ = fit;
         }
         // UTILITY › AMP ENV AUTO ZOOM ON (v1's ui.envAutoZoom setting: read when the app's ParamSource knows it)
@@ -151,6 +154,12 @@ public:
             return;
         const auto m = model(ctx.nowMs);
         EnvelopeEditor::draw(dl, ctx, m, kModalGraph);
+        char ctxBuf[16]{}; // lint-ok: formatted "R%02d T%02d" stack buffer
+        const int rack = std::clamp(host_->state().activeScene() + 1, 1, 99);
+        const int trk = std::clamp(host_->state().selectedTrack, 1, 99);
+        std::snprintf(ctxBuf, sizeof ctxBuf, "R%02d T%02d", rack, trk);
+        dl.text(kModalGraph.right() - 32.0f, kModalGraph.y + 10.0f, Align::Right, TextStyleId::Caption,
+                ctx.palette.text2, ctxBuf);
     }
 
     // The rotary moves the active handle; SHIFT + push gives the rail (SETTING · SYNC) the focus and turning past SYNC
@@ -190,7 +199,7 @@ public:
             return false;
         if (e.control == hal::Control::Selector && e.kind == Kind::Turn)
         {
-            active_ = std::clamp(active_ + (e.value > 0 ? 1 : -1), 0, 2);
+            active_ = std::clamp(active_ + (e.value > 0 ? 1 : -1), 0, EnvelopeEditor::kHandleCount - 1);
             return true;
         }
         if (e.control == hal::Control::SelectorPush && e.kind == Kind::Press)
@@ -220,7 +229,8 @@ public:
             const auto res = pickup_.move(x, y, host_->state().shift);
             const bool activePhase =
                 res.phase == touch::GesturePhase::Dragging || res.phase == touch::GesturePhase::DirectSet;
-            const bool pastEdge = drag_ > 0 && (x > plot.right() || res.x01 >= 0.999f);
+            const bool pastEdge =
+                (drag_ == 3 || (drag_ == 2 && ! m.isAdsrActive())) && (x > plot.right() || res.x01 >= 0.999f);
             if (res.valueChanged || (activePhase && pastEdge))
             {
                 applyNorm(drag_, res.x01, res.y01, m, pastEdge);
@@ -234,11 +244,11 @@ public:
         }
         if (e.value != touch::kDown)
             return false;
-        for (int h = 0; h < 3; ++h)
+        for (int h = 0; h < EnvelopeEditor::kHandleCount; ++h)
         {
-            const auto r = EnvelopeEditor::handleRect(m, h, kModalGraph);
-            if (contains({r.x - 12, r.y - 12, r.w + 24, r.h + 24}, x, y))
+            if (contains(EnvelopeEditor::handleHitRect(m, h, kModalGraph), x, y))
             {
+                const auto r = EnvelopeEditor::handleRect(m, h, kModalGraph);
                 active_ = drag_ = h;
                 from_ = to_ = window_; // freeze the time axis for the whole drag (a re-fit fed back into the value)
                 const float w = std::max(1e-4f, m.windowS);
@@ -248,29 +258,37 @@ public:
                 float curX01 = 0.0f, curY01 = 0.5f;
                 if (h == 0)
                 {
-                    curX01 = mode == touch::PickupMode::Catch
+                    curX01 = (mode == touch::PickupMode::Catch)
                                  ? std::clamp((r.x + r.w * 0.5f - plot.x) / std::max(1.0f, plot.w), 0.0f, 1.0f)
                                  : std::clamp(m.attackS / w, 0.0f, 1.0f);
-                    curY01 = mode == touch::PickupMode::Catch
+                    curY01 = (mode == touch::PickupMode::Catch)
                                  ? handleY01
                                  : std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
                 }
                 else if (h == 1)
                 {
-                    curX01 = m.holdInf ? 1.0f : std::clamp(std::max(m.attackS, m.holdS) / w, 0.0f, 1.0f);
-                    curY01 = handleY01;
+                    curX01 = std::clamp(EnvelopeEditor::sustainStartS(m) / w, 0.0f, 1.0f);
+                    curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
+                }
+                else if (h == 2)
+                {
+                    curX01 = (! m.isAdsrActive() && m.holdInf)
+                                 ? 1.0f
+                                 : std::clamp(EnvelopeEditor::sustainEndS(m) / w, 0.0f, 1.0f);
+                    curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
                 }
                 else
                 {
-                    curX01 = (m.releaseInf || m.holdInf)
+                    curX01 = (m.releaseInf || (! m.isAdsrActive() && m.holdInf))
                                  ? 1.0f
-                                 : std::clamp((std::max(m.attackS, m.holdS) + m.releaseS) / w, 0.0f, 1.0f);
+                                 : std::clamp(EnvelopeEditor::releaseEndS(m) / w, 0.0f, 1.0f);
                     curY01 = handleY01;
                 }
                 const auto res = pickup_.begin(x, y, curX01, curY01, plot, true, mode, host_->state().shift);
                 if (res.valueChanged)
                 {
-                    const bool pastEdge = drag_ > 0 && (x > plot.right() || res.x01 >= 0.999f);
+                    const bool pastEdge =
+                        (drag_ == 3 || (drag_ == 2 && ! m.isAdsrActive())) && (x > plot.right() || res.x01 >= 0.999f);
                     applyNorm(drag_, res.x01, res.y01, m, pastEdge);
                     publishOverlay(drag_, x, y, model(ctx.nowMs), res, plot);
                 }
@@ -289,12 +307,16 @@ private:
         const double bpm = std::max(20.0, std::strtod(st.bpm.text, nullptr));
         const auto ia = env::clampIndex(env::EnvStage::Attack, get("env.attack", 0));
         const auto ih = env::clampIndex(env::EnvStage::Hold, get("env.hold", 128));
+        const auto id = env::clampIndex(env::EnvStage::Attack, get("env.decay", 0));
+        const auto is = env::clampIndex(env::EnvStage::Attack, get("env.sustain", 127));
         const auto ir = env::clampIndex(env::EnvStage::Release, get("env.release", 0));
         m.sync = sync;
         m.attackS = env::envSeconds(env::EnvStage::Attack, ia, sync, bpm);
         m.holdInf = env::isInfinite(env::EnvStage::Hold, ih);
         m.releaseInf = env::isInfinite(env::EnvStage::Release, ir);
         m.holdS = m.holdInf ? 0 : env::envSeconds(env::EnvStage::Hold, ih, sync, bpm);
+        m.decayS = id == 0 ? 0.0 : env::envSecondsExact(env::EnvStage::Release, id, sync, bpm);
+        m.sustain01 = static_cast<float>(is) / 127.0f;
         m.releaseS = m.releaseInf ? 0 : env::envSeconds(env::EnvStage::Release, ir, sync, bpm);
         m.velocity = static_cast<int>(std::lround(get("env.velocity", 127)));
         m.a = get("env.attackCurve", 0) >= 0.5f ? EnvCurve::Curve : EnvCurve::Linear;
@@ -323,16 +345,31 @@ private:
         const int t = host_->state().selectedTrack;
         const double bpm = std::max(20.0, std::strtod(host_->state().bpm.text, nullptr));
         const float s = std::max(0.0f, std::clamp(x01, 0.0f, 1.0f) * m.windowS);
+        const float clampedY = std::clamp(y01, 0.0f, 1.0f);
         if (h == 0)
         {
             setTrackParam(*host_, "env.attack", t, indexFor(env::EnvStage::Attack, s, m.sync, bpm, false));
-            setTrackParam(*host_, "env.velocity", t, std::round(std::clamp(y01, 0.0f, 1.0f) * 127.0f));
+            setTrackParam(*host_, "env.velocity", t, std::round(clampedY * 127.0f));
         }
         else if (h == 1)
-            setTrackParam(*host_, kStageIds[1], t, indexFor(env::EnvStage::Hold, s, m.sync, bpm, pastEnd));
+        {
+            setTrackParam(*host_, "env.decay", t,
+                          indexFor(env::EnvStage::Release, std::max(0.0f, s - EnvelopeEditor::holdAnchorS(m)), m.sync,
+                                   bpm, false));
+            setTrackParam(*host_, "env.sustain", t, std::round(clampedY * 127.0f));
+        }
+        else if (h == 2)
+        {
+            if (m.isAdsrActive())
+                setTrackParam(*host_, "env.sustain", t, std::round(clampedY * 127.0f));
+            else if (y01 < 0.96f)
+                setTrackParam(*host_, "env.sustain", t, std::round(clampedY * 127.0f));
+            else
+                setTrackParam(*host_, "env.hold", t, indexFor(env::EnvStage::Hold, s, m.sync, bpm, pastEnd));
+        }
         else
-            setTrackParam(*host_, kStageIds[2], t,
-                          indexFor(env::EnvStage::Release, std::max(0.0f, s - std::max(m.attackS, m.holdS)), m.sync,
+            setTrackParam(*host_, "env.release", t,
+                          indexFor(env::EnvStage::Release, std::max(0.0f, s - EnvelopeEditor::sustainEndS(m)), m.sync,
                                    bpm, pastEnd));
     }
 
@@ -348,8 +385,9 @@ private:
         const int dx = pickup_.catchDirX();
         ov.catchDir = dx != 0 ? dx : pickup_.catchDirY();
         ov.targetRect = plot;
-        ov.showCrosshair = (h == 0);
-        constexpr std::string_view kLabels[3] = {"ATTACK", "HOLD", "RELEASE"};
+        ov.showCrosshair = (h == 0 || h == 1);
+        constexpr std::string_view kLabels[EnvelopeEditor::kHandleCount] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
+        const int sustainPct = static_cast<int>(std::lround(std::clamp(m.sustain01, 0.0f, 1.0f) * 100.0f));
         char val[32]{};
         if (h == 0)
         {
@@ -361,12 +399,33 @@ private:
         }
         else if (h == 1)
         {
-            if (m.holdInf)
-                std::snprintf(val, sizeof val, "INF");
-            else if (m.holdS < 1.0f)
-                std::snprintf(val, sizeof val, "%d ms", static_cast<int>(std::lround(m.holdS * 1000.0f)));
+            if (m.decayS < 1.0)
+                std::snprintf(val, sizeof val, "%dms  S:%d%%", static_cast<int>(std::lround(m.decayS * 1000.0)),
+                              sustainPct);
             else
-                std::snprintf(val, sizeof val, "%.2f s", static_cast<double>(m.holdS));
+                std::snprintf(val, sizeof val, "%.2fs  S:%d%%", m.decayS, sustainPct);
+        }
+        else if (h == 2)
+        {
+            if (! m.isAdsrActive())
+            {
+                if (m.holdInf)
+                    std::snprintf(val, sizeof val, "H:INF  S:100%%");
+                else if (m.holdS < 1.0f)
+                    std::snprintf(val, sizeof val, "H:%dms  S:100%%", static_cast<int>(std::lround(m.holdS * 1000.0f)));
+                else
+                    std::snprintf(val, sizeof val, "H:%.2fs  S:100%%", static_cast<double>(m.holdS));
+            }
+            else if (! m.holdInf && m.holdS > m.attackS)
+            {
+                if (m.holdS < 1.0f)
+                    std::snprintf(val, sizeof val, "S:%d%%  H:%dms", sustainPct,
+                                  static_cast<int>(std::lround(m.holdS * 1000.0f)));
+                else
+                    std::snprintf(val, sizeof val, "S:%d%%  H:%.2fs", sustainPct, static_cast<double>(m.holdS));
+            }
+            else
+                std::snprintf(val, sizeof val, "%d%%", sustainPct);
         }
         else
         {
@@ -377,22 +436,24 @@ private:
             else
                 std::snprintf(val, sizeof val, "%.2f s", static_cast<double>(m.releaseS));
         }
-        ov.setText(kLabels[std::clamp(h, 0, 2)], val);
+        ov.setText(kLabels[std::clamp(h, 0, EnvelopeEditor::kHandleCount - 1)], val);
         host_->setTouchOverlay(ov);
     }
 
-    // SETTING: the popup of Attack Curve, Release Curve and Retrigger (env.attackCurve, env.releaseCurve,
-    // env.retrigger) — a popup of the popup stack (ampenvelope/Commands.md).
+    // SETTING: the popup of Hold, Attack Curve, Release Curve, Sync, Retrigger, Velocity Sens, and Bypass — a popup of
+    // the popup stack (ampenvelope/Commands.md).
     void openSetting() { host_->open("env.setting"); }
 
+    static constexpr int kTrackedValues = 6; // lint-ok: attack, hold, decay, sustain, release, inf flags
     ScreenHost* host_;
     touch::TouchPickup2D pickup_{};
     int active_ = 1, drag_ = -1;
     mutable EnvelopeModel ghost_{};
-    mutable float last_[4] = {-1, -1, -1, -1};
+    mutable float last_[kTrackedValues] = {-1, -1, -1, -1, -1, -1};
     mutable double changedAtMs_ = -1e9, animFromMs_ = -1e9;
     mutable float window_ = 0, from_ = 0, to_ = 0;
-    mutable int fitTrack_ = -1; // the track the window was fitted for
+    mutable int fitScene_ = -1;
+    mutable int fitTrack_ = -1; // the scene/track the window was fitted for
     mutable bool playing_ = false;
 };
 
@@ -417,7 +478,8 @@ void registerAmpEnvelope(ScreenRegistry& screens, BodyRegistry& bodies)
         .contextBar = ContextBarKind::TrackContext,
         .rail = kAmpRail,
         .bodyComponent = "EnvelopeEditor",
-        .strip = {"AMP ENVELOPE", {"env.velocity", "env.attack", "env.hold", "env.release", "track.triggerMode", ""}},
+        .strip = {"AMP ENVELOPE",
+                  {"env.attack", "env.decay", "env.sustain", "env.release", "env.velocity", "track.triggerMode"}},
         .modal = true});
 }
 } // namespace gui::screens
