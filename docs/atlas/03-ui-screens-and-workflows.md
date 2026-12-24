@@ -107,6 +107,7 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **XY FX Rack Routing:** Target MASTER or RACK 01..16 (`XyFxState::targetRack` tag 19, `XyField::TargetRack`, respecting BOMB #1 muted-rack authority) with interactive `TARGET` pill in `XyFxScreen`, plus P1 fix removing redundant `Structure::Project` bridge flood in `XyFxCommand`.
 - **Touch Strip USER1/USER2 Two-Layer:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`).
 - **CLAP/SendB Modulation:** `StripPlugMod` handles 3-slot FX/CLAP parameter modulation, hiding empty slots and showing real CLAP parameter names.
+- **LFO Auto-Discover (`#178`):** Adds `env.decay` / `env.sustain` under `AMP ENV` (6-slot amp-envelope modulation, `kParamCount = 197`) alongside `#175` `seq.stepProb` / `seq.stepMute`.
 
 ### PR-B4A Unified TouchGesture, TOUCH PICKUP & Universal TouchScroll (`#170`)
 
@@ -145,6 +146,12 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **Backing engine contract (Atlas `02` §3.10):** `model::LockChange::Ring = 3` (`ModelCodec` validation `0..3`) holds FX tail parameters in `FxSlotBank` sparse Track chains (`0..127 x 3` units) until stereo output decays `<= -90 dBFS` for `128` frames without interrupting tails across Rack switches; `STEP` revert glides `485` frames (~`11 ms`) in `PlaybackParams` and `FxSlotBank`; `LATCH` holds until the next lock on that parameter.
 - **`SELECT FX` 3-tab `FxSelectPopup` (`fx.select`, `src/gui/popups/FxSelect.cpp`):** The grid popup presents `3` tactile group tabs — `STOCK` / `STUDIO` / `PLUGIN` — driven by `fx::EffectGroup` classification (`effectGroupOf`) across all `5` scopes (Track, Rack, Send A, Send B, Master; device scopes `device.matrix` / `device.fx`, legacy `FxSlot` fallback otherwise), five cells per row / three rows per page, original list indices preserved for `fx.select` / `device.select`. The currently loaded effect's group is auto-selected on open; the always-visible `[OFF / NONE]` unload button is reachable by touch and by rotary (focus index `0`, `totalNav = 1 + filtered`), `SHIFT` + turn / Tab switches group tabs, one tap or turn + push selects and closes, BACK cancels.
 - **Mixer `SEND HINT` caution toast (`MixerScreen`, `maybeShowSendHint`):** Raising Track Send A/B or Rack Send A/B evaluates inaudible-send reasons from `MixerView` state in strict priority — (1) Rack muted (BOMB #1, `Send muted: Rack Rxx is muted`), (2) Send Return `0` (`Send X return is 0`), (3) Empty Send FX chain (`No FX loaded on Send X`), (4) Post-fader with Channel Vol `0` (`Send X is Post-fader (Vol is 0)`; Rack layer reads `rackVolZero`, Track layer `trackVolZero`). The caution toast (`glyph::Kind::Caution`, `durationMs = 3000`) is throttled by `SendHintState` keyed on `(bus, reason, rack)` to max `1x` per screen open / reason change, and resets when the send value returns to `0`.
+
+### PR-B6E ADSR Touchscreen UI (`#178`)
+
+- **`EnvelopeEditor` / `AmpEnvelopeScreen` (`track.ampEnvelope`):** `4` interactive touch handles (`A` / `D` / `S` / `R`) with `44x44 lpx` non-overlapping touch targets on the `4-lpx` grid, obeying the `0`-heap-alloc `gui::touch` zero-jump `TOUCH PICKUP` contract (see PR-B4A above).
+- **`6`-encoder strip & rail:** `{"env.attack", "env.decay", "env.sustain", "env.release", "env.velocity", "track.triggerMode"}` (`ATTACK | DECAY | SUSTAIN | RELEASE | VELOCITY | TRIGGER`), with **`HOLD`** preserved in the `env.setting` `SETTING` popup and `SYNC` on the rail.
+- **`16x16` multi-rack refit & context badge:** `AmpEnvelopeBody::fitScene_` / `fitTrack_` re-fit the envelope window immediately when the active Rack or Track changes (animated auto-zoom via `ui.envAutoZoom` otherwise), while the header draws the `R%02d T%02d` context badge. Backing model/engine contract in Atlas `02` §3.11 and `.prj` degradation in Atlas `04` §2.
 
 ### 2.4 `PR-D2` (`#49`) Screen & Modal Architecture Overhaul
 

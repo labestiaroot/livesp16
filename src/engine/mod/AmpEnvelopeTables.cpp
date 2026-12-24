@@ -104,6 +104,11 @@ std::int32_t AmpEnvTables::hold(std::uint8_t index, bool sync) const noexcept
     return index >= model::ampenv::kInfinityIndex ? kInfinite : table(sync).hold[index];
 }
 
+AmpEnvTables::Segment AmpEnvTables::decay(std::uint8_t index, bool sync) const noexcept
+{
+    return table(sync).release[index > model::ampenv::kMaxFiniteIndex ? model::ampenv::kMaxFiniteIndex : index];
+}
+
 AmpEnvTables::Segment AmpEnvTables::release(std::uint8_t index, bool sync) const noexcept
 {
     return table(sync).release[index >= model::ampenv::kInfinityIndex ? model::ampenv::kInfinityIndex : index];

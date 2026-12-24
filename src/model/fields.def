@@ -34,6 +34,8 @@ APP_FIELD(AmpEnvelope, retrigger,         7, "env.retrigger")
 APP_FIELD(AmpEnvelope, attackCurve,       8, "env.attackCurve")
 APP_FIELD(AmpEnvelope, releaseCurve,      9, "env.releaseCurve")
 APP_FIELD(AmpEnvelope, bypass,           10, "env.bypass")
+APP_FIELD(AmpEnvelope, decay,            11, "env.decay")
+APP_FIELD(AmpEnvelope, sustain,          12, "env.sustain")
 APP_MODEL_END(AmpEnvelope)
 
 APP_MODEL_STRUCT(SequencerSettings)

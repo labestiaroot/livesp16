@@ -68,7 +68,7 @@ bool approx(double a, double b, double eps = 1e-9)
 TEST_CASE("cov4 params: full catalogue sweep and lookups", "[cov4][params]")
 {
     const auto cat = params::catalogue();
-    CHECK(params::kParamCount == 195);
+    CHECK(params::kParamCount == 197);
     CHECK(static_cast<int>(cat.size()) == params::kParamCount);
 
     CHECK(params::forMidiCc(-1) == nullptr);
@@ -681,4 +681,122 @@ TEST_CASE("cov4 params: seq.stepProb and seq.stepMute specs and bindings", "[cov
     CHECK(params::get(track, ParamId::SeqStepMute) == 1.0);
     CHECK(params::set(track, ParamId::SeqStepMute, -3.0));
     CHECK_FALSE(track.seq.stepMute);
+}
+
+TEST_CASE("cov4 params: env.decay and env.sustain", "[cov4][params][b6e]")
+{
+    const auto& decay = mustFind("env.decay");
+    CHECK(decay.id == ParamId::EnvDecay);
+    CHECK(decay.label == "DECAY");
+    CHECK(decay.shortLabel == "DECAY");
+    CHECK(decay.group == "AMP ENV");
+    CHECK(decay.type == ParamType::Integer);
+    CHECK(decay.minValue == Catch::Approx(0.0));
+    CHECK(decay.maxValue == Catch::Approx(127.0));
+    CHECK(decay.defaultValue == Catch::Approx(0.0));
+    CHECK(decay.unit.empty());
+    CHECK(decay.flags == params::kLfoTarget);
+    CHECK(decay.has(params::kLfoTarget));
+    CHECK_FALSE(decay.has(params::kLockable));
+    CHECK_FALSE(decay.has(params::kStripTarget));
+    CHECK_FALSE(decay.has(params::kBipolar));
+    CHECK_FALSE(decay.has(params::kLockOnly));
+    CHECK(decay.midiCc == -1);
+    CHECK(decay.scope == ParamScope::Track);
+    CHECK_FALSE(decay.lockSlot.has_value());
+    CHECK(decay.enumLabels.empty());
+    CHECK(decay.modelScale == Catch::Approx(1.0 / 127.0).margin(1e-12));
+    CHECK(decay.bind.bound());
+
+    const auto& sustain = mustFind("env.sustain");
+    CHECK(sustain.id == ParamId::EnvSustain);
+    CHECK(sustain.label == "SUSTAIN");
+    CHECK(sustain.shortLabel == "SUSTAIN");
+    CHECK(sustain.group == "AMP ENV");
+    CHECK(sustain.type == ParamType::Integer);
+    CHECK(sustain.minValue == Catch::Approx(0.0));
+    CHECK(sustain.maxValue == Catch::Approx(127.0));
+    CHECK(sustain.defaultValue == Catch::Approx(127.0));
+    CHECK(sustain.unit.empty());
+    CHECK(sustain.flags == params::kLfoTarget);
+    CHECK(sustain.has(params::kLfoTarget));
+    CHECK_FALSE(sustain.has(params::kLockable));
+    CHECK_FALSE(sustain.has(params::kStripTarget));
+    CHECK_FALSE(sustain.has(params::kBipolar));
+    CHECK_FALSE(sustain.has(params::kLockOnly));
+    CHECK(sustain.midiCc == -1);
+    CHECK(sustain.scope == ParamScope::Track);
+    CHECK_FALSE(sustain.lockSlot.has_value());
+    CHECK(sustain.enumLabels.empty());
+    CHECK(sustain.modelScale == Catch::Approx(1.0 / 127.0).margin(1e-12));
+    CHECK(sustain.bind.bound());
+
+    CHECK(decay.step(0.0, 1, false) == Catch::Approx(1.0));
+    CHECK(decay.step(0.0, -1, false) == Catch::Approx(0.0));
+    CHECK(decay.step(127.0, 1, false) == Catch::Approx(127.0));
+    CHECK(decay.step(64.0, 2, true) == Catch::Approx(66.0));
+    CHECK(sustain.step(127.0, 1, false) == Catch::Approx(127.0));
+    CHECK(sustain.step(127.0, -1, false) == Catch::Approx(126.0));
+    CHECK(sustain.step(0.0, -1, false) == Catch::Approx(0.0));
+    CHECK(sustain.step(64.0, -3, true) == Catch::Approx(61.0));
+
+    char buf[32]{};
+    CHECK(decay.format(0.0, buf, static_cast<int>(sizeof(buf))) == 1);
+    CHECK(std::string_view(buf) == "0");
+    CHECK(decay.format(64.0, buf, static_cast<int>(sizeof(buf))) == 2);
+    CHECK(std::string_view(buf) == "64");
+    CHECK(decay.format(127.0, buf, static_cast<int>(sizeof(buf))) == 3);
+    CHECK(std::string_view(buf) == "127");
+
+    CHECK(sustain.format(0.0, buf, static_cast<int>(sizeof(buf))) == 1);
+    CHECK(std::string_view(buf) == "0");
+    CHECK(sustain.format(64.0, buf, static_cast<int>(sizeof(buf))) == 2);
+    CHECK(std::string_view(buf) == "64");
+    CHECK(sustain.format(127.0, buf, static_cast<int>(sizeof(buf))) == 3);
+    CHECK(std::string_view(buf) == "127");
+
+    auto project = model::newProject();
+    REQUIRE(project != nullptr);
+    const auto scope = base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{0});
+    auto& track = project->scenes[0].tracks[0];
+    const auto nanValue = std::numeric_limits<double>::quiet_NaN();
+
+    CHECK(track.ampEnv.decay == Catch::Approx(0.0));
+    CHECK(track.ampEnv.sustain == Catch::Approx(1.0));
+    CHECK(params::get(*project, ParamId::EnvDecay, scope) == Catch::Approx(0.0));
+    CHECK(params::get(*project, ParamId::EnvSustain, scope) == Catch::Approx(127.0));
+    CHECK_FALSE(params::set(*project, ParamId::EnvDecay, base::Scope::project(), 50.0));
+    CHECK_FALSE(params::set(*project, ParamId::EnvSustain, base::Scope::project(), 50.0));
+
+    CHECK(params::set(*project, ParamId::EnvDecay, scope, 200.0));
+    CHECK(track.ampEnv.decay == Catch::Approx(1.0).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvDecay, scope) == Catch::Approx(127.0).margin(1e-9));
+    CHECK(params::set(*project, ParamId::EnvDecay, scope, -15.0));
+    CHECK(track.ampEnv.decay == Catch::Approx(0.0).margin(1e-12));
+    CHECK(params::set(*project, ParamId::EnvDecay, scope, 63.6));
+    CHECK(track.ampEnv.decay == Catch::Approx(64.0 / 127.0).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvDecay, scope) == Catch::Approx(64.0).margin(1e-9));
+    CHECK(params::set(*project, ParamId::EnvDecay, scope, nanValue));
+    CHECK(track.ampEnv.decay == Catch::Approx(0.0).margin(1e-12));
+    CHECK(params::setRaw(*project, ParamId::EnvDecay, scope, 0.25));
+    CHECK(params::getRaw(*project, ParamId::EnvDecay, scope) == Catch::Approx(0.25).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvDecay, scope) == Catch::Approx(32.0).margin(1e-9));
+    CHECK(params::set(track, ParamId::EnvDecay, 33.0));
+    CHECK(params::get(track, ParamId::EnvDecay) == Catch::Approx(33.0).margin(1e-9));
+
+    CHECK(params::set(*project, ParamId::EnvSustain, scope, -15.0));
+    CHECK(track.ampEnv.sustain == Catch::Approx(0.0).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvSustain, scope) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(params::set(*project, ParamId::EnvSustain, scope, 200.0));
+    CHECK(track.ampEnv.sustain == Catch::Approx(1.0).margin(1e-12));
+    CHECK(params::set(*project, ParamId::EnvSustain, scope, 63.6));
+    CHECK(track.ampEnv.sustain == Catch::Approx(64.0 / 127.0).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvSustain, scope) == Catch::Approx(64.0).margin(1e-9));
+    CHECK(params::set(*project, ParamId::EnvSustain, scope, nanValue));
+    CHECK(track.ampEnv.sustain == Catch::Approx(1.0).margin(1e-12));
+    CHECK(params::setRaw(*project, ParamId::EnvSustain, scope, 0.375));
+    CHECK(params::getRaw(*project, ParamId::EnvSustain, scope) == Catch::Approx(0.375).margin(1e-12));
+    CHECK(params::get(*project, ParamId::EnvSustain, scope) == Catch::Approx(48.0).margin(1e-9));
+    CHECK(params::set(track, ParamId::EnvSustain, 91.0));
+    CHECK(params::get(track, ParamId::EnvSustain) == Catch::Approx(91.0).margin(1e-9));
 }

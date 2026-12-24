@@ -1330,12 +1330,16 @@ TEST_CASE("COV3 amp envelope: handles/drag/auto-zoom/rail/ghost/playhead/modal",
         const double bpm = 120.0;
         const auto ia = ampenv::clampIndex(ampenv::EnvStage::Attack, h.values.get("env.attack", st));
         const auto ih = ampenv::clampIndex(ampenv::EnvStage::Hold, h.values.get("env.hold", st));
+        const auto id = ampenv::clampIndex(ampenv::EnvStage::Attack, h.values.get("env.decay", st));
+        const auto is = ampenv::clampIndex(ampenv::EnvStage::Attack, h.values.get("env.sustain", st));
         const auto ir = ampenv::clampIndex(ampenv::EnvStage::Release, h.values.get("env.release", st));
         m.sync = sync;
         m.attackS = ampenv::envSeconds(ampenv::EnvStage::Attack, ia, sync, bpm);
         m.holdInf = ampenv::isInfinite(ampenv::EnvStage::Hold, ih);
         m.releaseInf = ampenv::isInfinite(ampenv::EnvStage::Release, ir);
         m.holdS = m.holdInf ? 0.0f : ampenv::envSeconds(ampenv::EnvStage::Hold, ih, sync, bpm);
+        m.decayS = id == 0 ? 0.0 : ampenv::envSecondsExact(ampenv::EnvStage::Release, id, sync, bpm);
+        m.sustain01 = static_cast<float>(is) / 127.0f;
         m.releaseS = m.releaseInf ? 0.0f : ampenv::envSeconds(ampenv::EnvStage::Release, ir, sync, bpm);
         m.windowS = gui::EnvelopeEditor::fitWindow(m);
         return m;
@@ -1354,12 +1358,26 @@ TEST_CASE("COV3 amp envelope: handles/drag/auto-zoom/rail/ghost/playhead/modal",
         const float fit = gui::EnvelopeEditor::fitWindow(m);
         CHECK(fit > 0.0f);
         const auto a = gui::EnvelopeEditor::handleRect(m, 0, graph);
-        const auto hr = gui::EnvelopeEditor::handleRect(m, 1, graph);
-        const auto rr = gui::EnvelopeEditor::handleRect(m, 2, graph);
+        const auto d = gui::EnvelopeEditor::handleRect(m, 1, graph);
+        const auto sr = gui::EnvelopeEditor::handleRect(m, 2, graph);
+        const auto rr = gui::EnvelopeEditor::handleRect(m, 3, graph);
         CHECK(a.w == Catch::Approx(28.0f));
-        CHECK(hr.y == Catch::Approx(plot.y + 4.0f));
-        CHECK(rr.y == Catch::Approx(plot.bottom() - 32.0f));
+        CHECK(d.y == Catch::Approx(plot.y + 8.0f));
+        CHECK(sr.y == Catch::Approx(plot.y + 8.0f));
+        CHECK(rr.y == Catch::Approx(plot.bottom() - 36.0f));
         CHECK(graph.right() == Catch::Approx(1176.0f));
+        REQUIRE(h.stripCol(0).spec != nullptr);
+        CHECK(h.stripCol(0).spec->label == "ATTACK");
+        REQUIRE(h.stripCol(1).spec != nullptr);
+        CHECK(h.stripCol(1).spec->label == "DECAY");
+        REQUIRE(h.stripCol(2).spec != nullptr);
+        CHECK(h.stripCol(2).spec->label == "SUSTAIN");
+        REQUIRE(h.stripCol(3).spec != nullptr);
+        CHECK(h.stripCol(3).spec->label == "RELEASE");
+        REQUIRE(h.stripCol(4).spec != nullptr);
+        CHECK(h.stripCol(4).spec->label == "VELOCITY");
+        REQUIRE(h.stripCol(5).spec != nullptr);
+        CHECK(h.stripCol(5).spec->label == "TRIGGER MODE");
     }
 
     // Drag A right and up: ATTACK and VELOCITY follow.
@@ -1376,12 +1394,13 @@ TEST_CASE("COV3 amp envelope: handles/drag/auto-zoom/rail/ghost/playhead/modal",
     CHECK(h.values.get("env.attack", scope) > 0.0f);
     CHECK(h.values.get("env.velocity", scope) != Catch::Approx(64.0f));
 
-    // Drag H past the plot's right edge: INFINITY (ATTACK back at the left keeps A and H apart).
+    // Drag S/H (index 2 in AHR mode) past the plot's right edge: INFINITY (ATTACK back at the left keeps A and H
+    // apart).
     h.values.set("env.attack", scope, 0.0f);
     refit();
     {
         const auto m = model();
-        const auto hr = gui::EnvelopeEditor::handleRect(m, 1, graph);
+        const auto hr = gui::EnvelopeEditor::handleRect(m, 2, graph);
         h.touch(hr.x + 14.0f, hr.y + 14.0f, gui::touch::kDown);
         h.touch(plot.right() + 40.0f, hr.y + 14.0f, gui::touch::kDrag);
         h.touch(plot.right() + 40.0f, hr.y + 14.0f, gui::touch::kUp);
@@ -1389,11 +1408,11 @@ TEST_CASE("COV3 amp envelope: handles/drag/auto-zoom/rail/ghost/playhead/modal",
     }
     CHECK(h.values.get("env.hold", scope) == Catch::Approx(128.0f));
 
-    // Drag R past the right edge: INFINITY.
+    // Drag R (index 3) past the right edge: INFINITY.
     refit();
     {
         const auto m = model();
-        const auto rr = gui::EnvelopeEditor::handleRect(m, 2, graph);
+        const auto rr = gui::EnvelopeEditor::handleRect(m, 3, graph);
         h.touch(rr.x + 14.0f, rr.y + 14.0f, gui::touch::kDown);
         h.touch(plot.right() + 40.0f, rr.y + 14.0f, gui::touch::kDrag);
         h.touch(plot.right() + 40.0f, rr.y + 14.0f, gui::touch::kUp);
@@ -1427,8 +1446,9 @@ TEST_CASE("COV3 amp envelope: handles/drag/auto-zoom/rail/ghost/playhead/modal",
     h.values.set("env.sync", 0, 0.0f);
     h.tapRect(gui::RectF{104, 428, 160, 104}); // SYNC
     CHECK(h.values.get("env.sync", 0) == Catch::Approx(1.0f));
-    h.tapRect(gui::RectF{104, 308, 160, 104}); // SETTING
+    h.tapRect(gui::RectF{104, 308, 160, 104}); // SETTING (now includes HOLD)
     CHECK(h.shell->popupDepth() == 1);
+    CHECK(h.hasText("HOLD"));
     h.shell->back();
     h.frame();
     h.shell->focus().focused = -1;

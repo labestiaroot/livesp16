@@ -1147,7 +1147,7 @@ TEST_CASE("touch gesture 9: AmpEnvelopeScreen handle A modes and handle R past-e
     // Handle R dragged past the plot's right edge: release becomes kInfinityIndex.
     reopenEnv();
     {
-        const auto [hx, hy] = handleCentre(2);
+        const auto [hx, hy] = handleCentre(3);
         rig.drag(hx, hy, plot.right() + 120.0f, hy);
         rig.frame();
         CHECK(rig.values.get("env.release", scope) == Catch::Approx(static_cast<float>(ampenv::kInfinityIndex)));

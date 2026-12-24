@@ -6,8 +6,8 @@
 // (128 = INFINITY), the flags 0 / 1, the curves 0 LINEAR / 1 CURVE.
 #pragma once
 
-#include "model/EnvTime.h"
 #include "model/Enums.h"
+#include "model/EnvTime.h"
 #include "params/Params.h"
 
 #include <cstdint>
@@ -19,10 +19,11 @@ using model::ampenv::EnvCurve;
 struct AmpEnvParams // [scene][track] block; parameter-change target
 {
     std::uint8_t attack = 0, hold = 128, release = 0; // display index; 128 = INFINITY (hold, release), ENV-011 defaults
+    std::uint8_t decay = 0, sustain = 127; // display index 0–127; sustain 127 = 1.0 (bit-exact AHR default)
     std::uint8_t velocity = 127;
     bool velocitySensitive = true, retrigger = false, sync = false, bypass = false;
     EnvCurve attackCurve = EnvCurve::Linear, releaseCurve = EnvCurve::Linear;
-    friend bool operator== (const AmpEnvParams&, const AmpEnvParams&) = default;
+    friend bool operator==(const AmpEnvParams&, const AmpEnvParams&) = default;
 };
 
 enum class AmpEnvField : std::uint8_t
@@ -37,8 +38,54 @@ enum class AmpEnvField : std::uint8_t
     Retrigger,         // env.retrigger  0/1 (ENV-007)
     Bypass,            // env.bypass     0/1 (ENV-009)
     VelocitySensitive, // env.velocitySensitive 0/1 (TRK-032 / ENV-006)
+    Decay,             // env.decay      0–127
+    Sustain,           // env.sustain    0–127 (127 = 1.0)
     Count
 };
+
+inline constexpr int kAmpEnvModSlots = 6;
+
+constexpr int ampEnvModSlot(AmpEnvField field) noexcept
+{
+    switch (field)
+    {
+    case AmpEnvField::Velocity:
+        return 0;
+    case AmpEnvField::Attack:
+        return 1;
+    case AmpEnvField::Hold:
+        return 2;
+    case AmpEnvField::Release:
+        return 3;
+    case AmpEnvField::Decay:
+        return 4;
+    case AmpEnvField::Sustain:
+        return 5;
+    default:
+        return -1;
+    }
+}
+
+constexpr AmpEnvField ampEnvFieldFromModSlot(int slot) noexcept
+{
+    switch (slot)
+    {
+    case 0:
+        return AmpEnvField::Velocity;
+    case 1:
+        return AmpEnvField::Attack;
+    case 2:
+        return AmpEnvField::Hold;
+    case 3:
+        return AmpEnvField::Release;
+    case 4:
+        return AmpEnvField::Decay;
+    case 5:
+        return AmpEnvField::Sustain;
+    default:
+        return AmpEnvField::Count;
+    }
+}
 
 // The field a catalogue parameter writes; Count = not an envelope parameter.
 AmpEnvField ampEnvFieldOf(params::ParamId) noexcept;

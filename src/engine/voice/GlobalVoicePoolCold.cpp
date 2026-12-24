@@ -12,7 +12,7 @@ std::uint8_t GlobalVoicePool::clampChokeGroup(int group) noexcept
 {
     if (group <= 0)
         return 0;
-    return group > 255 ? std::uint8_t {255} : static_cast<std::uint8_t>(group);
+    return group > 255 ? std::uint8_t{255} : static_cast<std::uint8_t>(group);
 }
 
 int GlobalVoicePool::clampFrame(int frame) noexcept
@@ -35,7 +35,7 @@ void GlobalVoicePool::releaseStretchLane(int slot) noexcept
     if (stretchLane_[idx] >= 0 && stretchBank_ != nullptr)
         stretchBank_->releaseLane(stretchLane_[idx]);
     stretchLane_[idx] = -1;
-    masterTempoSlotsMask_ &= ~(std::uint64_t {1} << static_cast<unsigned>(slot));
+    masterTempoSlotsMask_ &= ~(std::uint64_t{1} << static_cast<unsigned>(slot));
     voices_[idx].attachStretch(nullptr, -1);
 }
 
@@ -44,7 +44,7 @@ void GlobalVoicePool::ensureStretchLane(int slot, StretchMode mode) noexcept
     if (! validSlot(slot))
         return;
     const auto idx = static_cast<std::size_t>(slot);
-    const std::uint64_t slotBit = std::uint64_t {1} << static_cast<unsigned>(slot);
+    const std::uint64_t slotBit = std::uint64_t{1} << static_cast<unsigned>(slot);
     if (mode == StretchMode::MasterTempo)
     {
         if (stretchBank_ != nullptr)
@@ -106,8 +106,10 @@ void GlobalVoicePool::applyTrackEnvModToSlot(int slot, int rack, int track) noex
     const std::uint8_t mask = trackEnvModMask_[ri][ti];
     for (int f = 0; f < kEnvModFields; ++f)
     {
-        const mod::ModValue* mv = ((mask >> f) & 1u) != 0 ? &trackEnvMod_[ri][ti][static_cast<std::size_t>(f)] : nullptr;
-        envelopes_.setModulation(slot, static_cast<mod::AmpEnvField>(f), mv);
+        const mod::ModValue* mv = ((mask >> static_cast<unsigned>(f)) & 1u) != 0
+                                      ? &trackEnvMod_[ri][ti][static_cast<std::size_t>(f)]
+                                      : nullptr;
+        envelopes_.setModulation(slot, mod::ampEnvFieldFromModSlot(f), mv);
     }
 }
 
@@ -134,13 +136,13 @@ void GlobalVoicePool::prepare(double sampleRate, int maxBlock) // rt-ok: message
     envelopes_.prepare(voiceRate);
     envelopes_.setTempo(bpm_);
     for (auto& row : envParams_)
-        row.fill(mod::AmpEnvParams {});
+        row.fill(mod::AmpEnvParams{});
     for (auto& rackMods : trackModCents_)
         for (auto& trkMods : rackMods)
             trkMods.fill(0.0f);
     for (auto& rackEnv : trackEnvMod_)
         for (auto& trkEnv : rackEnv)
-            trkEnv.fill(mod::ModValue {});
+            trkEnv.fill(mod::ModValue{});
     for (auto& row : trackEnvModMask_)
         row.fill(0);
     for (int i = 0; i < base::kGlobalVoices; ++i)
@@ -280,7 +282,7 @@ void GlobalVoicePool::setEnvParams(int rack, int track, const mod::AmpEnvParams&
 
 const mod::AmpEnvParams& GlobalVoicePool::envParams(int rack, int track) const noexcept
 {
-    static const mod::AmpEnvParams kDefault {};
+    static const mod::AmpEnvParams kDefault{};
     if (! validScene(rack) || ! validTrack(track))
         return kDefault;
     return envParams_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)];
@@ -322,7 +324,7 @@ const TrackVoice* GlobalVoicePool::slotVoice(int slot) const noexcept
 
 const VoiceSlotMeta& GlobalVoicePool::slotMeta(int slot) const noexcept
 {
-    static const VoiceSlotMeta kEmpty {};
+    static const VoiceSlotMeta kEmpty{};
     return validSlot(slot) ? meta_[static_cast<std::size_t>(slot)] : kEmpty;
 }
 
@@ -389,16 +391,17 @@ void GlobalVoicePool::setTrackModCents(int rack, int track, int source, float ce
     }
 }
 
-void GlobalVoicePool::setTrackEnvModulation(int rack, int track, mod::AmpEnvField field, const mod::ModValue* v) noexcept
+void GlobalVoicePool::setTrackEnvModulation(int rack, int track, mod::AmpEnvField field,
+                                            const mod::ModValue* v) noexcept
 {
     if (! validScene(rack) || ! validTrack(track))
         return;
-    const int f = static_cast<int>(field);
+    const int f = mod::ampEnvModSlot(field);
     if (f < 0 || f >= kEnvModFields)
         return;
     const auto ri = static_cast<std::size_t>(rack);
     const auto ti = static_cast<std::size_t>(track);
-    const auto bit = static_cast<std::uint8_t>(1u << f);
+    const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned>(f));
     if (v == nullptr)
     {
         trackEnvModMask_[ri][ti] = static_cast<std::uint8_t>(trackEnvModMask_[ri][ti] & ~bit);

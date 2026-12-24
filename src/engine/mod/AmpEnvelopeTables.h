@@ -20,8 +20,8 @@ class AmpEnvTables
 {
 public:
     static constexpr std::int32_t kInfinite = -1;
-    static constexpr int kDeclickFrames = 32; // ≈ 0.73 ms at 44.1 kHz 
-    static constexpr int kKillFrames = 64;    // kill(): 64-frame de-click to 0 (choke, panic)
+    static constexpr int kDeclickFrames = 32;           // ≈ 0.73 ms at 44.1 kHz
+    static constexpr int kKillFrames = 64;              // kill(): 64-frame de-click to 0 (choke, panic)
     static constexpr double kBypassRampSeconds = 0.002; // ENV-009: 2 ms ramps at start and stop
     static constexpr double kAttackResidual = 1.0e-3;   // −60 dB (ENV-004)
     static constexpr double kReleaseResidual = 1.0e-4;  // −80 dB (ENV-004)
@@ -49,21 +49,22 @@ public:
     // Lookups (index already clamped by model::ampenv::clampIndex).
     Segment attack(std::uint8_t index, bool sync) const noexcept;
     std::int32_t hold(std::uint8_t index, bool sync) const noexcept;
+    Segment decay(std::uint8_t index, bool sync) const noexcept;
     Segment release(std::uint8_t index, bool sync) const noexcept;
 
 private:
     static constexpr int kIndices = model::ampenv::kInfinityIndex + 1;
     struct Table // every stage × index at one tempo (sync off: the free times)
     {
-        std::array<Segment, kIndices> attack {}, release {};
-        std::array<std::int32_t, kIndices> hold {};
+        std::array<Segment, kIndices> attack{}, release{};
+        std::array<std::int32_t, kIndices> hold{};
     };
     void build(Table&, bool sync, double bpm) const noexcept;
     const Table& table(bool sync) const noexcept { return sync ? sync_ : free_; }
 
     double sampleRate_ = 0.0, bpm_ = 0.0;
     int bypassFrames_ = 88;
-    Segment declickAttack_ {};
-    Table free_ {}, sync_ {};
+    Segment declickAttack_{};
+    Table free_{}, sync_{};
 };
 } // namespace engine::mod

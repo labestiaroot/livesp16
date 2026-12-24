@@ -13,7 +13,12 @@ namespace gui
 namespace
 {
 namespace tk = ::gui::tokens;
-constexpr int kMaxPoints = 96;
+constexpr float kMinSep = 48.0f;
+constexpr float kHandleSize = 28.0f;
+constexpr float kHandleHalf = kHandleSize * 0.5f;
+constexpr float kHitSize = 44.0f;
+constexpr float kHitHalf = kHitSize * 0.5f;
+constexpr float kGridStep = 4.0f;
 
 struct Pt
 {
@@ -21,6 +26,7 @@ struct Pt
 };
 struct Poly
 {
+    static constexpr int kMaxPoints = 128;
     std::array<Pt, kMaxPoints> p{};
     int n = 0;
     void add(float x, float y) noexcept
@@ -30,58 +36,194 @@ struct Poly
     }
 };
 
-float holdEnd(const EnvelopeModel& m) noexcept
-{
-    return std::max(m.attackS, m.holdS);
-}
-
 // The shape as a polyline in plot coordinates (x monotonic) inside `plot`, for the model's window.
 Poly shape(const EnvelopeModel& m, RectF plot)
 {
     Poly poly;
     const float w = std::max(1e-4f, m.windowS);
-    auto X = [&](float s) { return plot.x + plot.w * std::min(1.0f, s / w); };
+    auto X = [&](float s) { return plot.x + plot.w * std::clamp(s / w, 0.0f, 1.0f); };
     const float top = plot.y, bottom = plot.bottom(), right = plot.right();
-    const float xa = X(m.attackS);
-    poly.add(plot.x, bottom);
-    if (m.a == EnvCurve::Curve && xa - plot.x > 4) // bowed attack: fast rise (quadratic, control near the top-left)
+
+    if (! m.isAdsrActive())
+    {
+        const float xa = X(std::max(0.0f, m.attackS));
+        poly.add(plot.x, bottom);
+        if (m.a == EnvCurve::Curve && xa - plot.x > 4) // bowed attack: fast rise (quadratic, control near the top-left)
+            for (int i = 1; i <= 16; ++i)              // lint-ok: curve segments
+            {
+                const float t = static_cast<float>(i) / 16.0f;
+                const float cx = plot.x + (xa - plot.x) * 0.1f, cy = top + (bottom - top) * 0.05f;
+                poly.add((1 - t) * (1 - t) * plot.x + 2 * t * (1 - t) * cx + t * t * xa,
+                         (1 - t) * (1 - t) * bottom + 2 * t * (1 - t) * cy + t * t * top);
+            }
+        else
+            poly.add(xa, top);
+        const float holdS = EnvelopeEditor::holdAnchorS(m);
+        if (m.holdInf || holdS >= w)
+        {
+            poly.add(right, top);
+            return poly;
+        }
+        const float xh = X(holdS);
+        poly.add(xh, top);
+        if (m.releaseInf)
+        {
+            poly.add(right, top);
+            return poly;
+        }
+        const float xr = X(holdS + std::max(0.0f, m.releaseS));
+        if (m.r == EnvCurve::Curve && xr - xh > 4) // kit mock: Q(xh + 60, bottom − 20) at a 585 lpx release
+        {
+            const float cx = xh + (xr - xh) * 0.103f, cy = bottom - (bottom - top) * 0.053f;
+            for (int i = 1; i <= 40; ++i) // lint-ok: curve segments
+            {
+                const float t = static_cast<float>(i) / 40.0f;
+                poly.add((1 - t) * (1 - t) * xh + 2 * t * (1 - t) * cx + t * t * xr,
+                         (1 - t) * (1 - t) * top + 2 * t * (1 - t) * cy + t * t * bottom);
+            }
+        }
+        else
+            poly.add(xr, bottom);
+        if (xr < right)
+            poly.add(right, bottom);
+        return poly;
+    }
+
+    // ADSR / AHDSR
+    const float yPeak = top;
+    const float yBase = bottom;
+    const float ySus = yBase - (yBase - yPeak) * std::clamp(m.sustain01, 0.0f, 1.0f);
+
+    // Segment 1 (Attack): (plot.x, yBase) -> (xA, yPeak)
+    const float aS = std::max(0.0f, m.attackS);
+    const float xA = X(aS);
+    poly.add(plot.x, yBase);
+    if (m.a == EnvCurve::Curve && xA - plot.x > 4.0f)
+    {
+        const float cx = plot.x + (xA - plot.x) * 0.1f;
+        const float cy = yPeak + (yBase - yPeak) * 0.05f;
         for (int i = 1; i <= 16; ++i) // lint-ok: curve segments
         {
-            const float t = static_cast<float>(i) / 16;
-            const float cx = plot.x + (xa - plot.x) * 0.1f, cy = top + (bottom - top) * 0.05f;
-            poly.add((1 - t) * (1 - t) * plot.x + 2 * t * (1 - t) * cx + t * t * xa,
-                     (1 - t) * (1 - t) * bottom + 2 * t * (1 - t) * cy + t * t * top);
+            const float t = static_cast<float>(i) / 16.0f;
+            poly.add((1 - t) * (1 - t) * plot.x + 2 * t * (1 - t) * cx + t * t * xA,
+                     (1 - t) * (1 - t) * yBase + 2 * t * (1 - t) * cy + t * t * yPeak);
         }
+    }
     else
-        poly.add(xa, top);
-    if (m.holdInf || holdEnd(m) >= w)
+        poly.add(xA, yPeak);
+
+    // Segment 2 (Optional finite Hold): flat to (xH, yPeak)
+    const float holdS = EnvelopeEditor::holdAnchorS(m);
+    const float xH = X(holdS);
+    if (! m.holdInf && m.holdS > m.attackS)
+        poly.add(xH, yPeak);
+
+    // Segment 3 (Decay): (xH, yPeak) -> (xD, ySus)
+    const float xD = X(EnvelopeEditor::sustainStartS(m));
+    if (m.r == EnvCurve::Curve && xD - xH > 4.0f && std::fabs(ySus - yPeak) > 1.0f)
     {
-        poly.add(right, top);
-        return poly;
-    }
-    const float xh = X(holdEnd(m));
-    poly.add(xh, top);
-    if (m.releaseInf)
-    {
-        poly.add(right, top);
-        return poly;
-    }
-    const float xr = X(holdEnd(m) + m.releaseS);
-    if (m.r == EnvCurve::Curve && xr - xh > 4) // kit mock: Q(xh + 60, bottom − 20) at a 585 lpx release
-    {
-        const float cx = xh + (xr - xh) * 0.103f, cy = bottom - (bottom - top) * 0.053f;
-        for (int i = 1; i <= 40; ++i)
+        const float cx = xH + (xD - xH) * 0.103f;
+        const float cy = ySus - (ySus - yPeak) * 0.053f;
+        for (int i = 1; i <= 24; ++i) // lint-ok: curve segments
         {
-            const float t = static_cast<float>(i) / 40;
-            poly.add((1 - t) * (1 - t) * xh + 2 * t * (1 - t) * cx + t * t * xr,
-                     (1 - t) * (1 - t) * top + 2 * t * (1 - t) * cy + t * t * bottom);
+            const float t = static_cast<float>(i) / 24.0f;
+            poly.add((1 - t) * (1 - t) * xH + 2 * t * (1 - t) * cx + t * t * xD,
+                     (1 - t) * (1 - t) * yPeak + 2 * t * (1 - t) * cy + t * t * ySus);
         }
     }
     else
-        poly.add(xr, bottom);
-    if (xr < right)
-        poly.add(right, bottom);
+        poly.add(xD, ySus);
+
+    // Segment 4 (Sustain plateau)
+    const float susEndS = EnvelopeEditor::sustainEndS(m);
+    if (m.releaseInf || susEndS >= w)
+    {
+        poly.add(right, ySus);
+        return poly;
+    }
+    const float xS = X(susEndS);
+    poly.add(xS, ySus);
+
+    // Segment 5 (Release): (xS, ySus) -> (xR, yBase)
+    const float xR = X(EnvelopeEditor::releaseEndS(m));
+    if (m.r == EnvCurve::Curve && xR - xS > 4.0f && std::fabs(yBase - ySus) > 1.0f)
+    {
+        const float cx = xS + (xR - xS) * 0.103f;
+        const float cy = yBase - (yBase - ySus) * 0.053f;
+        for (int i = 1; i <= 40; ++i) // lint-ok: curve segments
+        {
+            const float t = static_cast<float>(i) / 40.0f;
+            poly.add((1 - t) * (1 - t) * xS + 2 * t * (1 - t) * cx + t * t * xR,
+                     (1 - t) * (1 - t) * ySus + 2 * t * (1 - t) * cy + t * t * yBase);
+        }
+    }
+    else
+        poly.add(xR, yBase);
+    if (xR < right)
+        poly.add(right, yBase);
     return poly;
+}
+
+std::array<Pt, EnvelopeEditor::kHandleCount> computeHandleCentres(const EnvelopeModel& m, RectF panel) noexcept
+{
+    const auto plot = EnvelopeEditor::plotOf(panel);
+    const float minX = plot.x + kHitHalf;
+    const float maxX = std::max(minX, plot.right() - kHitHalf);
+    const float minY = plot.y + kHitHalf;
+    const float maxY = std::max(minY, plot.bottom() - kHitHalf);
+
+    const bool adsr = m.isAdsrActive();
+    std::array<Pt, EnvelopeEditor::kHandleCount> c{};
+
+    // 0 (A)
+    c[0] = {EnvelopeEditor::xOf(m, std::max(0.0f, m.attackS), panel), plot.y + kHitHalf};
+
+    // 1 (D)
+    c[1] = {EnvelopeEditor::xOf(m, EnvelopeEditor::sustainStartS(m), panel),
+            EnvelopeEditor::yOf(adsr ? m.sustain01 : 1.0f, panel)};
+
+    // 2 (S)
+    if (! adsr)
+    {
+        c[2] = {m.holdInf ? (plot.right() - 42.0f) : EnvelopeEditor::xOf(m, EnvelopeEditor::holdAnchorS(m), panel),
+                plot.y + kHitHalf};
+    }
+    else if (m.releaseInf)
+    {
+        const float sx = std::min(plot.right() - 72.0f,
+                                  std::max(plot.x + plot.w * 0.65f,
+                                           EnvelopeEditor::xOf(m, EnvelopeEditor::sustainStartS(m), panel) + kMinSep));
+        c[2] = {sx, EnvelopeEditor::yOf(m.sustain01, panel)};
+    }
+    else
+    {
+        c[2] = {EnvelopeEditor::xOf(m, EnvelopeEditor::sustainEndS(m), panel), EnvelopeEditor::yOf(m.sustain01, panel)};
+    }
+
+    // 3 (R)
+    const bool rInf = m.releaseInf || (! adsr && m.holdInf);
+    c[3] = {rInf ? (plot.right() - kHitHalf) : EnvelopeEditor::xOf(m, EnvelopeEditor::releaseEndS(m), panel),
+            plot.bottom() - kHitHalf};
+
+    for (auto& pt : c)
+    {
+        pt.x = std::clamp(pt.x, minX, maxX);
+        pt.y = std::clamp(pt.y, minY, maxY);
+    }
+
+    // Deterministic 2-pass anti-overlap horizontal spacing (kMinSep = 48 lpx).
+    for (std::size_t i = 1; i < c.size(); ++i)
+    {
+        if (std::fabs(c[i].y - c[i - 1].y) < kMinSep && c[i].x < c[i - 1].x + kMinSep)
+            c[i].x = std::min(maxX, c[i - 1].x + kMinSep);
+    }
+    for (int i = EnvelopeEditor::kHandleCount - 2; i >= 0; --i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        if (std::fabs(c[idx + 1].y - c[idx].y) < kMinSep && c[idx].x > c[idx + 1].x - kMinSep)
+            c[idx].x = std::max(minX, c[idx + 1].x - kMinSep);
+    }
+    return c;
 }
 
 void stroke(DrawList& dl, const Poly& poly, float width, std::uint32_t c)
@@ -143,24 +285,71 @@ void handle(DrawList& dl, const UiContext& ctx, RectF r, std::string_view letter
 }
 } // namespace
 
+float EnvelopeEditor::holdAnchorS(const EnvelopeModel& m) noexcept
+{
+    if (! m.isAdsrActive())
+        return std::max(0.0f, std::max(m.attackS, m.holdS));
+    const float a = std::max(0.0f, m.attackS);
+    return (! m.holdInf && m.holdS > a) ? m.holdS : a;
+}
+
+float EnvelopeEditor::sustainStartS(const EnvelopeModel& m) noexcept
+{
+    if (! m.isAdsrActive())
+        return std::max(0.0f, m.attackS);
+    return holdAnchorS(m) + static_cast<float>(std::max(0.0, m.decayS));
+}
+
+float EnvelopeEditor::sustainEndS(const EnvelopeModel& m) noexcept
+{
+    if (! m.isAdsrActive())
+        return m.holdInf ? std::max(1e-4f, m.windowS) : holdAnchorS(m);
+    return sustainStartS(m) + std::max(0.05f, std::max(1e-4f, m.windowS) * 0.20f);
+}
+
+float EnvelopeEditor::releaseEndS(const EnvelopeModel& m) noexcept
+{
+    if (! m.isAdsrActive())
+        return (m.holdInf || m.releaseInf) ? std::max(1e-4f, m.windowS) : (holdAnchorS(m) + std::max(0.0f, m.releaseS));
+    return m.releaseInf ? std::max(1e-4f, m.windowS) : (sustainEndS(m) + std::max(0.0f, m.releaseS));
+}
+
 float EnvelopeEditor::xOf(const EnvelopeModel& m, float s, RectF panel) noexcept
 {
     const auto plot = plotOf(panel);
-    return plot.x + plot.w * std::min(1.0f, s / std::max(1e-4f, m.windowS));
+    return plot.x + plot.w * std::clamp(s / std::max(1e-4f, m.windowS), 0.0f, 1.0f);
+}
+
+float EnvelopeEditor::yOf(float level01, RectF panel) noexcept
+{
+    const auto plot = plotOf(panel);
+    return plot.bottom() - plot.h * std::clamp(level01, 0.0f, 1.0f);
 }
 
 float EnvelopeEditor::fitWindow(const EnvelopeModel& m) noexcept
 {
-    float target;
-    if (m.holdInf)
-        target = std::max(m.attackS / 0.3f, 0.1f) * 1.0f;
-    else if (m.releaseInf)
-        target = holdEnd(m) / 0.55f;
+    float target = 0.0f;
+    if (! m.isAdsrActive())
+    {
+        const float holdS = holdAnchorS(m);
+        if (m.holdInf)
+            target = std::max(m.attackS / 0.3f, 0.1f) * 1.0f;
+        else if (m.releaseInf)
+            target = holdS / 0.55f;
+        else
+            target = (holdS + m.releaseS) / 0.85f;
+        target = std::max(target, 0.1f);
+        if (m.holdInf && m.attackS < 0.03f)
+            target = 1.0f; // the default rectangle: a 1 s window
+    }
     else
-        target = (holdEnd(m) + m.releaseS) / 0.85f;
-    target = std::max(target, 0.1f);
-    if (m.holdInf && m.attackS < 0.03f)
-        target = 1.0f; // the default rectangle: a 1 s window
+    {
+        const float tD = sustainStartS(m);
+        if (m.releaseInf)
+            target = std::max(tD / 0.55f, 0.2f);
+        else
+            target = std::max((tD + std::max(0.0f, m.releaseS)) / 0.65f, 0.2f);
+    }
     if (target < 1.0f)
         return std::ceil(target / 0.1f - 1e-3f) * 0.1f;
     if (target < 10.0f)
@@ -170,18 +359,18 @@ float EnvelopeEditor::fitWindow(const EnvelopeModel& m) noexcept
 
 RectF EnvelopeEditor::handleRect(const EnvelopeModel& m, int h, RectF panel) noexcept
 {
-    const auto plot = plotOf(panel);
-    const float right = plot.right() - 56;
-    switch (h)
-    {
-    case 0:
-        return {xOf(m, m.attackS, panel) + 2, plot.y + 4, 28, 28};
-    case 1:
-        return {(m.holdInf ? right : xOf(m, holdEnd(m), panel)) - 14, plot.y + 4, 28, 28};
-    default:
-        return {(m.releaseInf || m.holdInf ? right : xOf(m, holdEnd(m) + m.releaseS, panel)) - 14, plot.bottom() - 32,
-                28, 28};
-    }
+    const auto c = computeHandleCentres(m, panel);
+    const auto idx = static_cast<std::size_t>(std::clamp(h, 0, kHandleCount - 1));
+    return {c[idx].x - kHandleHalf, c[idx].y - kHandleHalf, kHandleSize, kHandleSize};
+}
+
+RectF EnvelopeEditor::handleHitRect(const EnvelopeModel& m, int h, RectF panel) noexcept
+{
+    const auto c = computeHandleCentres(m, panel);
+    const auto idx = static_cast<std::size_t>(std::clamp(h, 0, kHandleCount - 1));
+    const float hx = std::round((c[idx].x - kHitHalf) / kGridStep) * kGridStep;
+    const float hy = std::round((c[idx].y - kHitHalf) / kGridStep) * kGridStep;
+    return {hx, hy, kHitSize, kHitSize};
 }
 
 void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeModel& m, RectF panel)
@@ -236,12 +425,13 @@ void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeMode
             dl.fill({x, y, 2, plot.bottom() - y}, fill);
     }
     stroke(dl, poly, 2, m.colour);
-    if (m.gate && ! m.holdInf) // GATE: dashed "pad release" marker at the end of hold
+    const bool showGate = m.gate && (m.isAdsrActive() ? ! m.releaseInf : ! m.holdInf);
+    if (showGate) // GATE: dashed "pad release" marker at the end of hold / sustain
     {
         Poly marker;
-        const float xh = xOf(m, holdEnd(m), panel);
-        marker.add(xh, plot.y);
-        marker.add(xh, plot.bottom());
+        const float xg = xOf(m, m.isAdsrActive() ? sustainEndS(m) : holdAnchorS(m), panel);
+        marker.add(xg, plot.y);
+        marker.add(xg, plot.bottom());
         dashed(dl, marker, 1, p.text3);
     }
     if (m.lockGhost != nullptr)
@@ -257,30 +447,62 @@ void EnvelopeEditor::draw(DrawList& dl, const UiContext& ctx, const EnvelopeMode
         dl.fill({x - 7, y - 7, 14, 14}, p.playhead, 7);
     }
     handle(dl, ctx, handleRect(m, 0, panel), "A", false, m.activeHandle == 0);
-    handle(dl, ctx, handleRect(m, 1, panel), "H", m.holdInf, m.activeHandle == 1);
-    handle(dl, ctx, handleRect(m, 2, panel), "R", m.releaseInf, m.activeHandle == 2);
+    handle(dl, ctx, handleRect(m, 1, panel), "D", false, m.activeHandle == 1);
+    handle(dl, ctx, handleRect(m, 2, panel), "S", ! m.isAdsrActive() && m.holdInf, m.activeHandle == 2);
+    handle(dl, ctx, handleRect(m, 3, panel), "R", m.releaseInf, m.activeHandle == 3);
 }
 
 void EnvelopeEditor::drawThumb(DrawList& dl, const UiContext&, RectF r, const EnvelopeModel& m)
 {
-    // kit_track env_thumb(): attack / hold / release as fractions of the thumbnail (hold INF = 55 %).
     const float x0 = r.x + 14, y0 = r.y + 12, y1 = r.bottom() - 10, w = r.w - 28;
     const float total = std::max(1e-3f, m.windowS);
-    const float a = std::min(1.0f, m.attackS / total), hd = m.holdInf ? 1.0f : std::min(1.0f, holdEnd(m) / total),
-                rl = m.releaseInf ? 1.0f : std::min(1.0f, m.releaseS / total);
-    const float xa = x0 + a * w * 0.3f;
-    const float xh = x0 + w * (hd >= 1 ? 0.55f : 0.3f + hd * 0.3f);
-    const float xr = xh + w * 0.45f * rl;
+    const auto fill = theme::withOpacity(m.colour, 0.12f);
+
+    if (! m.isAdsrActive())
+    {
+        // kit_track env_thumb(): attack / hold / release as fractions of the thumbnail (hold INF = 55 %).
+        const float a = std::min(1.0f, m.attackS / total),
+                    hd = m.holdInf ? 1.0f : std::min(1.0f, holdAnchorS(m) / total),
+                    rl = m.releaseInf ? 1.0f : std::min(1.0f, m.releaseS / total);
+        const float xa = x0 + a * w * 0.3f;
+        const float xh = x0 + w * (hd >= 1 ? 0.55f : 0.3f + hd * 0.3f);
+        const float xr = xh + w * 0.45f * rl;
+        Poly poly;
+        poly.add(x0, y1);
+        poly.add(xa, y0);
+        poly.add(xh, y0);
+        poly.add(xr, y1);
+        for (float x = x0; x < xr; x += 2)
+        {
+            const float y = yAt(poly, x + 1);
+            dl.fill({x, y, 2, y1 - y}, fill);
+        }
+        stroke(dl, poly, 2, m.colour);
+        return;
+    }
+
+    const float ySus = y1 - (y1 - y0) * std::clamp(m.sustain01, 0.0f, 1.0f);
+    auto tx = [&](float s) { return x0 + w * std::clamp(s / total, 0.0f, 1.0f); };
+    const float xa = tx(std::max(0.0f, m.attackS));
+    const float xh = tx(holdAnchorS(m));
+    const float xd = tx(sustainStartS(m));
+    const float xs = m.releaseInf ? (x0 + w) : tx(sustainEndS(m));
+    const float xr = m.releaseInf ? (x0 + w) : tx(releaseEndS(m));
     Poly poly;
     poly.add(x0, y1);
     poly.add(xa, y0);
-    poly.add(xh, y0);
-    poly.add(xr, y1);
-    const auto fill = theme::withOpacity(m.colour, 0.12f);
-    for (float x = x0; x < xr; x += 2)
+    if (! m.holdInf && m.holdS > std::max(0.0f, m.attackS))
+        poly.add(xh, y0);
+    poly.add(xd, ySus);
+    poly.add(xs, ySus);
+    if (! m.releaseInf)
+        poly.add(xr, y1);
+    const float xEnd = poly.p[static_cast<std::size_t>(poly.n - 1)].x;
+    for (float x = x0; x < xEnd; x += 2)
     {
         const float y = yAt(poly, x + 1);
-        dl.fill({x, y, 2, y1 - y}, fill);
+        if (y < y1 - 0.5f)
+            dl.fill({x, y, 2, y1 - y}, fill);
     }
     stroke(dl, poly, 2, m.colour);
 }
