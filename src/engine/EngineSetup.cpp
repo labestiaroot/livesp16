@@ -11,13 +11,13 @@
 namespace engine
 {
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
-    // clang-format off
+                 // clang-format off
     : stripModBusStore_(std::make_unique<mod::StripPlugModBus>()),                             // rt-ok: constructor
       stripModBus_(*stripModBusStore_),                                                        // rt-ok: constructor
       fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),            // rt-ok: constructor
       fxScenes_(*fxScenesStore_), sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
       flightRecorder_(std::make_unique<RtFlightRecorder>())                                    // rt-ok: constructor
-    // clang-format on
+// clang-format on
 {
     b_ = std::make_unique<BlockBuffers>();                      // rt-ok: constructor
     inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
