@@ -40,7 +40,8 @@ TEST_CASE("layout v4: ContextBar PR-D2 slots are 4 lpx aligned, inside [0..1280,
     namespace L = gui::layout;
     const std::array<gui::RectF, 8> menuSlots = {L::slotA,    L::slotB,        L::slotD,   L::mixerBtn,
                                                  L::busesBtn, L::xyFxReserved, L::songBtn, L::utilityBtn};
-    // Verify top-level non-overlapping slots (slotA, slotB, slotD, mixerBtn, busesBtn, xyFxReserved, songBtn, utilityBtn).
+    // Verify top-level non-overlapping slots (slotA, slotB, slotD, mixerBtn, busesBtn, xyFxReserved, songBtn,
+    // utilityBtn).
     for (std::size_t i = 0; i < menuSlots.size(); ++i)
     {
         const auto& r = menuSlots[i];
@@ -69,8 +70,9 @@ TEST_CASE("layout v4: ContextBar PR-D2 slots are 4 lpx aligned, inside [0..1280,
     CHECK_FALSE(overlaps(L::trackTypeBox, L::bypassBox));
 }
 
-TEST_CASE("layout v4: SceneView v2 geometry is 4 lpx aligned, inside BodyTemplate::Full, pad-ordered, and non-overlapping",
-          "[gui][layout]")
+TEST_CASE(
+    "layout v4: SceneView v2 geometry is 4 lpx aligned, inside BodyTemplate::Full, pad-ordered, and non-overlapping",
+    "[gui][layout]")
 {
     namespace L = gui::layout;
     std::vector<gui::RectF> disjoint;
@@ -160,7 +162,8 @@ TEST_CASE("layout v4: SceneView v2 geometry is 4 lpx aligned, inside BodyTemplat
             CHECK_FALSE(overlaps(disjoint[i], disjoint[j]));
 }
 
-TEST_CASE("ContextBar PR-D2: renders BPM, POS, MIXER, BUSES (N), SONG, UTILITY (no QUANTIZE/SCOPE/SCN·PAT) and hits exact items",
+TEST_CASE("ContextBar PR-D2: renders BPM, POS, MIXER, BUSES (N), SONG, UTILITY (no QUANTIZE/SCOPE/SCN·PAT) and hits "
+          "exact items",
           "[gui][contextbar]")
 {
     namespace L = gui::layout;
@@ -173,7 +176,6 @@ TEST_CASE("ContextBar PR-D2: renders BPM, POS, MIXER, BUSES (N), SONG, UTILITY (
     m.scene = "02";
     m.pattern = "07";
     m.activeDevices = 4;
-    m.patternScope = 1; // legacy field, not rendered per D-03
 
     bar.set(m);
     gui::DrawList dl;
@@ -242,8 +244,8 @@ TEST_CASE("EngineFeeds & Meter: silent feed preserves -1e9 peakAtMs and dirty ==
     gui::UiState state;
     gui::Meter meter({1192, 152, 88, 480}, "master", &state, &feeds);
 
-    const gui::MeterSnapshot silent {};
-    const gui::PlayheadSnapshot idlePlayhead {};
+    const gui::MeterSnapshot silent{};
+    const gui::PlayheadSnapshot idlePlayhead{};
 
     // 1. Silent feed keeps peakAtMs unchanged (-1e9) and Meter::dirty == false.
     feeds.supply(silent, idlePlayhead);
@@ -259,7 +261,7 @@ TEST_CASE("EngineFeeds & Meter: silent feed preserves -1e9 peakAtMs and dirty ==
 
     // 2. Non-silent peak on L channel (0.25f, R = 0.0f) sets dirty(nowMs) == true during decay + peak-hold,
     //    then returns false once decayed to -120.0f and peak-hold expires (> motionPeakHoldMs + 20).
-    gui::MeterSnapshot leftPeak {};
+    gui::MeterSnapshot leftPeak{};
     leftPeak.masterPeak = {0.25f, 0.0f};
     feeds.supply(leftPeak, idlePlayhead);
     double t = 2000.0;
@@ -293,7 +295,7 @@ TEST_CASE("EngineFeeds & Meter: silent feed preserves -1e9 peakAtMs and dirty ==
     CHECK(feeds.master().peakAtMs[1] == -1e9);
     CHECK_FALSE(meter.dirty(4000.0));
 
-    gui::MeterSnapshot rightPeak {};
+    gui::MeterSnapshot rightPeak{};
     rightPeak.masterPeak = {0.0f, 0.25f};
     feeds.supply(rightPeak, idlePlayhead);
     double tr = 5000.0;

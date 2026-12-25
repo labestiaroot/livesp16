@@ -211,8 +211,15 @@ struct ShellRig
         cfg.commands = [this](const gui::UiCommand& c)
         {
             cmds.push_back({std::string(c.id), c.a, c.b, c.c});
-            if (c.id == "scene.focus" && shell != nullptr)
-                shell->state().focusedScene = c.a;
+            if (commandResult && shell != nullptr)
+            {
+                if (c.id == "scene.focus")
+                    shell->state().focusedScene = c.a;
+                else if (c.id == "device.matrix.setRack")
+                    shell->state().deviceMatrixRack = c.a;
+                else if (c.id == "mixer.toggleLayer")
+                    shell->state().mixerLayer = (c.a != 0) ? 1 : 0;
+            }
             return commandResult;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));
