@@ -192,6 +192,7 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 - **Global FX EngineSync and per-rack MIDI Out (P1-1 / P1-2):** `EngineSync::syncGlobalFx()` wired on global slot mutations/undo-redo (Send A/B/Master); `MidiStage::lastScene_` expanded to `16` independent racks.
 - **UI-side parity note:** popup catalog now exposes `66` registered entries and screens carry explicit `R%02d` / `R%02d T%02d` context badges (see Atlas `03`).
 - **PR-B7A-R2 (`#180`):** `MixerRack` muted `BusKind::Rack` `PreFader`/`PostInsert` ghost sidechain execution (`PostFader` silenced), `Sequencer`/`PerfStage` removal of ambiguous `rack == 0` sentinel, `EngineSync::syncFxSlot` -> `prefetchFxForRack`, `Performer::postPadNote` velocity clamp, and `ModelCodec` dual `channels`/`rackTrackChannels` reconciliation.
+- **PR-B7A-R3 (`#181`):** `MotionPlayer::processBackgroundRacks` wired into `Engine::stepModulation` for concurrent 16x16 Motion parity (zero-alloc, polymeter `ownGridMask`, focused-rack handoff), and `MuteLatchMsg` moved to a wait-free atomic seqlock in `EngineBridge` restoring `sizeof(EngineMsg) <= 32`.
 
 ---
 
