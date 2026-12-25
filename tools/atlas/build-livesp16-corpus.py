@@ -35,7 +35,7 @@ from typing import Any
 
 SCHEMA_VERSION = "2.0.0"
 PROJECT_NAME = "livesp16"
-PROJECT_VERSION = "0.0.1"
+PROJECT_VERSION = "1.0.0"
 PROJECT_LICENSE = "AGPL-3.0-only"
 
 SRC_EXTENSIONS = (".h", ".hpp", ".c", ".cpp", ".cc")
