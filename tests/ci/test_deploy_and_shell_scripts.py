@@ -99,6 +99,7 @@ def _read_jsonl(path):
 
 def _env_with_bin(bin_dir, extra=None):
     env = os.environ.copy()
+    env.pop("SP16_BUILD_ROOT", None)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     if extra:
         env.update(extra)
@@ -558,6 +559,9 @@ if os.environ.get("MOCK_DOCKER_LOG"):
         fh.write(json.dumps({"image": image, "mounts": mounts, "env": denv, "cmd": cmd}) + "\\n")
 if os.environ.get("MOCK_DOCKER_SKIP_EXEC") == "1": sys.exit(0)
 cenv = {**os.environ, **denv, "PATH": os.environ["MOCK_INNER_BIN"] + os.pathsep + os.environ.get("PATH", "")}
+for var in ("ARMEL_BUILD_DIR", "UNIT_BUILD_DIR"):
+    if cenv.get(var) == "/b" and "/b" in mounts:
+        cenv[var] = mounts["/b"]
 sys.exit(subprocess.run(cmd, cwd=mounts["/w"], env=cenv, timeout=30, check=False).returncode)
 """,
         )
@@ -762,6 +766,209 @@ print("All tests passed (1 assertion in 1 test case)")
             )
             self.assertEqual(res_objdump_fail.returncode, 1)
             self.assertIn("Error: arm-linux-gnueabi-objdump failed for:", res_objdump_fail.stderr)
+
+    @staticmethod
+    def _install_plugin_readelf_stub(bin_dir):
+        body = """import json, os, sys
+if os.environ.get("MOCK_PLUGIN_READELF_LOG"):
+    with open(os.environ["MOCK_PLUGIN_READELF_LOG"], "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(sys.argv[1:]) + "\\n")
+args = sys.argv[1:]
+if "-h" in args:
+    abi = "hard-float ABI" if os.environ.get("MOCK_PLUGIN_HARDFLOAT") == "1" else "soft-float ABI"
+    print("ELF Header:")
+    print("  Class:                             ELF32")
+    print("  Type:                              DYN (Shared object file)")
+    print("  Machine:                           ARM")
+    print(f"  Flags:                             0x5000200, Version5 EABI, {abi}")
+elif "--dyn-syms" in args:
+    print("     1: 00001000     4 OBJECT  GLOBAL DEFAULT   12 clap_entry")
+    if os.environ.get("MOCK_PLUGIN_EXTRA_EXPORT") == "1":
+        print("     2: 00001010     4 FUNC    GLOBAL DEFAULT   12 leaked_sym")
+elif "-d" in args:
+    print(" 0x00000001 (NEEDED) Shared library: [libc.so.6]")
+    if os.environ.get("MOCK_PLUGIN_LIBSTDCXX") == "1":
+        print(" 0x00000001 (NEEDED) Shared library: [libstdc++.so.6]")
+elif "-V" in args:
+    for ver in os.environ.get("MOCK_PLUGIN_GLIBC", "GLIBC_2.4,GLIBC_2.13").split(","):
+        if ver:
+            print(f"  0x0010:   Name: {ver}  Flags: none  Version: 2")
+"""
+        _write_py_exec(Path(bin_dir) / "arm-linux-gnueabi-readelf", body)
+        _write_py_exec(Path(bin_dir) / "readelf", body)
+
+    def test_check_glibc_allow_shared_plugin_delegates_to_check_plugin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            glibc = _stage_script(root, "toolchain/check-glibc.sh")
+            _stage_script(root, "sdk/sp16-clap/check-plugin.sh")
+            plugin_bin = root / "plugin_bin"
+            plugin_bin.mkdir()
+            self._install_plugin_readelf_stub(plugin_bin)
+            _write_exec(
+                plugin_bin / "arm-linux-gnueabi-objdump",
+                "#!/bin/sh\necho 'unexpected objdump call' >&2\nexit 99\n",
+            )
+            plugin = root / "fx.clap"
+            plugin.write_bytes(b"\x7fELF")
+            rlog = root / "plugin_readelf.jsonl"
+
+            res_usage = _run(["sh", glibc, "--allow-shared-plugin"], env=_env_with_bin(plugin_bin))
+            self.assertEqual(res_usage.returncode, 1)
+            self.assertIn("Usage:", res_usage.stderr)
+
+            res_missing = _run(
+                ["sh", glibc, "--allow-shared-plugin", root / "missing.clap"],
+                env=_env_with_bin(plugin_bin),
+            )
+            self.assertEqual(res_missing.returncode, 1)
+            self.assertIn("Error: file not found or not readable:", res_missing.stderr)
+
+            res_ok = _run(
+                ["sh", glibc, "--allow-shared-plugin", plugin],
+                env=_env_with_bin(plugin_bin, {"MOCK_PLUGIN_READELF_LOG": str(rlog)}),
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+            self.assertIn(f"ok: {plugin}", res_ok.stdout)
+            flags_seen = {call[0] for call in _read_jsonl(rlog)}
+            self.assertTrue({"-h", "--dyn-syms", "-d", "-V"}.issubset(flags_seen))
+
+            res_fail = _run(
+                ["sh", glibc, "--allow-shared-plugin", plugin],
+                env=_env_with_bin(plugin_bin, {"MOCK_PLUGIN_EXTRA_EXPORT": "1"}),
+            )
+            self.assertEqual(res_fail.returncode, 1)
+            self.assertIn("FAIL: exports more than clap_entry:", res_fail.stdout)
+
+    def test_check_plugin_zero_args_and_three_part_glibc_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            check_plugin = _stage_script(root, "sdk/sp16-clap/check-plugin.sh")
+            plugin_bin = root / "plugin_bin"
+            plugin_bin.mkdir()
+            self._install_plugin_readelf_stub(plugin_bin)
+            plugin = root / "synth.clap"
+            plugin.write_bytes(b"\x7fELF")
+
+            for argv in ([], [""]):
+                with self.subTest(argv=argv):
+                    res = _run(["sh", check_plugin] + argv, env=_env_with_bin(plugin_bin))
+                    self.assertEqual(res.returncode, 2)
+                    self.assertIn("usage:", res.stderr)
+                    self.assertNotIn("unbound", res.stderr.lower())
+                    self.assertNotIn("not set", res.stderr.lower())
+
+            for allowed in ("GLIBC_2.13", "GLIBC_2.13.0", "GLIBC_2.4,GLIBC_2.13,GLIBC_2.13.0"):
+                with self.subTest(allowed=allowed):
+                    res = _run(
+                        ["sh", check_plugin, plugin, "--unit"],
+                        env=_env_with_bin(plugin_bin, {"MOCK_PLUGIN_GLIBC": allowed}),
+                    )
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertIn(f"ok: {plugin}", res.stdout)
+
+            for rejected in ("GLIBC_2.13.1", "GLIBC_2.13.10", "GLIBC_2.14", "GLIBC_3.0"):
+                with self.subTest(rejected=rejected):
+                    res = _run(
+                        ["sh", check_plugin, plugin, "--unit"],
+                        env=_env_with_bin(plugin_bin, {"MOCK_PLUGIN_GLIBC": f"GLIBC_2.13,{rejected}"}),
+                    )
+                    self.assertEqual(res.returncode, 1)
+                    self.assertIn("FAIL: needs glibc symbols newer than 2.13:", res.stdout)
+                    self.assertIn(rejected, res.stdout)
+
+    def test_sp16_build_root_override_armel_check_and_unit_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, armel_script, _, bin_dir, inner_bin = self._stage(tmp)
+            unit_script = _stage_script(root, "scripts/unit-build.sh")
+            out_root = Path(tmp) / "custom-builds"
+
+            expected_armel = out_root / "livesp16" / "armel-headless"
+            _write_exec(expected_armel / "src/app/livesp16", "#!/bin/sh\nexit 0\n")
+            _write_exec(expected_armel / "tests/tests_ok", "#!/bin/sh\nexit 0\n")
+            res_armel = _run(
+                ["bash", armel_script, "--build-only"],
+                env=self._base_env(root, bin_dir, inner_bin, {"SP16_BUILD_ROOT": str(out_root)}),
+            )
+            self.assertEqual(res_armel.returncode, 0, res_armel.stdout + res_armel.stderr)
+            dcall = _read_jsonl(root / "docker.jsonl")[-1]
+            self.assertEqual(dcall["mounts"].get("/b"), str(expected_armel))
+            self.assertEqual(dcall["env"].get("ARMEL_BUILD_DIR"), "/b")
+            cmake_calls = _read_jsonl(root / "cmake.jsonl")
+            self.assertEqual(
+                cmake_calls[0],
+                [
+                    "--preset",
+                    "armel-headless",
+                    "-B",
+                    str(expected_armel),
+                    f"-DAPP_DELIVERABLES_DIR={expected_armel}/deliverables/armel-headless",
+                ],
+            )
+            self.assertEqual(cmake_calls[1], ["--build", str(expected_armel)])
+            self.assertEqual(
+                [c[-1] for c in _read_jsonl(root / "readelf.jsonl") if "-l" in c],
+                [f"{expected_armel}/src/app/livesp16", f"{expected_armel}/tests/tests_ok"],
+            )
+
+            livesp16_root = Path(tmp) / "named-builds" / "livesp16"
+            res_armel_named = _run(
+                ["bash", armel_script, "--build-only"],
+                env=self._base_env(
+                    root,
+                    bin_dir,
+                    inner_bin,
+                    {"SP16_BUILD_ROOT": f"{livesp16_root}/", "MOCK_DOCKER_SKIP_EXEC": "1"},
+                ),
+            )
+            self.assertEqual(res_armel_named.returncode, 0, res_armel_named.stderr)
+            self.assertEqual(_read_jsonl(root / "docker.jsonl")[-1]["mounts"].get("/b"), str(livesp16_root / "armel-headless"))
+            self.assertTrue((livesp16_root / "armel-headless").is_dir())
+
+            for log_name in ("docker.jsonl", "cmake.jsonl", "readelf.jsonl"):
+                (root / log_name).unlink()
+
+            expected_unit = out_root / "livesp16" / "unit-armel"
+            _write_exec(expected_unit / "src/app/livesp16", "#!/bin/sh\nexit 0\n")
+            res_unit = _run(
+                ["bash", unit_script, "unit-img:v1", "-j2"],
+                env=self._base_env(root, bin_dir, inner_bin, {"SP16_BUILD_ROOT": str(out_root)}),
+            )
+            self.assertEqual(res_unit.returncode, 0, res_unit.stdout + res_unit.stderr)
+            udcall = _read_jsonl(root / "docker.jsonl")[-1]
+            self.assertEqual(udcall["image"], "unit-img:v1")
+            self.assertEqual(udcall["mounts"].get("/b"), str(expected_unit))
+            self.assertEqual(udcall["env"].get("UNIT_BUILD_DIR"), "/b")
+            self.assertEqual(udcall["env"].get("JOBS"), "-j2")
+            ucmake = _read_jsonl(root / "cmake.jsonl")
+            self.assertEqual(
+                ucmake[0],
+                [
+                    "--preset",
+                    "unit-armel",
+                    "-B",
+                    str(expected_unit),
+                    f"-DAPP_DELIVERABLES_DIR={expected_unit}/deliverables/unit-armel",
+                ],
+            )
+            self.assertEqual(ucmake[1], ["--build", str(expected_unit), "--", "-j2"])
+            self.assertEqual(
+                [c[-1] for c in _read_jsonl(root / "readelf.jsonl") if "-l" in c],
+                [f"{expected_unit}/src/app/livesp16"],
+            )
+
+            res_unit_named = _run(
+                ["bash", unit_script],
+                env=self._base_env(
+                    root,
+                    bin_dir,
+                    inner_bin,
+                    {"SP16_BUILD_ROOT": str(livesp16_root), "MOCK_DOCKER_SKIP_EXEC": "1"},
+                ),
+            )
+            self.assertEqual(res_unit_named.returncode, 0, res_unit_named.stderr)
+            self.assertEqual(_read_jsonl(root / "docker.jsonl")[-1]["mounts"].get("/b"), str(livesp16_root / "unit-armel"))
+            self.assertTrue((livesp16_root / "unit-armel").is_dir())
 
 
 class TestSmokeBootSh(unittest.TestCase):

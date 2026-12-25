@@ -246,6 +246,24 @@ class TestCiAuditCliArgsAndLint(unittest.TestCase):
             fail_res = run_ci(bad_script, ["--lint"], env={"PATH": no_sc_path})
             self.assertEqual(fail_res.returncode, 5)
 
+    def test_lint_fails_when_ci_true_and_shellcheck_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script, _ = make_temp_repo(root)
+            no_sc_dir = root / "no_sc"
+            no_sc_dir.mkdir()
+            no_sc_path = make_minimal_path(no_sc_dir, {"shellcheck"})
+
+            ci_res = run_ci(script, ["--lint"], env={"PATH": no_sc_path, "CI": "true"})
+            self.assertNotEqual(ci_res.returncode, 0)
+            self.assertEqual(ci_res.returncode, 1)
+            self.assertIn("shellcheck required", ci_res.stderr)
+            self.assertIn("CI=true", ci_res.stderr)
+
+            non_ci_res = run_ci(script, ["--lint"], env={"PATH": no_sc_path, "CI": "false"})
+            self.assertEqual(non_ci_res.returncode, 0, non_ci_res.stderr)
+            self.assertIn("skipping shellcheck", non_ci_res.stderr)
+
 
 class TestCiAuditArmelOpt(unittest.TestCase):
     """Tests for scripts/ci-audit.sh --armel-opt."""

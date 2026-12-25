@@ -581,6 +581,24 @@ class TestAtlasParity(DocsSyncFixtureTestCase):
         proc = self.run_gate()
         self.assert_fails(proc, "INDEX.md missing")
 
+    def test_cmake_atlas_version_mismatch_and_match(self) -> None:
+        self.write(
+            "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "# project(livesp16 VERSION 9.9.9)\n"
+            "project(livesp16 VERSION 1.0.0 LANGUAGES C CXX)\n",
+        )
+        data = self.read_json("docs/atlas/livesp16-atlas-index.json")
+        data["version"] = "0.0.1"
+        self.write_json("docs/atlas/livesp16-atlas-index.json", data)
+        proc_bad = self.run_gate()
+        self.assert_fails(proc_bad, "atlas version mismatch: doc=0.0.1 cmake=1.0.0")
+
+        data["version"] = "1.0.0"
+        self.write_json("docs/atlas/livesp16-atlas-index.json", data)
+        proc_ok = self.run_gate()
+        self.assert_clean(proc_ok)
+
 
 class TestManifestParity(DocsSyncFixtureTestCase):
     def test_manifest_git_commit_mismatch_fails(self) -> None:
@@ -693,6 +711,71 @@ class TestManifestParity(DocsSyncFixtureTestCase):
         path = self.write("bad-manifest.json", "{not valid json")
         proc = self.run_gate("--manifest", str(path))
         self.assert_fails(proc, "manifest parse error")
+
+    def test_umbrella_parent_fallback_manifest_discovered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            umbrella = pathlib.Path(tmp)
+            repo = umbrella / "projects" / "livesp16"
+            _write(repo, "CHANGELOG.md", BASE_CHANGELOG)
+            _write(repo, "README.md", "# Fixture\n\nSee [guide](docs/guide.md).\n")
+            _write(
+                repo,
+                "docs/guide.md",
+                "# Guide\n\nSee [README](../README.md) and [section](#section).\n",
+            )
+            _write(
+                repo,
+                "docs/atlas/livesp16-atlas-index.json",
+                json.dumps(_base_atlas_data(), indent=2) + "\n",
+            )
+            _write(repo, "docs/atlas/INDEX.md", BASE_INDEX)
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-q", "-m", "chore: init"], cwd=str(repo), check=True, capture_output=True)
+
+            self.assertFalse(
+                (repo / "dist" / "livesp16-atlas" / "index" / "livesp16-manifest.json").exists()
+            )
+            umbrella_manifest = _write(
+                umbrella,
+                "dist/livesp16-atlas/index/livesp16-manifest.json",
+                json.dumps(_matching_manifest(), indent=2) + "\n",
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT_PATH),
+                    "--repo-root",
+                    str(repo),
+                    "--require-manifest",
+                    "--json",
+                ],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["manifest"], "checked")
+
+            drifted = _matching_manifest()
+            drifted["metrics"]["sourceFiles"] = 999
+            umbrella_manifest.write_text(json.dumps(drifted, indent=2) + "\n", encoding="utf-8")
+            proc_drift = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "--repo-root", str(repo)],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_drift.returncode, 1, msg=proc_drift.stdout + proc_drift.stderr)
+            self.assertIn("manifest sourceFiles mismatch: doc=10 manifest=999", proc_drift.stdout)
 
 
 class TestLinks(DocsSyncFixtureTestCase):
