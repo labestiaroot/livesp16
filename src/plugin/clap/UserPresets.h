@@ -1,5 +1,5 @@
 // The user presets of plug-ins, in the shared standard (folders named after no app; the same files in every app that
-// hosts the plug-in, freesp16 PR #16's format):
+// hosts the plug-in, v1 PR #16's shared preset format):
 //
 //   <root>/<sha256 hex of the plug-in id>/p-<name>.preset      root = <shared>/Presets/Plugins
 //

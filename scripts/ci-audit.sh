@@ -47,8 +47,8 @@ run_lint() {
   if [ "${#sh_files[@]}" -gt 0 ]; then
     if command -v shellcheck >/dev/null 2>&1; then
       shellcheck -S warning "${sh_files[@]}"
-    elif [ "${CI_AUDIT_REQUIRE_SHELLCHECK:-0}" = "1" ]; then
-      echo "ci-audit: shellcheck required (CI_AUDIT_REQUIRE_SHELLCHECK=1) but not found" >&2
+    elif [ "${CI_AUDIT_REQUIRE_SHELLCHECK:-0}" = "1" ] || [ "${CI:-}" = "true" ]; then
+      echo "ci-audit: shellcheck required (CI=${CI:-unset}, CI_AUDIT_REQUIRE_SHELLCHECK=${CI_AUDIT_REQUIRE_SHELLCHECK:-0}) but not found" >&2
       exit 1
     else
       echo "ci-audit: warning: shellcheck not found; skipping shellcheck -S warning" >&2

@@ -1,4 +1,4 @@
-# freesp16 CLAP SDK (plan §10.2): how a plug-in for PLUGIN tracks is built, and the example synth.
+# SP16:LIVE CLAP SDK (plan §10.2): how a plug-in for PLUGIN tracks is built, and the example synth.
 #
 #   sp16_clap_plugin(<target> <sources...>)
 #     a MODULE <target>.clap with the CLAP + sixteen/ headers, hidden visibility, the version script that exports only
@@ -7,7 +7,7 @@
 #     runtime is from GCC 4.6 and its glibc is 2.13.
 #
 # Standalone: cmake -S sdk/sp16-clap -B build-sdk [-DCMAKE_TOOLCHAIN_FILE=sdk/sp16-clap/toolchain-sp16.cmake]
-# In the freesp16 tree the example is built as a test plug-in (tests/unit/plugin load it).
+# In the livesp16 tree the example is built as a test plug-in (tests/unit/plugin load it).
 cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED PROJECT_NAME)
     project(sp16_clap_sdk LANGUAGES CXX)

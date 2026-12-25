@@ -1,4 +1,4 @@
-# freesp16 CLAP SDK
+# SP16:LIVE CLAP SDK
 
 Plug-ins for PLUGIN tracks are ordinary [CLAP](https://github.com/free-audio/clap) 1.2 plug-ins. This folder has
 what a plug-in needs beyond the CLAP headers (`third_party/clap/include`):
@@ -25,7 +25,7 @@ What the host does with a plug-in:
 
 - **Scanning.** Each binary is opened in a separate probe process (a crash or hang there blocklists the file with
   the reason, it never takes the app down). Its descriptors are cached by path, size and modification time.
-  `freesp16 --clap-scan [folder...]` prints what the scanner finds, blocklist reasons included.
+  `livesp16 --clap-scan [folder...]` prints what the scanner finds, blocklist reasons included.
 - **Threads.** `init`, `activate`, the params/state/preset calls and every `org.sixteen.screen` call are on the
   main thread; `start_processing`, `process` and `stop_processing` on the audio thread. The host checks this and logs
   violations both ways (`thread-check` is available).

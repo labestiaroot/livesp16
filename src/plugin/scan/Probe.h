@@ -1,4 +1,4 @@
-// The CLAP probe process (plan §10.2): `freesp16 --clap-probe <binary> <result file>` loads one plug-in binary,
+// The CLAP probe process (plan §10.2): `livesp16 --clap-probe <binary> <result file>` loads one plug-in binary,
 // creates and inits each plug-in it declares, reads its ports, and writes what it found to the result file. It
 // runs in a child process (plugin/scan/Scanner) so a binary that crashes or hangs while loading takes only the probe
 // down. The result file is a line format shared with the scanner's cache (ScanFormat).

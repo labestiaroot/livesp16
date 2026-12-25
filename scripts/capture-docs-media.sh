@@ -10,13 +10,26 @@
 #
 #   scripts/capture-docs-media.sh [--audit-sheets] [--audit-out <dir>]
 #
-# Environment: BUILD_DIR (default build/docs-media), JOBS (default 4), SKIP_BUILD=1 (reuse the binaries),
+# Environment: BUILD_DIR (default $SP16_BUILD_ROOT/docs-media, $HOME/builds/livesp16/docs-media on /mnt/c/, or build/docs-media),
+# SP16_BUILD_ROOT, JOBS (default 4), SKIP_BUILD=1 (reuse the binaries),
 # SKIP_COMPOSE=1 (stop after the raw frames in $BUILD_DIR/raw), PYTHON (default python3),
 # AUDIT_SHEETS=1 (same as --audit-sheets), AUDIT_OUT (default $BUILD_DIR/sheets).
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
-build=${BUILD_DIR:-build/docs-media}
+if [ -n "${BUILD_DIR:-}" ]; then
+    build="$BUILD_DIR"
+elif [ -n "${SP16_BUILD_ROOT:-}" ]; then
+    build_root="${SP16_BUILD_ROOT%/}"
+    case "$build_root" in
+        */livesp16) build="${build_root}/docs-media" ;;
+        *) build="${build_root}/livesp16/docs-media" ;;
+    esac
+elif [[ "$root" == /mnt/c/* ]]; then
+    build="${HOME}/builds/livesp16/docs-media"
+else
+    build="build/docs-media"
+fi
 jobs=${JOBS:-4}
 python=${PYTHON:-python3}
 audit_sheets=${AUDIT_SHEETS:-0}

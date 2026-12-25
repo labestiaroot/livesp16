@@ -1,7 +1,7 @@
 // The native project bundle (plan §11.1):
 //
 //   <name>.sixteen/
-//     manifest.cbor            {1: format "freesp16-bundle", 2: bundle schema, 3: app version,
+//     manifest.cbor            {1: format kBundleFormat (legacy on-disk tag), 2: bundle schema, 3: app version,
 //                               4: [{1: chunk file, 2: chunk schema, 3: size, 4: crc32c}]}
 //     project.cbor             the Project without its scenes
 //     scene-01.cbor … scene-16.cbor (or rack-01.cbor … rack-16.cbor)

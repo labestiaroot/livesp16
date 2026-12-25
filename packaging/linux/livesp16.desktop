@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Live Sixteen
+Name=SP16:LIVE
 GenericName=Sampler and sequencer
 Comment=Open firmware of the TORAIZ SP-16, running on the desktop
 Exec=livesp16

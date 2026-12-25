@@ -11,6 +11,7 @@
 #   scripts/emu-smoke.sh <djs1000-emulator checkout> [seconds] [toolchain image]
 #   EMU_UNIT=djs1000 selects the DJS-1000 profile and requires a DJS-capable build.
 #   EMU_APP_ARGS="--audio_inputs=-1 …" adds arguments to the app's command line.
+#   SP16_BUILD_ROOT overrides the build root (defaults to $HOME/builds/livesp16 when running under /mnt/c/).
 #
 # The emulator checkout is mounted read-only; only its shim/djsdev.c is compiled (against the sysroot's glibc 2.13).
 # No firmware is needed. The run log is saved alongside the screenshot.
@@ -19,17 +20,47 @@ emu=$(cd "${1:?usage: scripts/emu-smoke.sh <djs1000-emulator checkout> [seconds]
 secs=${2:-20}
 image=${3:-sp16-toolchain:v2-gcc13}
 root=$(cd "$(dirname "$0")/.." && pwd)
-test -x "$root/build/unit-armel/src/app/livesp16" || { echo "no unit build: run scripts/unit-build.sh first" >&2; exit 1; }
+if [ -n "${SP16_BUILD_ROOT:-}" ]; then
+  build_root="${SP16_BUILD_ROOT%/}"
+  case "$build_root" in
+    */livesp16) build_base="$build_root" ;;
+    *) build_base="${build_root}/livesp16" ;;
+  esac
+elif [[ "$root" == /mnt/c/* ]]; then
+  build_base="${HOME}/builds/livesp16"
+else
+  build_base="$root/build"
+fi
+unit_build="$build_base/unit-armel"
+test -x "$unit_build/src/app/livesp16" || { echo "no unit build: run scripts/unit-build.sh first" >&2; exit 1; }
 test -f "$emu/shim/djsdev.c" || { echo "no shim/djsdev.c in $emu" >&2; exit 1; }
 unit=${EMU_UNIT:-sp16}
 case "$unit" in
-  sp16) profile=1; usb_stop="tap 5 6"; main_pcm="ak4458audio,0"; out="$root/build/emu-smoke" ;;
-  djs1000) profile=0; usb_stop="tap 1 0"; main_pcm="ak4452audio,1"; out="$root/build/emu-smoke-djs1000" ;;
+  sp16) profile=1; usb_stop="tap 5 6"; main_pcm="ak4458audio,0"; out="$build_base/emu-smoke" ;;
+  djs1000) profile=0; usb_stop="tap 1 0"; main_pcm="ak4452audio,1"; out="$build_base/emu-smoke-djs1000" ;;
   *) echo "EMU_UNIT must be sp16 or djs1000" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
-docker run --rm -v "$root":/w:ro -v "$emu":/emu:ro -v "$out":/out -e SECS="$secs" -e APP_ARGS="${EMU_APP_ARGS:-}" -e HOST_UID="$(id -u)" \
-  -e HOST_GID="$(id -g)" -e UNIT="$unit" -e PROFILE="$profile" -e USB_STOP="$usb_stop" "$image" bash -ec '
+docker_args=(
+  --rm
+  -v "$root":/w:ro
+  -v "$emu":/emu:ro
+  -v "$out":/out
+  -e SECS="$secs"
+  -e APP_ARGS="${EMU_APP_ARGS:-}"
+  -e HOST_UID="$(id -u)"
+  -e HOST_GID="$(id -g)"
+  -e UNIT="$unit"
+  -e PROFILE="$profile"
+  -e USB_STOP="$usb_stop"
+)
+if [ "$build_base" != "$root/build" ]; then
+  docker_args+=(
+    -v "$unit_build":/unit-build:ro
+    -e UNIT_BIN=/unit-build/src/app/livesp16
+  )
+fi
+docker run "${docker_args[@]}" "$image" bash -ec '
   trap "chown -R \$HOST_UID:\$HOST_GID /out" EXIT
   SYS=/opt/sp16/sysroot; L=$SYS/lib/arm-linux-gnueabi
   arm-linux-gnueabi-gcc -O2 -fPIC -shared -nostdlib -DDJSDEV_SP16="$PROFILE" -mfloat-abi=softfp -marm -o /out/libdjsdev.so \
@@ -79,7 +110,7 @@ docker run --rm -v "$root":/w:ro -v "$emu":/emu:ro -v "$out":/out -e SECS="$secs
   app_status=0
   qemu-arm -L "$SYS" -E LD_PRELOAD=/out/libdjsdev.so -E BOOTMENU_UNIT="$UNIT" \
     -E BOOTMENU_STANDBY_READY=/tmp/bootmenu-power/ready \
-    /w/build/unit-armel/src/app/livesp16 --run_seconds="$SECS" --power_key=high --display=x11 \
+    "${UNIT_BIN:-/w/build/unit-armel/src/app/livesp16}" --run_seconds="$SECS" --power_key=high --display=x11 \
     --log_level=debug "${app_args[@]}" >/out/run.log 2>&1 || app_status=$?
   if [ "$app_status" -ne 76 ]; then
     kill "$inputs" 2>/dev/null || true

@@ -359,6 +359,6 @@ jobs:
             flags+=(--draft)
           fi
           gh release create "$TAG" release-assets/* \
-            --title "Live Sixteen v$VERSION" \
+            --title "SP16:LIVE v$VERSION" \
             --notes-file release-notes.md \
             "${flags[@]}"
