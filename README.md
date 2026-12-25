@@ -3,7 +3,7 @@
 <img src="docs/media/banner.png" alt="SP16:LIVE — 16×16 Concurrent Multi-Rack Live Performance OS for Pioneer DJ TORAIZ SP-16" width="100%">
 
 <p>
-  <a href="https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/version-v0.0.1-blue" alt="Version v0.0.1"></a>
+  <a href="https://github.com/labestiaroot/livesp16/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-v1.0.0-blue" alt="Version v1.0.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="License AGPL-3.0-only"></a>
   <a href="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml?query=branch%3Atwo-layer"><img src="https://github.com/labestiaroot/livesp16/actions/workflows/ci.yml/badge.svg?branch=two-layer" alt="CI"></a>
   <a href="https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl"><img src="https://img.shields.io/badge/nightly-nightly--twl-orange" alt="Nightly SP16:LIVE"></a>
@@ -148,7 +148,7 @@ flowchart TB
 **Zero-Flash Guarantee:** `livesp16` boots from a **FAT32** USB stick into RAM via `bootmenu` and never writes to the SP-16's internal firmware or eMMC drive.
 
 1. Format a USB stick as **FAT32 (MBR)**.
-2. Download `autoexec.bin` from `bootmenu` (`v1.3.0+`) and the **SP16:LIVE** hardware binary from the [`v0.0.1` release](https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
+2. Download `autoexec.bin` from `bootmenu` (`v1.3.0+`) and the **SP16:LIVE** hardware binary from the [`v1.0.0` release](https://github.com/labestiaroot/livesp16/releases/tag/v1.0.0) (or [`nightly-twl`](https://github.com/labestiaroot/livesp16/releases/tag/nightly-twl) for bleeding-edge builds).
 3. Copy `autoexec.bin` and the binary (recommended filename **`livesp16-twl`** for SP16:LIVE, or `livesp16` for Classic Base) to the **root** of the USB stick.
 4. Power on the SP-16 without the stick and wait for the stock home screen, then plug the stick into the top-panel **USB-A** port.
 5. When `bootmenu` appears, turn **Selector** to highlight **SP16:LIVE** (`livesp16-twl`) and push **Selector** to boot.

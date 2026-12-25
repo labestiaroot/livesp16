@@ -1,11 +1,11 @@
 ---
 id: livesp16-hardware-burnin-checklist
 title: "SP16:LIVE — 30-Minute Bare-Metal Hardware Burn-In & Pre-Flight Checklist"
-version: "0.0.1"
+version: "1.0.0"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (NXP i.MX6Q, Linux 3.0.101, armel softfp <= GLIBC_2.13)"
 status: active
-date: "2026-12-22"
+date: "2026-12-27"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -98,13 +98,13 @@ Power on the SP-16 with `MAIN` and `PHONES` levels turned down to ~25%. Insert t
   - Confirm `DSP` load stays **`< 80.0%`** (amber warning badge triggers at `>= 80.0%` or on XRUNs).
   - On SSH dev image, inspect `/tmp/livesp16/telemetry.json` (1 Hz non-RT `SystemMonitor` snapshot): confirm `xruns = 0`, `audio_lost = false`, `bridge_cmd_dropped = 0`, `bridge_install_dropped = 0`, `aux_drops = 0`, `capture_gaps = 0`, SoC thermal `< 75.0 °C`, and stable RSS inside `1 GiB` DDR3 (`512 MiB` `SamplePool` cap).
 - [ ] **2.1.2 `UTILITY -> INFO` (`utility.info`):**
-  - Confirm build version `0.0.1`, `imx6` hardware target, and storage status (`H-9` eMMC `< 256 MB` read-only guard active when low).
+  - Confirm build version `1.0.0`, `imx6` hardware target, and storage status (`H-9` eMMC `< 256 MB` read-only guard active when low).
 - [ ] **2.1.3 Prophet-6 `ANALOG FILTER` & `PING LOOP` (`mixer.afs`, `RED-01`, `ERR-11`):**
   - Open **`MIXER` -> `ANALOG FILTER`** (`mixer.afs`) and engage `ACTIVE` on `Master`, `Rack`, and `Track` (confirming single-owner move modal `[Cancel] / [Move Here]` and clickless `256`-sample crossfade).
   - Run **`PING LOOP`**: confirm positive correlation (`ExternalLoop` `180°` polarity negation active, `~804`-frame round-trip lag / `~36`-sample net analog+codec lag) and smooth `DAC7811` HPF sweep (`[4..3276]`, `50 ms` IIR slew, zero zipper noise).
 - [ ] **2.1.4 Network & Passive Pro DJ Link (`UTILITY -> SYNC`, `utility.sync`, `ERR-05`):**
   - Connect a `100Base-TX` Ethernet cable (`IC2602 LAN8720A-CP`) to a CDJ/DJM Link switch (`UDP 50000–50002`, IPv4-only).
-  - Confirm external BPM lock on `Core 2` (`Role::Pdjl`); unplug Ethernet briefly and confirm clock holds internal tempo cleanly after `kLossNs = 2 s` with **zero phase jump** and **zero XRUNs**. *(Note: Ableton Link is `future_roadmap`, not active in `v0.0.1`.)*
+  - Confirm external BPM lock on `Core 2` (`Role::Pdjl`); unplug Ethernet briefly and confirm clock holds internal tempo cleanly after `kLossNs = 2 s` with **zero phase jump** and **zero XRUNs**. *(Note: Ableton Link is `future_roadmap`, not active in `v1.0.0`.)*
 - [ ] **2.2.1 16 Pads, Resistive Touch (`RX[0x2C..0x2F]`) & Touch Calibration (`utility.touchCalibration`):**
   - Strike all 16 FSR pads (`P1..P16`) across light, medium, and firm hits in `PLAY` / `SCALE` / `SLICE` modes; verify responsive velocity and clean release with zero ghost hits.
   - Touch all 4 corners and run **`UTILITY` -> `DISPLAY` -> `TOUCH PANEL CALIBRATION`** (`utility.touchCalibration`) if cursor offset exists; verify calibration persists to `<USB>/livesp16-twl-data/` without modifying internal calibration (`fallback 940/72/87/866`).
@@ -133,6 +133,15 @@ Monitor **`StatusRow` (`BOTH`)** and `/tmp/livesp16/telemetry.json` between scen
 - [ ] Open `LIVE SAMPLING` (`sampling.live`): capture a loop with `QREC`, layer synced overdubs, test **8-layer Undo**, **Auto-Slice**, and offline `PLAYBACK` edits (`TRIM` / `NORM` / `FADE IN` / `FADE OUT` / `REV`).
 - [ ] Verify **`UNSAVED TAKE`** protection blocks destructive track swaps/deletes/loads until saved or discarded.
 - [ ] Verify `Imx6Storage::eject()` refuses unmounting `BOOTMENU_STICK` while allowing safe unmount of secondary USB media when idle (`H-1` `.tmp -> fsync -> rename -> fsync(dir)` atomic `.sixteen` saves).
+
+### 3.x v1.0.0 Stage Feature Burn-In Verification
+- [ ] **16 Concurrent Racks + Polymeter `TrackLength` (`SHIFT+PATTERN`):** populate R01..R16, cycle `Off -> Length -> TrackLength -> Off`, single-tap `1..k` sets track loop from step 1, hold step A + press step B sets `[min, max]` window across bars/Racks; verify per-track rates & 38 Cond/Prob badges in `StepGrid`.
+- [ ] **Multi-Step P-Lock (`STEPS xN`), Lock End Modes (`STEP/LATCH/RING` tail decay), `RAND SLICES` + movable Slice 1 START:** hold multiple steps, `KnobStrip` shows `STEPS xN`, `ParamSource::setLockMulti` writes all held steps in one atomic `MULTI-STEP LOCK` undo group (incl. `SHIFT + Encoder Push` reset); cycle `STEP -> LATCH -> RING` with 485-frame anti-click glide; `seq.randomizeSlices` deterministic splitmix32 in 1 atomic undo step; `SetSliceScreen` unlocks `grids[0]` on `START` and preserves moved start across `GRID SLICE` / `AUTO SLICE`.
+- [ ] **Real `ADSR/AHDSR` Amp Envelope:** verify 4 tactile handles `A/D/S/R` + `HOLD` in `SETTING`, 6-encoder strip (`ATTACK | DECAY | SUSTAIN | RELEASE | VELOCITY | TRIGGER`), 16x16 multi-rack refit (`fitScene_`, `fitTrack_`) + `R%02d T%02d` header badge, 100% bit-exact AHR bypass when decay `== 0` and sustain `== 100%`.
+- [ ] **Two-Layer `16x16` Mute Latch + Global Undo/Redo:** `SHIFT+MUTE` toggles arm-mute mode; `SHIFT+MUTE + pad` and MixerScreen `[ARM MUTE]` pill arm Racks/Tracks; `BlinkSlow`/`BlinkFast` LEDs and quantized wrap-boundary commit in `ScenePatternSwitcher` as one atomic `MUTE LATCH` undo group; `SHIFT+BACK` global Undo with toast; `SHIFT+HOME` short-tap `<600 ms` global Redo with toast; hold `SHIFT+HOME >=600 ms` opens `UTILITY`; full 16x16 cross-rack engine resync.
+- [ ] **Live Modulation Ticks (60fps on `KnobStrip`, `Mixer` L1/L2, `EffectPanel`), `TWO TONE` waveform + `SCROLL NAMES` marquee (`UTILITY -> DISPLAY`), 16x16 Concurrent Motion Sequences:** confirm `viewmodel::FocusedModSnapshot` drives live `p.mod` ticks; persisted `SettingId::WaveformStyle` (`TWO TONE` peak 45% + real O(1) RMS core 100% default vs `STANDARD`); persisted `SettingId::ScrollNames` (`ON`/`OFF`) with deterministic zero-alloc `gui::marquee` (`800 ms` hold, `32 lpx/s`); 16x16 concurrent background-rack Motion Sequences via `MotionPlayer::processBackgroundRacks`.
+- [ ] **Universal Sidechain (`Ducker` across all 5 scopes + muted `BusKind::Rack` `PRE`/`POST-FX` ghost kick + `POST` silence) and Prophet-6 AFS `ERR-11`:** verify Ducker triggers exclusively from external Sidechain audio when connected across Track Insert, Rack Bus, Send A, Send B, Master; muted `BusKind::Rack` buses with active `PreFader`/`PostInsert` ghost subscribers execute Rack FX/XY FX and publish real ghost sidechain taps while `PostFader` silenced (BOMB #1 preserved); Prophet-6 `ACTIVE` `GPIO133 SEL_xDSF/THRU = 0` permanently (`ERR-11`).
+- [ ] **Clean Standby (`bootmenu 1.3.0+` `rc=76`):** rear `POWER` hold `>= 50 ms` triggers ordered shutdown, `TX[102]=1` HardMute, slave-first ALSA teardown, display clears to page `0`, log flush/close, `StandbyHandoff` writes `BOOTMENU_STANDBY_READY` and exits `rc=76`; clean resume from `System/autosave/`.
 
 ---
 
