@@ -89,7 +89,17 @@ std::string formatCol(const gui::ColumnSpec& column, float value)
 std::string readAllText(const fs::path& file)
 {
     std::ifstream in(file, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string out;
+    char buf[4096];
+    while (in.read(buf, sizeof(buf)))
+    {
+        out.append(buf, static_cast<std::size_t>(in.gcount()));
+    }
+    if (in.gcount() > 0)
+    {
+        out.append(buf, static_cast<std::size_t>(in.gcount()));
+    }
+    return out;
 }
 
 void writeAllText(const fs::path& file, std::string_view text)
