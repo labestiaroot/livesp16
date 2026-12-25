@@ -103,7 +103,7 @@ flowchart TB
 
 ### Exact Module Inventory, Corpus Baseline & [`check-deps.py`](../../tools/lint/check-deps.py) Allow-List
 
-> **Corpus Baseline Note (`1543978dfb0c`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,139` src files [`528 .cpp` + `611 .h`] + `616` test files = `462,193` LOC, `11,510` functions, `1,901` classes, `15,715` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,130` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,130 + 9 = 1,139`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
+> **Corpus Baseline Note (`5156aceaef54`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,139` src files [`528 .cpp` + `611 .h`] + `616` test files = `462,193` LOC, `11,510` functions, `1,901` classes, `15,715` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,130` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,130 + 9 = 1,139`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
 
 | Module | `src/` Files | Indexed LOC | Functions | Classes | Allowed Includes (`check-deps.py` `RULES`) |
 | :--- | :---: | :---: | :---: | :---: | :--- |
