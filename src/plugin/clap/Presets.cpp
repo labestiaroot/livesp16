@@ -134,8 +134,20 @@ bool wanted(const std::vector<std::string>& exts, const std::filesystem::path& p
     return false;
 }
 
+struct ProviderGuard
+{
+    const clap_preset_discovery_provider_t* p = nullptr;
+    ~ProviderGuard()
+    {
+        if (p != nullptr && p->destroy != nullptr)
+            p->destroy(p);
+    }
+};
+
 void ask(const clap_preset_discovery_provider_t* prov, Crawl& c, std::uint32_t kind, const std::string& location)
 {
+    if (prov == nullptr || prov->get_metadata == nullptr)
+        return;
     c.kind = kind;
     c.location = location;
     const auto r = receiver(c);
@@ -247,9 +259,10 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
         if (f == nullptr)
             f = static_cast<const clap_preset_discovery_factory_t*>(
                 dso.value()->factory(CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT));
-        if (f == nullptr || f->count == nullptr)
+        if (f == nullptr || f->count == nullptr || f->get_descriptor == nullptr || f->create == nullptr)
             return;
-        const std::uint32_t n = f->count(f);
+        constexpr std::uint32_t kMaxProviders = 64;
+        const std::uint32_t n = std::min(f->count(f), kMaxProviders);
         for (std::uint32_t k = 0; k < n; ++k)
         {
             const auto* d = f->get_descriptor(f, k);
@@ -264,34 +277,39 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
             const auto* prov = f->create(f, &ix, d->id);
             if (prov == nullptr)
                 continue;
-            if (prov->init(prov))
             {
-                for (const auto& loc : c.locations)
+                ProviderGuard guard {prov};
+                if (prov->init != nullptr && prov->get_metadata != nullptr && prov->init(prov))
                 {
-                    if (loc.kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
+                    for (const auto& loc : c.locations)
                     {
-                        ask(prov, c, loc.kind, {});
-                        continue;
-                    }
-                    namespace fs = std::filesystem;
-                    std::error_code ec;
-                    if (fs::is_regular_file(loc.location, ec))
-                    {
-                        ask(prov, c, loc.kind, loc.location);
-                        continue;
-                    }
-                    std::size_t files = 0;
-                    for (fs::recursive_directory_iterator it(loc.location, fs::directory_options::skip_permission_denied, ec),
-                         end;
-                         ! ec && it != end && files < kMaxFiles; it.increment(ec))
-                        if (it->is_regular_file(ec) && wanted(c.extensions, it->path()))
+                        if (loc.kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN)
                         {
-                            ++files;
-                            ask(prov, c, loc.kind, it->path().string());
+                            ask(prov, c, loc.kind, {});
+                            continue;
                         }
+                        if (loc.kind != CLAP_PRESET_DISCOVERY_LOCATION_FILE || loc.location.empty())
+                            continue;
+                        namespace fs = std::filesystem;
+                        std::error_code ec;
+                        if (fs::is_regular_file(loc.location, ec))
+                        {
+                            ask(prov, c, loc.kind, loc.location);
+                            continue;
+                        }
+                        std::size_t files = 0;
+                        for (fs::recursive_directory_iterator it(loc.location,
+                                                                 fs::directory_options::skip_permission_denied, ec),
+                             end;
+                             ! ec && it != end && files < kMaxFiles; it.increment(ec))
+                            if (it->is_regular_file(ec) && wanted(c.extensions, it->path()))
+                            {
+                                ++files;
+                                ask(prov, c, loc.kind, it->path().string());
+                            }
+                    }
                 }
             }
-            prov->destroy(prov);
             out.locations_.insert(out.locations_.end(), c.locations.begin(), c.locations.end());
             out.presets_.insert(out.presets_.end(), c.presets.begin(), c.presets.end());
         }

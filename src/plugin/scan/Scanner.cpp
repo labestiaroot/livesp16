@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <system_error>
 
 namespace plugin::scan
@@ -60,6 +61,41 @@ Scanner::Scanner(ScanOptions options) : opt_(std::move(options))
 {
     if (opt_.workDir.empty())
         opt_.workDir = base::os::tempDirectory();
+}
+
+Scanner::~Scanner()
+{
+    if (! sessionDir_.empty())
+    {
+        std::error_code ec;
+        fs::remove_all(sessionDir_, ec);
+        sessionDir_.clear();
+    }
+}
+
+bool Scanner::ensureSessionDir(std::string& errorDetail)
+{
+    if (! sessionDir_.empty())
+        return true;
+    std::error_code ec;
+    if (! fs::is_directory(opt_.workDir, ec))
+    {
+        ec.clear();
+        fs::create_directories(opt_.workDir, ec);
+        if (ec)
+        {
+            errorDetail = "Cannot create probe work directory " + opt_.workDir + ": " + ec.message();
+            return false;
+        }
+    }
+    auto dir = base::os::makePrivateTempDir(opt_.workDir, "clap-scan-");
+    if (! dir)
+    {
+        errorDetail = dir.error().detail;
+        return false;
+    }
+    sessionDir_ = std::move(dir.value());
+    return true;
 }
 
 std::vector<std::string> Scanner::defaultSearchPaths()
@@ -242,7 +278,8 @@ void Scanner::prunePersistedFailureLogs()
          ! ec && it != end; it.increment(ec))
     {
         std::error_code entryEc;
-        if (! it->is_regular_file(entryEc))
+        const auto st = it->symlink_status(entryEc);
+        if (entryEc || ! fs::is_regular_file(st))
             continue;
         const std::string name = it->path().filename().string();
         if (! name.starts_with("clap-probe-") || ! name.ends_with(".log"))
@@ -264,20 +301,30 @@ void Scanner::prunePersistedFailureLogs()
         failureLogs_.push_back(std::move(found[i].path));
 }
 
-void Scanner::retainFailureLog(const std::string& logPath)
+std::string Scanner::retainFailureLog(const std::string& tempLogPath, const std::string& fileName)
 {
     std::error_code ec;
     if (opt_.maxFailureLogs == 0)
     {
-        fs::remove(logPath, ec);
-        return;
+        fs::remove(tempLogPath, ec);
+        return {};
     }
-    failureLogs_.push_back(logPath);
+    constexpr std::size_t kMaxFailureLogBytes = 1024u * 1024u;
+    const std::string dstPath = (fs::path(opt_.workDir) / fileName).string();
+    const auto persisted = base::os::copyFileExclusiveCapped(tempLogPath, dstPath, kMaxFailureLogBytes);
+    fs::remove(tempLogPath, ec);
+    if (! persisted)
+    {
+        APP_LOG_WARN(kTag, "could not persist probe failure log: %s", persisted.error().detail.c_str());
+        return {};
+    }
+    failureLogs_.push_back(dstPath);
     while (failureLogs_.size() > opt_.maxFailureLogs)
     {
         fs::remove(failureLogs_.front(), ec);
         failureLogs_.pop_front();
     }
+    return dstPath;
 }
 
 ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int64_t mtime)
@@ -306,8 +353,11 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
         if (auto ok = checkCompatible(elf.value(), *host, opt_.abi); ! ok)
             return block(ok.error().message, ok.error().detail, false);
 
-    const std::string stem = opt_.workDir + "/clap-probe-" + std::to_string(base::os::processId()) + "-" +
-                             std::to_string(++serial_);
+    std::string dirErr;
+    if (! ensureSessionDir(dirErr))
+        return block("The plug-in could not be checked", dirErr, false);
+    const std::string baseName = "clap-probe-" + std::to_string(base::os::processId()) + "-" + std::to_string(++serial_);
+    const std::string stem = (fs::path(sessionDir_) / baseName).string();
     const std::string result = stem + ".txt", log = stem + ".log";
     std::vector<std::string> args = opt_.probeArgs;
     args.push_back(path);
@@ -326,30 +376,40 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
     {
         child.value().kill();
         fs::remove(result, ec);
-        retainFailureLog(log);
+        const std::string savedLog = retainFailureLog(log, baseName + ".log");
         return block("The plug-in hangs while loading",
-                     "no answer in " + std::to_string(opt_.timeoutNs / 1'000'000) + " ms (log: " + log + ")", true);
+                     "no answer in " + std::to_string(opt_.timeoutNs / 1'000'000) + " ms" +
+                         (savedLog.empty() ? "" : " (log: " + savedLog + ")"),
+                     true);
     }
     constexpr int kSignalBase = 128;
     if (*status > kSignalBase)
     {
         fs::remove(result, ec);
-        retainFailureLog(log);
+        const std::string savedLog = retainFailureLog(log, baseName + ".log");
         return block("The plug-in crashes while loading",
-                     "probe killed by signal " + std::to_string(*status - kSignalBase) + " (log: " + log + ")", true);
+                     "probe killed by signal " + std::to_string(*status - kSignalBase) +
+                         (savedLog.empty() ? "" : " (log: " + savedLog + ")"),
+                     true);
     }
-    auto bytes = base::os::readFile(result);
+    constexpr std::size_t kMaxProbeResultBytes = 4u * 1024u * 1024u;
+    auto bytes = base::os::readFile(result, kMaxProbeResultBytes);
     fs::remove(result, ec);
     if (*status != 0 || ! bytes)
     {
-        retainFailureLog(log);
-        return block("The plug-in could not be checked", "probe exit status " + std::to_string(*status), true);
+        const std::string savedLog = retainFailureLog(log, baseName + ".log");
+        return block("The plug-in could not be checked",
+                     "probe exit status " + std::to_string(*status) +
+                         (savedLog.empty() ? "" : " (log: " + savedLog + ")"),
+                     true);
     }
     const auto ls = lines(bytes.value());
     if (ls.empty() || splitFields(ls.front()).front() != kProbeMagic || ls.back() != "end")
     {
-        retainFailureLog(log);
-        return block("The plug-in could not be checked", "incomplete probe result", true);
+        const std::string savedLog = retainFailureLog(log, baseName + ".log");
+        return block("The plug-in could not be checked",
+                     savedLog.empty() ? "incomplete probe result" : "incomplete probe result (log: " + savedLog + ")",
+                     true);
     }
     fs::remove(log, ec);
     for (std::size_t i = 1; i + 1 < ls.size(); ++i)
@@ -398,7 +458,11 @@ base::Result<void> Scanner::loadCache()
         return base::Result<void>::failure("The plug-in cache is too large",
                                            std::to_string(cacheSize) + " bytes exceeds " +
                                                std::to_string(opt_.maxCacheBytes) + " byte cap");
-    auto bytes = base::os::readFile(opt_.cacheFile);
+    const std::size_t maxCacheRead = opt_.maxCacheBytes > 0
+                                         ? static_cast<std::size_t>(std::min<std::uint64_t>(
+                                               opt_.maxCacheBytes, std::numeric_limits<std::size_t>::max()))
+                                         : std::numeric_limits<std::size_t>::max();
+    auto bytes = base::os::readFile(opt_.cacheFile, maxCacheRead);
     if (! bytes)
         return base::Result<void>::failure("No plug-in cache", bytes.error().detail);
     const auto ls = lines(bytes.value());

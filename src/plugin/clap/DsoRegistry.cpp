@@ -2,7 +2,9 @@
 
 #include <clap/version.h>
 
+#include <array>
 #include <filesystem>
+#include <vector>
 
 namespace plugin::clap
 {
@@ -40,6 +42,25 @@ void releaseEntry(const clap_plugin_entry_t& entry)
     users.erase(it);
     entry.deinit();
 }
+// Intentionally heap-leaked quarantine containers so process-exit teardown never destroys quarantined shared_ptrs
+// (calling entry_->deinit() / dlclose() on a DSO with a wedged audio thread would be fatal).
+std::mutex& quarantineMutex() noexcept
+{
+    static auto* m = new std::mutex();
+    return *m;
+}
+
+std::vector<std::shared_ptr<Dso>>& quarantinedDsos() noexcept
+{
+    static auto* v = new std::vector<std::shared_ptr<Dso>>();
+    return *v;
+}
+
+std::array<std::shared_ptr<Dso>, 16>& quarantineFallback() noexcept
+{
+    static auto* fb = new std::array<std::shared_ptr<Dso>, 16>();
+    return *fb;
+}
 } // namespace
 
 std::string clapInitPath(const std::string& binary)
@@ -62,6 +83,31 @@ DsoRegistry::DsoRegistry()
     // The shared statics exist before any registry, so they outlive every one (static registries included).
     static_cast<void>(libraryMutex());
     static_cast<void>(entryUsers());
+    static_cast<void>(quarantineMutex());
+    static_cast<void>(quarantinedDsos());
+    static_cast<void>(quarantineFallback());
+}
+
+void DsoRegistry::quarantineLeakedDso(std::shared_ptr<Dso> dso)
+{
+    if (! dso)
+        return;
+    std::lock_guard lock(quarantineMutex());
+    try
+    {
+        quarantinedDsos().push_back(std::move(dso));
+    }
+    catch (...)
+    {
+        for (auto& slot : quarantineFallback())
+        {
+            if (! slot)
+            {
+                slot = std::move(dso);
+                return;
+            }
+        }
+    }
 }
 
 Dso::~Dso()

@@ -16,6 +16,7 @@ void Writer::clear() noexcept
     size_ = 0;
     sysexHead_ = sysexLen_ = sysexEnd_ = 0;
     sysexOpen_ = false;
+    sysexForceClose_ = false;
     partialLen_ = 0;
     running_ = 0;
 }
@@ -98,9 +99,18 @@ bool Writer::pushMerged(std::int64_t arrivalNs, std::span<const std::uint8_t> by
 bool Writer::pushSysex(std::span<const std::uint8_t> chunk, bool last, bool aborted) noexcept
 {
     const std::size_t extra = aborted && (chunk.empty() || chunk.back() != 0xF7) ? 1 : 0;
-    if (sysexLen_ + chunk.size() + extra > kSysexBytes)
+    // Reserve 1 byte in kSysexBytes for a closing 0xF7 so normal payload pushes cannot exhaust the terminator slot.
+    const bool closesStream = extra != 0 || (last && ! chunk.empty() && chunk.back() == 0xF7);
+    const std::size_t limit = closesStream ? kSysexBytes : (kSysexBytes - 1);
+    const std::size_t avail = sysexLen_ <= limit ? limit - sysexLen_ : 0;
+    if (chunk.size() > avail || extra > avail - chunk.size())
     {
         ++dropped_;
+        if (sysexOpen_)
+        {
+            sysexLen_ = sysexEnd_;
+            sysexForceClose_ = true;
+        }
         return false;
     }
     for (const std::uint8_t b : chunk)
@@ -164,7 +174,13 @@ bool Writer::writeSysex(std::int64_t now, hal::MidiPort& port) noexcept
         for (int i = 0; i < n; ++i)
         {
             const std::uint8_t b = bytes[static_cast<std::size_t>(i)];
-            sysexOpen_ = b == 0xF0 ? true : (b == 0xF7 ? false : sysexOpen_);
+            if (b == 0xF0)
+                sysexOpen_ = true;
+            else if (b == 0xF7)
+            {
+                sysexOpen_ = false;
+                sysexForceClose_ = false;
+            }
         }
         budget_.wrote(now, n);
         bytes_ += static_cast<std::uint64_t>(n);
@@ -174,6 +190,26 @@ bool Writer::writeSysex(std::int64_t now, hal::MidiPort& port) noexcept
         running_ = 0;
         if (static_cast<std::size_t>(n) < run)
             return false;
+    }
+    if (sysexForceClose_)
+    {
+        const std::uint8_t f7 = 0xF7;
+        const int n = port.write({&f7, 1});
+        if (n < 0)
+        {
+            ++lostPortDrops_;
+            return false;
+        }
+        if (n == 0)
+        {
+            ++backpressure_;
+            return false;
+        }
+        budget_.wrote(now, 1);
+        ++bytes_;
+        running_ = 0;
+        sysexOpen_ = false;
+        sysexForceClose_ = false;
     }
     return true;
 }
@@ -192,7 +228,7 @@ std::int64_t Writer::service(std::int64_t now, hal::MidiPort& port) noexcept
     {
         // Merged SysEx first (it arrived "now"). MIDI 1.0 allows single-byte realtime to interleave anywhere inside
         // SysEx, so a stalled/backpressured SysEx drain must not block due realtime messages.
-        const bool sysexBlocked = (sysexEnd_ > 0 && ! writeSysex(now, port));
+        const bool sysexBlocked = ((sysexEnd_ > 0 || sysexForceClose_) && ! writeSysex(now, port));
         if (size_ == 0)
             return sysexBlocked ? now : kNever;
         const Entry& top = heap_[static_cast<std::size_t>(0)];

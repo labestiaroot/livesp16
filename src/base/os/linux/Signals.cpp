@@ -299,7 +299,7 @@ void dispatchReport(Fn&& writeToFd) noexcept
 
     if (gPrimaryCrashPath[0] != '\0')
     {
-        const int fd = ::open(gPrimaryCrashPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        const int fd = ::open(gPrimaryCrashPath, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
         if (fd >= 0)
         {
             writeToFd(fd);
@@ -309,7 +309,7 @@ void dispatchReport(Fn&& writeToFd) noexcept
 
     if (gMirrorCrashPath[0] != '\0' && ! cstrEqual(gMirrorCrashPath, gPrimaryCrashPath))
     {
-        const int fd = ::open(gMirrorCrashPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        const int fd = ::open(gMirrorCrashPath, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
         if (fd >= 0)
         {
             writeToFd(fd);

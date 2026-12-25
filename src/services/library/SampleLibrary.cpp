@@ -104,7 +104,29 @@ std::vector<DirItem> readFolder(const fs::path& folder)
     return out;
 }
 
-Entry fileEntry(const fs::path& f, std::string aliasPath, bool removable, bool maySidecar)
+fs::path canonicalOr(const fs::path& p)
+{
+    std::error_code ec;
+    auto c = fs::weakly_canonical(p, ec);
+    return ec ? p.lexically_normal() : c;
+}
+
+bool within(const fs::path& file, const fs::path& root)
+{
+    if (root.empty())
+        return false;
+    auto f = file.begin();
+    for (auto r = root.begin(); r != root.end(); ++r, ++f)
+    {
+        if (r->empty() && std::next(r) == root.end())
+            break;
+        if (f == file.end() || *f != *r)
+            return false;
+    }
+    return true;
+}
+
+Entry fileEntry(const fs::path& f, const fs::path& root, std::string aliasPath, bool removable, bool maySidecar)
 {
     Entry e;
     e.name = f.filename().string();
@@ -120,12 +142,19 @@ Entry fileEntry(const fs::path& f, std::string aliasPath, bool removable, bool m
     else
         e.readable = false;
     if (maySidecar)
-        if (auto bytes = base::os::readFile(f.string() + ".dat", interop::sp16::kMaxWavDatBytes + 1))
-            if (auto dat = interop::sp16::parseWavDat(bytes.value()))
-            {
-                e.bpm = std::max(0.0, dat.value().bpm);
-                e.bars = std::max(0.0, dat.value().bar);
-            }
+    {
+        const fs::path dat(f.string() + ".dat");
+        std::error_code datEc;
+        const auto datStatus = fs::symlink_status(dat, datEc);
+        if (! datEc && ! fs::is_symlink(datStatus) && fs::is_regular_file(datStatus) &&
+            within(canonicalOr(dat), canonicalOr(root)))
+            if (auto bytes = base::os::readFile(dat.string(), interop::sp16::kMaxWavDatBytes + 1))
+                if (auto parsed = interop::sp16::parseWavDat(bytes.value()))
+                {
+                    e.bpm = std::max(0.0, parsed.value().bpm);
+                    e.bars = std::max(0.0, parsed.value().bar);
+                }
+    }
     return e;
 }
 
@@ -140,7 +169,8 @@ Entry folderEntry(std::string name, fs::path file, std::string aliasPath, bool r
     return e;
 }
 
-std::vector<Entry> listFolder(const fs::path& folder, const std::string& aliasPath, bool removable, SortOrder sort)
+std::vector<Entry> listFolder(const fs::path& folder, const fs::path& root, const std::string& aliasPath,
+                              bool removable, SortOrder sort)
 {
     std::vector<Entry> out;
     std::vector<std::string> audio;
@@ -156,13 +186,13 @@ std::vector<Entry> listFolder(const fs::path& folder, const std::string& aliasPa
     }
     out.reserve(out.size() + audio.size());
     for (const auto& name : audio)
-        out.push_back(fileEntry(folder / name, aliasPath + "/" + name, removable, sidecars.count(name) != 0));
+        out.push_back(fileEntry(folder / name, root, aliasPath + "/" + name, removable, sidecars.count(name) != 0));
     sortEntries(out, sort);
     return out;
 }
 
-void searchFolder(const fs::path& folder, const std::string& aliasPath, bool removable, std::string_view text,
-                  std::vector<Entry>& out, std::size_t maxResults, int depth)
+void searchFolder(const fs::path& folder, const fs::path& root, const std::string& aliasPath, bool removable,
+                  std::string_view text, std::vector<Entry>& out, std::size_t maxResults, int depth)
 {
     if (depth > SampleLibrary::kMaxSearchDepth)
         return;
@@ -171,9 +201,10 @@ void searchFolder(const fs::path& folder, const std::string& aliasPath, bool rem
         if (out.size() >= maxResults)
             return;
         if (item.folder)
-            searchFolder(folder / item.name, aliasPath + "/" + item.name, removable, text, out, maxResults, depth + 1);
+            searchFolder(folder / item.name, root, aliasPath + "/" + item.name, removable, text, out, maxResults,
+                         depth + 1);
         else if (isAudioFileName(item.name) && containsNoCase(item.name, text))
-            out.push_back(fileEntry(folder / item.name, aliasPath + "/" + item.name, removable, true));
+            out.push_back(fileEntry(folder / item.name, root, aliasPath + "/" + item.name, removable, true));
     }
 }
 
@@ -358,7 +389,7 @@ std::vector<Entry> SampleLibrary::listIn(const std::vector<Location>& locations,
     const fs::path folder = below(l->root, split->second);
     if (! isDir(folder))
         return out;
-    return listFolder(folder, std::string(aliasPath), l->removable, sort);
+    return listFolder(folder, l->root, std::string(aliasPath), l->removable, sort);
 }
 
 std::vector<Entry> SampleLibrary::searchIn(const std::vector<Location>& locations, std::string_view text,
@@ -374,10 +405,10 @@ std::vector<Entry> SampleLibrary::searchIn(const std::vector<Location>& location
         {
             for (const char* sub : kAudioFolders)
                 if (isDir(l.root / sub))
-                    searchFolder(l.root / sub, l.alias + "/" + sub, l.removable, text, out, maxResults, 0);
+                    searchFolder(l.root / sub, l.root, l.alias + "/" + sub, l.removable, text, out, maxResults, 0);
         }
         else if (isDir(l.root))
-            searchFolder(l.root, l.alias, l.removable, text, out, maxResults, 0);
+            searchFolder(l.root, l.root, l.alias, l.removable, text, out, maxResults, 0);
     }
     sortEntries(out, SortOrder::AToZ);
     return out;

@@ -8,6 +8,7 @@
 #include <clap/ext/note-ports.h>
 #include <clap/factory/plugin-factory.h>
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace plugin::scan
@@ -135,7 +136,10 @@ base::Result<std::vector<ScannedPlugin>> probeBinary(const std::string& path)
     std::vector<std::string> ids;
     reg.withFactoryLock([&] {
         const auto* f = dso.value()->pluginFactory();
-        const std::uint32_t n = f->get_plugin_count(f);
+        if (f == nullptr || f->get_plugin_count == nullptr || f->get_plugin_descriptor == nullptr)
+            return;
+        constexpr std::uint32_t kMaxPluginsPerDso = 256;
+        const std::uint32_t n = std::min(f->get_plugin_count(f), kMaxPluginsPerDso);
         for (std::uint32_t k = 0; k < n; ++k)
             if (const auto* d = f->get_plugin_descriptor(f, k); d != nullptr && d->id != nullptr)
                 ids.emplace_back(d->id);

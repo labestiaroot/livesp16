@@ -54,7 +54,7 @@ inline void toRgb565(const std::uint32_t* from, std::uint16_t* to, int pixels) n
 // dimmed screen never turns black.
 inline int backlightValue(float level01, int max) noexcept
 {
-    if (max <= 0)
+    if (max <= 0 || ! std::isfinite(level01))
         return 0;
     const float l = std::clamp(level01, 0.0f, 1.0f);
     if (l <= 0.0f)

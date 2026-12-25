@@ -170,18 +170,21 @@ struct HostCallbacks
     // ---- timer-support ----
     static bool registerTimer(const clap_host_t* h, std::uint32_t periodMs, clap_id* id) noexcept
     {
+        constexpr std::size_t kMaxTimers = 64;
         auto* i = main(h, "timer_support.register_timer");
-        if (i == nullptr || id == nullptr)
+        if (i == nullptr || id == nullptr || i->timers_.size() >= kMaxTimers)
             return false;
-        *id = i->nextTimer_++;
+        const clap_id nextId = i->nextTimer_;
         try
         {
-            i->timers_.push_back({*id, std::max<std::uint32_t>(periodMs, 1), 0});
+            i->timers_.push_back({nextId, std::max<std::uint32_t>(periodMs, 1), 0});
         }
         catch (...)
         {
             return false;
         }
+        i->nextTimer_ = nextId + 1;
+        *id = nextId;
         return true;
     }
     static bool unregisterTimer(const clap_host_t* h, clap_id id) noexcept

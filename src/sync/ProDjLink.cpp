@@ -203,20 +203,32 @@ ProDjLinkListener::~ProDjLinkListener() { stop(); }
 base::Result<void> ProDjLinkListener::start(base::os::Ipv4 address, ListenerPorts ports)
 {
     stop();
+    const auto resetSockets = [&]() noexcept
+    {
+        for (auto& sock : sockets_)
+            sock = base::os::UdpSocket {};
+        bound_.fill(0);
+    };
     const std::array<std::uint16_t, 3> want {ports.announce, ports.beat, ports.status};
     for (std::size_t i = 0; i < want.size(); ++i)
     {
         auto s = base::os::UdpSocket::bind(address, want[i]);
         if (! s.ok())
+        {
+            resetSockets();
             return base::Result<void>::failure("PRO DJ LINK: cannot listen on UDP " + std::to_string(want[i]),
                                                s.error().detail);
+        }
         sockets_[i] = std::move(s.value());
         bound_[i] = sockets_[i].localPort();
     }
     stopping_.store(false);
     auto t = base::threads::spawn(map_, base::threads::Role::Pdjl, [this] { loop(sockets_); }, "pdjl");
     if (! t.ok())
+    {
+        resetSockets();
         return base::Result<void>::failure("PRO DJ LINK: cannot start its thread", t.error().detail);
+    }
     thread_ = std::move(t.value());
     return {};
 }
@@ -231,6 +243,7 @@ void ProDjLinkListener::stop() noexcept
     thread_ = base::os::Thread {};
     for (auto& s : sockets_)
         s = base::os::UdpSocket {};
+    bound_.fill(0);
     followed_.store(0);
     hub_.publishGrid({}); // nothing followed any more
 }

@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -59,7 +60,7 @@ void writeBacklightLevel(const std::string& backlightDir, int backlightMax, floa
         int val = 0;
         if (effectiveLevel > 0.0f)
         {
-            const float clamped = std::clamp(effectiveLevel, 0.0f, 1.0f);
+            const float clamped = std::isfinite(effectiveLevel) ? std::clamp(effectiveLevel, 0.0f, 1.0f) : 0.0f;
             const int idx = std::clamp(static_cast<int>(std::lround(clamped * 5.0f)) - 1, 0, 4);
             val = kSteps[idx];
         }
@@ -418,8 +419,14 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSoft()
         return R::failure("Cannot read the frame buffer's mode", fbDevice_);
     if (var.bits_per_pixel != 16)
         return R::failure("The frame buffer is not RGB565", std::to_string(var.bits_per_pixel) + " bits per pixel");
-    if (fix.smem_len == 0 || fix.line_length == 0)
+    if (size_.width <= 0 || size_.height <= 0 || fix.smem_len == 0 || fix.line_length == 0)
         return R::failure("The frame buffer has empty geometry", fbDevice_);
+    const std::uint64_t minLineBytes = static_cast<std::uint64_t>(size_.width) * 2u;
+    const std::uint64_t lineBytes = static_cast<std::uint64_t>(fix.line_length);
+    const std::uint64_t minSmemBytes = static_cast<std::uint64_t>(size_.height) * lineBytes;
+    if (lineBytes < minLineBytes || lineBytes > static_cast<std::uint64_t>(std::numeric_limits<int>::max()) ||
+        static_cast<std::uint64_t>(fix.smem_len) < minSmemBytes)
+        return R::failure("The frame buffer geometry is too small", fbDevice_);
     void* map = ::mmap(nullptr, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_, 0);
     if (map == MAP_FAILED)
         return R::failure("Cannot map the frame buffer", fbDevice_);
@@ -436,6 +443,8 @@ base::Result<std::unique_ptr<hal::RenderSurface>> Imx6Display::createSoft()
 
 void Imx6Display::setBacklight(float level01)
 {
+    if (! std::isfinite(level01))
+        return;
     level_ = std::clamp(level01, 0.0f, 1.0f);
     if (backlightMax_ <= 0 || dimmed_)
         return;

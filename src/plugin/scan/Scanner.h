@@ -49,6 +49,11 @@ class Scanner
 {
 public:
     explicit Scanner(ScanOptions options);
+    ~Scanner();
+    Scanner(const Scanner&) = delete;
+    Scanner& operator= (const Scanner&) = delete;
+    Scanner(Scanner&&) = delete;
+    Scanner& operator= (Scanner&&) = delete;
 
     // $CLAP_PATH (':'-separated) first, then ~/.clap, /usr/lib/clap, /usr/local/lib/clap (the CLAP convention).
     static std::vector<std::string> defaultSearchPaths();
@@ -75,10 +80,12 @@ public:
 private:
     ScannedFile probe(const std::string& path, std::uint64_t size, std::int64_t mtime);
     ScannedFile& slot(const std::string& path);
-    void retainFailureLog(const std::string& logPath);
+    bool ensureSessionDir(std::string& errorDetail);
+    std::string retainFailureLog(const std::string& tempLogPath, const std::string& fileName);
     void prunePersistedFailureLogs();
 
     ScanOptions opt_;
+    std::string sessionDir_;
     std::vector<ScannedFile> files_;
     std::deque<std::string> failureLogs_;
     std::size_t probes_ = 0;

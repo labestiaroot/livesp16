@@ -69,6 +69,10 @@ public:
     void forget(const std::string& path); // drops a remembered failure (a new file at the same path)
     std::size_t loaded() const;
 
+    // Retains a Dso whose Instance did not quiesce during teardown so neither entry_->deinit() nor dlclose() runs
+    // under a wedged audio-thread call (intentional process-lifetime quarantine; never destroyed at exit).
+    static void quarantineLeakedDso(std::shared_ptr<Dso> dso);
+
     // Runs fn() with the process-wide factory lock held (descriptor scan, preset discovery, plugin destroy).
     template <typename Fn>
     static auto withGlobalFactoryLock(Fn&& fn) -> decltype(fn())

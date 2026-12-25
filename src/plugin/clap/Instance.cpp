@@ -8,6 +8,7 @@
 #include "plugin/clap/DsoRegistry.h"
 #include "plugin/clap/HostImpl.h"
 #include "plugin/clap/ParamsState.h"
+#include "plugin/clap/StateFiles.h"
 
 #include <clap/ext/audio-ports.h>
 #include <clap/ext/latency.h>
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace plugin::clap
 {
@@ -122,7 +124,14 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
     const auto* factory = inst->dso_->pluginFactory();
     const clap_plugin_descriptor_t* desc = nullptr;
     registry.withFactoryLock([&] {
-        const std::uint32_t n = factory->get_plugin_count(factory);
+        if (factory == nullptr || factory->get_plugin_count == nullptr ||
+            factory->get_plugin_descriptor == nullptr || factory->create_plugin == nullptr)
+            return;
+        constexpr std::uint32_t kMaxPluginsPerDso = 256;
+        const std::uint32_t rawCount = factory->get_plugin_count(factory);
+        if (rawCount > kMaxPluginsPerDso)
+            APP_LOG_WARN(kTag, "%s declared %u plug-ins; clamping to %u", path.c_str(), rawCount, kMaxPluginsPerDso);
+        const std::uint32_t n = std::min(rawCount, kMaxPluginsPerDso);
         for (std::uint32_t k = 0; k < n && desc == nullptr; ++k)
         {
             const auto* d = factory->get_plugin_descriptor(factory, k);
@@ -206,6 +215,10 @@ Instance::~Instance()
             plugin_->deactivate(plugin_);
         if (plugin_->destroy != nullptr)
             DsoRegistry::withGlobalFactoryLock([&] { plugin_->destroy(plugin_); });
+    }
+    else if (dso_)
+    {
+        DsoRegistry::quarantineLeakedDso(std::move(dso_));
     }
     plugin_ = nullptr;
 }
@@ -382,16 +395,28 @@ void Instance::refreshParams()
             continue;
         ParamInfo p;
         p.id = in.id;
-        p.name = in.name;
-        p.module = in.module;
-        p.minValue = in.min_value;
-        p.maxValue = in.max_value;
-        p.defaultValue = in.default_value;
+        p.name.assign(in.name, static_cast<std::size_t>(std::find(in.name, in.name + sizeof(in.name), '\0') - in.name));
+        p.module.assign(in.module,
+                        static_cast<std::size_t>(std::find(in.module, in.module + sizeof(in.module), '\0') - in.module));
+        if (std::isfinite(in.min_value) && std::isfinite(in.max_value) && in.min_value <= in.max_value)
+        {
+            p.minValue = in.min_value;
+            p.maxValue = in.max_value;
+        }
+        else
+        {
+            p.minValue = 0.0;
+            p.maxValue = 1.0;
+        }
+        p.defaultValue =
+            std::isfinite(in.default_value) ? std::clamp(in.default_value, p.minValue, p.maxValue) : p.minValue;
         p.flags = in.flags;
         p.cookie = in.cookie;
         double v = p.defaultValue;
         if (paramsExt_->get_value != nullptr)
             paramsExt_->get_value(plugin_, p.id, &v);
+        if (! std::isfinite(v))
+            v = p.defaultValue;
         paramIndex_[p.id] = params_.size();
         params_.push_back(std::move(p));
         values_.push_back(v);
@@ -742,8 +767,12 @@ std::string Instance::valueText(clap_id id, double v) const
     char buf[64] {};
     if (paramsExt_ != nullptr && paramsExt_->value_to_text != nullptr &&
         paramsExt_->value_to_text(plugin_, id, v, buf, sizeof(buf)))
+    {
+        buf[sizeof(buf) - 1] = '\0';
         return buf;
+    }
     std::snprintf(buf, sizeof(buf), "%.2f", v);
+    buf[sizeof(buf) - 1] = '\0';
     return buf;
 }
 
@@ -1017,11 +1046,18 @@ base::Result<std::vector<std::byte>> Instance::saveClapState(std::uint64_t& deli
     clap_ostream_t os {};
     os.ctx = &bytes;
     os.write = [](const clap_ostream_t* s, const void* buf, std::uint64_t size) noexcept -> std::int64_t {
+        if (s == nullptr || s->ctx == nullptr || (size > 0 && buf == nullptr))
+            return -1;
+        if (size == 0)
+            return 0;
         auto& v = *static_cast<std::vector<std::byte>*>(s->ctx);
+        if (size > kMaxState || size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+            v.size() > kMaxState - static_cast<std::size_t>(size))
+            return -1;
         try
         {
             const auto* b = static_cast<const std::byte*>(buf);
-            v.insert(v.end(), b, b + size);
+            v.insert(v.end(), b, b + static_cast<std::size_t>(size));
         }
         catch (...)
         {
@@ -1054,8 +1090,18 @@ base::Result<void> Instance::loadState(std::span<const std::byte> bytes)
     clap_istream_t is {};
     is.ctx = &r;
     is.read = [](const clap_istream_t* s, void* buf, std::uint64_t size) noexcept -> std::int64_t {
+        if (s == nullptr || s->ctx == nullptr || (size > 0 && buf == nullptr))
+            return -1;
+        if (size == 0)
+            return 0;
         auto& rd = *static_cast<Reader*>(s->ctx);
-        const std::size_t n = std::min<std::size_t>(rd.data.size() - rd.pos, static_cast<std::size_t>(size));
+        if (rd.pos >= rd.data.size())
+            return 0;
+        const std::uint64_t avail = static_cast<std::uint64_t>(rd.data.size() - rd.pos);
+        const std::size_t n = static_cast<std::size_t>(
+            std::min<std::uint64_t>(avail, std::min<std::uint64_t>(
+                                               size, static_cast<std::uint64_t>(
+                                                         std::numeric_limits<std::int64_t>::max()))));
         if (n > 0)
             std::memcpy(buf, rd.data.data() + rd.pos, n);
         rd.pos += n;

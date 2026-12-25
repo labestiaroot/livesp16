@@ -100,7 +100,7 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
     pid_t pid = -1;
     const int r = posix_spawn(&pid, "/bin/sh", nullptr, &attr, sh.data(), environ);
     posix_spawnattr_destroy(&attr);
-    if (r != 0)
+    if (r != 0 || pid <= 0)
         return -1;
     for (int waited = 0;; waited += 20)
     {
@@ -115,7 +115,14 @@ int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeou
         if (w < 0)
             return -1;
         if (abandon != nullptr && abandon->load())
+        {
+            ::kill(-pid, SIGKILL);
+            do
+            {
+                w = ::waitpid(pid, &status, 0);
+            } while (w < 0 && errno == EINTR);
             return kAbandoned;
+        }
         if (waited >= timeoutMs)
         {
             ::kill(-pid, SIGKILL);
