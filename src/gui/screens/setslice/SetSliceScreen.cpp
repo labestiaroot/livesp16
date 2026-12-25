@@ -315,6 +315,7 @@ public:
         m.zoomX = zoomX_;
         m.zoomY = zoomY_;
         m.zoomCentre = centre_;
+        m.twoTone = (host_->state().waveformStyle == 0);
         return m;
     }
 

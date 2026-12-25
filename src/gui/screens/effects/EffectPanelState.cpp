@@ -21,6 +21,7 @@ void EffectPanel::build(DrawList& dl, const UiContext& ctx) const
     if (host_ == nullptr)
         return;
     refresh();
+    snapshotPaintedFxMod();
     const auto& p = ctx.palette;
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusS));
     if (deviceMode_)
@@ -75,6 +76,21 @@ bool EffectPanel::dirty(double nowMs) const
         return true;
     if (deviceMode_ && isAfsActive() != paintedAfsActive_)
         return true;
+    const auto* mod = host_->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    const int logicalSlot = currentLogicalSlot();
+    const bool modMatches =
+        mod != nullptr && mod->valid != 0 && logicalSlot >= 0 && static_cast<int>(mod->fxSlot) == logicalSlot;
+    const std::uint16_t curSlot = modMatches ? mod->fxSlot : static_cast<std::uint16_t>(0xFFFFu);
+    const std::uint8_t curMask = modMatches ? mod->fxMask : std::uint8_t{0};
+    if (curSlot != paintedFxModSlot_ || curMask != paintedFxModMask_)
+        return true;
+    if (curMask != 0)
+    {
+        for (int k = 0; k < kKnobs; ++k)
+            if (mod->fxKnobActive(k) && std::fabs(mod->fxVal01[static_cast<std::size_t>(k)] -
+                                                  paintedFxModVal_[static_cast<std::size_t>(k)]) > 1e-4f)
+                return true;
+    }
     if (editing())
         return pv != nullptr && pv->pixels != nullptr && pv->serial != paintedSerial_;
     if (visual_ && ! fxIsNone(slot().effect))
@@ -199,6 +215,67 @@ void EffectPanel::refresh() const
     const auto k = currentKey();
     if (! bound_ || ! (k == key_))
         rebind(k);
+}
+
+int EffectPanel::currentLogicalSlot() const noexcept
+{
+    if (host_ == nullptr)
+        return -1;
+    if (const auto* dv = deviceView(); dv != nullptr)
+        return dv->globalSlot;
+    if (sendB_ && slot_ == FxSlot::Send)
+        return kSendBSlotBase;
+    switch (slot_)
+    {
+    case FxSlot::Fx1:
+        return (track() - 1) * base::kTrackChainMax;
+    case FxSlot::Fx2:
+        return (track() - 1) * base::kTrackChainMax + 1;
+    case FxSlot::Send:
+        return base::kTracks * base::kTrackChainMax + base::kRackBuses * base::kRackChainMax;
+    case FxSlot::Master:
+        return kSendBSlotBase + base::kSendChainMax;
+    }
+    return -1;
+}
+
+void EffectPanel::snapshotPaintedFxMod() const noexcept
+{
+    if (host_ == nullptr)
+    {
+        paintedFxModSlot_ = 0xFFFFu;
+        paintedFxModMask_ = 0;
+        paintedFxModVal_ = {};
+        return;
+    }
+    const auto* mod = host_->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    const int logicalSlot = currentLogicalSlot();
+    if (mod != nullptr && mod->valid != 0 && logicalSlot >= 0 && static_cast<int>(mod->fxSlot) == logicalSlot)
+    {
+        paintedFxModSlot_ = mod->fxSlot;
+        paintedFxModMask_ = mod->fxMask;
+        paintedFxModVal_ = mod->fxVal01;
+    }
+    else
+    {
+        paintedFxModSlot_ = 0xFFFFu;
+        paintedFxModMask_ = 0;
+        paintedFxModVal_ = {};
+    }
+}
+
+void EffectPanel::stripColumn(int column0, ParamColumnModel& c) const
+{
+    if (host_ == nullptr || column0 < 0 || column0 >= kKnobs)
+        return;
+    const auto* mod = host_->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    const int logicalSlot = currentLogicalSlot();
+    if (mod != nullptr && mod->valid != 0 && logicalSlot >= 0 && static_cast<int>(mod->fxSlot) == logicalSlot &&
+        mod->fxKnobActive(column0))
+    {
+        c.hasModTick = true;
+        c.modValue01 = mod->fxKnobValue(column0);
+    }
 }
 
 bool EffectPanel::isAfsActive() const noexcept

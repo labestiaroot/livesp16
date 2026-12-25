@@ -61,16 +61,17 @@ struct WaveformModel
     std::uint64_t slicesEdited = 0;
     int firstBox = 0;
     std::uint32_t colour = 0;
+    bool twoTone = true;
 };
 
 class WaveformEditor
 {
 public:
-    static constexpr RectF kEditor {192, layout::editorY, 1020, layout::editorH},
-        kPlaybackEditor {192, layout::editorY + 48, 1020, layout::editorH - 48},
-        kOverview {192, layout::overviewY, 1020, layout::overviewH},
-        kZoomRail {1220, layout::editorY, 44, layout::editorH},
-        kPlaybackZoomRail {1220, layout::editorY + 48, 44, layout::editorH - 48};
+    static constexpr RectF kEditor{192, layout::editorY, 1020, layout::editorH},
+        kPlaybackEditor{192, layout::editorY + 48, 1020, layout::editorH - 48},
+        kOverview{192, layout::overviewY, 1020, layout::overviewH},
+        kZoomRail{1220, layout::editorY, 44, layout::editorH},
+        kPlaybackZoomRail{1220, layout::editorY + 48, 44, layout::editorH - 48};
     static constexpr float kGaugeX = 1220, kGaugeY = kEditor.y + kEditor.h / 2 - 64; // 44 lpx gauge rail
 
     static void drawEditor(DrawList&, const UiContext&, RectF r, const WaveformModel&);
@@ -80,7 +81,8 @@ public:
     // Min/max columns of the frames [f0, f1) over `columns` columns of `pitch` lpx starting at x, centred on cy with
     // half-height h; columns whose frames lie outside [in0, in1) are drawn at 35 %.
     static void drawColumns(DrawList&, const WaveOverview&, double f0, double f1, int columns, float x, float pitch,
-                            float width, float cy, float h, std::int64_t in0, std::int64_t in1, std::uint32_t colour);
+                            float width, float cy, float h, std::int64_t in0, std::int64_t in1, std::uint32_t colour,
+                            bool twoTone = true);
     // The x of frame f in the editor's plot for the model's zoom window.
     static float xOf(const WaveformModel&, RectF plot, std::int64_t f) noexcept;
     static std::int64_t frameAt(const WaveformModel&, RectF plot, float x) noexcept;

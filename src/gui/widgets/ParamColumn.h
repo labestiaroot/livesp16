@@ -26,6 +26,10 @@ struct ParamColumnModel
     std::string_view subReadout{}; // second line in caption style at y 758 (layout::columnSubY)
     std::string_view valueText{};  // replaces the ParamSpec's format (StripOwner, e.g. LFO SPEED in SYNC)
     bool stepped = false;          // draw the enum ‹ › track (a list walked by its owner)
+    bool hasModTick = false;
+    float modValue01 = 0.0f;
+    bool scrollNames = false;
+    bool reduceMotion = false;
 };
 
 class ParamColumn final : public Widget

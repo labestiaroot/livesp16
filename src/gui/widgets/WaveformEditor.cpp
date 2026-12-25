@@ -208,7 +208,7 @@ std::int64_t WaveformEditor::frameAt(const WaveformModel& m, RectF plot, float x
 
 void WaveformEditor::drawColumns(DrawList& dl, const WaveOverview& o, double f0, double f1, int columns, float x,
                                  float pitch, float width, float cy, float h, std::int64_t in0, std::int64_t in1,
-                                 std::uint32_t colour)
+                                 std::uint32_t colour, bool twoTone)
 {
     if (columns <= 0 || f1 <= f0)
         return;
@@ -218,18 +218,22 @@ void WaveformEditor::drawColumns(DrawList& dl, const WaveOverview& o, double f0,
     const auto* level = exact ? nullptr : pickLevel(o, per);
     if (! exact && level == nullptr)
         return;
+    const bool hasRaw = ((o.ch != nullptr && o.ch[0] != nullptr) || (o.ch16 != nullptr && o.ch16[0] != nullptr)) &&
+                        o.channels > 0 && o.frames > 0;
     const auto dim = theme::withOpacity(colour, 0.35f);
     const float half = width * 0.5f;
+    constexpr std::int64_t kMaxRmsSamples = 16;
     for (int i = 0; i < columns; ++i)
     {
         const double a = f0 + per * i, b = a + per;
         float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
+        std::int64_t b0 = 0, b1 = 0;
         if (exact)
             exactSpan(pyramid, a, b, lo, hi);
         else
         {
-            auto b0 = static_cast<std::int64_t>(a / level->framesPerBin);
-            auto b1 = std::max(b0 + 1, static_cast<std::int64_t>(std::ceil(b / level->framesPerBin - 1e-6)));
+            b0 = static_cast<std::int64_t>(a / level->framesPerBin);
+            b1 = std::max(b0 + 1, static_cast<std::int64_t>(std::ceil(b / level->framesPerBin - 1e-6)));
             b0 = std::clamp<std::int64_t>(b0, 0, level->bins - 1);
             b1 = std::clamp<std::int64_t>(b1, b0 + 1, level->bins);
             for (auto k = b0; k < b1; ++k)
@@ -238,11 +242,63 @@ void WaveformEditor::drawColumns(DrawList& dl, const WaveOverview& o, double f0,
                 hi = std::max(hi, level->max[k]);
             }
         }
+        if (lo > hi)
+            lo = hi = 0.0f;
         const float xx = x + pitch * static_cast<float>(i) + pitch / 2;
         const float yTop = cy - hi * h, yBottom = cy - lo * h;
         const double mid = (a + b) / 2;
         const bool inside = mid >= static_cast<double>(in0) && mid <= static_cast<double>(in1);
-        dl.fill({xx - half, yTop - half, width, std::max(0.0f, yBottom - yTop) + width}, inside ? colour : dim, half);
+        if (twoTone)
+        {
+            float rms = 0.0f;
+            double sumSq = 0.0;
+            int count = 0;
+            if (hasRaw)
+            {
+                const auto i0 = std::clamp<std::int64_t>(static_cast<std::int64_t>(std::floor(a)), 0, o.frames - 1);
+                const auto i1 = std::clamp<std::int64_t>(static_cast<std::int64_t>(std::ceil(b)), i0 + 1, o.frames);
+                const std::int64_t span = i1 - i0;
+                const std::int64_t nSamp = std::min(span, kMaxRmsSamples);
+                for (std::int64_t s = 0; s < nSamp; ++s)
+                {
+                    const std::int64_t idx = nSamp == span ? (i0 + s) : (i0 + (s * span) / nSamp);
+                    for (int ch = 0; ch < o.channels; ++ch)
+                    {
+                        if (o.ch != nullptr ? o.ch[ch] == nullptr : (o.ch16 == nullptr || o.ch16[ch] == nullptr))
+                            continue;
+                        const float v = sampleAt(o, ch, idx);
+                        sumSq += static_cast<double>(v) * static_cast<double>(v);
+                        ++count;
+                    }
+                }
+            }
+            else if (level != nullptr)
+            {
+                const std::int64_t bSpan = b1 - b0;
+                const std::int64_t nBins = std::min(bSpan, kMaxRmsSamples);
+                for (std::int64_t s = 0; s < nBins; ++s)
+                {
+                    const std::int64_t k = nBins == bSpan ? (b0 + s) : (b0 + (s * bSpan) / nBins);
+                    const float e = 0.5f * (std::fabs(level->min[k]) + std::fabs(level->max[k])) * 0.70710678f;
+                    sumSq += static_cast<double>(e) * static_cast<double>(e);
+                    ++count;
+                }
+            }
+            if (count > 0)
+                rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)));
+            const std::uint32_t baseCol = inside ? colour : dim;
+            dl.fill({xx - half, yTop - half, width, std::max(0.0f, yBottom - yTop) + width},
+                    theme::withOpacity(baseCol, 0.45f), half);
+            const float rmsLo = std::clamp(-rms, lo, hi);
+            const float rmsHi = std::clamp(rms, lo, hi);
+            const float ryTop = cy - rmsHi * h, ryBottom = cy - rmsLo * h;
+            dl.fill({xx - half, ryTop - half, width, std::max(0.0f, ryBottom - ryTop) + width}, baseCol, half);
+        }
+        else
+        {
+            dl.fill({xx - half, yTop - half, width, std::max(0.0f, yBottom - yTop) + width}, inside ? colour : dim,
+                    half);
+        }
     }
 }
 
@@ -276,7 +332,7 @@ void WaveformEditor::drawEditor(DrawList& dl, const UiContext& ctx, RectF r, con
     const auto col = m.colour;
     const float y0 = r.y + 4, y1 = r.bottom() - 4;
     const bool points = ! m.slicePoints.empty(); // slice starts in frames (moved / added points)
-    if (points && m.slices == 0) // PLAYBACK: the grid at the slice points (SLC-011)
+    if (points && m.slices == 0)                 // PLAYBACK: the grid at the slice points (SLC-011)
         for (std::size_t g = 1; g + 1 < m.slicePoints.size(); ++g)
         {
             const float gx = xOf(m, plot, m.slicePoints[g]);
@@ -319,7 +375,7 @@ void WaveformEditor::drawEditor(DrawList& dl, const UiContext& ctx, RectF r, con
     const double ws = windowStart(m), wl = windowLength(m);
     const std::int64_t in0 = m.slices > 0 ? 0 : m.start, in1 = m.slices > 0 ? m.frames : m.end;
     drawColumns(dl, *m.overview, ws, ws + wl, columns, plot.x, 3, 1.8f, cy,
-                bandH / 2 * 0.92f * static_cast<float>(m.zoomY), in0, in1, col);
+                bandH / 2 * 0.92f * static_cast<float>(m.zoomY), in0, in1, col, m.twoTone);
     draw::hline(dl, plot.x, plot.right(), cy, p.border);
 
     if (m.slices > 0 && points) // SET SLICE: lines at every slice start, boxes for the AREA's 16
@@ -445,13 +501,16 @@ void WaveformEditor::drawOverview(DrawList& dl, const UiContext& ctx, RectF r, c
     }
     const int columns = static_cast<int>(iw / 2);
     drawColumns(dl, *m.overview, 0, frames, columns, ix, 2, 1.2f, r.y + r.h / 2, (r.h - 12) / 2 * 0.85f, 0, m.frames,
-                m.colour);
+                m.colour, m.twoTone);
     draw::hline(dl, ix, ix + iw, r.y + r.h / 2, p.border);
     if (m.slices > 0 && ! m.slicePoints.empty()) // a tick per slice start at its frame
         for (int k = 0; k < m.slices && k + 1 < static_cast<int>(m.slicePoints.size()); ++k)
-            dl.fill({ix + iw * static_cast<float>(static_cast<double>(m.slicePoints[static_cast<std::size_t>(k)]) / frames) - 1,
-                     r.bottom() - 8, 3, 6},
-                    p.text1);
+            dl.fill(
+                {ix +
+                     iw * static_cast<float>(static_cast<double>(m.slicePoints[static_cast<std::size_t>(k)]) / frames) -
+                     1,
+                 r.bottom() - 8, 3, 6},
+                p.text1);
     else if (m.slices > 0)
         for (int k = 0; k < m.slices; ++k)
             dl.fill({ix + iw * static_cast<float>(k) / static_cast<float>(m.slices) - 1, r.bottom() - 8, 3, 6},
@@ -509,8 +568,8 @@ void WaveformEditor::drawZoomRail(DrawList& dl, const UiContext& ctx, RectF r, f
 
     const float cx = r.x + r.w * 0.5f;
     // Top + button cell (h = 40) and bottom - button cell (h = 40).
-    const RectF plusR {r.x + 4.0f, r.y + 4.0f, r.w - 8.0f, 36.0f};
-    const RectF minusR {r.x + 4.0f, r.bottom() - 40.0f, r.w - 8.0f, 36.0f};
+    const RectF plusR{r.x + 4.0f, r.y + 4.0f, r.w - 8.0f, 36.0f};
+    const RectF minusR{r.x + 4.0f, r.bottom() - 40.0f, r.w - 8.0f, 36.0f};
     dl.fill(plusR, p.surface2, rad);
     dl.stroke(plusR, p.borderStrong, 1.0f, rad);
     dl.text(cx, plusR.y + plusR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Title, p.text1, "+");

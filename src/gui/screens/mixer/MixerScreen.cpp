@@ -147,6 +147,8 @@ public:
             m.peakDb[ch] = lv.peakDb[ch];
         }
         m.peakHoldDb = feeds.trackPeakHoldDb(t);
+        applyTrackModTicks(m, h.viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView),
+                           h.state().activeScene(), t - 1);
         return m;
     }
 
@@ -195,6 +197,7 @@ public:
             m.peakHoldDb = rack.mute ? -120.0f : rack.peakDb;
             m.grDb = rack.mute ? 0.0f : -std::clamp(std::fabs(rack.grDb), 0.0f, 24.0f);
         }
+        applyRackModTicks(m, h.viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView), r1 - 1);
         return m;
     }
 
@@ -362,6 +365,7 @@ public:
             drawnSelectedTrack_ = host_->state().selectedTrack;
             drawnMixerLayer_ = host_->state().mixerLayer;
         }
+        snapshotFocusedMod(host_, drawnHasMod_, drawnMod_);
         FolderTabs::draw(dl, ctx, tabsModel());
         drawHeaderControls(dl, ctx);
         const auto arm = readArmMuteState(host_);
@@ -431,6 +435,9 @@ public:
             arm.racks != drawnArmedRackMask_ || arm.tracks != drawnArmedTrackMask_)
             return true;
         if ((isRackLayer() ? arm.racks : arm.tracks) != 0u && ! host_->state().reduceMotion)
+            return true;
+        if (focusedModChanged(drawnHasMod_, drawnMod_,
+                              host_->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView)))
             return true;
         const auto& f = host_->feeds();
         const auto busDirty = [nowMs](const EngineFeeds::Level& lv, float holdDb) noexcept
@@ -762,6 +769,8 @@ private:
     mutable FixedText<24> sendAPreLabel_{}, sendBPreLabel_{};
     SendHintState sendHint_{};
     mutable double lastNowMs_ = 0.0;
+    mutable bool drawnHasMod_ = false;
+    mutable viewmodel::FocusedModSnapshot drawnMod_{};
 };
 
 std::unique_ptr<Widget> makeMixer(const ScreenSpec&, const BodyArgs& a)

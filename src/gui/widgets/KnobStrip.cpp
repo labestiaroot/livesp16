@@ -58,9 +58,16 @@ void KnobStrip::build(DrawList& dl, const UiContext& ctx) const
     for (int n = 1; n < base::kKnobs; ++n)
         if (model_.groupMask & (1u << n))
             draw::vline(dl, L::columnX(n), L::separatorY0, L::separatorY1, p.borderStrong);
+    hasScrollingCaption_ = false;
     for (int n = 0; n < base::kKnobs; ++n)
     {
         const auto& col = model_.columns[static_cast<std::size_t>(n)];
+        if (col.spec != nullptr && col.scrollNames && ! col.reduceMotion && ctx.measure)
+        {
+            const float captionRoom = L::columnW - (col.fine && ! col.disabled ? 2 * 48.0f : 2 * 24.0f);
+            if (ctx.measure(TextStyleId::Caption, col.spec->label) > captionRoom)
+                hasScrollingCaption_ = true;
+        }
         ParamColumn::draw(dl, ctx, n, col);
         if (col.spec != nullptr && col.touched && ! col.disabled)
         {
@@ -74,7 +81,7 @@ void KnobStrip::build(DrawList& dl, const UiContext& ctx) const
 
 bool KnobStrip::dirty(double nowMs) const
 {
-    return nowMs - lastTouchMs < timing::recentlyTouchedMs + 20;
+    return (nowMs - lastTouchMs < timing::recentlyTouchedMs + 20) || hasScrollingCaption_;
 }
 
 int KnobStrip::columnAt(float x, float y) const noexcept

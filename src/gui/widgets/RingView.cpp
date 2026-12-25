@@ -14,7 +14,8 @@ namespace tk = ::gui::tokens;
 using base::capture::LiveState;
 // Vertical positions follow RingView::kRect (PR-D2 D-09/D-15: 296..1212, plot 304..1204 = 900 lpx, NOW at 75%).
 constexpr RectF kR = RingView::kRect;
-constexpr float kPlotX = 304, kPlotW = 900, kNowX = kPlotX + 675, kPitch = 3, kTop = kR.y + 8, kBottom = kR.y + kR.h - 8;
+constexpr float kPlotX = 304, kPlotW = 900, kNowX = kPlotX + 675, kPitch = 3, kTop = kR.y + 8,
+                kBottom = kR.y + kR.h - 8;
 constexpr float kWaveCy = kR.y + kR.h / 2, kWaveHalf = (kR.h - 80) / 2 * 0.92f;
 constexpr float kRegionY = kR.y + 36, kRegionH = kR.h - 72;
 constexpr float kChipY = kR.y + kR.h - 56; // the countdown / state chip right of NOW
@@ -52,7 +53,7 @@ float RingView::xOf(std::int64_t frame) const noexcept
 void RingView::reset() noexcept
 {
     for (auto& c : cache_)
-        c = Column {};
+        c = Column{};
     done_ = -1;
     built_ = 0;
 }
@@ -93,15 +94,22 @@ void RingView::fold(std::int64_t from, std::int64_t to) noexcept
             const int end = static_cast<int>(std::min<std::int64_t>(n, std::max<std::int64_t>(i + 1, next - from)));
             auto& c = column(index);
             if (c.index != index)
-                c = Column {index, 0, 0};
-            float lo = c.lo, hi = c.hi;
+                c = Column{index, 0.0f, 0.0f, 0.0f, 0};
+            float lo = c.lo, hi = c.hi, sumSq = c.sumSq;
+            int count = c.count;
             for (int k = i; k < end; ++k)
             {
-                lo = std::min({lo, l_[static_cast<std::size_t>(k)], r_[static_cast<std::size_t>(k)]});
-                hi = std::max({hi, l_[static_cast<std::size_t>(k)], r_[static_cast<std::size_t>(k)]});
+                const float lv = l_[static_cast<std::size_t>(k)];
+                const float rv = r_[static_cast<std::size_t>(k)];
+                lo = std::min({lo, lv, rv});
+                hi = std::max({hi, lv, rv});
+                sumSq += 0.5f * (lv * lv + rv * rv);
+                ++count;
             }
             c.lo = lo;
             c.hi = hi;
+            c.sumSq = sumSq;
+            c.count = count;
             ++built_;
             i = end;
         }
@@ -188,7 +196,21 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
         const auto ink = taking && mid >= t0 && mid < t1 ? feed_.colour : p.text2;
         const float hi = std::min(1.0f, c->hi), lo = std::max(-1.0f, c->lo);
         const float top = kWaveCy - hi * kWaveHalf, bottom = kWaveCy - lo * kWaveHalf;
-        dl.fill({x - 0.9f, top, 1.8f, std::max(1.0f, bottom - top)}, ink);
+        if (feed_.twoTone)
+        {
+            dl.fill({x - 0.9f, top, 1.8f, std::max(1.0f, bottom - top)}, theme::withOpacity(ink, 0.45f));
+            const float rms = c->count > 0 ? std::sqrt(c->sumSq / static_cast<float>(c->count)) : 0.0f;
+            const float loSafe = std::min(lo, hi);
+            const float hiSafe = std::max(lo, hi);
+            const float rmsLo = std::clamp(-rms, loSafe, hiSafe);
+            const float rmsHi = std::clamp(rms, loSafe, hiSafe);
+            const float rTop = kWaveCy - rmsHi * kWaveHalf, rBottom = kWaveCy - rmsLo * kWaveHalf;
+            dl.fill({x - 0.9f, rTop, 1.8f, std::max(1.0f, rBottom - rTop)}, ink);
+        }
+        else
+        {
+            dl.fill({x - 0.9f, top, 1.8f, std::max(1.0f, bottom - top)}, ink);
+        }
     }
     // The take region: pending (armed: from the next bar), recording, or looping (track colour).
     const auto state = static_cast<LiveState>(feed_.state);
@@ -208,7 +230,7 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
         const float x0 = std::max(kPlotX, xOf(r0)), x1 = std::min(kPlotX + kPlotW, xOf(r1));
         if (x1 > x0)
         {
-            const RectF region {x0, kRegionY, x1 - x0, kRegionH};
+            const RectF region{x0, kRegionY, x1 - x0, kRegionH};
             const bool looping = state == LiveState::Looping || state == LiveState::LoopPending;
             dl.fill(region, theme::withOpacity(looping ? feed_.colour : p.rec, 0.12f));
             if (! looping)
@@ -216,7 +238,8 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
             if (state == LiveState::Armed || state == LiveState::Idle)
             {
                 char cap[24];
-                std::snprintf(cap, sizeof cap, feed_.bars < 1 ? "%.2g BAR" : (feed_.bars == 1 ? "%.0f BAR" : "%.0f BARS"),
+                std::snprintf(cap, sizeof cap,
+                              feed_.bars < 1 ? "%.2g BAR" : (feed_.bars == 1 ? "%.0f BAR" : "%.0f BARS"),
                               static_cast<double>(feed_.bars));
                 dl.text(x0 + (x1 - x0) / 2, kWaveCy, Align::Centre, TextStyleId::Label, p.text2, cap);
             }
@@ -240,7 +263,7 @@ void RingView::build(DrawList& dl, const UiContext& ctx) const
     }
     if (chip[0] != 0)
     {
-        const RectF chipR {kNowX + 12, kChipY, 184, 28};
+        const RectF chipR{kNowX + 12, kChipY, 184, 28};
         dl.fill(chipR, p.surface3, rad);
         dl.stroke(chipR, p.rec, ctx.style.outlineWidth, rad);
         dl.text(kNowX + 24, kChipY + 14, Align::Left, TextStyleId::Label, p.rec, chip);
@@ -259,7 +282,8 @@ void TakeStrip::draw(DrawList& dl, const UiContext& ctx, const TakeStripModel& m
         return;
     const float x0 = r.x + 104, w = r.w - 120;
     const float tx = x0 + w * static_cast<float>(std::clamp(m.take0, 0.0, 1.0));
-    const float tw = std::max(4.0f, w * static_cast<float>(std::clamp(m.take1, 0.0, 1.0) - std::clamp(m.take0, 0.0, 1.0)));
+    const float tw =
+        std::max(4.0f, w * static_cast<float>(std::clamp(m.take1, 0.0, 1.0) - std::clamp(m.take0, 0.0, 1.0)));
     const float barY = r.y + 8, barH = r.h - 16; // fits cleanly inside 44 lpx OverviewStrip (PR-D2 D-15)
     dl.fill({tx, barY, tw, barH}, theme::withOpacity(m.colour, 0.35f), rad);
     const float nx = tx + w * static_cast<float>(m.nudge);

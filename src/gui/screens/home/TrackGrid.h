@@ -38,12 +38,13 @@ private:
     mutable int drawnFocusedScene_ = -2;
     mutable int drawnShownBar_ = -1;
     mutable bool drawnShift_ = false;
-    mutable std::array<double, base::kScenes> sceneBreathMs_ {};
+    mutable std::array<double, base::kScenes> sceneBreathMs_{};
     ScreenHost* host_;
     TrackTileModel::Variant variant_;
     mutable int boundMode_ = -1;
     mutable int boundTrack_ = -1;
-    mutable std::array<char[12], base::kTracks> vel_ {}, choke_ {};
+    mutable bool hasScrollingText_ = false;
+    mutable std::array<char[12], base::kTracks> vel_{}, choke_{};
 };
 
 std::unique_ptr<Widget> makeTrackTileGrid(const ScreenSpec&, const BodyArgs&);

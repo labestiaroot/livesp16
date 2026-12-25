@@ -37,5 +37,6 @@ public:
 
 private:
     KnobStripModel model_;
+    mutable bool hasScrollingCaption_ = false;
 };
 } // namespace gui

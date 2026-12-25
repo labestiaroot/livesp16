@@ -45,6 +45,7 @@ void TrackPanel::build(DrawList& dl, const UiContext& ctx) const
 {
     if (host_ == nullptr)
         return;
+    hasScrollingText_ = false;
     auto& h = *host_;
     const auto& p = ctx.palette;
     const float rad = std::min(ctx.style.cornerRadius, 2.0f);
@@ -86,6 +87,8 @@ bool TrackPanel::dirty(double) const
     if (host_ == nullptr)
         return false;
     const auto& st = host_->state();
+    if (hasScrollingText_ && st.scrollNames && ! st.reduceMotion)
+        return true;
     if (host_->feeds().position(st.selectedTrack) >= 0 || st.selected().loading >= 0 || st.stepHeld > 0 || st.playing)
         return true;
     const auto& lvl = host_->feeds().track(st.selectedTrack);

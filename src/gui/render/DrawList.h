@@ -15,6 +15,8 @@
 // changed since the serial before, so the damage covers only those and a GPU backend uploads only those.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -64,7 +66,7 @@ struct Image
     const std::uint32_t* pixels = nullptr;
     std::uint16_t width = 0, height = 0, stride = 0;
     std::uint64_t serial = 0;
-    std::span<const ImageRect> dirty {};
+    std::span<const ImageRect> dirty{};
 };
 
 struct DrawCmd
@@ -84,6 +86,7 @@ struct DrawCmd
     std::uint32_t argb = 0;
     std::uint32_t textOffset = 0, textLength = 0;
     const gui::Image* image = nullptr; // Op::Image
+    RectF clip{};                      // w > 0 && h > 0: per-command clip rect in canvas lpx
 };
 
 class DrawList
@@ -101,6 +104,34 @@ public:
         text_.clear();
         damage_.clear();
         damageAll_ = false;
+        clipDepth_ = 0;
+    }
+
+    void pushClip(RectF r) noexcept
+    {
+        if (clipDepth_ > 0)
+        {
+            const RectF& prev = clipStack_[static_cast<std::size_t>(std::min(clipDepth_, 8) - 1)];
+            const float x0 = std::max(prev.x, r.x);
+            const float y0 = std::max(prev.y, r.y);
+            const float x1 = std::min(prev.right(), r.right());
+            const float y1 = std::min(prev.bottom(), r.bottom());
+            r = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+        }
+        if (clipDepth_ < 8)
+            clipStack_[static_cast<std::size_t>(clipDepth_)] = r;
+        ++clipDepth_;
+    }
+    void popClip() noexcept
+    {
+        if (clipDepth_ > 0)
+            --clipDepth_;
+    }
+    RectF currentClip() const noexcept
+    {
+        if (clipDepth_ <= 0)
+            return {};
+        return clipStack_[static_cast<std::size_t>(std::min(clipDepth_, 8) - 1)];
     }
 
     // Explicit damage in canvas lpx, redrawn even when the commands there did not change.
@@ -115,24 +146,37 @@ public:
 
     void fill(RectF r, std::uint32_t argb, float radius = 0)
     {
+        const RectF clip = currentClip();
+        if (clipDepth_ > 0 && (clip.w <= 0.0f || clip.h <= 0.0f))
+            return;
         if ((argb >> 24) != 0)
-            cmds_.push_back({DrawCmd::Op::Fill, Align::Left, TextStyleId::Body, r, radius, 0, argb, 0, 0, nullptr});
+            cmds_.push_back(
+                {DrawCmd::Op::Fill, Align::Left, TextStyleId::Body, r, radius, 0, argb, 0, 0, nullptr, clip});
     }
     void stroke(RectF r, std::uint32_t argb, float width, float radius = 0)
     {
+        const RectF clip = currentClip();
+        if (clipDepth_ > 0 && (clip.w <= 0.0f || clip.h <= 0.0f))
+            return;
         if ((argb >> 24) != 0)
             cmds_.push_back(
-                {DrawCmd::Op::Stroke, Align::Left, TextStyleId::Body, r, radius, width, argb, 0, 0, nullptr});
+                {DrawCmd::Op::Stroke, Align::Left, TextStyleId::Body, r, radius, width, argb, 0, 0, nullptr, clip});
     }
     // `img` scaled into r; only argb's alpha is used (the opacity). An image without pixels draws nothing.
     void image(RectF r, const Image& img, std::uint32_t argb = 0xFFFFFFFFu)
     {
+        const RectF clip = currentClip();
+        if (clipDepth_ > 0 && (clip.w <= 0.0f || clip.h <= 0.0f))
+            return;
         if (img.pixels != nullptr && img.width > 0 && img.height > 0 && img.stride >= img.width && r.w > 0 && r.h > 0 &&
             (argb >> 24) != 0)
-            cmds_.push_back({DrawCmd::Op::Image, Align::Left, TextStyleId::Body, r, 0, 0, argb, 0, 0, &img});
+            cmds_.push_back({DrawCmd::Op::Image, Align::Left, TextStyleId::Body, r, 0, 0, argb, 0, 0, &img, clip});
     }
     void text(float x, float yCentre, Align align, TextStyleId style, std::uint32_t argb, std::string_view utf8)
     {
+        const RectF clip = currentClip();
+        if (clipDepth_ > 0 && (clip.w <= 0.0f || clip.h <= 0.0f))
+            return;
         const auto offset = static_cast<std::uint32_t>(text_.size());
         text_.insert(text_.end(), utf8.begin(), utf8.end());
         cmds_.push_back({DrawCmd::Op::Text,
@@ -144,7 +188,8 @@ public:
                          argb,
                          offset,
                          static_cast<std::uint32_t>(utf8.size()),
-                         nullptr});
+                         nullptr,
+                         clip});
     }
 
     std::span<const DrawCmd> commands() const noexcept { return cmds_; }
@@ -155,6 +200,8 @@ private:
     std::vector<char> text_;
     std::vector<RectF> damage_;
     bool damageAll_ = false;
+    std::array<RectF, 8> clipStack_{};
+    int clipDepth_ = 0;
 };
 
 // Decodes one UTF-8 code point and advances i; invalid bytes decode as U+FFFD.

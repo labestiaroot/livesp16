@@ -57,6 +57,7 @@ public:
 
     // StripOwner: target the viewed device's rack/track scope rather than the globally selected track.
     std::optional<std::uint16_t> stripScope() const noexcept override { return activeScope(); }
+    void stripColumn(int column0, ParamColumnModel& c) const override;
 
 private:
     using Control = FxOptionView::Control;
@@ -159,6 +160,8 @@ private:
 
     Key currentKey() const;
     void refresh() const;
+    int currentLogicalSlot() const noexcept;
+    void snapshotPaintedFxMod() const noexcept;
     bool isAfsActive() const noexcept;
     std::uint16_t activeScope() const noexcept;
     float value(std::string_view key) const { return host_->values().get(key, activeScope()); }
@@ -238,6 +241,9 @@ private:
     mutable bool paintedAfsActive_ = false;
     mutable std::uint32_t paintedTelemetrySeq_ = 0;
     mutable std::uint8_t paintedTelemetryActive_ = 0;
+    mutable std::uint8_t paintedFxModMask_ = 0;
+    mutable std::uint16_t paintedFxModSlot_ = 0xFFFFu;
+    mutable std::array<float, kKnobs> paintedFxModVal_{};
     gui::touch::TouchReorder chainReorder_{};
     int reorderSourceSlot_ = -1, reorderTargetSlot_ = -1;
     float reorderFingerX_ = 0.0f, reorderStartX_ = 0.0f;

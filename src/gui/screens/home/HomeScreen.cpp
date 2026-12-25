@@ -90,6 +90,8 @@ bool TrackGrid::dirty(double nowMs) const
     if (host_ == nullptr)
         return false;
     const auto& state = host_->state();
+    if (hasScrollingText_ && state.scrollNames && ! state.reduceMotion)
+        return true;
     const auto& feeds = host_->feeds();
     for (int t = 1; t <= kTracks; ++t)
     {

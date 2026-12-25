@@ -185,33 +185,58 @@ std::uint64_t FrameDiff::hash(const DrawList& list, const DrawCmd& c) noexcept
             tail = (tail << 8) | static_cast<unsigned char>(s[i]);
         h = mix(h, tail);
     }
+    if (c.clip.w > 0.0f && c.clip.h > 0.0f)
+    {
+        h = mix(h, (static_cast<std::uint64_t>(bits(c.clip.x)) << 32) | bits(c.clip.y));
+        h = mix(h, (static_cast<std::uint64_t>(bits(c.clip.w)) << 32) | bits(c.clip.h));
+    }
     return h;
 }
 
 RectF FrameDiff::bounds(const DrawList& list, const DrawCmd& c) const noexcept
 {
     constexpr float aa = 1.0f; // lpx; toSurface adds one more surface pixel
+    RectF r{};
     switch (c.op)
     {
     case DrawCmd::Op::Fill:
-        return {c.rect.x - aa, c.rect.y - aa, c.rect.w + 2 * aa, c.rect.h + 2 * aa};
+        r = {c.rect.x - aa, c.rect.y - aa, c.rect.w + 2 * aa, c.rect.h + 2 * aa};
+        break;
     case DrawCmd::Op::Stroke:
     {
         const float g = c.strokeWidth * 0.5f + aa;
-        return {c.rect.x - g, c.rect.y - g, c.rect.w + 2 * g, c.rect.h + 2 * g};
-    }
-    case DrawCmd::Op::Image:
-        return c.rect; // nearest sampling touches no pixel outside it
-    case DrawCmd::Op::Text:
+        r = {c.rect.x - g, c.rect.y - g, c.rect.w + 2 * g, c.rect.h + 2 * g};
         break;
     }
-    const float size = theme::textStyle(c.style).size;
-    if (atlas_ == nullptr || atlas_->scale() <= 0)
-        return {0, c.rect.y - size, DamageTracker::kCanvasW, 2 * size};
-    const float w = atlas_->measure(c.style, list.textOf(c)) / atlas_->scale();
-    const float x = c.align == Align::Left ? c.rect.x : c.align == Align::Centre ? c.rect.x - w * 0.5f : c.rect.x - w;
-    const float pad = size * 0.25f + 2.0f; // side bearings, tracking, synthetic bold
-    return {x - pad, c.rect.y - size, w + 2 * pad, 2 * size};
+    case DrawCmd::Op::Image:
+        r = c.rect; // nearest sampling touches no pixel outside it
+        break;
+    case DrawCmd::Op::Text:
+    {
+        const float size = theme::textStyle(c.style).size;
+        if (atlas_ == nullptr || atlas_->scale() <= 0)
+            r = {0, c.rect.y - size, DamageTracker::kCanvasW, 2 * size};
+        else
+        {
+            const float w = atlas_->measure(c.style, list.textOf(c)) / atlas_->scale();
+            const float x = c.align == Align::Left     ? c.rect.x
+                            : c.align == Align::Centre ? c.rect.x - w * 0.5f
+                                                       : c.rect.x - w;
+            const float pad = size * 0.25f + 2.0f; // side bearings, tracking, synthetic bold
+            r = {x - pad, c.rect.y - size, w + 2 * pad, 2 * size};
+        }
+        break;
+    }
+    }
+    if (c.clip.w > 0.0f && c.clip.h > 0.0f)
+    {
+        const float x0 = std::max(r.x, c.clip.x - 1.0f);
+        const float y0 = std::max(r.y, c.clip.y - 1.0f);
+        const float x1 = std::min(r.right(), c.clip.right() + 1.0f);
+        const float y1 = std::min(r.bottom(), c.clip.bottom() + 1.0f);
+        r = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+    }
+    return r;
 }
 
 void FrameDiff::diffImages(DamageTracker& out) const

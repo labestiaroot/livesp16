@@ -27,20 +27,21 @@ struct LiveSamplingFeed
 {
     const base::capture::CaptureRing* ring = nullptr; // null = no ring yet (empty view)
     double sampleRate = 44100;
-    double bpm = 120;       // the transport tempo (bar = 4 beats)
-    double ppq = 0;         // transport position in quarter notes at the ring's head
-    bool playing = false;   // stopped: the view is frozen, the chip reads STARTS WITH PLAY
-    int state = 0;          // base::capture::LiveState
+    double bpm = 120;                            // the transport tempo (bar = 4 beats)
+    double ppq = 0;                              // transport position in quarter notes at the ring's head
+    bool playing = false;                        // stopped: the view is frozen, the chip reads STARTS WITH PLAY
+    int state = 0;                               // base::capture::LiveState
     std::int64_t takeStart = -1, takeLength = 0; // ring frames of the take window (Recording … Looping)
-    float bars = 1;         // the record length (live.length) in bars
-    std::uint32_t colour = 0; // the target track's colour
+    float bars = 1;                              // the record length (live.length) in bars
+    std::uint32_t colour = 0;                    // the target track's colour
+    bool twoTone = true;
 };
 
 class RingView
 {
 public:
     // PR-D2 D-09/D-15: aligned to Rail 160 + Meter 88 (x=296..1212, w=916, overviewH=44).
-    static constexpr RectF kRect {296, layout::editorY, 916, layout::editorH};
+    static constexpr RectF kRect{296, layout::editorY, 916, layout::editorH};
     static constexpr int kColumns = 300, kPast = 225; // 8 bars over 900 lpx at a 3 lpx pitch; NOW at 75 %
     static_assert(layout::onGrid(kRect));
     static constexpr int kChunk = 2048;
@@ -65,15 +66,17 @@ private:
     {
         std::int64_t index = -1;
         float lo = 0, hi = 0;
+        float sumSq = 0.0f;
+        int count = 0;
     };
     Column& column(std::int64_t index) noexcept { return cache_[static_cast<std::size_t>(index % kCache)]; }
     const Column* find(std::int64_t index) const noexcept;
     void fold(std::int64_t from, std::int64_t to) noexcept;
     static constexpr int kCache = 512;
 
-    LiveSamplingFeed feed_ {};
-    std::array<Column, kCache> cache_ {};
-    std::array<float, kChunk> l_ {}, r_ {};
+    LiveSamplingFeed feed_{};
+    std::array<Column, kCache> cache_{};
+    std::array<float, kChunk> l_{}, r_{};
     std::int64_t now_ = 0, done_ = -1; // done_: frames folded up to (exclusive)
     double fpc_ = 0;
     int built_ = 0;
@@ -87,13 +90,13 @@ struct TakeStripModel
     bool hasTake = false;
     double take0 = 0, take1 = 0; // the take's window as fractions of the strip (0 = 8 bars before NOW, 1 = NOW)
     double nudge = 0;            // the nudge as a fraction of the strip
-    std::string_view caption {}; // "NUDGE +12 ms"
+    std::string_view caption{};  // "NUDGE +12 ms"
     std::uint32_t colour = 0;
 };
 class TakeStrip
 {
 public:
-    static constexpr RectF kRect {296, layout::overviewY, 916, layout::overviewH};
+    static constexpr RectF kRect{296, layout::overviewY, 916, layout::overviewH};
     static_assert(layout::onGrid(kRect));
     static void draw(DrawList&, const UiContext&, const TakeStripModel&);
 };

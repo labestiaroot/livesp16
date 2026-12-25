@@ -11,6 +11,7 @@
 #include "gui/theme/Theme.h"
 #include "gui/widgets/ChannelStrip.h"
 #include "gui/widgets/Meter.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <array>
@@ -205,5 +206,96 @@ inline bool maybeShowSendHint(ScreenHost* host, bool rackLayer, int rack0, int t
     tr.durationMs = 3000.0;
     host->showToast(std::move(tr));
     return true;
+}
+
+inline void applyTrackModTicks(ChannelStripModel& m, const viewmodel::FocusedModSnapshot* mod, int rack0,
+                               int track0) noexcept
+{
+    if (mod == nullptr || mod->valid == 0 || static_cast<int>(mod->rack) != rack0 ||
+        static_cast<int>(mod->track) != track0)
+        return;
+    if (mod->trackActive(viewmodel::ModTickSlot::Level))
+    {
+        m.hasLevelMod = true;
+        m.levelMod01 = mod->trackValue(viewmodel::ModTickSlot::Level);
+    }
+    if (mod->trackActive(viewmodel::ModTickSlot::Pan))
+    {
+        m.hasPanMod = true;
+        m.panMod01 = mod->trackValue(viewmodel::ModTickSlot::Pan);
+    }
+    if (mod->trackActive(viewmodel::ModTickSlot::SendA))
+    {
+        m.hasSendAMod = true;
+        m.sendAMod01 = mod->trackValue(viewmodel::ModTickSlot::SendA);
+    }
+    if (mod->trackActive(viewmodel::ModTickSlot::SendB))
+    {
+        m.hasSendBMod = true;
+        m.sendBMod01 = mod->trackValue(viewmodel::ModTickSlot::SendB);
+    }
+}
+
+inline void applyRackModTicks(ChannelStripModel& m, const viewmodel::FocusedModSnapshot* mod, int rack0) noexcept
+{
+    if (mod == nullptr || mod->valid == 0 || static_cast<int>(mod->rack) != rack0)
+        return;
+    if (mod->rackActive(viewmodel::RackModTickSlot::Volume))
+    {
+        m.hasLevelMod = true;
+        m.levelMod01 = mod->rackValue(viewmodel::RackModTickSlot::Volume);
+    }
+    if (mod->rackActive(viewmodel::RackModTickSlot::Pan))
+    {
+        m.hasPanMod = true;
+        m.panMod01 = mod->rackValue(viewmodel::RackModTickSlot::Pan);
+    }
+    if (mod->rackActive(viewmodel::RackModTickSlot::SendA))
+    {
+        m.hasSendAMod = true;
+        m.sendAMod01 = mod->rackValue(viewmodel::RackModTickSlot::SendA);
+    }
+    if (mod->rackActive(viewmodel::RackModTickSlot::SendB))
+    {
+        m.hasSendBMod = true;
+        m.sendBMod01 = mod->rackValue(viewmodel::RackModTickSlot::SendB);
+    }
+}
+
+inline void snapshotFocusedMod(ScreenHost* host, bool& hasMod, viewmodel::FocusedModSnapshot& out) noexcept
+{
+    const auto* mod =
+        host != nullptr ? host->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView) : nullptr;
+    hasMod = mod != nullptr;
+    out = mod != nullptr ? *mod : viewmodel::FocusedModSnapshot{};
+}
+
+inline bool focusedModChanged(bool hasPrev, const viewmodel::FocusedModSnapshot& prev,
+                              const viewmodel::FocusedModSnapshot* cur) noexcept
+{
+    if ((cur != nullptr) != hasPrev)
+        return true;
+    if (cur == nullptr)
+        return false;
+    if (cur->valid != prev.valid)
+        return true;
+    if (cur->valid == 0)
+        return false;
+    if (cur->rack != prev.rack || cur->track != prev.track || cur->rackMask != prev.rackMask ||
+        cur->trackMask != prev.trackMask)
+        return true;
+    static constexpr std::array<viewmodel::RackModTickSlot, 4> kRackSlots = {
+        viewmodel::RackModTickSlot::Volume, viewmodel::RackModTickSlot::Pan, viewmodel::RackModTickSlot::SendA,
+        viewmodel::RackModTickSlot::SendB};
+    for (const auto rs : kRackSlots)
+        if (cur->rackActive(rs) && std::fabs(cur->rackValue(rs) - prev.rackValue(rs)) > 1e-4f)
+            return true;
+    static constexpr std::array<viewmodel::ModTickSlot, 4> kTrackSlots = {
+        viewmodel::ModTickSlot::Level, viewmodel::ModTickSlot::Pan, viewmodel::ModTickSlot::SendA,
+        viewmodel::ModTickSlot::SendB};
+    for (const auto ts : kTrackSlots)
+        if (cur->trackActive(ts) && std::fabs(cur->trackValue(ts) - prev.trackValue(ts)) > 1e-4f)
+            return true;
+    return false;
 }
 } // namespace gui::screens

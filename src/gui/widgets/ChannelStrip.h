@@ -31,9 +31,17 @@ struct ChannelStripModel
     std::uint32_t colour = 0; // pad colour (0xAARRGGBB)
     std::uint32_t colourDim = 0;
     std::string_view outAssign = "--";
-    std::string_view name {};        // optional short track/rack name
-    std::string_view footerLabel {}; // optional footer override (defaults to channel number)
+    std::string_view name{};        // optional short track/rack name
+    std::string_view footerLabel{}; // optional footer override (defaults to channel number)
     Variant variant = Variant::Mixer;
+    bool hasLevelMod = false;
+    float levelMod01 = 0.0f;
+    bool hasPanMod = false;
+    float panMod01 = 0.5f;
+    bool hasSendAMod = false;
+    float sendAMod01 = 0.0f;
+    bool hasSendBMod = false;
+    float sendBMod01 = 0.0f;
 };
 
 class ChannelStrip
@@ -58,8 +66,7 @@ public:
     }
     static constexpr RectF d2MeterRect(RectF stripRect) noexcept
     {
-        return {stripRect.x, stripRect.y + 92.0f, stripRect.w,
-                stripRect.h > 136.0f ? stripRect.h - 136.0f : 0.0f};
+        return {stripRect.x, stripRect.y + 92.0f, stripRect.w, stripRect.h > 136.0f ? stripRect.h - 136.0f : 0.0f};
     }
 
     static constexpr RectF rect(int track1Based) noexcept
@@ -67,7 +74,10 @@ public:
         return {kX0 + kPitch * static_cast<float>(track1Based - 1), layout::contentTop, kW, layout::contentH};
     }
     static constexpr RectF muteRect(int t) noexcept { return {rect(t).x, layout::contentTop + 72, kW / 2, 20}; }
-    static constexpr RectF soloRect(int t) noexcept { return {rect(t).x + kW / 2, layout::contentTop + 72, kW / 2, 20}; }
+    static constexpr RectF soloRect(int t) noexcept
+    {
+        return {rect(t).x + kW / 2, layout::contentTop + 72, kW / 2, 20};
+    }
     static constexpr RectF meterRect(int t) noexcept { return d2MeterRect(rect(t)); }
 
     static void draw(DrawList&, const UiContext&, const ChannelStripModel&);

@@ -402,6 +402,7 @@ private:
         m.activeCursor = -1;
         m.zoomX = zoomX_;
         m.zoomCentre = centre_;
+        m.twoTone = (host_->state().waveformStyle == 0);
         return m;
     }
     float zoomLevel(const WaveformModel& m) const noexcept

@@ -1,6 +1,7 @@
 #include "gui/widgets/ParamColumn.h"
 
 #include "gui/core/Layout.h"
+#include "gui/core/Marquee.h"
 #include "gui/theme/Glyphs.h"
 
 #include <algorithm>
@@ -48,11 +49,24 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     const float captionRoom = L::columnW - (c.fine && ! c.disabled ? 2 * 48.0f : 2 * 24.0f);
     const auto captionStyle = fitStyle(ctx.measure, {TextStyleId::Label, TextStyleId::Caption}, s.label, captionRoom);
     const float captionW = ctx.measure ? ctx.measure(captionStyle, s.label) : 0;
-    if (s.lockable) // 6 lpx mod dot before the caption (UID-014, UID-165)
-        dl.fill({cx - captionW / 2 - 13, L::columnCaptionY - 3, 6, 6}, p.mod, 3);
-    dl.text(cx, L::columnCaptionY, Align::Centre, captionStyle, grey ? p.text3 : p.text1, s.label);
-    if (c.locked) // 12 lpx lock glyph after the caption
-        glyph::draw(dl, glyph::Kind::Lock, cx + captionW / 2 + 10, L::columnCaptionY - 5.5f, 12, p.mod);
+    if (c.scrollNames && ! c.reduceMotion && ctx.measure && captionW > captionRoom)
+    {
+        if (s.lockable) // 6 lpx mod dot before the caption (UID-014, UID-165)
+            dl.fill({cx - captionRoom * 0.5f - 13.0f, L::columnCaptionY - 3.0f, 6.0f, 6.0f}, p.mod, 3.0f);
+        gui::marquee::drawMarqueeText(dl, {cx - captionRoom * 0.5f, L::columnCaptionY - 10.0f, captionRoom, 20.0f},
+                                      s.label, captionStyle, grey ? p.text3 : p.text1, ctx.measure,
+                                      gui::marquee::toTimeMs(ctx.nowMs), c.scrollNames, c.reduceMotion, Align::Centre);
+        if (c.locked) // 12 lpx lock glyph after the caption
+            glyph::draw(dl, glyph::Kind::Lock, cx + captionRoom * 0.5f + 10.0f, L::columnCaptionY - 5.5f, 12.0f, p.mod);
+    }
+    else
+    {
+        if (s.lockable) // 6 lpx mod dot before the caption (UID-014, UID-165)
+            dl.fill({cx - captionW / 2 - 13, L::columnCaptionY - 3, 6, 6}, p.mod, 3);
+        dl.text(cx, L::columnCaptionY, Align::Centre, captionStyle, grey ? p.text3 : p.text1, s.label);
+        if (c.locked) // 12 lpx lock glyph after the caption
+            glyph::draw(dl, glyph::Kind::Lock, cx + captionW / 2 + 10, L::columnCaptionY - 5.5f, 12, p.mod);
+    }
     if (c.fine && ! c.disabled)
         dl.text(x + L::columnW - 8, L::columnCaptionY, Align::Right, TextStyleId::Caption, p.accent, "FINE");
 
@@ -94,6 +108,12 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     {
         dl.text(x + 36, ty + 1, Align::Centre, TextStyleId::Body, p.text3, "\xE2\x80\xB9");  // ‹
         dl.text(x + 172, ty + 1, Align::Centre, TextStyleId::Body, p.text3, "\xE2\x80\xBA"); // ›
+        if (c.hasModTick)
+        {
+            const float mt = std::clamp(c.modValue01, 0.0f, 1.0f);
+            const float mx = tx + tw * mt;
+            dl.fill({mx - 1.5f, ty - 4.0f, 3.0f, 10.0f}, p.mod, 1.0f);
+        }
         return;
     }
     const float t = s.normalised(c.value);
@@ -106,6 +126,15 @@ void ParamColumn::draw(DrawList& dl, const UiContext& ctx, int index0, const Par
     }
     else
         dl.fill({tx, ty, std::max(2.0f, tw * t), 2}, ink, 1);
+    if (c.hasModTick)
+    {
+        const float mt = std::clamp(c.modValue01, 0.0f, 1.0f);
+        const float mx = tx + tw * mt;
+        const float ma = std::min(tx + tw * t, mx), mb = std::max(tx + tw * t, mx);
+        if (mb - ma > 0.5f)
+            dl.fill({ma, ty, mb - ma, 2.0f}, theme::withOpacity(p.mod, 0.55f), 1.0f);
+        dl.fill({mx - 1.5f, ty - 4.0f, 3.0f, 10.0f}, p.mod, 1.0f);
+    }
 }
 float ColumnSpec::step(float v, int detents, bool fine) const noexcept
 {

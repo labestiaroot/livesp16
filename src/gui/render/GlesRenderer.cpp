@@ -128,7 +128,7 @@ public:
                 api_->deleteBuffers(static_cast<int>(kVboSlots), vbos_);
             if (useIbo_ && ibo_ != 0)
                 api_->deleteBuffers(1, &ibo_);
-            unsigned texs[2] {};
+            unsigned texs[2]{};
             int ntex = 0;
             if (atlasTex_ != 0)
                 texs[ntex++] = atlasTex_;
@@ -266,7 +266,7 @@ public:
         // only safe when the surface preserves back-buffer contents; otherwise redraw the full surface safely while
         // forwarding damage rects to present().
         const IRect* clip = nullptr;
-        IRect dirtyBounds {};
+        IRect dirtyBounds{};
         presentRects_.clear();
         if (kind == FrameDamage::Kind::Partial)
         {
@@ -396,7 +396,8 @@ private:
             if (vertsBytes > vboCap_[vboIndex_])
             {
                 vboCap_[vboIndex_] = std::min(kMaxVboBytesPerSlot, std::max(vertsBytes, vboCap_[vboIndex_] * 2));
-                g.bufferData(gl::kArrayBuffer, static_cast<std::ptrdiff_t>(vboCap_[vboIndex_]), nullptr, gl::kStreamDraw);
+                g.bufferData(gl::kArrayBuffer, static_cast<std::ptrdiff_t>(vboCap_[vboIndex_]), nullptr,
+                             gl::kStreamDraw);
             }
             g.bufferSubData(gl::kArrayBuffer, 0, static_cast<std::ptrdiff_t>(vertsBytes), verts_.data());
             bindAttribPointers(nullptr);
@@ -505,7 +506,7 @@ private:
         if (img.width != texW_ || img.height != texH_)
             g.texImage2D(gl::kTexture2D, 0, static_cast<int>(gl::kRgba), img.width, img.height, 0, gl::kRgba,
                          gl::kUnsignedByte, nullptr);
-        const ImageRect whole {0, 0, img.width, img.height};
+        const ImageRect whole{0, 0, img.width, img.height};
         const bool partial = same && img.serial == texSerial_ + 1 && ! img.dirty.empty();
         const std::span<const ImageRect> rects = partial ? img.dirty : std::span<const ImageRect>(&whole, 1);
         for (const auto& r : rects)
@@ -664,7 +665,8 @@ private:
     static std::uint32_t background(const DrawList& list) noexcept
     {
         const auto cmds = list.commands();
-        if (! cmds.empty() && cmds.front().op == DrawCmd::Op::Fill && cmds.front().rect.x <= 0 && cmds.front().rect.y <= 0)
+        if (! cmds.empty() && cmds.front().op == DrawCmd::Op::Fill && cmds.front().rect.x <= 0 &&
+            cmds.front().rect.y <= 0)
             return cmds.front().argb;
         return 0;
     }
@@ -774,18 +776,45 @@ private:
                     pen -= c.align == Align::Centre ? w * 0.5f : w;
                 }
                 const float baseline = oy + c.rect.y * s + m.baselineBelowCentre();
+                const bool hasClip = c.clip.w > 0.0f && c.clip.h > 0.0f;
+                const float cl0 = hasClip ? ox + c.clip.x * s : 0.0f;
+                const float ct0 = hasClip ? oy + c.clip.y * s : 0.0f;
+                const float cr0 = hasClip ? ox + c.clip.right() * s : 0.0f;
+                const float cb0 = hasClip ? oy + c.clip.bottom() * s : 0.0f;
                 for (std::size_t i = 0; i < text.size();)
                 {
                     const auto* g = atlas_.find(c.style, nextCodepoint(text, i));
                     if (g == nullptr)
                         continue;
-                    if (g->w != 0)
+                    if (g->w != 0 && g->h != 0)
                     {
-                        ensureBatch(BatchKind::Glyph, true, nullptr);
                         const float gx = std::round(pen + g->left), gy = std::round(baseline + g->top);
                         const float gw = static_cast<float>(g->w), gh = static_cast<float>(g->h);
                         const float u0 = static_cast<float>(g->x) * aw, v0 = static_cast<float>(g->y) * ah;
-                        emitTexQuad(gx, gy, gx + gw, gy + gh, u0, v0, u0 + gw * aw, v0 + gh * ah, c.argb);
+                        const float u1 = u0 + gw * aw, v1 = v0 + gh * ah;
+                        if (hasClip)
+                        {
+                            const float qx0 = std::max(gx, cl0);
+                            const float qy0 = std::max(gy, ct0);
+                            const float qx1 = std::min(gx + gw, cr0);
+                            const float qy1 = std::min(gy + gh, cb0);
+                            if (qx1 > qx0 && qy1 > qy0)
+                            {
+                                const float invW = 1.0f / gw;
+                                const float invH = 1.0f / gh;
+                                const float nu0 = u0 + (u1 - u0) * ((qx0 - gx) * invW);
+                                const float nv0 = v0 + (v1 - v0) * ((qy0 - gy) * invH);
+                                const float nu1 = u0 + (u1 - u0) * ((qx1 - gx) * invW);
+                                const float nv1 = v0 + (v1 - v0) * ((qy1 - gy) * invH);
+                                ensureBatch(BatchKind::Glyph, true, nullptr);
+                                emitTexQuad(qx0, qy0, qx1, qy1, nu0, nv0, nu1, nv1, c.argb);
+                            }
+                        }
+                        else
+                        {
+                            ensureBatch(BatchKind::Glyph, true, nullptr);
+                            emitTexQuad(gx, gy, gx + gw, gy + gh, u0, v0, u1, v1, c.argb);
+                        }
                     }
                     pen += g->advance;
                 }
@@ -830,8 +859,8 @@ private:
     bool blendEnabled_ = true;
     bool scissorEnabled_ = false;
     bool preservesBackBuffer_ = false;
-    unsigned vbos_[kVboSlots] {};
-    std::size_t vboCap_[kVboSlots] {};
+    unsigned vbos_[kVboSlots]{};
+    std::size_t vboCap_[kVboSlots]{};
     std::size_t vboIndex_ = 0;
     unsigned ibo_ = 0;
     bool useVbo_ = false;
