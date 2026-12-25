@@ -1,5 +1,10 @@
 #include "gui/screens/lfo/LfoScreenInternal.h"
 
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace gui::screens::lfo_detail
 {
 namespace
@@ -323,17 +328,21 @@ void LfoBody::openSlotPicker(int track0, int slot)
     ListRequest req;
     req.title = kSlotPopupTitles[static_cast<std::size_t>(std::clamp(slot, 0, kLfoTargetSlots - 1))];
     req.grouped = true;
+    auto owned = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+    owned->reserve(v->targets.size());
     req.items.reserve(v->targets.size());
     for (std::size_t i = 0; i < v->targets.size(); ++i)
     {
         const auto& tgt = v->targets[i];
-        req.items.push_back({tgt.name, tgt.group, {}, static_cast<int>(i)});
+        const auto& [name, group] = owned->emplace_back(tgt.name, tgt.group);
+        req.items.push_back({name, group, {}, static_cast<int>(i)});
     }
     const auto& row = v->slots[static_cast<std::size_t>(slot)];
     req.current = row.active ? row.targetIndex : 0;
     ScreenHost* host = host_;
-    req.onChoose = [host, track0, slot](int, const ListItem& it)
+    req.onChoose = [host, track0, slot, owned](int, const ListItem& it)
     { host->command({cmd::kLfoSetTarget, track0, slot, it.value}); };
+    req.onCancel = [owned]() {};
     if (host_->showPopup(std::make_unique<ListPopup>(std::move(req))) == nullptr && slot == 0)
         host_->open("lfo.destination");
 }

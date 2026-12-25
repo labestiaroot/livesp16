@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,15 @@ public:
     {
         if (const auto* h = renderHost())
             seenFinished_ = h->status().finished;
+    }
+    ~RenderAudio() override
+    {
+        *alive_ = false;
+        if (progress_ != nullptr)
+        {
+            progress_->done();
+            progress_ = nullptr;
+        }
     }
     RectF bounds() const noexcept override { return {16, L::contentTop, 1248, L::contentH}; }
     int focus() const noexcept { return memory().focus; }
@@ -516,7 +526,7 @@ private:
         }
         req.repeats = kRepeats[repeatIndex()];
         req.destination = mem.destination;
-        req.scene = (shell_->state().scene - 1) & (base::kScenes - 1);
+        req.scene = shell_->state().activeScene();
         req.pattern = (shell_->state().pattern - 1) & (base::kPatterns - 1);
         if (! host->start(req))
         {
@@ -527,11 +537,15 @@ private:
         pr.title = "RENDERING";
         pr.detail = files == 1 ? std::string("1 file") : std::to_string(files) + " files";
         pr.cancellable = true;
-        pr.onCancel = [this]
+        pr.onCancel = [alive = alive_, shell = shell_, progPtr = &progress_]
         {
-            progress_ = nullptr; // the popup closes itself
-            if (auto* h = renderHost())
-                h->cancel();
+            if (*alive)
+                *progPtr = nullptr; // the popup closes itself
+            if (shell != nullptr)
+            {
+                if (const auto* v = shell->viewAs<RenderView>("render"); v != nullptr && v->host != nullptr)
+                    v->host->cancel();
+            }
         };
         progress_ = shell_->showProgress(std::move(pr));
     }
@@ -611,6 +625,7 @@ private:
     }
 
     ScreenHost* shell_;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
     mutable Progress* progress_ = nullptr;
     mutable std::uint32_t seenFinished_ = 0;
     mutable FixedText<64> summary_;
