@@ -318,16 +318,15 @@ void registerEffects(UiRouter& r, Shared& sh)
                      part->activeUnit = 0;
                      return true;
                  });
-    if (! r.hasCommand("devices.open"))
-        r.addCommand("devices.open",
-                     [part](const gui::UiCommand&)
-                     {
-                         part->activeScope = gui::screens::DeviceScope::Track;
-                         part->setPinnedRack(-1);
-                         part->activeBus = -1;
-                         part->activeUnit = 0;
-                         return part->sh.ctx.host != nullptr && part->sh.ctx.host->open("device.fx");
-                     });
+    r.addCommand("devices.open",
+                 [part](const gui::UiCommand&)
+                 {
+                     part->activeScope = gui::screens::DeviceScope::Track;
+                     part->setPinnedRack(-1);
+                     part->activeBus = -1;
+                     part->activeUnit = 0;
+                     return part->sh.ctx.host != nullptr && part->sh.ctx.host->open("device.fx");
+                 });
     r.addCommand("fx.meter", [part](const gui::UiCommand& c) { return part->meter(c); });
     r.addCommand("fx.select", [part](const gui::UiCommand& c) { return part->choose(c); });
     r.addCommand("fx.type", [part](const gui::UiCommand& c) { return part->setType(c); });

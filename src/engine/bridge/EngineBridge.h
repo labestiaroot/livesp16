@@ -193,6 +193,13 @@ private:
     bool sendFxPhysical(int physSlot, int type);
     void refreshFxSent(int physSlot, std::uint64_t presentMask, int missing) noexcept;
 
+    // Lock-free seqlock staging for MuteLatchMsg (keeps sizeof(EngineMsg) <= 32, wait-free on audio thread,
+    // 100% atomic / TSan-clean).
+    std::atomic<std::uint64_t> armedMutesSeq_{0};
+    std::atomic<std::uint16_t> armedRackMask_{0};
+    std::array<std::atomic<std::uint16_t>, base::kRacks> armedTrackMask_{};
+    std::uint64_t drainedArmedMutesSeq_ = 0;
+
     std::atomic<std::uint64_t> block_{0}, switchSeq_{0};
     std::atomic<std::uint64_t> dropped_{0}, cmdDropped_{0}, installDropped_{0}, noteDropped_{0};
     std::atomic<std::uint64_t> applied_{0}, deferred_{0}, ignored_{0};

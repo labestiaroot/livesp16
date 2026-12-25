@@ -5,6 +5,7 @@
 #include "engine/seq/FxLocks.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -466,6 +467,19 @@ void Engine::stepModulation() noexcept
             [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
             { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
     motion_.process(ctx_, b.timing, matrix_, sequencer_.rackOriginsPpq(b.timing.scene));
+    if (lfos_.concurrentRacks())
+    {
+        std::array<std::uint8_t, kScenes> bgRackPatterns{};
+        std::array<const double*, kScenes> bgRackOrigins{};
+        for (int r = 0; r < kScenes; ++r)
+        {
+            bgRackPatterns[static_cast<std::size_t>(r)] = sequencer_.activePattern(r, 0);
+            bgRackOrigins[static_cast<std::size_t>(r)] = sequencer_.rackOriginsPpq(r);
+        }
+        if (motion_.processBackgroundRacks(ctx_, b.timing, b.timing.scene, emitRacksMask_, bgRackPatterns,
+                                           bgRackOrigins, fx_, modSink_))
+            matrix_.touchAll();
+    }
     ribbon_.publish(matrix_);
     const int focused = ribbon_.focusedRack();
     ribbon_.collectStripMods(

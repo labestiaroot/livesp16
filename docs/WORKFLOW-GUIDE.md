@@ -308,6 +308,7 @@ Open **`AMP ENVELOPE`** from `TrackMenu` (or turn the rotary on the envelope gra
 - **Live Touch Piano Audition on MIDI Tracks:** tapping or dragging keys on the MIDI Track touchscreen keyboard plays live notes immediately through the active Rack/Track context.
 - **Muted Rack Bus Ghost Sidechain:** muting a Rack still feeds `PRE` (Pre-Fader) and `POST-FX` (Post-Insert) sidechain triggers to downstream Compressors and Duckers on other Racks, while muting `POST` (Post-Fader) output cleanly.
 - **Viewed Device Encoder Targeting:** turning the 6 hardware encoders, resetting with `SHIFT + Push`, or cycling lock modes while viewing any Effect Panel always edits that displayed Rack/Track/Send/Master device slot (`R01 T01.1` header badge).
+- **16x16 Concurrent Motion Sequences (`#181`):** recorded Motion automation now plays continuously across all 16 concurrent Racks (including background Racks and polymetric track loops), handing off seamlessly whenever you switch Rack focus.
 
 ---
 

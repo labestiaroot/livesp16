@@ -66,6 +66,7 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     router_.setLiveHitSink(&sequencer_);
     sequencer_.setEventSink(&events_);
     matrix_.prepare();
+    motion_.reset();
     lfos_.prepare(fs);
     lfos_.setConcurrentRacks(true);
     sequencer_.attachModulation(&lfos_, &matrix_);

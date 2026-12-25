@@ -7,6 +7,7 @@
 #include "base/Limits.h"
 #include "model/Scene.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -97,14 +98,28 @@ inline constexpr auto kDefaultRackTrackChannels = makeDefaultRackTrackChannels()
 struct MidiPortSettings // MidiSettingData Input / Output
 {
     bool clock = true, startStop = true, noteCc = true, songPosition = true;
-    std::array<int, base::kTracks> channels = kDefaultChannels; // legacy Rack 0 per-track mirror: 1–16 (IN: 0 = OFF)
-    std::uint8_t mapMode = 0;                                   // 0 = ByTrack (default), 1 = ByRack
+    // Legacy Rack 0 compatibility mirror (kept in sync from `rackTrackChannels[0]`; 0 = OFF, 1..16 = CH 1..16).
+    std::array<int, base::kTracks> channels = kDefaultChannels;
+    std::uint8_t mapMode = 0;                                                   // 0 = ByTrack (default), 1 = ByRack
     std::array<std::uint8_t, base::kRacks> rackChannels = kDefaultRackChannels; // 0 = OFF, 1..16 = CH 1..16
-    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> rackTrackChannels =
-        kDefaultRackTrackChannels; // per-rack per-track: 0 = OFF, 1..16 = CH 1..16
+    // Sole runtime SSOT for per-rack per-track MIDI channels: 0 = OFF, 1..16 = CH 1..16.
+    std::array<std::array<std::uint8_t, base::kTracks>, base::kRacks> rackTrackChannels = kDefaultRackTrackChannels;
     Unknown unknown{};
     friend bool operator==(const MidiPortSettings&, const MidiPortSettings&) = default;
 };
+
+// Single SSOT normalization helper for MidiPortSettings:
+// `rackTrackChannels` is the sole runtime SSOT ([0, base::kMidiChannels]);
+// `channels` is strictly a legacy Rack 0 compatibility mirror kept in sync from `rackTrackChannels[0]`.
+inline void normalizeMidiPortSettings(MidiPortSettings& m) noexcept
+{
+    constexpr auto kMaxCh = static_cast<std::uint8_t>(base::kMidiChannels);
+    for (std::size_t r = 0; r < base::kRacks; ++r)
+        for (std::size_t t = 0; t < base::kTracks; ++t)
+            m.rackTrackChannels[r][t] = std::clamp<std::uint8_t>(m.rackTrackChannels[r][t], 0u, kMaxCh);
+    for (std::size_t t = 0; t < base::kTracks; ++t)
+        m.channels[t] = static_cast<int>(m.rackTrackChannels[0][t]);
+}
 
 struct MidiSettings
 {

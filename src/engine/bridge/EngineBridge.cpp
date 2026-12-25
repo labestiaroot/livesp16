@@ -165,10 +165,13 @@ bool EngineBridge::setFxSidechain(int scene, int slot, model::SidechainSource so
 void EngineBridge::setArmedMutes(std::uint16_t rackMask,
                                  const std::array<std::uint16_t, base::kRacks>& trackMask) noexcept
 {
-    MuteLatchMsg m;
-    m.armedRackMask = rackMask;
-    m.armedTrackMask = trackMask;
-    (void)post(m);
+    const std::uint64_t s = armedMutesSeq_.load(std::memory_order_relaxed);
+    armedMutesSeq_.store(s + 1u, std::memory_order_relaxed); // odd: write in progress
+    std::atomic_thread_fence(std::memory_order_release);
+    armedRackMask_.store(rackMask, std::memory_order_relaxed);
+    for (std::size_t r = 0; r < base::kRacks; ++r)
+        armedTrackMask_[r].store(trackMask[r], std::memory_order_relaxed);
+    armedMutesSeq_.store(s + 2u, std::memory_order_release); // even: published
 }
 
 int EngineBridge::activePatternFor(int scene, int track) const noexcept
@@ -463,13 +466,28 @@ void EngineBridge::drain(Engine& e) noexcept
         }
     }
 
+    const std::uint64_t armedSeq1 = armedMutesSeq_.load(std::memory_order_acquire);
+    if (armedSeq1 != drainedArmedMutesSeq_ && (armedSeq1 & 1u) == 0u)
+    {
+        const std::uint16_t rMask = armedRackMask_.load(std::memory_order_relaxed);
+        std::array<std::uint16_t, base::kRacks> tMask{};
+        for (std::size_t r = 0; r < base::kRacks; ++r)
+            tMask[r] = armedTrackMask_[r].load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (armedMutesSeq_.load(std::memory_order_relaxed) == armedSeq1)
+        {
+            drainedArmedMutesSeq_ = armedSeq1;
+            e.switcher().setArmedMutes(rMask, tMask);
+        }
+    }
+
     drainReleasedFx(e);
 }
 
 bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
 {
     applied_.store(applied_.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
-    static_assert(std::variant_size_v<EngineMsg> == 10);
+    static_assert(std::variant_size_v<EngineMsg> == 9);
     if (const auto* p = std::get_if<ParamMsg>(&m))
     {
         if (! applyParam(e, p->id, p->scope, p->value))
@@ -529,11 +547,6 @@ bool EngineBridge::apply(Engine& e, const EngineMsg& m) noexcept
         item.channel = rt->channel;
         item.flags = rt->flags;
         e.ribbon().setItem(rt->set, rt->place, item);
-        return true;
-    }
-    if (const auto* ml = std::get_if<MuteLatchMsg>(&m))
-    {
-        e.switcher().setArmedMutes(ml->armedRackMask, ml->armedTrackMask);
         return true;
     }
     return true;
