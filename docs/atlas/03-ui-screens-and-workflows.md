@@ -160,6 +160,7 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **R%02d context badges:** explicit `R%02d` context added to LFO, Mixer SND PRE/POST, XY FX TRACKS, Sequence MUTE/SOLO, MIDI BY TRACK, and FxSelect subtitles; `MotionScreen`/`LfoScreen` refreshes keyed by `(rack, track)`.
 - **ShellPopups modal tap fix:** `dragStartX_`/`stripDragged_` reset on modal strip touch-down.
 - **Engine-side parity (Atlas `02` §3.12):** per-rack `LfoStage`, `FxSlotBank` masks, `SidechainGraph trackWaves[16]`, `MidiStage::lastScene_[16]`, `EngineSync::syncGlobalFx`.
+- **PR-B7A-R2 (`#180`):** `ModelParamSource` per-rack `PatternResolver`, `midi.noteOn`/`midi.noteOff` -> `EngineBridge::postNote`, `EffectPanel` `StripOwner::stripScope()` + `ShellStrip::activeStripScope()` (`R%02d T%02d.%d` caption), single-owner SSOT for `deviceMatrixRack`/`previewRack`/`mixerLayer`, purge of dead `UiState::deviceReturnScreen` and `ContextBar::{Quantize, PatternScope}`, `R%02d T%02d` titles on `SourcePopup`/`TrackPopups`, and `FxSelect::shownSlot()` context fix.
 
 ### 2.4 `PR-D2` (`#49`) Screen & Modal Architecture Overhaul
 
