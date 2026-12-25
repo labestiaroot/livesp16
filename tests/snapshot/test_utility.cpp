@@ -253,7 +253,8 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
          {"BUFFER SIZE", "AUDIO INTERFACE", "STRETCH ENGINE", "INPUT LATENCY", "MASTER LIMITER", "SOFT LIMITER",
           "AFS SEND", "AFS RETURN", "OUTPUTS MATRIX"}},
         {"utility.display",
-         {"LCD BRIGHTNESS", "SCREEN SAVER", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "TOUCH PANEL CALIBRATION"}},
+         {"LCD BRIGHTNESS", "SCREEN SAVER", "AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "TOUCH PANEL CALIBRATION",
+          "WAVEFORM STYLE", "SCROLL NAMES"}},
         {"utility.system", {"AUTO STANDBY", "LIBRARY LOCATIONS", "DEVELOPER MODE", "RESUME", "AUTOSAVE"}},
         {"utility.info",
          {"VERSION", "INTERNAL STORAGE", "USB STORAGE", "MEMORY (RAM)", "DSP LOAD", "ACTIVE VOICES",
@@ -272,7 +273,8 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     CHECK(u::rowLabels("utility.sync", values, &view) ==
           List{"SYNC SOURCE SELECT", "AUDIO IN SOURCE", "AUDIO IN OFFSET", "LINK SETTING"});
     const u::UtilityView desktop{}; // no backlight, standby or touch panel
-    CHECK(u::rowLabels("utility.display", values, &desktop) == List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE"});
+    CHECK(u::rowLabels("utility.display", values, &desktop) ==
+          List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "WAVEFORM STYLE", "SCROLL NAMES"});
 
     // PR-C0b: ANALOG INPUT LIMITER (formerly "HW LIMITER (IC5202)", developer-gated) is promoted out of Developer
     // Mode: it appears on utility.audio whenever filter == "ANALOG (filter loop)", even with developerMode == false,
@@ -294,7 +296,7 @@ TEST_CASE("snapshot.utility: every setting is on one category page (Plug-and-Pla
     // SIXTEEN EXTENSIONS & the audio dev rows (HYBRID / PARITY MODE under DEVELOPER, also disabled).
     values.set("system.developerMode", 0, 1.0f);
     CHECK(u::rowLabels("utility.display", values, &desktop) ==
-          List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "UI SCALE"});
+          List{"AMP ENV AUTO ZOOM", "DSP / CPU USAGE", "UI SCALE", "WAVEFORM STYLE", "SCROLL NAMES"});
     const auto unitAudioRows = u::rowLabels("utility.audio", values, &unitAudio);
     CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "ANALOG INPUT LIMITER") != unitAudioRows.end());
     CHECK(std::find(unitAudioRows.begin(), unitAudioRows.end(), "HYBRID") != unitAudioRows.end());
