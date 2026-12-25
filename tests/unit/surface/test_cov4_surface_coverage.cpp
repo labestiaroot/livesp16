@@ -202,7 +202,7 @@ TEST_CASE("cov4 surface: LampRules apply clamps level and skips LampKind::None",
     REQUIRE(panel.lamps.count(Control::Pad1) == 1);
     const auto pad = panel.lamps[Control::Pad1];
     CHECK(pad.first == hal::Rgb{255, 255, 255});
-    CHECK(pad.second == kHardwareRgbMax);
+    CHECK(pad.second == 255);
     CHECK(panel.lamps.count(Control::Knob1) == 0);
 
     CHECK(scaleToHardwareRgb(0, 0) == 0);

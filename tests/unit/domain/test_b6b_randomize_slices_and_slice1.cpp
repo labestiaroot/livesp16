@@ -373,13 +373,13 @@ TEST_CASE("b6b domain: canRandomizeSlices gates on track type, slice count and F
     CHECK_FALSE(perf.canRandomizeSlices(0, 0, 5));
     CHECK(perf.randomizeSlices(0, 0, 5) == 0);
 
-    // No FULL steps: all Off (the default), Half only, Param only.
+    // No FULL steps: all Off (the default), or only Param (Half is a valid note trigger, P2-22).
     CHECK_FALSE(perf.canRandomizeSlices(0, 0, 6));
     CHECK(perf.randomizeSlices(0, 0, 6) == 0);
     setFullSteps(pat, 7, fullSteps);
     for (const int s : fullSteps)
         pat.cells[7][static_cast<std::size_t>(s)].trig = model::Trig::Half;
-    CHECK_FALSE(perf.canRandomizeSlices(0, 0, 7));
+    CHECK(perf.canRandomizeSlices(0, 0, 7));
     setFullSteps(pat, 8, fullSteps);
     for (const int s : fullSteps)
         pat.cells[8][static_cast<std::size_t>(s)].trig = model::Trig::Param;

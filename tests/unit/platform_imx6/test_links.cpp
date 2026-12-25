@@ -23,6 +23,7 @@ using namespace platform::imx6::io;
 
 namespace
 {
+constexpr unsigned long kForbiddenResetIoctl = 0x40017006UL;
 // The fake driver: records every request, refuses a chosen one with EBUSY while the timer runs.
 struct FakeDriver
 {
@@ -53,7 +54,7 @@ int fakeIoctl(int, unsigned long req, void* arg) noexcept
         gDriver.tx.push_back(f);
         v = t->bytes;
     }
-    else if (req == kReqSetTimer || req == kReqSetEndian || req == kReqStripReset)
+    else if (req == kReqSetTimer || req == kReqSetEndian || req == kForbiddenResetIoctl)
         v = *static_cast<std::uint8_t*>(arg);
     else if (req == kReqSetBits)
         v = *static_cast<std::uint16_t*>(arg);
@@ -150,7 +151,7 @@ TEST_CASE("imx6 links: kStripSteps sets 32-bit / 4-byte / 3 ms without kReqStrip
         CHECK(gDriver.calls[3] == std::pair {kReqSetInterval, 3u});
         CHECK(gDriver.calls.back() == std::pair {kReqSetTimer, 1u});
         for (const auto& [req, val] : gDriver.calls)
-            CHECK(req != kReqStripReset);
+            CHECK(req != kForbiddenResetIoctl);
         CHECK(gDriver.timerOn);
     }
     std::lock_guard lock(gDriver.mutex);

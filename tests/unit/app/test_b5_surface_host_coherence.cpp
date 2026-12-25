@@ -120,7 +120,7 @@ void setTrackThru(edit::CommandBus& bus, int scene, int track)
 
 bool isWhiteLamp(hal::Rgb rgb, std::uint8_t level) noexcept
 {
-    return level == surface::kHardwareRgbMax && rgb.r == 0xFF && rgb.g == 0xFF && rgb.b == 0xFF;
+    return level == 255 && rgb.r == 0xFF && rgb.g == 0xFF && rgb.b == 0xFF;
 }
 } // namespace
 

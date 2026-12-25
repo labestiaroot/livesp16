@@ -822,16 +822,22 @@ TEST_CASE("B5 G2: DeviceMatrix TRACKS and RACKS 1-16 handle padMuteView, draw M/
 
     rig.cmds.clear();
     rig.tap(100.0f, 208.0f + 2.0f * 48.0f + 22.0f);
-    REQUIRE(hasLastCommand(rig.cmds, "track.toggleMute", 2));
+    REQUIRE_FALSE(rig.cmds.empty());
+    CHECK(rig.cmds.back().id == "track.toggleMuteInRack");
+    CHECK(rig.cmds.back().a == 0);
+    CHECK(rig.cmds.back().b == 2);
 
-    // Tab 0 (TRACKS): Solo view -> warn bar + track.toggleSolo(0)
+    // Tab 0 (TRACKS): Solo view -> warn bar + track.toggleSoloInRack(0, 0)
     rig.shell->state().padMuteView = gui::UiState::PadMuteView::Solo;
     CHECK(rig.shell->body()->dirty(rig.now));
     rig.frame();
     CHECK(findFillExact(rig.dl, {24.0f, 206.0f, 1224.0f, 2.0f}, p.warn) != nullptr);
     rig.cmds.clear();
     rig.tap(100.0f, 208.0f + 22.0f);
-    REQUIRE(hasLastCommand(rig.cmds, "track.toggleSolo", 0));
+    REQUIRE_FALSE(rig.cmds.empty());
+    CHECK(rig.cmds.back().id == "track.toggleSoloInRack");
+    CHECK(rig.cmds.back().a == 0);
+    CHECK(rig.cmds.back().b == 0);
 
     // Tab 1 (RACKS 1-16): collapsed strip means body.h >= 540 -> rowH=28, pitch=32
     rig.shell->state().deviceMatrixTab = 1;

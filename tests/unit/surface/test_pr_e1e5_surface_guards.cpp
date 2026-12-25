@@ -84,7 +84,8 @@ TEST_CASE("PR-E1E-5 P1-3B: StepKeys 10 ms debounce drops chatter, accepts >= 10 
     CHECK(keys.heldMask() != 0);
 }
 
-TEST_CASE("PR-E1E-5 P1-3C: LampRules::apply clamps levels above 74 to 0x4A, preserves the rest", "[pr-e1e5]")
+TEST_CASE("PR-E1E-5 P1-3C: LampRules::apply passes logical 0..255 levels (wire clamp lives in PanelCodec::TxFrame::setRgb)",
+          "[pr-e1e5]")
 {
     CHECK(surface::kHardwareRgbMax == 74);
     CHECK(surface::kHardwareRgbMax == 0x4A);
@@ -92,22 +93,21 @@ TEST_CASE("PR-E1E-5 P1-3C: LampRules::apply clamps levels above 74 to 0x4A, pres
     Panel panel;
     surface::LampFrame f{};
     f[Control::Play] = {surface::LampMode::On, surface::lampcolour::green}; // resolve -> 255
-    f[Control::Stop] = {surface::LampMode::Level, 0xFFFFFF, 0, 50};         // 50 <= 74: preserved
+    f[Control::Stop] = {surface::LampMode::Level, 0xFFFFFF, 0, 50};         // preserved
     f[Control::Rec] = {surface::LampMode::Level, 0xFFFFFF, 0, 74};          // edge: preserved
-    f[Control::Scene] = {surface::LampMode::Level, 0xFFFFFF, 0, 200};       // > 74: clamped
+    f[Control::Scene] = {surface::LampMode::Level, 0xFFFFFF, 0, 200};       // passed through (no LampRules clamp)
     f[Control::Pattern] = {surface::LampMode::Off, 0xFFFFFF};               // off stays dark
 
     surface::apply(f, 0.0, surface::LampBrightness::Normal, panel);
     CHECK(panel.commits == 1);
     REQUIRE(panel.lamps.count(Control::Play) == 1u);
-    CHECK(panel.lamps[Control::Play].second == 74);
-    CHECK(panel.lamps[Control::Play].second == surface::kHardwareRgbMax);
+    CHECK(panel.lamps[Control::Play].second == 255);
     REQUIRE(panel.lamps.count(Control::Stop) == 1u);
     CHECK(panel.lamps[Control::Stop].second == 50);
     REQUIRE(panel.lamps.count(Control::Rec) == 1u);
     CHECK(panel.lamps[Control::Rec].second == 74);
     REQUIRE(panel.lamps.count(Control::Scene) == 1u);
-    CHECK(panel.lamps[Control::Scene].second == 74);
+    CHECK(panel.lamps[Control::Scene].second == 200);
     REQUIRE(panel.lamps.count(Control::Pattern) == 1u);
     CHECK(panel.lamps[Control::Pattern].second == 0);
 }
