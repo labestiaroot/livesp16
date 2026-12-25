@@ -310,6 +310,12 @@ Open **`AMP ENVELOPE`** from `TrackMenu` (or turn the rotary on the envelope gra
 - **Viewed Device Encoder Targeting:** turning the 6 hardware encoders, resetting with `SHIFT + Push`, or cycling lock modes while viewing any Effect Panel always edits that displayed Rack/Track/Send/Master device slot (`R01 T01.1` header badge).
 - **16x16 Concurrent Motion Sequences (`#181`):** recorded Motion automation now plays continuously across all 16 concurrent Racks (including background Racks and polymetric track loops), handing off seamlessly whenever you switch Rack focus.
 
+## 9.8 Live Modulation Ticks, TWO TONE Waveform, SCROLL NAMES Marquee & Illustrated User Manual (`#182`)
+
+- **Live Modulation Ticks (See What You Hear):** compact lock-free `viewmodel::FocusedModSnapshot` (`124 B` POD) drives live `p.mod` ticks across `ParamColumn`, `ShellStrip` (Track/Rack/FX), `MixerScreen`/`ChannelStrip` (Layer 1 Racks & Layer 2 Tracks), and `EffectPanelPaint`.
+- **TWO TONE Waveform & SCROLL NAMES Marquee (`UTILITY -> DISPLAY`):** persisted `display.waveformStyle` (`TWO TONE` peak 45% + real O(1) RMS core 100% default vs `STANDARD`) in `WaveformEditor` and `RingView`; persisted `display.scrollNames` (`ON`/`OFF`) with deterministic zero-alloc `gui::marquee` (`800 ms` hold, `32 lpx/s`, `reduceMotion`-aware) + `DrawList::pushClip`/`popClip` in `HomeScreen`, `TrackMenu`, and `ParamColumn`.
+- **Illustrated User Manual:** musician-facing `docs/USER-MANUAL.md` with `24` embedded `800x480` screenshots (`docs/manual/images/`).
+
 ---
 
 ## 10. MIDI Channel Map (IN & OUT) — Two-Layer
