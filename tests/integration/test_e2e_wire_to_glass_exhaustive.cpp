@@ -1074,14 +1074,14 @@ TEST_CASE("wire-to-glass e2e: 16x16 concurrent multi-rack audio, polymetric sequ
     CHECK(rig.engine->engine().focusedTrack() == 8);
     CHECK(rig.engine->engine().router().selectedTrack() == 8);
 
-    // 5. W6-P0-2 & W6-P0-3: EngineBridge activePatternFor / queuedPatternFor / physicalFxSlot read exclusively from
-    // SeqLock<UiFeed>.
+    // 5. W6-P0-2 & W6-P0-3 / W6C: EngineBridge activePatternFor / queuedPatternFor / physicalFxSlot read exclusively
+    // from cold SeqLock<PatternFxMapFeed>.
     rig.processAudioBlocks(2);
-    const auto feedSnap = rig.engine->feed();
-    CHECK(rig.engine->bridge().activePatternFor(0, 0) == static_cast<int>(feedSnap.activeTrackPattern[0][0]));
-    CHECK(rig.engine->bridge().activePatternFor(7, 7) == static_cast<int>(feedSnap.activeTrackPattern[7][7]));
-    CHECK(rig.engine->bridge().activePatternFor(15, 15) == static_cast<int>(feedSnap.activeTrackPattern[15][15]));
-    CHECK(rig.engine->bridge().queuedPatternFor(0, 0) == static_cast<int>(feedSnap.queuedTrackPattern[0][0]));
+    const auto mapSnap = rig.engine->bridge().patternFxMapFeed();
+    CHECK(rig.engine->bridge().activePatternFor(0, 0) == static_cast<int>(mapSnap.activeTrackPattern[0][0]));
+    CHECK(rig.engine->bridge().activePatternFor(7, 7) == static_cast<int>(mapSnap.activeTrackPattern[7][7]));
+    CHECK(rig.engine->bridge().activePatternFor(15, 15) == static_cast<int>(mapSnap.activeTrackPattern[15][15]));
+    CHECK(rig.engine->bridge().queuedPatternFor(0, 0) == static_cast<int>(mapSnap.queuedTrackPattern[0][0]));
     CHECK(rig.engine->bridge().activePatternFor(-1, 0) == 0);
     CHECK(rig.engine->bridge().activePatternFor(16, 0) == 0);
     CHECK(rig.engine->bridge().queuedPatternFor(-1, 0) == -1);

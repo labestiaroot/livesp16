@@ -160,6 +160,13 @@ if(APP_INTEGRATION_SOURCES)
                                                           ${CMAKE_CURRENT_SOURCE_DIR}/unit/services)
     target_compile_definitions(tests_integration PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
                                                              APP_ARTIFACT_DIR="${APP_TEST_ARTIFACTS}")
+    if(TARGET clap_probe_tool)
+        add_dependencies(tests_integration clap_behaviour_fixture clap_effect_fixture sp16_example_synth
+                         clap_screen1_fixture clap_probe_tool)
+        target_compile_definitions(tests_integration PRIVATE CLAP_PROBE_TOOL="$<TARGET_FILE:clap_probe_tool>"
+                                                             CLAP_FIXTURE_DIR="${APP_CLAP_FIXTURE_DIR}")
+        target_include_directories(tests_integration PRIVATE ${PROJECT_SOURCE_DIR}/sdk/sp16-clap/example)
+    endif()
     app_target_defaults(tests_integration)
     catch_discover_tests(tests_integration TEST_PREFIX "integration: " DISCOVERY_MODE ${APP_DISCOVERY_MODE}
                          PROPERTIES LABELS "integration")
