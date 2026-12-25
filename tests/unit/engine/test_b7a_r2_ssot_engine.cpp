@@ -492,6 +492,58 @@ TEST_CASE("b7a.r2.engine: MixerRack stripRack muted ghostKey, scSub, busy ramps,
         CHECK(((rig.m().rackOutputMask() >> kRack) & 1u) != 0u);
         graph->endBlock();
     }
+
+    SECTION("producer-side PostFader silence holds even when SidechainGraph markMuted=false (kills M-B8-07)")
+    {
+        mixertest::Rig rig;
+        auto graph = std::make_unique<SidechainGraph>();
+        bindRackTapConsumers(*graph, kRack, /*subPre=*/true, /*subPostInsert=*/true, /*subPostFader=*/true,
+                             /*markMuted=*/false);
+        REQUIRE(((graph->ghostKeyRacksMask() >> kRack) & 1u) != 0u);
+        rig.m().setSidechainGraph(graph.get());
+        rig.m().setRackBus(0, kRack, makeRackParams(100, 0, 0, true), 0);
+        rig.m().prepare(44100.0, kN);
+        REQUIRE(rig.m().rackMuteSettledClosed(kRack));
+
+        MulFx rackFx{kRackGain};
+        MulFx xyFx{kXyGain};
+        rig.hooks.rackFx[static_cast<std::size_t>(kRack)] = &rackFx;
+        rig.hooks.xyFx = &xyFx;
+        rig.hooks.xyFxTargetRack = kRack;
+        rig.hooks.xyFxAwake = true;
+
+        rig.b->activeRacksMask = static_cast<std::uint16_t>(1u << kRack);
+        fillRackDc(*rig.b, kRack, kIn);
+        graph->beginBlock();
+        // Pre-seed PostFader tap with non-zero DC so deleting or mutating MixerRack.cpp:267
+        // (publishRackTap(..., PostFader, nullptr, nullptr)) cannot hide behind unresolved silence.
+        std::array<float, kN> stale{};
+        stale.fill(0.77f);
+        graph->publishRackTap(kRack, model::SidechainTap::PostFader, stale.data(), stale.data());
+        rig.m().processRacks(*rig.b, rig.hooks, nullptr);
+
+        const float* preL = nullptr;
+        const float* preR = nullptr;
+        const float* piL = nullptr;
+        const float* piR = nullptr;
+        const float* pfL = nullptr;
+        const float* pfR = nullptr;
+        graph->resolveKeySparse(sparseSendASlot(0), preL, preR);
+        graph->resolveKeySparse(sparseSendBSlot(0), piL, piR);
+        graph->resolveKeySparse(sparseMasterSlot(0), pfL, pfR);
+
+        CHECK(rackFx.calls == 1);
+        CHECK(xyFx.calls == 1);
+        CHECK(allNear(preL, 0.25f));
+        CHECK(allNear(preR, 0.25f));
+        CHECK(allNear(piL, 0.60f));
+        CHECK(allNear(piR, 0.60f));
+        CHECK(pfL != pfR);
+        CHECK(allNear(pfL, 0.0f));
+        CHECK(allNear(pfR, 0.0f));
+        CHECK(rig.m().rackOutputMask() == 0u);
+        graph->endBlock();
+    }
 }
 
 TEST_CASE("b7a.r2.engine: Sequencer::gateFrames non-concurrent boundary vs concurrent per-rack masking",

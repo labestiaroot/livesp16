@@ -1918,6 +1918,104 @@ TEST_CASE("PR-B7B: WaveformEditor, ModuleCard, RingView, and screens TWO TONE vs
         rig.frame(1);
         CHECK(countAlphaBars(rig.dl, p.text2, 0.45f) == 0);
     }
+
+    SECTION("WaveformEditor::sampleAt guards null channel pointers and OOB indices without crashing")
+    {
+        // Stereo float with valid pyramid, ch[0] != nullptr, ch[1] == nullptr, ch16 == nullptr
+        // (exact crash case that previously dereferenced o.ch16[1][i] in sampleAt via exactSpan/traceAt).
+        const std::array<const float*, 2> partialFloat = {wf.ch0F.data(), nullptr};
+        gui::WaveOverview stereoFloatNullCh1;
+        stereoFloatNullCh1.levels = wf.levels;
+        stereoFloatNullCh1.frames = WaveFixture::kFrames;
+        stereoFloatNullCh1.channels = 2;
+        stereoFloatNullCh1.ch = partialFloat.data();
+        stereoFloatNullCh1.ch16 = nullptr;
+
+        // Stereo int16 with valid pyramid, ch == nullptr, ch16[0] != nullptr, ch16[1] == nullptr.
+        const std::array<const std::int16_t*, 2> partialI16 = {wf.ch0I.data(), nullptr};
+        gui::WaveOverview stereoI16NullCh1;
+        stereoI16NullCh1.levels = wf.levels;
+        stereoI16NullCh1.frames = WaveFixture::kFrames;
+        stereoI16NullCh1.channels = 2;
+        stereoI16NullCh1.ch = nullptr;
+        stereoI16NullCh1.ch16 = partialI16.data();
+
+        // Both ch == nullptr and ch16 == nullptr while channels > 0 and frames > 0.
+        gui::WaveOverview nullBothRaw;
+        nullBothRaw.levels = wf.levels;
+        nullBothRaw.frames = WaveFixture::kFrames;
+        nullBothRaw.channels = 2;
+        nullBothRaw.ch = nullptr;
+        nullBothRaw.ch16 = nullptr;
+
+        auto allFinite = [](const gui::DrawList& dl) noexcept
+        {
+            if (dl.commands().empty())
+                return false;
+            for (const auto& c : dl.commands())
+            {
+                if (! std::isfinite(c.rect.x) || ! std::isfinite(c.rect.y) || ! std::isfinite(c.rect.w) ||
+                    ! std::isfinite(c.rect.h) || c.rect.w < 0.0f || c.rect.h < 0.0f)
+                    return false;
+            }
+            return true;
+        };
+
+        struct WindowCase
+        {
+            double f0;
+            double f1;
+            int cols;
+            bool inside;
+        };
+        const std::array<WindowCase, 4> kWindows = {{
+            {0.1, 0.9, 8, true},                                        // zoomed-in sub-frame exactSpan/traceAt
+            {0.0, static_cast<double>(WaveFixture::kFrames), 64, true}, // bin-aligned full exactSpan/traceAt
+            {-16.0, -0.5, 4, false},                                    // negative OOB frame window
+            {static_cast<double>(WaveFixture::kFrames) + 1.0, static_cast<double>(WaveFixture::kFrames) + 16.0, 4,
+             false}, // past-end OOB frame window
+        }};
+
+        const std::uint32_t dimCol = gui::theme::withOpacity(col, 0.35f);
+        const std::array<gui::WaveOverview, 3> kOverviews = {stereoFloatNullCh1, stereoI16NullCh1, nullBothRaw};
+        for (const auto& ov : kOverviews)
+        {
+            for (const auto& w : kWindows)
+            {
+                gui::DrawList dlTwo, dlStd;
+                gui::WaveformEditor::drawColumns(dlTwo, ov, w.f0, w.f1, w.cols, 10.0f, 3.0f, 1.8f, 100.0f, 60.0f, 0,
+                                                 WaveFixture::kFrames, col, true);
+                gui::WaveformEditor::drawColumns(dlStd, ov, w.f0, w.f1, w.cols, 10.0f, 3.0f, 1.8f, 100.0f, 60.0f, 0,
+                                                 WaveFixture::kFrames, col, false);
+                CHECK(allFinite(dlTwo));
+                CHECK(allFinite(dlStd));
+                CHECK(dlStd.commands().size() == static_cast<std::size_t>(w.cols));
+                CHECK(dlTwo.commands().size() == static_cast<std::size_t>(w.cols) * 2);
+                const std::uint32_t expectedBase = w.inside ? col : dimCol;
+                CHECK(countAlphaBars(dlTwo, expectedBase, 0.45f) == w.cols);
+                CHECK(countAlphaBars(dlStd, expectedBase, 0.45f) == 0);
+            }
+
+            // Also verify zoomed-in WaveformEditor::drawEditor hits exactSpan/traceAt/sampleAt cleanly.
+            gui::WaveformModel m;
+            m.overview = &ov;
+            m.frames = WaveFixture::kFrames;
+            m.start = 0;
+            m.end = WaveFixture::kFrames;
+            m.zoomX = 2048.0; // windowLength = 0.5 frames, wholly within (0, 1)
+            m.zoomCentre = 0.0005;
+            m.colour = col;
+            gui::DrawList dlEdTwo, dlEdStd;
+            m.twoTone = true;
+            gui::WaveformEditor::drawEditor(dlEdTwo, ctx, {0.0f, 0.0f, 320.0f, 180.0f}, m);
+            m.twoTone = false;
+            gui::WaveformEditor::drawEditor(dlEdStd, ctx, {0.0f, 0.0f, 320.0f, 180.0f}, m);
+            CHECK(allFinite(dlEdTwo));
+            CHECK(allFinite(dlEdStd));
+            CHECK(countAlphaBars(dlEdTwo, col, 0.45f) > 0);
+            CHECK(countAlphaBars(dlEdStd, col, 0.45f) == 0);
+        }
+    }
 }
 
 // ====================================================================================================================
