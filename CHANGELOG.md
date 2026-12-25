@@ -9,7 +9,7 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 ### Changed
 - Post-v1.0.0 development (Mainline Linux 6.12 LTS drivers, USB Audio UAC2 Multitrack, and Ableton Link remain in DEV STAGE).
 
-## [1.0.0] - 2026-12-27
+## [1.0.0] - 2026-12-25
 
 ### Added
 - **PR-B7B — Live Modulation Ticks, TWO TONE Waveform, SCROLL NAMES Marquee, Bloque 7 800x480 Visual Audit & Illustrated User Manual (`#182`):**
@@ -270,6 +270,10 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **v1.0.0-rc Multi-Agent / Multi-Model Audit Remediation & 16×16 Parity Closure (`8d3467f6`..`bb1a82e0`):** closed all `4` P0, `32` P1, and `37` P2 findings across hardware/RT/DSP/CLAP/store/surface/GUI/build gates, updated `14` legacy test contracts, and added `47` new regression tests:
+  - **P0, RT, DSP & 16×16 Engine (`8d3467f6`, `76b6f485`, `5889101e`):** fixed hardware LED double-clamp, LFO/Render UAFs, StockZip `512 MiB` OOM guard, `ForkJoin`/`SourceBank` races, NaN limiter/RMS guards, `Sequencer` per-rack suppress (`P1-32`), `StripPlugModBus` bijection, and Wave 1.5 stabilization.
+  - **CLAP Security, Store, Surface & UI (`1a07c84b`, `1ff010ca`):** hardened CLAP host isolation, FLAC peak RAM bounds, MIDI SysEx/ModelCodec sanitization, `StepKeys`/`LockEndMode`/`MuteLatch`, `Sequence`/`Motion`, `DeviceMatrix`, ADSR, and widgets.
+  - **Build, SDK, CI & Docs/Atlas Sync (`08ee3db8`, `645750bc`, `bb1a82e0`):** aligned `check-docs-sync` manifest/version/fallback checks, `check-glibc`/`check-plugin`, `Deliverables.cmake`, `ci-audit`, and `SP16:LIVE` appinfo alongside `47` P0/P1/P2/16×16 regression tests.
 - **v1.0.0 Release Candidate Hardening & Certification (`#183`):** guarded `WaveformEditor::sampleAt` against null channel pointers and out-of-range channel/frame indices, closed Bloque 8 L4 Forensic Mutation Testing (`12/12`, `100% KILLED`, adding producer-side `markMuted=false` PostFader silence assertion for `MixerRack`), bumped version `0.0.1 -> 1.0.0`, updated `docs/HARDWARE-BURNIN-CHECKLIST.md` for all v1.0.0 stage features, and certified the hardware `armel softfp <= GLIBC_2.13` release binary.
 - **PR-B7A-R3 — Bloque 7 Round 3 Final 16x16 Swiss-Watch SSOT Closure (`#181`):**
   - **16x16 Concurrent Background-Rack Motion Sequences (`MotionPlayer`, `Engine`):** added `MotionPlayer::processBackgroundRacks(...)` (zero-alloc, per-rack polymeter `ownGridMask` + `rackOriginsPpq`, exact `ModMatrix` override parity across Track/Rack/Send A/Send B FX and Track params, clean focused-rack handoff via `matrix_.touchAll()`, and full release on mute/stop/pattern change/reset) wired into `Engine::stepModulation`.

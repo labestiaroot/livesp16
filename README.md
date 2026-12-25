@@ -34,8 +34,8 @@ It runs directly from a standard **FAT32 USB stick** via `bootmenu 1.3.0+` in vo
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/media/sceneview.png" alt="SceneView v2 UI capture (800×480)" width="100%"><br>
-      <sub><b>SceneView v2 (800×480 UI):</b> 4×4 Track matrix, contextual EDIT rail, live Device Inspector (MST/SCN/TRK), and 1×16 always-running Rack strip with peak meters.</sub>
+      <img src="docs/media/sceneview.png" alt="SceneView Dual 4×4 UI capture (800×480)" width="100%"><br>
+      <sub><b>SceneView Dual 4×4 (800×480 UI):</b> 4×4 Racks grid + 4×4 Tracks grid, SHIFT quick-edit overlay, live status badges (PAD/STRIP), and integrated Rack/Track VU meters.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/media/deviceview.png" alt="DeviceView UI capture (800×480)" width="100%"><br>
@@ -111,13 +111,13 @@ Every performance control on **SP16:LIVE** maps to the real physical Pioneer SP-
 
 ```mermaid
 flowchart LR
-    V["Voices & Producers (Sample / Stream / Thru / CLAP)"] --> TC["Track DeviceChain (up to 6 slots)"]
-    TC -->|"Track Pan & Fader"| RB["Rack Stereo Bus R01..R16 (+ up to 4 Rack FX)"]
-    TC -->|"Track Send A / B"| SA["Global Send A (up to 4 slots)"]
-    TC -->|"Track Send A / B"| SB["Global Send B (up to 4 slots)"]
+    V["Voices & Producers (Sample / Stream / Thru / CLAP)"] --> TC["Track DeviceChain (up to 3 slots)"]
+    TC -->|"Track Pan & Fader"| RB["Rack Stereo Bus R01..R16 (+ up to 3 Rack FX)"]
+    TC -->|"Track Send A / B"| SA["Global Send A (up to 2 slots)"]
+    TC -->|"Track Send A / B"| SB["Global Send B (up to 2 slots)"]
     RB -->|"Rack Send A / B"| SA
     RB -->|"Rack Send A / B"| SB
-    RB -->|"Rack Fader & OutAssign"| MB["Master DeviceChain (up to 6 slots + Master Limiter)"]
+    RB -->|"Rack Fader & OutAssign"| MB["Master DeviceChain (up to 3 slots + Master Limiter)"]
     SA --> MB
     SB --> MB
     P6["Onboard Prophet-6-Derived Analog Filter (Single Owner: Track / Rack / Master)"] -.->|"Exclusive Insert"| MB
@@ -236,7 +236,7 @@ On desktop, **Ctrl + mouse wheel** controls the touch strip, **F11** toggles str
 | `src/dsp`, `src/fx`, `src/engine` | Studio DSP kernels, DevicePool, sidechain DAG, analog filter stage, concurrent RT engine |
 | `src/midi`, `src/sync`, `src/audio` | MIDI ports, PRO DJ LINK sync, USB audio interfaces |
 | `src/domain`, `src/services` | sample library, `.sixteen` bundles, stock `.prj`/`.tpkg`/`.scn` interop, atomic FAT32 saves, rendering |
-| `src/surface`, `src/gui` | panel controls, SceneView v2, 2-level Mixer, DeviceView, GLES2 / software renderers |
+| `src/surface`, `src/gui` | panel controls, SceneView Dual 4×4, 2-level Mixer, DeviceView, GLES2 / software renderers |
 | `src/plugin` | CLAP plug-in host (`sp16plugins` SPEC 0.2) |
 | `src/hal`, `src/platform` | hardware traits and backends: `imx6` (SP-16), `linux` (desktop), `headless` |
 | `src/app` | application entry point and composition root |

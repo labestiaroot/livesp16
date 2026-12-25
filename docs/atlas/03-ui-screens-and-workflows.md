@@ -1,10 +1,10 @@
 ﻿---
 id: livesp16-atlas-03-ui-screens-workflows
 title: "SP16:LIVE Atlas 03 — UI Screens, Rendering Backends, Widgets & E2E Workflows"
-version: "0.0.1"
+version: "1.0.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-22"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -32,23 +32,21 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 
 ---
 
-## 2. Complete Screen Inventory (`61` Records / `53` Unique IDs + `utility` Hub)
+## 2. Complete Screen Inventory (`46` Active Screens / `53` Corpus Records across `45` Unique IDs + `utility` Hub)
 
-> **Source Parity (`src/gui/screens/`):** `53` screen records across **`45` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered in `SettingsBodyCore.cpp:270`, giving `46` total navigable UI screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsBodyCore.cpp:270-287`), **`42` registered popups** (excl. `scene.bpmPrompt`), and **`95` catalogued parameters** (`src/params/catalogue.def`); includes the `device.fx` screen and `CommandIds.h` SSOT; split Home/Motion/Project/DeviceMatrix/Effect/Utility/Frame/Shell files; `tools/lint/lint-mvvm.py` enforces MVVM.
+> **Source Parity (`src/gui/screens/`):** `53` screen records across **`45` unique screen IDs** in `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json` (plus the `utility` modal hub root `SettingsHub` registered in `SettingsBodyCore.cpp:270`, giving **`46`** active navigable UI screens after PR #171 purged the 8 legacy/duplicate screens; the `8` `utility.*` category descriptors in `src/gui/screens/utility/Categories.h` are registered alongside `SettingsBodyCore.cpp:270-287`), **`66` registered `PopupSpec` popups** (`42` static AST popup records), and **`112` catalogued parameters** (`src/params/catalogue.def`); includes the `device.fx` screen and `CommandIds.h` SSOT; split Home/Motion/Project/DeviceMatrix/Effect/Utility/Frame/Shell files; `tools/lint/lint-mvvm.py` enforces MVVM.
 
-### 2.1 Root, Performance, Buses & Mixer Screens (`14` Records / `13` Screens + `mixer.busFx` Lazy)
+### 2.1 Root, Performance, Buses & Mixer Screens (`10` Active Screens)
 
 | Screen ID | Title | Parent | Body Template | Body Component | Source File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `home` | `HOME` | *(root)* | `Full` | `TrackTile` | `src/gui/screens/home/HomeScreen.cpp:142` |
 | `track.menu` | `TRACK MENU` | `home` | `Full` | `TrackPanel` | `src/gui/screens/trackmenu/TrackMenuCore.cpp:374` |
-| `trackSetting` | `TRACK SETTING` | `home` | `ContentMeter` | `TrackTile` | `src/gui/screens/tracksetting/TrackSettingScreen.cpp:20` |
 | `mixer` | `MIXER` | `home` | `Full` | `ChannelStrip` | `src/gui/screens/mixer/MixerScreen.cpp:717` |
 | `device.matrix` | `BUSES` | `home` | `Full` | `DeviceMatrix` | `src/gui/screens/effects/DeviceMatrixScreen.cpp:167` |
 | `device.fx` | `DEVICE CHAIN FX` | `home` | `Full` | `EffectPanel` | `src/gui/screens/effects/EffectScreensRegistration.cpp:65` |
 | `xyfx` | `XY FX` | `home` | `Full` | `XyFx` | `src/gui/screens/xyfx/XyFxScreen.cpp:720` |
 | `mixer.afs` | `ANALOG FILTER` | `mixer` | `Full` | `AfsProcessorPage` | `src/gui/screens/mixer/AfsProcessorScreen.cpp:152` |
-| `sceneManager` | `SCENE MANAGER` | `home` | `RailContent` | `SceneManager` | `src/gui/screens/scenemanager/SceneManagerScreen.cpp:393` |
 | `arranger` | `ARRANGER` | `home` | `RailContentMeter` | `DataTable` | `src/gui/screens/arranger/ArrangerScreen.cpp:678` |
 | `project` | `PROJECT` | `home` | `Full` | `ProjectList` | `src/gui/screens/project/ProjectScreen.cpp:143` |
 | `project.renderAudio` | `RENDER AUDIO` | `project` | `Grid` | `RenderAudio` | `src/gui/screens/render/RenderScreen.cpp:631` |
@@ -176,11 +174,11 @@ All screens render through a declarative `DrawList` (`src/gui/render/DrawList.h`
 - **Two-Layer `RenderAudio` (`project.renderAudio`):** `MASTER MIX` + `4×4` `16`-stem grid under container `FolderTabs` `[RACKS | TRACKS]` (`R01..R16` vs `T01..T16` of focused Rack).
 - **`UTILITY` `2`-Pane Plug-and-Play Modal & `DEVELOPER MODE: OFF`:** Left category rail + right settings list (`UID-913` passthrough, collapsed `KnobStrip`). `AUDIO` exposes `4` Plug-and-Play hardware controls (`AUDIO INTERFACE`, `BUFFER SIZE`, `ANALOG LIMITER`, `STRETCH ENGINE`) while `system.developerMode` defaults to **`OFF`** (hiding desktop/dev sub-pages `audioDevice`, `outputMap`, `keyboardMap`). `utility.touchCalibration` remains Full Screen.
 - **MIDI Channel Map Two-Layer (ADR-TWL-09 / PR #167):** MIDI IN/OUT mapping is scoped as BY RACK (16 Racks -> CH 1..16) and BY TRACK (Rack selector `R01..R16` -> Tracks `1..16`), with backward-compatible `channels[16]` mirror and integrated RESET for the active scope.
-- **Floating `1:1` Hardware-Encoder Modals & `5` Lazy Legacy Screens:** Parameter modals (`track.ampEnvelope`, `track.lfo`, `track.playback.setScale`, `track.setScaleMidi`, `track.browse`, `track.cc1`, `track.cc2`, `bpmQuantize`) bind `Knob 1..6` `1:1`, show their real title in the `20 lpx` owner bar (`Shell::resolveStrip()`, `src/gui/core/ShellRender.cpp`), and honor `SHIFT = Fine Tune`; parameterless modals (`project*`, `utility*`) collapse `KnobStrip` with `UID-913` passthrough. `bpmQuantize` promotes `QUANTIZE`; Rename `Dialog` adds `8` quick-chips (`KICK`..`FX`). The `5` legacy screens (`trackSetting`, `sceneManager`, `track.fx1`, `track.fx2`, `mixer.busFx`) instantiate lazily in `Shell::enterScreen()` and destroy on exit (`body_.reset()` in `src/gui/core/ShellCore.cpp`, `0%` CPU / `0` Bytes RAM while closed). Note: `mixer.output` and `utility.*` entries (`audioDevice`, `outputMap`) have been purged in PR #171.
+- **Floating `1:1` Hardware-Encoder Modals & Purged Legacy Screens:** Parameter modals (`track.ampEnvelope`, `track.lfo`, `track.playback.setScale`, `track.setScaleMidi`, `track.browse`, `track.cc1`, `track.cc2`, `bpmQuantize`) bind `Knob 1..6` `1:1`, show their real title in the `20 lpx` owner bar (`Shell::resolveStrip()`, `src/gui/core/ShellRender.cpp`), and honor `SHIFT = Fine Tune`; parameterless modals (`project*`, `utility*`) collapse `KnobStrip` with `UID-913` passthrough. `bpmQuantize` promotes `QUANTIZE`; Rename `Dialog` adds `8` quick-chips (`KICK`..`FX`). All `8` legacy/duplicate screens (`trackSetting`, `sceneManager`, `track.fx1`, `track.fx2`, `mixer.busFx`, `mixer.output`, `utility.audioDevice`, `utility.outputMap`) and `scene.bpmPrompt` were purged in PR #171 (`46/46` active screens).
 
 ---
 
-## 3. Complete Registered Popup Inventory (`43` Popups in `src/gui/`)
+## 3. Registered Popup Inventory (`66` Runtime `PopupSpec` / `42` AST-Indexed Records in `src/gui/`)
 
 | # | Popup ID | Title | Source File |
 | :---: | :--- | :--- | :--- |
@@ -281,7 +279,7 @@ See [`USER-WORKFLOW-MATRIX-PR-D2.md`](../00-inception/USER-WORKFLOW-MATRIX-PR-D2
 | **`WF-D2-01` .. `WF-D2-04`** | `ContextBar`, `SceneView`, `Mixer` (`16` + `3` Buses) | `208 lpx` chrome (`4 lpx` grid), non-interactive `[XY FX]` reserved slot, `SceneView` Dual `4×4` (`theme::faded()`, no blue bar / no `"HOLD PAD"`), `Mixer` `FolderTabs` + `markerOver = true` over-VU faders + frame-only `2 lpx` selection + pure square `SND A`/`SND B`/`MST` footers. |
 | **`WF-D2-05` .. `WF-D2-08`** | `device.matrix` (`BUSES`) & `device.fx` (`DeviceView`) | `4`-Tab `FolderTabs` (`TRACKS`, `RACKS 1-16`, `GLOBAL BUSES`, `OUTPUTS`), zero dev/debug subtitles, `EffectsPart::useDeviceTarget()` round-trip with `fx.select`, `DeviceView` zero circular knobs (`296–320 lpx` visual zone). |
 | **`WF-D2-09` .. `WF-D2-13`** | `TrackMenu`, `Playback`, `Sequence`/`Motion`, `Render` | Calm 3-band `TrackMenu` (`4+4+4+4` `16`-LED footer), restored `Playback` stock edit bar + `ZoomGauge` + `OverviewStrip 44`, physical `Bar1..Bar4` contextual focus (`SEQUENCE FOLLOW: OFF`), Two-Layer `RenderAudio` `FolderTabs`, `Project` `2`-column floating modals. |
-| **`WF-D2-14` .. `WF-D2-18`** | `1:1` Modals, `UID-913`, `UTILITY`, `5` Lazy Legacy, `ThemeStyle` | `Shell::resolveStrip()` modal owner bar fix, `SHIFT = Fine Tune`, `UID-913` passthrough + `STEP` override, `UTILITY` `2`-Pane Plug-and-Play (`DEVELOPER MODE: OFF`) + Full-Screen `touchCalibration`, `5` lazy legacy screens (`0%` CPU / `0` RAM closed), `TORAIZ PRO STUDIO` dark-only `ThemeStyle` across `53/53` screens (`800×480`, `armel`).
+| **`WF-D2-14` .. `WF-D2-18`** | `1:1` Modals, `UID-913`, `UTILITY`, Legacy Purge, `ThemeStyle` | `Shell::resolveStrip()` modal owner bar fix, `SHIFT = Fine Tune`, `UID-913` passthrough + `STEP` override, `UTILITY` `2`-Pane Plug-and-Play (`DEVELOPER MODE: OFF`) + Full-Screen `touchCalibration`, legacy screens purged in PR #171, `TORAIZ PRO STUDIO` dark-only `ThemeStyle` across `46/46` active screens (`800×480`, `armel`). |
 
 ---
 

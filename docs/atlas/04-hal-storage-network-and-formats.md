@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-04-hal-storage-network-formats
 title: "SP16:LIVE Atlas 04 — Hardware HAL Invariants, Storage Formats, Network Sync & Bootmenu Handoff"
-version: "0.0.1"
+version: "1.0.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-22"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
