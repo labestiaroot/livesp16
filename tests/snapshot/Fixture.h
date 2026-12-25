@@ -4,12 +4,14 @@
 #pragma once
 
 #include "gui/core/Columns.h"
+#include "gui/core/CommandIds.h"
 #include "gui/core/Shell.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/utility/SettingsColumns.h"
 #include "params/Params.h"
 #include "snapshot/Snapshot.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -107,6 +109,7 @@ struct ShellFixture
     gui::DrawList dl;
     double now = 10000;
     std::vector<std::string> log;
+    std::vector<gui::UiCommand> cmds;
     std::map<std::string, const void*, std::less<>> views; // demo view structs by name (the screens' fixtures)
 
     ShellFixture()
@@ -120,6 +123,17 @@ struct ShellFixture
         cfg.values = &values;
         cfg.measure = &snapshot::measure;
         cfg.log = [this](const std::string& l) { log.push_back(l); };
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
+            cmds.push_back(c);
+            if (c.id == gui::cmd::kRackSetVolume && shell != nullptr && c.a >= 0 &&
+                c.a < static_cast<int>(shell->state().racks.size()))
+            {
+                shell->state().racks[static_cast<std::size_t>(c.a)].volume = std::clamp(c.b, 0, 127);
+                return true;
+            }
+            return false;
+        };
         cfg.views = [this](std::string_view n) -> const void* {
             const auto it = views.find(n);
             return it == views.end() ? nullptr : it->second;

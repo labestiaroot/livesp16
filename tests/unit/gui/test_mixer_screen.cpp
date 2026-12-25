@@ -4,6 +4,7 @@
 // (SND A, SND B, MST) with [0..127] clamping, frame-only 2 lpx accent selection (identical neutral fill),
 // and numeric Peak dB formatting from rackPeakHold/trackPeakHold with adversarial boundary fuzzing.
 #include "gui/core/Columns.h"
+#include "gui/core/CommandIds.h"
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Shell.h"
@@ -97,6 +98,9 @@ struct MixerRig
                 shell->state().focusedScene = c.a;
             else if (c.id == "mixer.toggleLayer" && shell)
                 shell->state().mixerLayer = (c.a != 0) ? 1 : 0;
+            else if (c.id == gui::cmd::kRackSetVolume && shell && c.a >= 0 &&
+                     c.a < static_cast<int>(shell->state().racks.size()))
+                shell->state().racks[static_cast<std::size_t>(c.a)].volume = std::clamp(c.b, 0, 127);
             return true;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));
@@ -216,15 +220,21 @@ TEST_CASE(
     MixerRig rig;
     constexpr float kStripTop = 180.0f, kStripH = 468.0f;
 
-    // RACKS layer: drag Rack 1 & Rack 16 beyond top/bottom bounds -> strictly clamped [0..127].
+    // RACKS layer: drag Rack 1 & Rack 16 beyond top/bottom bounds -> emits kRackSetVolume strictly clamped [0..127].
     for (int ch : {1, 8, 16})
     {
         const auto mr = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(ch, kStripTop, kStripH));
         const float cx = mr.x + mr.w * 0.5f;
         const float mid = mr.y + mr.h * 0.5f;
+        rig.cmds.clear();
         rig.drag(cx, mid, -40.0f);
+        CHECK(std::any_of(rig.cmds.begin(), rig.cmds.end(), [ch](const gui::UiCommand& c)
+                          { return c.id == gui::cmd::kRackSetVolume && c.a == ch - 1 && c.b == 127; }));
         CHECK(rig.shell->state().racks[static_cast<std::size_t>(ch - 1)].volume == 127);
+        rig.cmds.clear();
         rig.drag(cx, mid, 900.0f);
+        CHECK(std::any_of(rig.cmds.begin(), rig.cmds.end(), [ch](const gui::UiCommand& c)
+                          { return c.id == gui::cmd::kRackSetVolume && c.a == ch - 1 && c.b == 0; }));
         CHECK(rig.shell->state().racks[static_cast<std::size_t>(ch - 1)].volume == 0);
     }
 

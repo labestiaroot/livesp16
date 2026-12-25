@@ -18,6 +18,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -65,18 +66,24 @@ struct ScopedTempDir
 
 void putLe16(std::vector<std::byte>& b, std::size_t off, std::uint16_t v)
 {
+    if (off + 2u > b.size())
+        return;
     b[off] = static_cast<std::byte>(v & 0xFFu);
     b[off + 1] = static_cast<std::byte>((v >> 8) & 0xFFu);
 }
 
 void putLe32(std::vector<std::byte>& b, std::size_t off, std::uint32_t v)
 {
+    if (off + 4u > b.size())
+        return;
     for (int i = 0; i < 4; ++i)
         b[off + static_cast<std::size_t>(i)] = static_cast<std::byte>((v >> (8 * i)) & 0xFFu);
 }
 
 void putLe64(std::vector<std::byte>& b, std::size_t off, std::uint64_t v)
 {
+    if (off + 8u > b.size())
+        return;
     for (int i = 0; i < 8; ++i)
         b[off + static_cast<std::size_t>(i)] = static_cast<std::byte>((v >> (8 * i)) & 0xFFu);
 }
@@ -84,7 +91,10 @@ void putLe64(std::vector<std::byte>& b, std::size_t off, std::uint64_t v)
 std::vector<std::byte> makeBaseElf64(std::size_t totalSize, std::uint64_t shoff, std::uint16_t shentsize,
                                      std::uint16_t shnum)
 {
-    std::vector<std::byte> buf(totalSize, std::byte{0});
+    const std::size_t allocSize = std::max<std::size_t>(totalSize, 64u);
+    std::vector<std::byte> buf(allocSize, std::byte{0});
+    if (buf.size() < 64u)
+        return buf;
     buf[0] = std::byte{0x7F};
     buf[1] = std::byte{'E'};
     buf[2] = std::byte{'L'};
