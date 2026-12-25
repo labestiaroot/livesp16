@@ -152,7 +152,6 @@ private:
         LfoTargetKind kind = LfoTargetKind::Catalogue;
         std::uint8_t rack = 0;
         std::uint8_t fxUnit = 0;
-        std::int16_t fxSlot = -1;
         std::uint32_t clapParamId = 0;
         float lastVal = -1.0f;
         bool active = false;

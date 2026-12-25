@@ -139,6 +139,7 @@ struct SequencePart
                               : static_cast<int>(model::PhaseReset::Free);
         view.trackCond = static_cast<std::uint8_t>(pat.stepExtras.trackCond[ti]);
         view.trackProb = pat.stepExtras.trackProb[ti];
+        view.hasTrackDefaults = true;
         for (int s = 0; s < base::kStepsPerPattern; ++s)
         {
             const auto si = static_cast<std::size_t>(s);

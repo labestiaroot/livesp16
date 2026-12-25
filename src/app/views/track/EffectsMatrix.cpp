@@ -129,6 +129,7 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
     h = (h ^ static_cast<std::uint32_t>(selRack)) * 16777619u;
 
     deviceMatrix = {};
+    deviceMatrix.hasRackTrackInfo = true;
     deviceMatrix.selectedRack = selRack;
     deviceMatrix.activeChains = domain::activeTrackFxChainCount(proj);
     deviceMatrix.maxChains = base::kMaxActiveTrackChains;

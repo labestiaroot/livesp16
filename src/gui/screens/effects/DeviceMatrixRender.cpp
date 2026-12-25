@@ -146,7 +146,8 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
         const int t1 = t0 + 1;
         const bool selected = t1 == selTrack;
         const auto& ts = host_->state().tracks[static_cast<std::size_t>(t0)];
-        const DeviceMatrixOutputRow* row = mv != nullptr ? &mv->trackOutputs[static_cast<std::size_t>(t0)] : nullptr;
+        const DeviceMatrixOutputRow* row =
+            (mv != nullptr && mv->hasRackTrackInfo) ? &mv->trackOutputs[static_cast<std::size_t>(t0)] : nullptr;
         const bool hasContent = row != nullptr ? row->hasContent : ts.hasContent;
         const bool rowMuted = row != nullptr ? row->muted : ts.muted;
         const bool rowSoloed = row != nullptr ? row->soloed : ts.soloed;

@@ -125,6 +125,16 @@ template <typename T> void fromParam(T& out, double v) noexcept
                 out = static_cast<T>(std::round(v));
         }
     }
+    else if constexpr (std::is_floating_point_v<T>)
+    {
+        if (! std::isfinite(v))
+        {
+            out = T{};
+            return;
+        }
+        const auto cast = static_cast<T>(v);
+        out = std::isfinite(cast) ? cast : (v > 0.0 ? std::numeric_limits<T>::max() : std::numeric_limits<T>::lowest());
+    }
     else
         out = std::isfinite(v) ? static_cast<T>(v) : T{};
 }
@@ -580,15 +590,11 @@ std::optional<double> getRaw(const model::Project& project, ParamId id, base::Sc
 
 bool setRaw(model::Project& project, ParamId id, base::Scope scope, double modelValue) noexcept
 {
-    const auto& s = spec(id);
-    const double lo = std::min(s.minValue * s.modelScale, s.maxValue * s.modelScale);
-    const double hi = std::max(s.minValue * s.modelScale, s.maxValue * s.modelScale);
-    const double safe = std::clamp(std::isfinite(modelValue) ? modelValue : s.defaultValue * s.modelScale, lo, hi);
-    return withRoot(project, s, scope, false,
-                    [safe](auto get, auto put, auto& root)
+    return withRoot(project, spec(id), scope, false,
+                    [modelValue](auto get, auto put, auto& root)
                     {
                         const double before = get(root);
-                        put(root, safe);
+                        put(root, modelValue);
                         return get(root) != before;
                     });
 }

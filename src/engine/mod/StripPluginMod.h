@@ -32,6 +32,24 @@ inline constexpr std::uint8_t kStripModActive  = 1u << 0;
 inline constexpr std::uint8_t kStripModRelease = 1u << 1;
 inline constexpr std::uint8_t kStripModStepped = 1u << 2;
 
+inline constexpr int kBusTrackInsertSlots = base::kTracks * base::kTrackChainMax; // 48
+inline constexpr int kBusFxSlots =
+    base::kTotalFxChainSlots + (base::kScenes - 1) * kBusTrackInsertSlots; // 103 + 15*48 = 823
+
+// Maps (scene, logicalSlot in 0..kTotalFxChainSlots-1) to a unique, race-free StripPlugModBus slot:
+//   - Rack buses (48..95), Send A/B (96..99), Master (100..102): already unique/global -> logicalSlot (48..102)
+//   - Track inserts (0..47) on scene 0: logicalSlot (0..47)
+//   - Track inserts (0..47) on scenes 1..15: 103 + (scene - 1) * 48 + logicalSlot (103..822)
+inline constexpr int busFxSlotFor(int scene, int logicalSlot) noexcept
+{
+    if (logicalSlot < 0 || logicalSlot >= base::kTotalFxChainSlots)
+        return -1;
+    if (logicalSlot >= kBusTrackInsertSlots)
+        return logicalSlot;
+    const int s = scene & (base::kScenes - 1);
+    return s == 0 ? logicalSlot : (base::kTotalFxChainSlots + (s - 1) * kBusTrackInsertSlots + logicalSlot);
+}
+
 struct StripPlugMod
 {
     std::uint32_t clapId = 0;
@@ -41,7 +59,7 @@ struct StripPlugMod
     StripPlugScope scope = StripPlugScope::TrackInstrument;
     std::uint8_t scene = 0;
     std::uint8_t track = 0;
-    std::uint16_t fxSlot = 0; // 0..438 (base::kSparseTotalFxChainSlots - 1)
+    std::uint16_t fxSlot = 0; // 0..kBusFxSlots - 1
     std::uint8_t channel = 0; // 0=track default, 1..16 explicit
     std::uint8_t flags = 0;
 };
@@ -115,7 +133,7 @@ public:
 
     bool pushFx(int slot, const StripPlugMod& ev) noexcept
     {
-        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
+        if (slot < 0 || slot >= kBusFxSlots)
             return false;
         fxTargetScenes_[static_cast<std::size_t>(slot)].store(ev.scene, std::memory_order_release);
         return fxQueues_[static_cast<std::size_t>(slot)].push(ev);
@@ -123,14 +141,14 @@ public:
 
     bool popFx(int slot, StripPlugMod& out) noexcept
     {
-        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
+        if (slot < 0 || slot >= kBusFxSlots)
             return false;
         return fxQueues_[static_cast<std::size_t>(slot)].pop(out);
     }
 
     std::uint8_t targetSceneFx(int slot) const noexcept
     {
-        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
+        if (slot < 0 || slot >= kBusFxSlots)
             return 0xFFu;
         return fxTargetScenes_[static_cast<std::size_t>(slot)].load(std::memory_order_acquire);
     }
@@ -138,15 +156,15 @@ public:
     // Consumer side only (the thread that pops): true when the slot's queue holds strip-mod events.
     bool hasFx(int slot) const noexcept
     {
-        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
+        if (slot < 0 || slot >= kBusFxSlots)
             return false;
         return fxQueues_[static_cast<std::size_t>(slot)].hasItems();
     }
 
 private:
     static constexpr std::size_t kFxQueueCapacity = 16;
-    std::array<StripPlugModSpsc<kFxQueueCapacity>, base::kSparseTotalFxChainSlots> fxQueues_ {};
-    std::array<std::atomic<std::uint8_t>, base::kSparseTotalFxChainSlots> fxTargetScenes_ {};
+    std::array<StripPlugModSpsc<kFxQueueCapacity>, kBusFxSlots> fxQueues_ {};
+    std::array<std::atomic<std::uint8_t>, kBusFxSlots> fxTargetScenes_ {};
 };
 
 class StripPlugModRegistry

@@ -70,6 +70,7 @@ struct DeviceMatrixView
     std::uint8_t fxMode = 0;          // 0 = Both, 1 = Send, 2 = Master (model::FxMode)
     std::uint8_t sendAOutput = 0;     // model::OutputAssign (0 = Master, 2 = 3-4, 3 = 5-6, 4 = 7-8)
     std::uint8_t sendBOutput = 0;     // model::OutputAssign (0 = Master, 2 = 3-4, 3 = 5-6, 4 = 7-8)
+    bool hasRackTrackInfo = false;    // true when trackOutputs carries authoritative pinned-rack track metadata
     std::array<DeviceMatrixOutputRow, base::kTracks> trackOutputs{};
     std::array<DeviceMatrixOutputRow, base::kRacks> rackOutputs{};
     // Currently targeted matrix slot (for fx.select / device.fx handoff):

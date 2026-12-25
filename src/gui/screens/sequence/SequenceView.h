@@ -26,6 +26,7 @@ struct SequenceView
     std::array<std::uint8_t, base::kStepsPerPattern> stepProb{};
     std::uint8_t trackCond = 0;
     std::uint8_t trackProb = 100;
+    bool hasTrackDefaults = false;
     bool canRandomizeSlices = false;
 };
 } // namespace gui::screens

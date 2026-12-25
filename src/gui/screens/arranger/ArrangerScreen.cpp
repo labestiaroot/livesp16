@@ -25,6 +25,7 @@
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/DataTable.h"
+#include "gui/widgets/ListPopup.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@
 #include <cstdio>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace gui::screens
 {
@@ -42,6 +42,41 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 using Kind = hal::ControlEvent::Kind;
+
+class RackMaskPopup final : public PopupWidget
+{
+public:
+    RackMaskPopup(ListRequest req, std::uint16_t rawMask, std::uint16_t effMask)
+        : PopupWidget(PopupSpec::Kind::List), inner_(std::move(req)), raw_(rawMask), eff_(effMask) {}
+    RectF bounds() const noexcept override { sync(); return inner_.bounds(); }
+    std::string_view stripTitle() const override { return inner_.stripTitle(); }
+    void build(DrawList& dl, const UiContext& ctx) const override
+    {
+        sync();
+        inner_.build(dl, ctx);
+        const auto b = inner_.bounds();
+        const int first = inner_.firstVisibleRow();
+        const int n = std::min(inner_.rowCount() - first, L::listVisibleRows);
+        for (int i = 0; i < n; ++i)
+        {
+            const int r = first + i;
+            const bool active = r == 0 ? (raw_ == 0xFFFFu) : (r == 1 ? (raw_ == 0u) : (r < 2 + base::kRacks && ((eff_ >> (r - 2)) & 1u) != 0));
+            const std::string_view status = r < 2 ? (active ? "ON" : "") : (active ? "ON" : "OFF");
+            if (! status.empty())
+                dl.text(b.x + b.w * 0.5f, b.y + L::popupTitleH + L::rowH * (static_cast<float>(i) + 0.5f), Align::Left,
+                        TextStyleId::Body, active ? ctx.palette.accent : ctx.palette.text2, status);
+        }
+    }
+    bool handle(const hal::ControlEvent& e, UiContext& ctx) override { sync(); const bool u = inner_.handle(e, ctx); closed = inner_.closed; return u; }
+    bool textKey(TextKey k) override { sync(); const bool u = inner_.textKey(k); closed = inner_.closed; return u; }
+    bool text(std::string_view s) override { sync(); const bool u = inner_.text(s); closed = inner_.closed; return u; }
+    void cancel() override { sync(); inner_.cancel(); closed = inner_.closed; }
+
+private:
+    void sync() const noexcept { inner_.state = state; inner_.host = host; inner_.dx = dx; inner_.dy = dy; }
+    mutable ListPopup inner_;
+    std::uint16_t raw_ = 0, eff_ = 0;
+};
 
 constexpr DataColumn kColumns[] = {
     {0, 80, "NO.", {}},     {80, 152, "POSITION", "BAR.STEP"}, {232, 152, "LENGTH", "BAR.STEP"},
@@ -622,29 +657,25 @@ private:
         const auto& sec = rows()[static_cast<std::size_t>(row)];
         const std::uint16_t curMask =
             sec.rackMask != 0 ? sec.rackMask : static_cast<std::uint16_t>(1u << (sec.scene & kLast));
-        auto labels = std::make_shared<std::vector<std::string>>();
-        labels->reserve(static_cast<std::size_t>(base::kRacks + 2));
         ListRequest req;
         req.title = "ROW RACKS";
         req.items.reserve(static_cast<std::size_t>(base::kRacks + 2));
         req.chips.reserve(static_cast<std::size_t>(base::kRacks + 2));
-        labels->emplace_back(sec.rackMask == 0xFFFFu ? "ALL RACKS  ON" : "ALL RACKS");
-        req.items.push_back({labels->back(), {}, {}, -1});
-        labels->emplace_back(sec.rackMask == 0 ? "SINGLE RACK  ON" : "SINGLE RACK");
-        req.items.push_back({labels->back(), {}, {}, -2});
+        req.items.push_back({"ALL RACKS", {}, {}, -1});
+        req.items.push_back({"SINGLE RACK", {}, {}, -2});
         req.chips.push_back({});
         req.chips.push_back({});
+        static constexpr std::array<std::string_view, base::kRacks> kRackLabels{
+            "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08",
+            "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16"};
         for (int r = 0; r < base::kRacks; ++r)
         {
             const bool on = ((curMask >> r) & 1u) != 0;
-            char buf[20];
-            std::snprintf(buf, sizeof buf, "R%02d  %s", r + 1, on ? "ON" : "OFF");
-            labels->emplace_back(buf);
-            req.items.push_back({labels->back(), {}, {}, r});
+            req.items.push_back({kRackLabels[static_cast<std::size_t>(r)], {}, {}, r});
             req.chips.push_back({r + 1, r + 1, ! on, ! on});
         }
         req.current = sec.rackMask == 0xFFFFu ? 0 : (sec.rackMask == 0 ? 1 : -1);
-        req.onChoose = [this, row, curMask, labels](int, const ListItem& it)
+        req.onChoose = [this, row, curMask](int, const ListItem& it)
         {
             if (host_ == nullptr)
                 return;
@@ -657,8 +688,7 @@ private:
                 nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t{1} << it.value));
             host_->command({"arranger.setRackMask", row, static_cast<int>(nextMask)});
         };
-        req.onCancel = [labels]() {};
-        host_->showList(std::move(req));
+        host_->showPopup(std::make_unique<RackMaskPopup>(std::move(req), sec.rackMask, curMask));
     }
 
     struct RowStrip

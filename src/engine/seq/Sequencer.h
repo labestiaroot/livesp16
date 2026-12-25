@@ -198,10 +198,12 @@ public:
     {
         return gate_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(track & kTrackMask)];
     }
-    std::uint64_t recordedThisPass(int track) const noexcept
+    std::uint64_t recordedThisPass(int track) const noexcept { return recordedThisPass(cur_.scene, track); }
+    std::uint64_t recordedThisPass(int rack, int track) const noexcept
     {
+        const auto r = static_cast<std::size_t>(rack & kSceneMask);
         const auto t = static_cast<std::size_t>(track & kTrackMask);
-        return suppress_[t] | suppressNext_[t];
+        return suppress_[r][t] | suppressNext_[r][t];
     }
     int eventsThisBlock() const noexcept { return pushed_; }
     std::uint64_t routerDropped() const noexcept { return routerDropped_; }
@@ -320,9 +322,9 @@ private:
     model::QuantizeUnit quantize_ = model::QuantizeUnit::Step; // PAD QUANTIZE default 1/16 (SEQ-042)
     bool armed_ = false, padStarts_ = false, startRequest_ = false;
     std::uint16_t erase_ = 0;
-    // "Recorded this pass": bit s = step s of the track must not sound again — for grid pass supBase_ (suppress_) and
-    // the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
-    std::array<std::uint64_t, kTracks> suppress_{}, suppressNext_{};
+    // "Recorded this pass": bit s = step s of (rack, track) must not sound again — for grid pass supBase_ (suppress_)
+    // and the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
+    std::array<std::array<std::uint64_t, kTracks>, kRacks> suppress_{}, suppressNext_{};
     long long supBase_ = 0;
 
     // The block being processed (collect → onLiveHit, same block).

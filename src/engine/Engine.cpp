@@ -458,7 +458,17 @@ void Engine::stepModulation() noexcept
                 inst->pushStripMod(ev);
         },
         [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
-        { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this, &fx_);
+        {
+            auto* self = static_cast<Engine*>(user);
+            const int busSlot = mod::busFxSlotFor(static_cast<int>(ev.scene), fxSlot);
+            if (busSlot >= 0)
+            {
+                mod::StripPlugMod routed = ev;
+                routed.fxSlot = static_cast<std::uint16_t>(busSlot);
+                self->stripModBus_.pushFx(busSlot, routed);
+            }
+        },
+        this, &fx_);
     if (lfos_.concurrentRacks())
         lfos_.processBackgroundRacks(
             ctx_, b.timing.scene, router_.blockEvents(), fx_, modSink_,
@@ -469,7 +479,17 @@ void Engine::stepModulation() noexcept
                     inst->pushStripMod(ev);
             },
             [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
-            { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
+            {
+                auto* self = static_cast<Engine*>(user);
+                const int busSlot = mod::busFxSlotFor(static_cast<int>(ev.scene), fxSlot);
+                if (busSlot >= 0)
+                {
+                    mod::StripPlugMod routed = ev;
+                    routed.fxSlot = static_cast<std::uint16_t>(busSlot);
+                    self->stripModBus_.pushFx(busSlot, routed);
+                }
+            },
+            this);
     const int focusedScene = b.timing.scene & (kScenes - 1);
     std::array<std::uint8_t, kTracks> focusedTrackPatterns{};
     for (int t = 0; t < kTracks; ++t)
@@ -503,12 +523,12 @@ void Engine::stepModulation() noexcept
         },
         [this](int fxSlot, const mod::StripPlugMod& ev) noexcept
         {
-            const int phys = fx_.mapLogicalToPhysical(static_cast<int>(ev.scene), fxSlot);
-            if (phys >= 0 && phys < base::kSparseTotalFxChainSlots)
+            const int busSlot = mod::busFxSlotFor(static_cast<int>(ev.scene), fxSlot);
+            if (busSlot >= 0)
             {
-                mod::StripPlugMod physEv = ev;
-                physEv.fxSlot = static_cast<std::uint16_t>(phys);
-                stripModBus_.pushFx(phys, physEv);
+                mod::StripPlugMod routed = ev;
+                routed.fxSlot = static_cast<std::uint16_t>(busSlot);
+                stripModBus_.pushFx(busSlot, routed);
             }
         },
         sources_.pluginTracksMask(focused));

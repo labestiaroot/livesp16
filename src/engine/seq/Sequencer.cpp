@@ -74,8 +74,10 @@ Sequencer::Sequencer() noexcept = default;
 
 void Sequencer::clearSuppress() noexcept
 {
-    suppress_.fill(0);
-    suppressNext_.fill(0);
+    for (auto& row : suppress_)
+        row.fill(0);
+    for (auto& row : suppressNext_)
+        row.fill(0);
     supBase_ = 0;
     for (auto& rack : ownSuppress_)
         for (auto& ring : rack)
@@ -89,8 +91,10 @@ void Sequencer::advancePass(long long pass) noexcept
     if (pass == supBase_ + 1)
         suppress_ = suppressNext_;
     else
-        suppress_.fill(0);
-    suppressNext_.fill(0);
+        for (auto& row : suppress_)
+            row.fill(0);
+    for (auto& row : suppressNext_)
+        row.fill(0);
     supBase_ = pass;
 }
 
@@ -657,7 +661,8 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
                 continue;
             if (current)
             {
-                auto& rec = pass == supBase_ ? suppress_[ti] : pass == supBase_ + 1 ? suppressNext_[ti] : noBits;
+                auto& rec =
+                    pass == supBase_ ? suppress_[ri][ti] : pass == supBase_ + 1 ? suppressNext_[ri][ti] : noBits;
                 if ((rec >> s & 1u) != 0)
                 {
                     rec &= ~(std::uint64_t{1} << s); // the live hit already sounded this pass
@@ -776,15 +781,16 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                                            ? (w.pass + floorDiv(static_cast<long long>(n), len))
                                            : floorDiv(idx, len);
                 const auto passIndex = static_cast<std::uint64_t>(pass >= 0 ? pass : 0);
-                if (current && r == w.scene)
+                if (current)
                 {
-                    auto& rec = pass == supBase_ ? suppress_[ti] : pass == supBase_ + 1 ? suppressNext_[ti] : noBits;
+                    auto& rec =
+                        pass == supBase_ ? suppress_[ri][ti] : pass == supBase_ + 1 ? suppressNext_[ri][ti] : noBits;
                     if ((rec >> s & 1u) != 0)
                     {
                         rec &= ~(std::uint64_t{1} << s);
                         continue;
                     }
-                    if ((erase_ >> t & 1u) != 0)
+                    if (r == w.scene && (erase_ >> t & 1u) != 0)
                     {
                         push(EngineEvent::Kind::ErasedStep, t, s, 0, 0, EngineEvent::kOriginLive, {}, r, pat);
                         continue;
@@ -874,7 +880,7 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
         // SEQ-047: the first hit while stopped starts the transport and is recorded on step 1 (it sounded now, so
         // step 1 must not sound again when the pass starts).
         startRequest_ = true;
-        suppress_[static_cast<std::size_t>(track)] |= 1u;
+        suppress_[static_cast<std::size_t>(recScene & kSceneMask)][static_cast<std::size_t>(track)] |= 1u;
         push(EngineEvent::Kind::RecordedHit, track, 0, e.velocity, 0, EngineEvent::kOriginLive, pitch, recScene,
              recPattern);
         return;
@@ -926,7 +932,8 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
 
     // When does the stored trigger play? (in steps from this pass's start; a wrapped one in the next pass)
     const bool offsetLocked = q.offset24 != 0; // the recorder writes an OFF SET lock only for a non-zero offset
-    const auto& offsets = trackOffset_[static_cast<std::size_t>(w.scene)];
+    const auto ri = static_cast<std::size_t>(w.scene & kSceneMask);
+    const auto& offsets = trackOffset_[ri];
     const int off = offsetLocked ? q.offset24 : offsets[static_cast<std::size_t>(track)];
     const double plays = (q.wrapped ? len : 0) + q.step + ((q.step & 1) != 0 ? swingSteps : 0.0) +
                          static_cast<double>(off) / kOffsetsPerStep;
@@ -936,9 +943,9 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
         const long long pass = w.pass + floorDiv(n, len);
         const auto bit = std::uint64_t{1} << q.step;
         if (pass == supBase_)
-            suppress_[static_cast<std::size_t>(track)] |= bit;
+            suppress_[ri][static_cast<std::size_t>(track)] |= bit;
         else if (pass == supBase_ + 1)
-            suppressNext_[static_cast<std::size_t>(track)] |= bit;
+            suppressNext_[ri][static_cast<std::size_t>(track)] |= bit;
     }
     push(EngineEvent::Kind::RecordedHit, track, q.step, velocity, q.offset24, origin, pitch, w.scene, w.pattern);
 }

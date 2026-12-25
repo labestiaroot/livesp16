@@ -474,7 +474,8 @@ private:
     mod::TrackModSink modSink_;
     mod::MotionPlayer motion_;
     mod::Ribbon ribbon_;
-    mod::StripPlugModBus stripModBus_{};
+    std::unique_ptr<mod::StripPlugModBus> stripModBusStore_;
+    mod::StripPlugModBus& stripModBus_;
     fxbank::FxSlotBank fx_;
     fxbank::XyFx xyFx_;
     std::atomic<std::uint16_t> xyAvailableOutputs_{1};

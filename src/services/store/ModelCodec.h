@@ -825,11 +825,6 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                                       ? std::clamp(track.lfo.speed, 0.0, static_cast<double>(model::lfo::kKnobMax))
                                       : 21.0;
             }
-            if (track.lfo.depth < 0 || track.lfo.depth > 127)
-            {
-                report.warn(trackPath + ".lfo.depth", "out of range (clamped)");
-                track.lfo.depth = std::clamp(track.lfo.depth, 0, 127);
-            }
             if (track.lfo.phaseOffset < 0 || track.lfo.phaseOffset > 127)
             {
                 report.warn(trackPath + ".lfo.phaseOffset", "out of range (clamped)");
@@ -856,6 +851,14 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 }
             }
             model::normalizeLfo(track.lfo);
+            // Sanitize legacy scalar `lfo.depth` (0..127) AFTER `normalizeLfo()` so negative legacy depths
+            // (e.g. -150 -> targets[0].depth = -100) are promoted into bipolar `targets[0].depth` before
+            // clamping the legacy mirror to [0, 127].
+            if (track.lfo.depth < 0 || track.lfo.depth > 127)
+            {
+                report.warn(trackPath + ".lfo.depth", "out of range (clamped)");
+                track.lfo.depth = std::clamp(track.lfo.depth, 0, 127);
+            }
             {
                 auto& slices = track.slices;
                 constexpr int kMaxSlices = model::slice::kTableSlices;
