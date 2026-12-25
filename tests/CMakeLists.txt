@@ -106,7 +106,7 @@ find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 add_test(NAME "app: app-info note" COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/gen/gen_app_info.py --check
                                            $<TARGET_FILE:livesp16>)
 set_tests_properties("app: app-info note" PROPERTIES LABELS "unit:app" PASS_REGULAR_EXPRESSION
-                     "app-info: Live Sixteen ${PROJECT_VERSION} \\(org\\.livesp16\\.app\\), icon 128 x 128")
+                     "app-info: SP16:LIVE ${PROJECT_VERSION} \\(org\\.livesp16\\.app\\), icon 128 x 128")
 
 # CLAP host (src/plugin): the test plug-ins are built as .clap modules next to each other; the tests load them.
 set(APP_CLAP_FIXTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/clap-fixtures)

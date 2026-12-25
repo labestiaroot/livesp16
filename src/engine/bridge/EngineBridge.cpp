@@ -179,20 +179,25 @@ void EngineBridge::setFocusedTrack(int track) noexcept
     engine_.setFocusedTrack(track);
 }
 
+PatternFxMapFeed EngineBridge::patternFxMapFeed() const noexcept
+{
+    return engine_.patternFxMapFeed();
+}
+
 int EngineBridge::activePatternFor(int scene, int track) const noexcept
 {
     if (scene < 0 || scene >= base::kRacks || track < 0 || track >= base::kTracks)
         return 0;
-    return static_cast<int>(
-        engine_.uiFeed().activeTrackPattern[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
+    const auto map = engine_.patternFxMapFeed();
+    return static_cast<int>(map.activeTrackPattern[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
 }
 
 int EngineBridge::queuedPatternFor(int scene, int track) const noexcept
 {
     if (scene < 0 || scene >= base::kRacks || track < 0 || track >= base::kTracks)
         return -1;
-    return static_cast<int>(
-        engine_.uiFeed().queuedTrackPattern[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
+    const auto map = engine_.patternFxMapFeed();
+    return static_cast<int>(map.queuedTrackPattern[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
 }
 
 int EngineBridge::physicalFxSlot(int scene, int logicalSlot) const noexcept
@@ -207,8 +212,8 @@ int EngineBridge::physicalFxSlot(int scene, int logicalSlot) const noexcept
         return fxbank::kSparseRackSlotBase + (logicalSlot - fxbank::kRackSlotBase);
     const int track = logicalSlot / fxbank::kInsertUnits;
     const int unit = logicalSlot % fxbank::kInsertUnits;
-    const int chain =
-        static_cast<int>(engine_.uiFeed().fxMap[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
+    const auto map = engine_.patternFxMapFeed();
+    const int chain = static_cast<int>(map.fxMap[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
     return chain >= 0 ? fxbank::sparseInsertSlot(chain, unit) : -1;
 }
 

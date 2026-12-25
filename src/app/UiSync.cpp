@@ -56,7 +56,7 @@ viewmodel::TransportBpmView projectDisplayBpm(const model::Project& p, const eng
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
-                 bool dirty) noexcept
+                 bool dirty, const engine::PatternFxMapFeed* mapFeed) noexcept
 {
     st.dirty = dirty;
     const int playingScene =
@@ -249,11 +249,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         {
             const int selectedTrack0 = (st.selectedTrack - 1) & (base::kTracks - 1);
             int playingPat = feed->pattern & (base::kPatterns - 1);
-            const int trackPat = static_cast<int>(feed->activeTrackPattern[static_cast<std::size_t>(viewScene)]
-                                                                          [static_cast<std::size_t>(selectedTrack0)]);
-            if (trackPat >= 0 && trackPat < base::kPatterns &&
-                (trackPat != 0 || feed->blocks > 0 || p.settings.patternScope != model::PatternScope::Global))
-                playingPat = trackPat;
+            if (mapFeed != nullptr)
+            {
+                const int trackPat =
+                    static_cast<int>(mapFeed->activeTrackPattern[static_cast<std::size_t>(viewScene)]
+                                                                [static_cast<std::size_t>(selectedTrack0)]);
+                if (trackPat >= 0 && trackPat < base::kPatterns &&
+                    (trackPat != 0 || feed->blocks > 0 || p.settings.patternScope != model::PatternScope::Global))
+                    playingPat = trackPat;
+            }
             const auto& pat = scene.patterns[static_cast<std::size_t>(playingPat)];
             const int patLen = std::clamp(pat.length, base::kMinPatternSteps, base::kStepsPerPattern);
             const int maxBars = std::clamp((patLen + 15) / 16, 1, 4);
@@ -303,16 +307,16 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
-                 const edit::CommandBus& bus) noexcept
+                 const edit::CommandBus& bus, const engine::PatternFxMapFeed* mapFeed) noexcept
 {
-    fillUiState(st, p, feed, inputs, cache, projectRevision, bus.dirty());
+    fillUiState(st, p, feed, inputs, cache, projectRevision, bus.dirty(), mapFeed);
 }
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
-                 const edit::CommandBus* bus) noexcept
+                 const edit::CommandBus* bus, const engine::PatternFxMapFeed* mapFeed) noexcept
 {
-    fillUiState(st, p, feed, inputs, cache, projectRevision, bus != nullptr ? bus->dirty() : false);
+    fillUiState(st, p, feed, inputs, cache, projectRevision, bus != nullptr ? bus->dirty() : false, mapFeed);
 }
 
 viewmodel::FocusedModSnapshot toFocusedModSnapshot(const engine::mod::FocusedModFeed& src) noexcept

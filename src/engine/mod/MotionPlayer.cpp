@@ -181,7 +181,6 @@ void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& 
     int n = 0;
     std::uint32_t nextFocusedSendMask = 0;
     std::array<float, kGlobalSendKeys> nextFocusedSendOverride{};
-    bool playheadUpdated = false;
 
     if (activeTrackPatterns == nullptr)
     {
@@ -194,7 +193,6 @@ void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& 
         }
         const double steps = wrapPatternSteps(ctx.ppqStart, timing.patternStartPpq, set->length);
         playhead_ = steps;
-        playheadUpdated = true;
         for (const auto& lane : set->lanes)
         {
             if (n == kMaxPublished)
@@ -224,6 +222,7 @@ void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& 
     }
     else
     {
+        bool playheadUpdated = false;
         std::uint16_t remaining = static_cast<std::uint16_t>((1u << kTracks) - 1u);
         while (remaining != 0)
         {

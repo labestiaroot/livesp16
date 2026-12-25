@@ -210,11 +210,18 @@ struct UiFeed
     std::uint32_t muteLatchCommitSeq = 0;
     std::uint16_t muteLatchCommittedRackMask = 0;
     std::array<std::uint16_t, base::kRacks> muteLatchCommittedTrackMask{};
-    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> activeTrackPattern{};
+};
+static_assert(std::is_trivially_copyable_v<UiFeed>);
+
+// Cold snapshot of per-rack/track active & queued patterns plus sparse FX chain assignments, published via its own
+// SeqLock only when switcher or FX map generation changes (0 ns steady-state overhead in publishFeed()).
+struct PatternFxMapFeed
+{
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> activeTrackPattern = detail::filledTrackGrid(0);
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> queuedTrackPattern = detail::filledTrackGrid(-1);
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap = detail::filledTrackGrid(-1);
 };
-static_assert(std::is_trivially_copyable_v<UiFeed>);
+static_assert(std::is_trivially_copyable_v<PatternFxMapFeed>);
 
 class Engine
 {
@@ -426,6 +433,7 @@ public:
 
     // ---- the UI feed (any thread) ----
     UiFeed uiFeed() const noexcept { return feed_.load(); }
+    PatternFxMapFeed patternFxMapFeed() const noexcept { return mapFeed_.load(); }
 
     // ---- the input tap (AUDIO INPUT BPM: domain/InputBpm; AUDIO IN sync: app/AudioBeatSync) ----
     // AUDIO IN SOURCE (an input code, model/InputCodes.h; UTILITY › SYNC, not the sampler's SOURCE; a mono code is
@@ -447,6 +455,10 @@ private:
     void publishFeed() noexcept;    // end of every process()
     base::rt::SeqLock<UiFeed> feed_{};
     UiFeed feedAcc_{};
+    base::rt::SeqLock<PatternFxMapFeed> mapFeed_{};
+    PatternFxMapFeed mapFeedAcc_{};
+    std::uint32_t lastSwitcherMapGen_ = 0;
+    std::uint32_t lastFxMapGen_ = 0;
     std::unique_ptr<base::capture::CaptureRing> inputTap_;
     std::atomic<int> inputTapUsers_{0};
     std::atomic<int> inputTapSource_{0}; // LINE IN

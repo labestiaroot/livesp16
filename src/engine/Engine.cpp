@@ -135,16 +135,38 @@ void Engine::publishFeed() noexcept
     feedAcc_.pattern = b_->timing.pattern;
     feedAcc_.pendingScene = switcher_.state().pendingScene;
     feedAcc_.pendingPattern = switcher_.state().pendingPattern;
-    for (int r = 0; r < base::kRacks; ++r)
+    const std::uint32_t switcherGen = switcher_.mapGeneration();
+    const std::uint32_t fxGen = fx_.mapGeneration();
+    if (switcherGen != lastSwitcherMapGen_ || fxGen != lastFxMapGen_) [[unlikely]]
     {
-        const auto ri = static_cast<std::size_t>(r);
-        for (int t = 0; t < base::kTracks; ++t)
+        if (switcherGen != lastSwitcherMapGen_)
         {
-            const auto ti = static_cast<std::size_t>(t);
-            feedAcc_.activeTrackPattern[ri][ti] = static_cast<std::int8_t>(switcher_.activePatternFor(r, t));
-            feedAcc_.queuedTrackPattern[ri][ti] = switcher_.queuedPatternFor(r, t);
-            feedAcc_.fxMap[ri][ti] = static_cast<std::int8_t>(fx_.trackChainFor(r, t));
+            for (int r = 0; r < base::kRacks; ++r)
+            {
+                const auto ri = static_cast<std::size_t>(r);
+                for (int t = 0; t < base::kTracks; ++t)
+                {
+                    const auto ti = static_cast<std::size_t>(t);
+                    mapFeedAcc_.activeTrackPattern[ri][ti] = static_cast<std::int8_t>(switcher_.activePatternFor(r, t));
+                    mapFeedAcc_.queuedTrackPattern[ri][ti] = switcher_.queuedPatternFor(r, t);
+                }
+            }
+            lastSwitcherMapGen_ = switcherGen;
         }
+        if (fxGen != lastFxMapGen_)
+        {
+            for (int r = 0; r < base::kRacks; ++r)
+            {
+                const auto ri = static_cast<std::size_t>(r);
+                for (int t = 0; t < base::kTracks; ++t)
+                {
+                    const auto ti = static_cast<std::size_t>(t);
+                    mapFeedAcc_.fxMap[ri][ti] = static_cast<std::int8_t>(fx_.trackChainFor(r, t));
+                }
+            }
+            lastFxMapGen_ = fxGen;
+        }
+        mapFeed_.store(mapFeedAcc_);
     }
     const auto row = arranger_.playing();
     feedAcc_.arrangerRow = row.row;

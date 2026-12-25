@@ -95,6 +95,7 @@ private:
     bool lastCpuHigh_ = false;
     UiSyncCache uiSyncCache_{};
     engine::UiFeed frameFeed_{};
+    engine::PatternFxMapFeed frameMapFeed_{};
     viewmodel::FocusedModSnapshot focusedMod_{};
     viewmodel::FocusedModSnapshot lastFocusedMod_{};
     int lastPostedFocusedTrack_ = -1;

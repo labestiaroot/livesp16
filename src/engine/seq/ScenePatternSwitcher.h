@@ -187,6 +187,7 @@ public:
     std::uint8_t lastSwitchFrame() const noexcept { return lastSwitchFrame_; }
     std::uint16_t playingRacksMask() const noexcept { return playingRacksMask_; }
     std::uint32_t patternVersion() const noexcept { return patternVersion_; }
+    std::uint32_t mapGeneration() const noexcept { return mapGeneration_; }
     int patternLength(int scene, int pattern) const noexcept
     {
         return length_[scene & kSceneMask][pattern & kPatternMask];
@@ -236,6 +237,7 @@ private:
     std::uint16_t scopedPendingScenesMask_ = 0;
     std::uint16_t playingRacksMask_ = 0xFFFFu;
     std::uint32_t patternVersion_ = 1;
+    std::uint32_t mapGeneration_ = 1;
     std::uint8_t lastSwitchFrame_ = 0;
     std::uint16_t armedRackMuteMask_ = 0;
     std::array<std::uint16_t, base::kRacks> armedTrackMuteMask_{};

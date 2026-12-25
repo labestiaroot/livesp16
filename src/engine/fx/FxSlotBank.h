@@ -77,6 +77,7 @@ public:
     int allocateTrackChain(int rack, int track) noexcept;
     bool releaseTrackChain(int rack, int track) noexcept;
     int trackChainFor(int rack, int track) const noexcept;
+    std::uint32_t mapGeneration() const noexcept { return mapGeneration_; }
     int insertSlotForRack(int rack, int track, int unit) const noexcept;
     int mapLogicalToPhysical(int rack, int logicalSlot) const noexcept;
     const std::array<std::uint64_t, kTrackChainMaskWords>& allocatedChainsMask() const noexcept
@@ -386,6 +387,7 @@ private:
     mutable std::array<std::uint64_t, 3> activeSlotsMask_{};
 
     std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap_{};
+    std::uint32_t mapGeneration_ = 1;
     std::array<std::array<bool, base::kTracks>, base::kRacks> pendingChainRelease_{};
     bool hasPendingChainRelease_ = false;
     std::array<std::uint64_t, kTrackChainMaskWords> allocatedChainsMask_{};

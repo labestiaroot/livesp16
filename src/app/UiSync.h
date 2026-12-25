@@ -48,13 +48,14 @@ struct UiSyncCache
 // missing (the HOME tile's ⚠, UID-504). Null: unknown, nothing is marked.
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs = nullptr, UiSyncCache* cache = nullptr,
-                 std::uint64_t projectRevision = 0, bool dirty = false) noexcept;
+                 std::uint64_t projectRevision = 0, bool dirty = false,
+                 const engine::PatternFxMapFeed* mapFeed = nullptr) noexcept;
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
-                 const edit::CommandBus& bus) noexcept;
+                 const edit::CommandBus& bus, const engine::PatternFxMapFeed* mapFeed = nullptr) noexcept;
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
                  const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
-                 const edit::CommandBus* bus) noexcept;
+                 const edit::CommandBus* bus, const engine::PatternFxMapFeed* mapFeed = nullptr) noexcept;
 // Engine -> viewmodel snapshot copy for live modulation ticks (PR-B7B).
 viewmodel::FocusedModSnapshot toFocusedModSnapshot(const engine::mod::FocusedModFeed& src) noexcept;
 // The engine's feed into the shell's EngineFeeds (meters, play positions) and optional focused modulation snapshot.

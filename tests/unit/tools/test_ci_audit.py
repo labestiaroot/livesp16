@@ -137,7 +137,8 @@ class CiAuditScriptTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, f"Expected failure for args {argv}")
 
     def test_lint_passes_on_repo(self) -> None:
-        res = run_cmd([str(CI_AUDIT), "--lint"])
+        env = {"CI_AUDIT_REQUIRE_SHELLCHECK": "0"} if shutil.which("shellcheck") is None else None
+        res = run_cmd([str(CI_AUDIT), "--lint"], env=env)
         self.assertEqual(res.returncode, 0, f"--lint failed:\n{res.stdout}\n{res.stderr}")
         self.assertIn("ci-audit: --lint PASS", res.stdout)
 

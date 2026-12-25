@@ -262,12 +262,14 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         }
         engine_->collect();
         frameFeed_ = engine_->feed();
+        frameMapFeed_ = engine_->patternFxMapFeed();
         context_.frameFeed = &frameFeed_;
         supplyFeeds(shell_->feeds(), frameFeed_, &focusedMod_);
     }
     else
     {
         frameFeed_ = {};
+        frameMapFeed_ = {};
         context_.frameFeed = nullptr;
         focusedMod_ = {};
         lastPostedFocusedTrack_ = -1;
@@ -283,7 +285,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     }
     fillUiState(state, bus_.project(), live ? &frameFeed_ : nullptr,
                 static_cast<const gui::popups::InputSourcesView*>(router_.view(params::RouteId::AudioInputs)),
-                &uiSyncCache_, bus_.revision(), &bus_);
+                &uiSyncCache_, bus_.revision(), &bus_, live ? &frameMapFeed_ : nullptr);
     pattern_ = state.pattern - 1;
     const bool cpuChanged = state.cpu.view() != lastCpu_.view() || state.cpuHigh != lastCpuHigh_;
     const bool modChanged = ! focusedModEqual(focusedMod_, lastFocusedMod_);

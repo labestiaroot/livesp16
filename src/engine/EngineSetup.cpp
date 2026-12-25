@@ -134,6 +134,10 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     b_->activeTrackPattern.fill(0);
     feedAcc_ = UiFeed{};
     feed_.store(feedAcc_);
+    mapFeedAcc_ = PatternFxMapFeed{};
+    mapFeed_.store(mapFeedAcc_);
+    lastSwitcherMapGen_ = switcher_.mapGeneration();
+    lastFxMapGen_ = fx_.mapGeneration();
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);

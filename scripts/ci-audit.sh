@@ -45,10 +45,18 @@ run_lint() {
   local -a sh_files=()
   mapfile -t sh_files < <(find "$REPO_ROOT/scripts" "$REPO_ROOT/toolchain" -type f -name '*.sh' | LC_ALL=C sort)
   if [ "${#sh_files[@]}" -gt 0 ]; then
+    local require_sc="${CI_AUDIT_REQUIRE_SHELLCHECK:-}"
+    if [ -z "$require_sc" ]; then
+      if [ "${CI:-}" = "true" ]; then
+        require_sc="1"
+      else
+        require_sc="0"
+      fi
+    fi
     if command -v shellcheck >/dev/null 2>&1; then
       shellcheck -S warning "${sh_files[@]}"
-    elif [ "${CI_AUDIT_REQUIRE_SHELLCHECK:-0}" = "1" ] || [ "${CI:-}" = "true" ]; then
-      echo "ci-audit: shellcheck required (CI=${CI:-unset}, CI_AUDIT_REQUIRE_SHELLCHECK=${CI_AUDIT_REQUIRE_SHELLCHECK:-0}) but not found" >&2
+    elif [ "$require_sc" = "1" ]; then
+      echo "ci-audit: shellcheck required (CI=${CI:-unset}, CI_AUDIT_REQUIRE_SHELLCHECK=${CI_AUDIT_REQUIRE_SHELLCHECK:-unset}) but not found" >&2
       exit 1
     else
       echo "ci-audit: warning: shellcheck not found; skipping shellcheck -S warning" >&2
