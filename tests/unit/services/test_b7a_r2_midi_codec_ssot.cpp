@@ -19,21 +19,23 @@ using services::store::fromCbor;
 
 namespace
 {
-cbor::Value makeChannelsArray(const std::array<int, base::kTracks>& vals)
+// Built as a local cbor::Array with in-place emplace_back (the test_model_codec.cpp pattern): pushing a temporary
+// cbor::Value into the vector makes GCC 13 -O3 emit a false-positive -Wmaybe-uninitialized on the variant storage.
+cbor::Array makeChannelsArray(const std::array<int, base::kTracks>& vals)
 {
-    cbor::Value arr(cbor::Array{});
-    arr.array().reserve(base::kTracks);
+    cbor::Array arr;
+    arr.reserve(base::kTracks);
     for (std::size_t t = 0; t < base::kTracks; ++t)
-        arr.array().push_back(cbor::Value(static_cast<long long>(vals[t])));
+        arr.emplace_back(static_cast<std::int64_t>(vals[t]));
     return arr;
 }
 
-cbor::Value makeRackTrackMap(std::initializer_list<std::pair<int, std::array<int, base::kTracks>>> rows)
+cbor::Map makeRackTrackMap(std::initializer_list<std::pair<int, std::array<int, base::kTracks>>> rows)
 {
-    cbor::Value map(cbor::Map{});
-    map.map().reserve(rows.size());
+    cbor::Map map;
+    map.reserve(rows.size());
     for (const auto& [rack, chans] : rows)
-        map.map().emplace_back(static_cast<long long>(rack), makeChannelsArray(chans));
+        map.emplace_back(static_cast<std::int64_t>(rack), makeChannelsArray(chans));
     return map;
 }
 
