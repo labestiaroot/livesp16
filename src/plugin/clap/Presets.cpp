@@ -278,7 +278,7 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
             if (prov == nullptr)
                 continue;
             {
-                ProviderGuard guard {prov};
+                ProviderGuard guard{prov};
                 if (prov->init != nullptr && prov->get_metadata != nullptr && prov->init(prov))
                 {
                     for (const auto& loc : c.locations)
@@ -298,8 +298,8 @@ base::Result<BundledPresets> BundledPresets::index(DsoRegistry& registry, const 
                             continue;
                         }
                         std::size_t files = 0;
-                        for (fs::recursive_directory_iterator it(loc.location,
-                                                                 fs::directory_options::skip_permission_denied, ec),
+                        for (fs::recursive_directory_iterator
+                                 it(loc.location, fs::directory_options::skip_permission_denied, ec),
                              end;
                              ! ec && it != end && files < kMaxFiles; it.increment(ec))
                             if (it->is_regular_file(ec) && wanted(c.extensions, it->path()))

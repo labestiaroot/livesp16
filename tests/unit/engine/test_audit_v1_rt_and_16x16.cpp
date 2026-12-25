@@ -281,14 +281,14 @@ TEST_CASE("audit_v1.p1_01: SourceBank::reconcileFadeMasks clears finished fades 
             {
                 alignas(16) std::array<float, kFramesU> l{};
                 alignas(16) std::array<float, kFramesU> r{};
-                (void) bank->render(0, 5, nullptr, 0, l.data(), r.data());
-                (void) bank->render(7, 9, nullptr, 0, l.data(), r.data());
+                (void)bank->render(0, 5, nullptr, 0, l.data(), r.data());
+                (void)bank->render(7, 9, nullptr, 0, l.data(), r.data());
             });
         {
             alignas(16) std::array<float, kFramesU> l{};
             alignas(16) std::array<float, kFramesU> r{};
-            (void) bank->render(0, 1, nullptr, 0, l.data(), r.data());
-            (void) bank->render(3, 2, nullptr, 0, l.data(), r.data());
+            (void)bank->render(0, 1, nullptr, 0, l.data(), r.data());
+            (void)bank->render(3, 2, nullptr, 0, l.data(), r.data());
         }
         helper.join();
 

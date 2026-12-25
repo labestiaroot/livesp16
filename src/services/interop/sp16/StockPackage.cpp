@@ -285,7 +285,8 @@ Result<StockPackage> packTree(const Node& project, std::string_view name, const 
                     auto datName = p.entry + std::string(kSidecarSuffix);
                     if (! isPlainEntryName(datName) || ! used.insert(lower(datName)).second)
                     {
-                        failure = Result<StockPackage>::failure("A sample sidecar name collides in the package", datName);
+                        failure =
+                            Result<StockPackage>::failure("A sample sidecar name collides in the package", datName);
                         return;
                     }
                     p.size = static_cast<std::int32_t>(sample->data.size());

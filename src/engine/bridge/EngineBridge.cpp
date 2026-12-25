@@ -207,8 +207,8 @@ int EngineBridge::physicalFxSlot(int scene, int logicalSlot) const noexcept
         return fxbank::kSparseRackSlotBase + (logicalSlot - fxbank::kRackSlotBase);
     const int track = logicalSlot / fxbank::kInsertUnits;
     const int unit = logicalSlot % fxbank::kInsertUnits;
-    const int chain = static_cast<int>(
-        engine_.uiFeed().fxMap[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
+    const int chain =
+        static_cast<int>(engine_.uiFeed().fxMap[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)]);
     return chain >= 0 ? fxbank::sparseInsertSlot(chain, unit) : -1;
 }
 

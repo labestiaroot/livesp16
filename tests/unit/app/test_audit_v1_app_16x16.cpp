@@ -4,7 +4,8 @@
 //   - P1-23 & P2-31: SequencePart and MotionPart use per-track editPatternFor consistently across fill() and edit
 //            commands, and SequencePart::fill() computes own-grid TrackLength playhead when grid.isOwn.
 //   - P1-24: DeviceMatrixBody TRACKS tab displays non-active deviceMatrixRack track metadata and dispatches
-//            rack-aware track.toggleMuteInRack / track.toggleSoloInRack targeting the displayed rack, not activeScene().
+//            rack-aware track.toggleMuteInRack / track.toggleSoloInRack targeting the displayed rack, not
+//            activeScene().
 //   - P2-25: device.openSlot rejects global slot indices while device.openGlobalSlot opens global slots 0..4
 //            (Track 1 FX1..3, Track 2 FX1..2) cleanly without colliding with DeviceScope.
 #include "app/GuiHost.h"
@@ -183,7 +184,8 @@ TEST_CASE("audit-v1 P1-23 & P2-31: SequencePart & MotionPart per-track editPatte
     CHECK(sv->playStep == 5);
     CHECK(sv->playFraction == Catch::Approx(0.5f).margin(1e-4f));
 
-    // Wrapping past one 3.0-PPQ own-grid period (relPpq = 3.0 -> cycle 1, step offset 0 -> ownStep = 2 -> playStep = 3).
+    // Wrapping past one 3.0-PPQ own-grid period (relPpq = 3.0 -> cycle 1, step offset 0 -> ownStep = 2 -> playStep =
+    // 3).
     feed.ppq = 4.0;
     feed.heardPpq = 4.0;
     sv = static_cast<const gui::screens::SequenceView*>(gui.router().view("sequence"));
@@ -221,8 +223,9 @@ TEST_CASE("audit-v1 P1-23 & P2-31: SequencePart & MotionPart per-track editPatte
     CHECK(bus.project().scenes[0].patterns[0].lock(0, 1, model::LockSlot::Volume) != nullptr);
 }
 
-TEST_CASE("audit-v1 P1-24: DeviceMatrixBody TRACKS tab displays non-active deviceMatrixRack and dispatches rack mute/solo",
-          "[app][audit-v1][p1-24][deviceMatrix]")
+TEST_CASE(
+    "audit-v1 P1-24: DeviceMatrixBody TRACKS tab displays non-active deviceMatrixRack and dispatches rack mute/solo",
+    "[app][audit-v1][p1-24][deviceMatrix]")
 {
     edit::CommandBus bus;
     {
@@ -310,7 +313,8 @@ TEST_CASE("audit-v1 P2-25: device.openSlot rejects global slots; device.openGlob
     CHECK_FALSE(gui.router().command({"device.openGlobalSlot", -1, 0, 0}));
     CHECK_FALSE(gui.router().command({"device.openGlobalSlot", domain::kTotalLogicalFxSlots, 0, 0}));
 
-    // device.openGlobalSlot opens global slots 0..4 (Track 1 FX1..3, Track 2 FX1..2) without colliding with DeviceScope.
+    // device.openGlobalSlot opens global slots 0..4 (Track 1 FX1..3, Track 2 FX1..2) without colliding with
+    // DeviceScope.
     for (int slot = 0; slot <= 4; ++slot)
     {
         CAPTURE(slot);

@@ -356,7 +356,8 @@ ScannedFile Scanner::probe(const std::string& path, std::uint64_t size, std::int
     std::string dirErr;
     if (! ensureSessionDir(dirErr))
         return block("The plug-in could not be checked", dirErr, false);
-    const std::string baseName = "clap-probe-" + std::to_string(base::os::processId()) + "-" + std::to_string(++serial_);
+    const std::string baseName =
+        "clap-probe-" + std::to_string(base::os::processId()) + "-" + std::to_string(++serial_);
     const std::string stem = (fs::path(sessionDir_) / baseName).string();
     const std::string result = stem + ".txt", log = stem + ".log";
     std::vector<std::string> args = opt_.probeArgs;

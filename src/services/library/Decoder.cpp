@@ -132,8 +132,8 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
             return Result<DecodedAudio>::failure(kNoMemory, "limit too small");
         const std::int64_t dynLimitBytes = effLimitBytes / 2;
         std::int64_t maxLimitFrames = kMaxDecodeFrames;
-        if (std::isfinite(options.maxSeconds) && options.maxSeconds > 0.0 &&
-            std::isfinite(info.sampleRate) && info.sampleRate > 0.0)
+        if (std::isfinite(options.maxSeconds) && options.maxSeconds > 0.0 && std::isfinite(info.sampleRate) &&
+            info.sampleRate > 0.0)
         {
             const double wantedFrames = std::ceil(options.maxSeconds * info.sampleRate);
             if (std::isfinite(wantedFrames) && wantedFrames > 0.0 &&

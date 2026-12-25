@@ -81,7 +81,9 @@ TEST_CASE("audit-v1 P1-14: makePrivateTempDir creates unique 0700 directories an
     CHECK(fs::path(d1.value()).parent_path() == root.path);
     CHECK(fs::path(d1.value()).filename().string().starts_with("probe-"));
 
-    struct stat st {};
+    struct stat st
+    {
+    };
     REQUIRE(::lstat(d1.value().c_str(), &st) == 0);
     CHECK(S_ISDIR(st.st_mode));
     CHECK((st.st_mode & 0777) == 0700);
@@ -94,8 +96,9 @@ TEST_CASE("audit-v1 P1-14: makePrivateTempDir creates unique 0700 directories an
     CHECK_FALSE(missingParent.ok());
 }
 
-TEST_CASE("audit-v1 P1-14/P2-01: copyRegularFileAtomically copies atomically and rejects symlinks and non-regular files",
-          "[base_os][audit-v1][p1-14][p2-01]")
+TEST_CASE(
+    "audit-v1 P1-14/P2-01: copyRegularFileAtomically copies atomically and rejects symlinks and non-regular files",
+    "[base_os][audit-v1][p1-14][p2-01]")
 {
     ScopedTempRoot root;
     const fs::path src = root.path / "source.bin";
@@ -106,9 +109,9 @@ TEST_CASE("audit-v1 P1-14/P2-01: copyRegularFileAtomically copies atomically and
     SECTION("atomic copy emits durable steps in order and leaves zero .tmp-* siblings")
     {
         std::vector<std::string> steps;
-        auto r = base::os::copyRegularFileAtomically(
-            src.string(), dst.string(),
-            [&steps](std::string_view step, const std::string&) { steps.emplace_back(step); });
+        auto r = base::os::copyRegularFileAtomically(src.string(), dst.string(),
+                                                     [&steps](std::string_view step, const std::string&)
+                                                     { steps.emplace_back(step); });
         REQUIRE(r.ok());
         CHECK(steps == std::vector<std::string>{"write", "fsync", "rename", "fsync-dir"});
         CHECK(countTmpSiblings(root.path) == 0u);

@@ -4,10 +4,10 @@
 //
 // The reader takes what any zip tool makes (stored or deflate, data descriptors, the central directory as the truth;
 // no zip64, no encryption, no multi-disk) within bounds: kMaxZipEntries entries, each at most `maxEntryBytes` once
-// inflated and at most `maxTotalBytes` across the archive, names without "..", absolute paths or backslash tricks (a package never needs folders: a name with a '/' is
-// refused too). The writer writes the subset the unit writes: local headers with sizes and CRC up front, a central
-// directory, no extra fields, UTF-8 names flagged (bit 11), a fixed DOS timestamp (deterministic files).
-// Pure (no file access); the package code reads and writes the files.
+// inflated and at most `maxTotalBytes` across the archive, names without "..", absolute paths or backslash tricks (a
+// package never needs folders: a name with a '/' is refused too). The writer writes the subset the unit writes: local
+// headers with sizes and CRC up front, a central directory, no extra fields, UTF-8 names flagged (bit 11), a fixed DOS
+// timestamp (deterministic files). Pure (no file access); the package code reads and writes the files.
 #pragma once
 
 #include "base/Result.h"
@@ -41,6 +41,6 @@ std::uint32_t crc32(std::span<const std::byte>) noexcept;
 bool isPlainEntryName(std::string_view name) noexcept;
 
 base::Result<std::vector<ZipEntry>> readZip(std::span<const std::byte> bytes, std::size_t maxEntryBytes,
-                                             std::size_t maxTotalBytes = kMaxTotalInflatedBytes);
+                                            std::size_t maxTotalBytes = kMaxTotalInflatedBytes);
 base::Result<std::vector<std::byte>> writeZip(std::span<const ZipEntry> entries);
 } // namespace services::interop::sp16

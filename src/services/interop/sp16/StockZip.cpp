@@ -156,7 +156,8 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
 {
     using Out = R<std::vector<ZipEntry>>;
     const auto damaged = [](std::string detail) { return Out::failure("The package is damaged", std::move(detail)); };
-    // Per-entry and cumulative inflated caps never exceed kMaxEntryBytes / kMaxTotalInflatedBytes even if caller passes more.
+    // Per-entry and cumulative inflated caps never exceed kMaxEntryBytes / kMaxTotalInflatedBytes even if caller passes
+    // more.
     const std::size_t cap = std::min(maxEntryBytes, kMaxEntryBytes);
     const std::size_t totalCap = std::min(maxTotalBytes, kMaxTotalInflatedBytes);
     if (b.size() < kEndSize)
@@ -215,8 +216,8 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
             return Out::failure("The package is too large once unpacked", e.name);
         if (static_cast<std::uint64_t>(local) + kLocalSize > end || get32(b, local) != kLocalSig)
             return damaged("local header of " + e.name);
-        const std::uint64_t data64 =
-            static_cast<std::uint64_t>(local) + kLocalSize + get16(b, local + 26) + get16(b, local + 28); // lint-ok: name/extra
+        const std::uint64_t data64 = static_cast<std::uint64_t>(local) + kLocalSize + get16(b, local + 26) +
+                                     get16(b, local + 28); // lint-ok: name/extra
         if (data64 > end || data64 + csize > end)
             return damaged("data of " + e.name);
         const auto raw = b.subspan(static_cast<std::size_t>(data64), csize);
@@ -306,8 +307,7 @@ R<Bytes> writeZip(std::span<const ZipEntry> entries)
         putBytes(dir, name);
     }
     const auto dirAt = out.size();
-    if (dirAt >= std::numeric_limits<std::uint32_t>::max() ||
-        dir.size() >= std::numeric_limits<std::uint32_t>::max() ||
+    if (dirAt >= std::numeric_limits<std::uint32_t>::max() || dir.size() >= std::numeric_limits<std::uint32_t>::max() ||
         dirAt > std::numeric_limits<std::uint32_t>::max() - dir.size())
         return Out::failure("The package is too large (zip64)");
     putBytes(out, dir);

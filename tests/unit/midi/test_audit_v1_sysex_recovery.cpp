@@ -39,8 +39,7 @@ public:
     {
         if (budget == 0)
             return 0;
-        const std::size_t n =
-            budget < 0 ? b.size() : std::min<std::size_t>(b.size(), static_cast<std::size_t>(budget));
+        const std::size_t n = budget < 0 ? b.size() : std::min<std::size_t>(b.size(), static_cast<std::size_t>(budget));
         for (std::size_t i = 0; i < n; ++i)
             bytes.push_back(b[i]);
         if (budget > 0)
@@ -88,7 +87,7 @@ TEST_CASE("audit-v1 P2-02: oversized SysEx overflow emits closing 0xF7 and does 
     CHECK(writer.dropped() == 1u);
 
     // Queue a normal Note-On behind the overflowed SysEx.
-    const std::array<std::uint8_t, 3> noteOn1 {0x90u, 60u, 100u};
+    const std::array<std::uint8_t, 3> noteOn1{0x90u, 60u, 100u};
     REQUIRE(writer.pushAt(100, noteOn1));
 
     // Unblock the port: remaining committed SysEx bytes drain, closing 0xF7 is emitted, and
@@ -106,7 +105,7 @@ TEST_CASE("audit-v1 P2-02: oversized SysEx overflow emits closing 0xF7 and does 
     CHECK(wire[kFirstChunk + 3u] == 100u);
 
     // A subsequent Note-On is also delivered normally (writer is completely unwedged).
-    const std::array<std::uint8_t, 3> noteOn2 {0x90u, 64u, 110u};
+    const std::array<std::uint8_t, 3> noteOn2{0x90u, 64u, 110u};
     REQUIRE(writer.pushAt(200, noteOn2));
     CHECK(writer.service(200, port) == midi::Writer::kNever);
     CHECK(writer.empty());
@@ -132,14 +131,14 @@ TEST_CASE("audit-v1 P2-02: Writer reserves 1 byte for closing 0xF7 and survives 
         REQUIRE(writer.pushSysex(almostFull, /*last=*/false, /*aborted=*/false));
 
         // Another non-closing byte cannot steal the reserved 0xF7 slot.
-        const std::array<std::uint8_t, 1> extraPayload {0x44u};
+        const std::array<std::uint8_t, 1> extraPayload{0x44u};
         CHECK_FALSE(writer.pushSysex(extraPayload, /*last=*/false, /*aborted=*/false));
         CHECK(writer.dropped() == 1u);
 
         // An aborted close (empty chunk, aborted=true) succeeds using the reserved slot and appends 0xF7.
         REQUIRE(writer.pushSysex({}, /*last=*/true, /*aborted=*/true));
 
-        const std::array<std::uint8_t, 3> noteOn {0x90u, 62u, 95u};
+        const std::array<std::uint8_t, 3> noteOn{0x90u, 62u, 95u};
         REQUIRE(writer.pushAt(10, noteOn));
         CHECK(writer.service(10, port) == midi::Writer::kNever);
         CHECK(writer.empty());
@@ -153,7 +152,8 @@ TEST_CASE("audit-v1 P2-02: Writer reserves 1 byte for closing 0xF7 and survives 
         CHECK(wire[midi::Writer::kSysexBytes + 2u] == 95u);
     }
 
-    SECTION("backpressure specifically on the forced 0xF7 keeps channel blocked until 0xF7 drains, then delivers Note-On")
+    SECTION(
+        "backpressure specifically on the forced 0xF7 keeps channel blocked until 0xF7 drains, then delivers Note-On")
     {
         midi::Writer writer;
         midi::Writer::Config cfg;
@@ -177,18 +177,18 @@ TEST_CASE("audit-v1 P2-02: Writer reserves 1 byte for closing 0xF7 and survives 
         CHECK(writer.dropped() == 1u);
 
         // Queue a Note-On and a due realtime clock.
-        const std::array<std::uint8_t, 3> noteOn {0x90u, 67u, 105u};
-        const std::array<std::uint8_t, 1> clock {0xF8u};
+        const std::array<std::uint8_t, 3> noteOn{0x90u, 67u, 105u};
+        const std::array<std::uint8_t, 1> clock{0xF8u};
         REQUIRE(writer.pushAt(10, noteOn));
         REQUIRE(writer.pushAt(10, clock));
 
         // Allow exact remaining SysEx bytes, leaving 0 budget when writeSysex tries to emit the forced 0xF7.
         port.budget = static_cast<int>(kFirst - 16u);
         CHECK(writer.service(10, port) == 10);
-        CHECK(port.bytes.size() == kFirst);          // payload drained, 0xF7 still backpressured
+        CHECK(port.bytes.size() == kFirst);                       // payload drained, 0xF7 still backpressured
         CHECK(port.realtime == std::vector<std::uint8_t>{0xF8u}); // realtime cut in
         CHECK(writer.backpressureRetries() >= 1u);
-        CHECK_FALSE(writer.empty());                 // sysexForceClose_ + Note-On still pending
+        CHECK_FALSE(writer.empty()); // sysexForceClose_ + Note-On still pending
 
         // Now unblock the port: forced 0xF7 emits, followed immediately by Note-On.
         port.budget = -1;
@@ -214,7 +214,7 @@ TEST_CASE("audit-v1 P2-02: Writer reserves 1 byte for closing 0xF7 and survives 
         CHECK(writer.dropped() == 1u);
         CHECK(writer.empty());
 
-        const std::array<std::uint8_t, 3> noteOn {0x90u, 72u, 120u};
+        const std::array<std::uint8_t, 3> noteOn{0x90u, 72u, 120u};
         REQUIRE(writer.pushAt(0, noteOn));
         CHECK(writer.service(0, port) == midi::Writer::kNever);
         CHECK(writer.empty());

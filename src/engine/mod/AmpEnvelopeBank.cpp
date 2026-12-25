@@ -82,8 +82,7 @@ template <int N> void AmpEnvelopeLanes<N>::setFocusedRack(int rack) noexcept
     }
 }
 
-template <int N>
-void AmpEnvelopeLanes<N>::setParams(int rack, int lane, const AmpEnvParams& p, double bpm) noexcept
+template <int N> void AmpEnvelopeLanes<N>::setParams(int rack, int lane, const AmpEnvParams& p, double bpm) noexcept
 {
     if (lane < 0 || lane >= N)
         return;

@@ -242,16 +242,15 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         // PR-D2 D-14: SEQUENCE FOLLOW — only auto-track the playhead bar when explicitly enabled (default OFF)
         // and no step key is held for parameter locking.
         const int focusedRack = static_cast<int>(feed->focusedRack) & (base::kScenes - 1);
-        const bool followRack =
-            (viewScene == playingScene) ||
-            (viewScene == focusedRack &&
-             (feed->playingRacksMask == 0u || ((feed->playingRacksMask >> viewScene) & 1u) != 0u));
+        const bool followRack = (viewScene == playingScene) ||
+                                (viewScene == focusedRack &&
+                                 (feed->playingRacksMask == 0u || ((feed->playingRacksMask >> viewScene) & 1u) != 0u));
         if (st.sequenceFollow && feed->playing && followRack && st.effectiveStepHeldMask() == 0 && feed->ppq >= 0.0)
         {
             const int selectedTrack0 = (st.selectedTrack - 1) & (base::kTracks - 1);
             int playingPat = feed->pattern & (base::kPatterns - 1);
-            const int trackPat = static_cast<int>(
-                feed->activeTrackPattern[static_cast<std::size_t>(viewScene)][static_cast<std::size_t>(selectedTrack0)]);
+            const int trackPat = static_cast<int>(feed->activeTrackPattern[static_cast<std::size_t>(viewScene)]
+                                                                          [static_cast<std::size_t>(selectedTrack0)]);
             if (trackPat >= 0 && trackPat < base::kPatterns &&
                 (trackPat != 0 || feed->blocks > 0 || p.settings.patternScope != model::PatternScope::Global))
                 playingPat = trackPat;

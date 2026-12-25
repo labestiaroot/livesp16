@@ -99,9 +99,9 @@ std::vector<std::byte> makeBaseElf64(std::size_t totalSize, std::uint64_t shoff,
     buf[1] = std::byte{'E'};
     buf[2] = std::byte{'L'};
     buf[3] = std::byte{'F'};
-    buf[4] = std::byte{2}; // ELFCLASS64
-    buf[5] = std::byte{1}; // ELFDATA2LSB
-    buf[6] = std::byte{1}; // EV_CURRENT
+    buf[4] = std::byte{2};     // ELFCLASS64
+    buf[5] = std::byte{1};     // ELFDATA2LSB
+    buf[6] = std::byte{1};     // EV_CURRENT
     putLe16(buf, 0x10, 3u);    // ET_DYN
     putLe16(buf, 0x12, 0x3Eu); // EM_X86_64
     putLe64(buf, 0x28, shoff);
@@ -144,16 +144,16 @@ std::vector<std::byte> makeVerneedElf64(std::uint16_t vernauxCount, std::string_
         buf[strtabOff + 1u + i] = static_cast<std::byte>(versionString[i]);
 
     // Single Elf64_Verneed header at verneedOff.
-    putLe16(buf, verneedOff + 0u, 1u);            // vn_version
-    putLe16(buf, verneedOff + 2u, vernauxCount);  // vn_cnt
-    putLe32(buf, verneedOff + 8u, 16u);           // vn_aux (immediately follows header)
-    putLe32(buf, verneedOff + 12u, 0u);           // vn_next (end)
+    putLe16(buf, verneedOff + 0u, 1u);           // vn_version
+    putLe16(buf, verneedOff + 2u, vernauxCount); // vn_cnt
+    putLe32(buf, verneedOff + 8u, 16u);          // vn_aux (immediately follows header)
+    putLe32(buf, verneedOff + 12u, 0u);          // vn_next (end)
 
     for (std::uint16_t k = 0; k < vernauxCount; ++k)
     {
         const std::size_t aux = verneedOff + 16u + static_cast<std::size_t>(k) * 16u;
-        putLe32(buf, aux + 8u, 1u);                                      // vna_name -> versionString
-        putLe32(buf, aux + 12u, (k + 1u < vernauxCount) ? 16u : 0u);     // vna_next
+        putLe32(buf, aux + 8u, 1u);                                  // vna_name -> versionString
+        putLe32(buf, aux + 12u, (k + 1u < vernauxCount) ? 16u : 0u); // vna_next
     }
     return buf;
 }
@@ -207,8 +207,9 @@ TEST_CASE("audit-v1 P1-12: ElfCheck handles shoff/shentsize overflow and enforce
     }
 }
 
-TEST_CASE("audit-v1 P1-11/P2-03: StateFiles enforces kMaxState == 64 MiB, unique .tmp atomic write, and no-symlink read",
-          "[plugin][audit-v1][p1-11][p2-03][state]")
+TEST_CASE(
+    "audit-v1 P1-11/P2-03: StateFiles enforces kMaxState == 64 MiB, unique .tmp atomic write, and no-symlink read",
+    "[plugin][audit-v1][p1-11][p2-03][state]")
 {
     static_assert(plugin::clap::kMaxState == 64u * 1024u * 1024u);
     CHECK(plugin::clap::kMaxState == 64u * 1024u * 1024u);
@@ -325,10 +326,12 @@ TEST_CASE("audit-v1 P2-04: HostImpl timer_support enforces kMaxTimers == 64 cap 
         CHECK(timers->unregister_timer(h.inst->host(), id));
 }
 
-TEST_CASE("audit-v1 P2-05/P2-08: Instance state/valueText, DsoRegistry quarantine, and BundledPresets safety invariants",
-          "[plugin][audit-v1][p2-05][p2-08][instance][presets]")
+TEST_CASE(
+    "audit-v1 P2-05/P2-08: Instance state/valueText, DsoRegistry quarantine, and BundledPresets safety invariants",
+    "[plugin][audit-v1][p2-05][p2-08][instance][presets]")
 {
-    SECTION("DsoRegistry::quarantineLeakedDso tolerates nullptr and Instance saveSettledState/valueText/loadState stay safe")
+    SECTION("DsoRegistry::quarantineLeakedDso tolerates nullptr and Instance saveSettledState/valueText/loadState stay "
+            "safe")
     {
         DsoRegistry::quarantineLeakedDso(nullptr);
 
@@ -353,14 +356,14 @@ TEST_CASE("audit-v1 P2-05/P2-08: Instance state/valueText, DsoRegistry quarantin
         CHECK(inst.loadState(settled.value()).ok());
     }
 
-    SECTION("BundledPresets::index handles fixture cleanly and presetRef/parsePresetRef escape and reject malformed refs")
+    SECTION(
+        "BundledPresets::index handles fixture cleanly and presetRef/parsePresetRef escape and reject malformed refs")
     {
         DsoRegistry reg;
         auto idx = BundledPresets::index(reg, plugintest::behaviourFixture(), "test.synth.clap");
         REQUIRE(idx.ok());
 
-        const std::string pRef =
-            plugin::clap::presetRef(CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, {}, "bank#1%lead");
+        const std::string pRef = plugin::clap::presetRef(CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, {}, "bank#1%lead");
         std::uint32_t kind = 0;
         std::string loc;
         std::string key;

@@ -81,7 +81,7 @@ Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
     if (observer_)
         onStep = [this](std::string_view s, const std::string& p) { step(s, fs::path(p)); };
     if (auto r = base::os::copyRegularFileAtomically(source.string(), target.string(), onStep); ! r)
-        return base::Error {"Cannot copy " + source.filename().string(), r.error().detail};
+        return base::Error{"Cannot copy " + source.filename().string(), r.error().detail};
     return target;
 }
 

@@ -1081,8 +1081,8 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
             g->add(std::make_unique<SetTrackPattern>(scene, track, 0));
     }
     const auto& afs = p.settings.afs;
-    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Master &&
-        afs.targetKind == model::AfsTargetKind::Track && afs.targetRack == scene && afs.sendTrack == track)
+    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Master && afs.targetKind == model::AfsTargetKind::Track &&
+        afs.targetRack == scene && afs.sendTrack == track)
     {
         g->add(std::make_unique<edit::SetProjectAfs>(clearedRackAfs(p)));
     }

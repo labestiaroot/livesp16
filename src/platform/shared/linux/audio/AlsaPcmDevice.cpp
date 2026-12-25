@@ -276,8 +276,8 @@ R AlsaPcmDevice::open(hal::AudioDeviceInfo info, const std::string& name, const 
         const char* why = e == -EBUSY ? "The audio device is in use by another program" : "Cannot open the audio device";
         return R::failure(why, alsaError(name.c_str(), e));
     }
-    Params p {static_cast<unsigned>(rq.rate + 0.5), static_cast<snd_pcm_uframes_t>(reqPeriod),
-              static_cast<snd_pcm_uframes_t>(reqPeriod * reqPeriods)};
+    Params p{static_cast<unsigned>(rq.rate + 0.5), static_cast<snd_pcm_uframes_t>(reqPeriod),
+             static_cast<snd_pcm_uframes_t>(reqPeriod * reqPeriods)};
     if (auto r = configure(d->playback_->pcm, rq.outputChannels, d->playback_->format, d->playback_->channels, p);
         ! r)
         return r.error();

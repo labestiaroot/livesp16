@@ -10,7 +10,8 @@
 // flavour.
 //
 // Settings: display=fb | x11 (default: fb, x11 when there is no frame buffer and DISPLAY is set), fb_device=/dev/fb0,
-// backlight=<device or sysfs dir> (default /dev/backlight, fallback /sys/class/backlight/pwm-backlight.1, "none" = off).
+// backlight=<device or sysfs dir> (default /dev/backlight, fallback /sys/class/backlight/pwm-backlight.1, "none" =
+// off).
 #pragma once
 
 #include "hal/Display.h"

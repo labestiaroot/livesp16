@@ -84,8 +84,9 @@ TEST_CASE("PR-E1E-5 P1-3B: StepKeys 10 ms debounce drops chatter, accepts >= 10 
     CHECK(keys.heldMask() != 0);
 }
 
-TEST_CASE("PR-E1E-5 P1-3C: LampRules::apply passes logical 0..255 levels (wire clamp lives in PanelCodec::TxFrame::setRgb)",
-          "[pr-e1e5]")
+TEST_CASE(
+    "PR-E1E-5 P1-3C: LampRules::apply passes logical 0..255 levels (wire clamp lives in PanelCodec::TxFrame::setRgb)",
+    "[pr-e1e5]")
 {
     CHECK(surface::kHardwareRgbMax == 74);
     CHECK(surface::kHardwareRgbMax == 0x4A);

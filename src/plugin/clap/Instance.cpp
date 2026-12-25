@@ -123,24 +123,27 @@ base::Result<std::unique_ptr<Instance>> Instance::create(DsoRegistry& registry, 
 
     const auto* factory = inst->dso_->pluginFactory();
     const clap_plugin_descriptor_t* desc = nullptr;
-    registry.withFactoryLock([&] {
-        if (factory == nullptr || factory->get_plugin_count == nullptr ||
-            factory->get_plugin_descriptor == nullptr || factory->create_plugin == nullptr)
-            return;
-        constexpr std::uint32_t kMaxPluginsPerDso = 256;
-        const std::uint32_t rawCount = factory->get_plugin_count(factory);
-        if (rawCount > kMaxPluginsPerDso)
-            APP_LOG_WARN(kTag, "%s declared %u plug-ins; clamping to %u", path.c_str(), rawCount, kMaxPluginsPerDso);
-        const std::uint32_t n = std::min(rawCount, kMaxPluginsPerDso);
-        for (std::uint32_t k = 0; k < n && desc == nullptr; ++k)
+    registry.withFactoryLock(
+        [&]
         {
-            const auto* d = factory->get_plugin_descriptor(factory, k);
-            if (d != nullptr && d->id != nullptr && (pluginId.empty() || pluginId == d->id))
-                desc = d;
-        }
-        if (desc != nullptr && clap_version_is_compatible(desc->clap_version))
-            inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
-    });
+            if (factory == nullptr || factory->get_plugin_count == nullptr ||
+                factory->get_plugin_descriptor == nullptr || factory->create_plugin == nullptr)
+                return;
+            constexpr std::uint32_t kMaxPluginsPerDso = 256;
+            const std::uint32_t rawCount = factory->get_plugin_count(factory);
+            if (rawCount > kMaxPluginsPerDso)
+                APP_LOG_WARN(kTag, "%s declared %u plug-ins; clamping to %u", path.c_str(), rawCount,
+                             kMaxPluginsPerDso);
+            const std::uint32_t n = std::min(rawCount, kMaxPluginsPerDso);
+            for (std::uint32_t k = 0; k < n && desc == nullptr; ++k)
+            {
+                const auto* d = factory->get_plugin_descriptor(factory, k);
+                if (d != nullptr && d->id != nullptr && (pluginId.empty() || pluginId == d->id))
+                    desc = d;
+            }
+            if (desc != nullptr && clap_version_is_compatible(desc->clap_version))
+                inst->plugin_ = factory->create_plugin(factory, &inst->host_, desc->id);
+        });
     if (desc == nullptr)
         return base::Result<std::unique_ptr<Instance>>::failure("The plug-in is not in this file", pluginId + " in " + path);
     auto& info = inst->info_;
@@ -396,8 +399,8 @@ void Instance::refreshParams()
         ParamInfo p;
         p.id = in.id;
         p.name.assign(in.name, static_cast<std::size_t>(std::find(in.name, in.name + sizeof(in.name), '\0') - in.name));
-        p.module.assign(in.module,
-                        static_cast<std::size_t>(std::find(in.module, in.module + sizeof(in.module), '\0') - in.module));
+        p.module.assign(
+            in.module, static_cast<std::size_t>(std::find(in.module, in.module + sizeof(in.module), '\0') - in.module));
         if (std::isfinite(in.min_value) && std::isfinite(in.max_value) && in.min_value <= in.max_value)
         {
             p.minValue = in.min_value;
@@ -1045,7 +1048,8 @@ base::Result<std::vector<std::byte>> Instance::saveClapState(std::uint64_t& deli
     std::vector<std::byte> bytes;
     clap_ostream_t os {};
     os.ctx = &bytes;
-    os.write = [](const clap_ostream_t* s, const void* buf, std::uint64_t size) noexcept -> std::int64_t {
+    os.write = [](const clap_ostream_t* s, const void* buf, std::uint64_t size) noexcept -> std::int64_t
+    {
         if (s == nullptr || s->ctx == nullptr || (size > 0 && buf == nullptr))
             return -1;
         if (size == 0)
@@ -1089,7 +1093,8 @@ base::Result<void> Instance::loadState(std::span<const std::byte> bytes)
     } r {bytes};
     clap_istream_t is {};
     is.ctx = &r;
-    is.read = [](const clap_istream_t* s, void* buf, std::uint64_t size) noexcept -> std::int64_t {
+    is.read = [](const clap_istream_t* s, void* buf, std::uint64_t size) noexcept -> std::int64_t
+    {
         if (s == nullptr || s->ctx == nullptr || (size > 0 && buf == nullptr))
             return -1;
         if (size == 0)
@@ -1098,10 +1103,9 @@ base::Result<void> Instance::loadState(std::span<const std::byte> bytes)
         if (rd.pos >= rd.data.size())
             return 0;
         const std::uint64_t avail = static_cast<std::uint64_t>(rd.data.size() - rd.pos);
-        const std::size_t n = static_cast<std::size_t>(
-            std::min<std::uint64_t>(avail, std::min<std::uint64_t>(
-                                               size, static_cast<std::uint64_t>(
-                                                         std::numeric_limits<std::int64_t>::max()))));
+        const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(
+            avail,
+            std::min<std::uint64_t>(size, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
         if (n > 0)
             std::memcpy(buf, rd.data.data() + rd.pos, n);
         rd.pos += n;

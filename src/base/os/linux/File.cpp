@@ -29,7 +29,7 @@ Error ioError(const char* what, const std::string& path)
 
 Error ioErrorWithErrno(const char* what, const std::string& path, int errNo)
 {
-    return Error {what, path + ": " + std::strerror(errNo)};
+    return Error{what, path + ": " + std::strerror(errNo)};
 }
 
 bool writeAll(int fd, const std::byte* p, std::size_t n) noexcept
@@ -67,7 +67,7 @@ std::string makeExclusiveTempPath(const std::string& path)
 {
     std::random_device rd;
     const std::uint32_t randVal = rd();
-    char suffix[64] {};
+    char suffix[64]{};
     std::snprintf(suffix, sizeof(suffix), ".tmp-%ld-%08x", static_cast<long>(::getpid()),
                   static_cast<unsigned int>(randVal));
     return path + suffix;
@@ -171,7 +171,9 @@ Result<void> copyFileExclusiveCapped(std::string_view srcPath, std::string_view 
     const int inFd = ::open(srcStr.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (inFd < 0)
         return ioError("Could not read a file", srcStr);
-    struct stat64 st {};
+    struct stat64 st
+    {
+    };
     if (::fstat64(inFd, &st) != 0)
     {
         const int e = errno;
@@ -249,7 +251,9 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
     const int srcFd = ::open(srcStr.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (srcFd < 0)
         return ioError("Could not read a file", srcStr);
-    struct stat64 st {};
+    struct stat64 st
+    {
+    };
     if (::fstat64(srcFd, &st) != 0)
     {
         const int e = errno;
@@ -270,10 +274,10 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
     constexpr int kMaxTmpAttempts = 64;
     for (int attempt = 0; attempt < kMaxTmpAttempts; ++attempt)
     {
-        char hex[17] {};
+        char hex[17]{};
         std::snprintf(hex, sizeof hex, "%08x%08x", static_cast<unsigned>(rd()), static_cast<unsigned>(rd()));
-        tmpStr = (parent / (dstPath.filename().string() + ".tmp-" + std::to_string(static_cast<long>(::getpid())) +
-                            "-" + hex))
+        tmpStr = (parent /
+                  (dstPath.filename().string() + ".tmp-" + std::to_string(static_cast<long>(::getpid())) + "-" + hex))
                      .string();
         dstFd = ::open(tmpStr.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (dstFd >= 0)
@@ -363,7 +367,9 @@ Result<std::vector<std::byte>> readFile(const std::string& path, std::size_t max
     const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return ioError("Could not read a file", path);
-    struct stat64 st {};
+    struct stat64 st
+    {
+    };
     if (::fstat64(fd, &st) != 0)
     {
         const auto err = ioError("Could not read a file", path);

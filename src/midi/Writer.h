@@ -110,7 +110,7 @@ private:
     std::uint32_t seq_ = 0;
     std::array<std::uint8_t, kSysexBytes> sysex_ {}; // ring of merged SysEx bytes
     std::size_t sysexHead_ = 0, sysexLen_ = 0, sysexEnd_ = 0; // sysexEnd_: bytes of complete SysEx ready (≤ len)
-    bool sysexOpen_ = false;       // a SysEx is half written on the wire
+    bool sysexOpen_ = false;                                  // a SysEx is half written on the wire
     bool sysexForceClose_ = false; // emit a closing 0xF7 once ready bytes drain (overflow recovery)
     std::array<std::uint8_t, 4> partial_ {};
     std::size_t partialLen_ = 0;

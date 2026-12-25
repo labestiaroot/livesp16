@@ -136,8 +136,8 @@ public:
         if (slot < 0 || slot >= kBusFxSlots)
             return false;
         if (ev.scene < base::kScenes)
-            fxTargetScenes_[static_cast<std::size_t>(slot)].fetch_or(
-                static_cast<std::uint16_t>(1u << ev.scene), std::memory_order_release);
+            fxTargetScenes_[static_cast<std::size_t>(slot)].fetch_or(static_cast<std::uint16_t>(1u << ev.scene),
+                                                                     std::memory_order_release);
         return fxQueues_[static_cast<std::size_t>(slot)].push(ev);
     }
 
@@ -179,8 +179,8 @@ public:
 
 private:
     static constexpr std::size_t kFxQueueCapacity = 16;
-    std::array<StripPlugModSpsc<kFxQueueCapacity>, kBusFxSlots> fxQueues_ {};
-    std::array<std::atomic<std::uint16_t>, kBusFxSlots> fxTargetScenes_ {};
+    std::array<StripPlugModSpsc<kFxQueueCapacity>, kBusFxSlots> fxQueues_{};
+    std::array<std::atomic<std::uint16_t>, kBusFxSlots> fxTargetScenes_{};
 };
 
 class StripPlugModRegistry

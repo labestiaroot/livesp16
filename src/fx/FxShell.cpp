@@ -671,7 +671,7 @@ bool FxShell::process(float* left, float* right, const ProcessContext& ctx, bool
             }
         }
     }
-    effect_->process(cl_, cr_, cleanCtx);  // slot 25: 64 frames, wet only
+    effect_->process(cl_, cr_, cleanCtx); // slot 25: 64 frames, wet only
     if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]
         muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
     if (law_ == nullptr)

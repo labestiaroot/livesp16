@@ -175,8 +175,7 @@ dsp::SampleBuffer* makeSineSample(double freqHz, int frames = 4096, double sampl
     {
         const float env = (i < 64) ? (static_cast<float>(i) / 64.0f)
                                    : (i > frames - 64 ? static_cast<float>(frames - 1 - i) / 64.0f : 1.0f);
-        const float s =
-            0.5f * env * std::sin(static_cast<float>(2.0 * std::numbers::pi * freqHz * i / sampleRate));
+        const float s = 0.5f * env * std::sin(static_cast<float>(2.0 * std::numbers::pi * freqHz * i / sampleRate));
         l[i] = s;
         r[i] = s;
     }
@@ -209,8 +208,8 @@ void writePcmWav(const fs::path& file, int bitsPerSample, int channels, int samp
     bytes.insert(bytes.end(), {'R', 'I', 'F', 'F'});
     writeLe32(bytes, riffSize);
     bytes.insert(bytes.end(), {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '});
-    writeLe32(bytes, 16u);                                           // PCM fmt chunk size
-    writeLe16(bytes, 1u);                                            // WAVE_FORMAT_PCM
+    writeLe32(bytes, 16u); // PCM fmt chunk size
+    writeLe16(bytes, 1u);  // WAVE_FORMAT_PCM
     writeLe16(bytes, static_cast<std::uint16_t>(channels));
     writeLe32(bytes, static_cast<std::uint32_t>(sampleRate));
     writeLe32(bytes, static_cast<std::uint32_t>(sampleRate * blockAlign));
@@ -223,8 +222,7 @@ void writePcmWav(const fs::path& file, int bitsPerSample, int channels, int samp
     {
         const double env = (i < 64) ? (static_cast<double>(i) / 64.0)
                                     : (i > frames - 64 ? static_cast<double>(frames - 1 - i) / 64.0 : 1.0);
-        const double s =
-            0.55 * env * std::sin(2.0 * std::numbers::pi * freqHz * static_cast<double>(i) / sampleRate);
+        const double s = 0.55 * env * std::sin(2.0 * std::numbers::pi * freqHz * static_cast<double>(i) / sampleRate);
         for (int ch = 0; ch < channels; ++ch)
         {
             const double val = (ch == 1) ? (s * 0.9) : s;
@@ -235,8 +233,8 @@ void writePcmWav(const fs::path& file, int bitsPerSample, int channels, int samp
             }
             else
             {
-                const auto q = static_cast<std::int32_t>(
-                    std::clamp(std::llround(val * 8388607.0), -8388608LL, 8388607LL));
+                const auto q =
+                    static_cast<std::int32_t>(std::clamp(std::llround(val * 8388607.0), -8388608LL, 8388607LL));
                 bytes.push_back(static_cast<std::uint8_t>(q & 0xFF));
                 bytes.push_back(static_cast<std::uint8_t>((q >> 8) & 0xFF));
                 bytes.push_back(static_cast<std::uint8_t>((q >> 16) & 0xFF));
@@ -799,7 +797,8 @@ TEST_CASE("wire-to-glass e2e: all 46 active screens, touch gestures, TrackMenu F
         rig.renderFrame();
     }
 
-    // 2..5 run on a clean E2eRig so the 46-screen stress interactions in section 1 never pollute Scene 0 / Track 1 mode.
+    // 2..5 run on a clean E2eRig so the 46-screen stress interactions in section 1 never pollute Scene 0 / Track 1
+    // mode.
     E2eRig cleanRig;
     cleanRig.installSineSample(0, 0, 440.0, 202u);
 
@@ -807,8 +806,9 @@ TEST_CASE("wire-to-glass e2e: all 46 active screens, touch gestures, TrackMenu F
     {
         REQUIRE(cleanRig.gui->router().command({"scene.focus", 0}));
         cleanRig.gui->shell().selectTrack(1);
-        REQUIRE((domain::selectChainFxType(cleanRig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::Off) ||
-                 cleanRig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Off));
+        REQUIRE(
+            (domain::selectChainFxType(cleanRig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::Off) ||
+             cleanRig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Off));
         REQUIRE(
             domain::selectChainFxType(cleanRig.bus, 0, {domain::ChainTarget::Track, 0, 1}, model::EffectType::Chorus));
         REQUIRE(cleanRig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Off);
@@ -857,7 +857,8 @@ TEST_CASE("wire-to-glass e2e: all 46 active screens, touch gestures, TrackMenu F
         verifyGlassAndLamps(cleanRig);
     }
 
-    // 3. W6-P2-1: Mixer RACKS layer touch drag writes exclusively through cmd::kRackSetVolume -> CommandBus SSOT -> UiSync.
+    // 3. W6-P2-1: Mixer RACKS layer touch drag writes exclusively through cmd::kRackSetVolume -> CommandBus SSOT ->
+    // UiSync.
     {
         REQUIRE(cleanRig.gui->shell().open("mixer"));
         cleanRig.gui->shell().state().mixerLayer = 0;
@@ -1073,7 +1074,8 @@ TEST_CASE("wire-to-glass e2e: 16x16 concurrent multi-rack audio, polymetric sequ
     CHECK(rig.engine->engine().focusedTrack() == 8);
     CHECK(rig.engine->engine().router().selectedTrack() == 8);
 
-    // 5. W6-P0-2 & W6-P0-3: EngineBridge activePatternFor / queuedPatternFor / physicalFxSlot read exclusively from SeqLock<UiFeed>.
+    // 5. W6-P0-2 & W6-P0-3: EngineBridge activePatternFor / queuedPatternFor / physicalFxSlot read exclusively from
+    // SeqLock<UiFeed>.
     rig.processAudioBlocks(2);
     const auto feedSnap = rig.engine->feed();
     CHECK(rig.engine->bridge().activePatternFor(0, 0) == static_cast<int>(feedSnap.activeTrackPattern[0][0]));
@@ -1123,7 +1125,8 @@ TEST_CASE("wire-to-glass e2e: 16x16 concurrent multi-rack audio, polymetric sequ
         live.kind = engine::notes::NoteKind::On;
         REQUIRE(rig.engine->bridge().postNote(live));
 
-        // Process 1 block so Sequencer records the hit (setting suppress_[1][0] for step 1 of pass 1) and emits RecordedHit.
+        // Process 1 block so Sequencer records the hit (setting suppress_[1][0] for step 1 of pass 1) and emits
+        // RecordedHit.
         rig.processAudioBlocks(1);
         // Let SurfaceHost / Recorder drain EngineEvent::RecordedHit and commit the step into Rack 1 Pattern 0.
         const auto afterHitFeed = rig.engine->feed();
@@ -1133,7 +1136,8 @@ TEST_CASE("wire-to-glass e2e: 16x16 concurrent multi-rack audio, polymetric sequ
         // Confirm the hit was genuinely recorded onto Rack 1, Pattern 0, Track 0, Step 1!
         CHECK(rig.bus.project().scenes[1].patterns[0].cells[0][1].trig == model::Trig::Full);
 
-        // Now step across ppq = 4.25 (step 1 of Rack 1's pass 1) up to 4.45 and count Sequencer NoteOns on (Rack 1, Track 0).
+        // Now step across ppq = 4.25 (step 1 of Rack 1's pass 1) up to 4.45 and count Sequencer NoteOns on (Rack 1,
+        // Track 0).
         int seqReTriggers = 0;
         while (rig.engine->feed().ppq < 4.45 && guard++ < 6000)
         {
@@ -1287,201 +1291,211 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
     auto sampleLib = loadE2eSampleLibrary(tmp.path, workers, pool);
 
     {
-    E2eRig rig;
-    // Enter TrackView so SurfaceHost leaves silent Global Rack selection and routes physical pads live.
-    REQUIRE(rig.gui->router().command({"scene.focus", 0}));
-    REQUIRE(rig.gui->shell().open("track.menu"));
-    REQUIRE(rig.engine->bridge().installSample(0, 0, sampleLib.handles[0].get()));
-    REQUIRE(rig.engine->bridge().installSample(0, 1, sampleLib.handles[1].get()));
-    REQUIRE(rig.engine->bridge().installSample(1, 0, sampleLib.handles[2].get()));
-    REQUIRE(rig.engine->bridge().installSample(2, 0, sampleLib.handles[3].get()));
-    rig.renderFrame();
-    rig.drainBridge();
-    REQUIRE(rig.engine->engine().router().padState().mode != engine::notes::PadMode::Mute);
-
-    auto triggerPad = [&](int rack, int track, int vel = 120)
-    {
-        engine::notes::LiveNote n{};
-        n.pad = static_cast<std::int8_t>(track & 15);
-        n.rack = static_cast<std::int8_t>(rack & 15);
-        n.track = static_cast<std::uint8_t>(track & 15);
-        n.velocity = static_cast<std::uint8_t>(vel);
-        n.kind = engine::notes::NoteKind::On;
-        REQUIRE(rig.engine->bridge().postNote(n));
-    };
-
-    // 1. Sweep ALL 22 non-Off model::EffectType values across compatible 3/3/2/2/3 DeviceChain targets.
-    const std::array<model::EffectType, 22> allEffects = {
-        model::EffectType::Chorus,      model::EffectType::Flanger,         model::EffectType::Phaser,
-        model::EffectType::ParametricEq2, model::EffectType::MultiModeFilter, model::EffectType::InsertDelay,
-        model::EffectType::SendDelay,   model::EffectType::Reverb,          model::EffectType::LoFi,
-        model::EffectType::Distortion,  model::EffectType::Compressor,      model::EffectType::Ducker,
-        model::EffectType::VintagePitch, model::EffectType::Plugin,         model::EffectType::Utility,
-        model::EffectType::StudioEq,    model::EffectType::StudioComp,      model::EffectType::AutoFilter,
-        model::EffectType::Saturator,   model::EffectType::MasterLimiter,   model::EffectType::MultiDelay,
-        model::EffectType::MultiReverb,
-    };
-
-    // Enable Track 0 Send A/B so Send-only effects also receive live audio signal!
-    const auto scopeR0T0 = base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{0});
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::SendAmount, scopeR0T0, 100.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::SendAmountB, scopeR0T0, 100.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::ProjectSendVolume, base::Scope::project(), 100.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::ProjectSendBVolume, base::Scope::project(), 100.0)));
-    rig.drainBridge();
-
-    int testedEffects = 0;
-    for (std::size_t idx = 0; idx < allEffects.size(); ++idx)
-    {
-        const auto fxType = allEffects[idx];
-        CAPTURE(idx, static_cast<int>(fxType));
-
-        // Mount on first compatible target in priority order: Track -> Rack -> Master -> Send.
-        domain::ChainAddress addr{domain::ChainTarget::Track, 0, static_cast<std::uint8_t>(idx % base::kTrackChainMax)};
-        if (domain::chainTypeAllowed(domain::ChainTarget::Track, fxType))
-            addr = {domain::ChainTarget::Track, 0, static_cast<std::uint8_t>(idx % base::kTrackChainMax)};
-        else if (domain::chainTypeAllowed(domain::ChainTarget::Rack, fxType))
-            addr = {domain::ChainTarget::Rack, 0, static_cast<std::uint8_t>(idx % base::kRackChainMax)};
-        else if (domain::chainTypeAllowed(domain::ChainTarget::Master, fxType))
-            addr = {domain::ChainTarget::Master, 0, static_cast<std::uint8_t>(idx % base::kMasterChainMax)};
-        else
-            addr = {domain::ChainTarget::Send, static_cast<std::uint8_t>(idx & 1u),
-                    static_cast<std::uint8_t>(idx % base::kSendChainMax)};
-
-        REQUIRE(domain::chainTypeAllowed(addr.target, fxType));
-        REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, fxType));
-        // Service OnDemand FX instances before running audio blocks (zero RT alloc!).
-        rig.engine->collect();
+        E2eRig rig;
+        // Enter TrackView so SurfaceHost leaves silent Global Rack selection and routes physical pads live.
+        REQUIRE(rig.gui->router().command({"scene.focus", 0}));
+        REQUIRE(rig.gui->shell().open("track.menu"));
+        REQUIRE(rig.engine->bridge().installSample(0, 0, sampleLib.handles[0].get()));
+        REQUIRE(rig.engine->bridge().installSample(0, 1, sampleLib.handles[1].get()));
+        REQUIRE(rig.engine->bridge().installSample(1, 0, sampleLib.handles[2].get()));
+        REQUIRE(rig.engine->bridge().installSample(2, 0, sampleLib.handles[3].get()));
+        rig.renderFrame();
         rig.drainBridge();
-        rig.engine->collect();
+        REQUIRE(rig.engine->engine().router().padState().mode != engine::notes::PadMode::Mute);
 
-        triggerPad(0, 0, 120);
-        const float peak = rig.processAudioBlocks(4);
-        CHECK(std::isfinite(peak));
-        CHECK(peak > 1e-5f);
+        auto triggerPad = [&](int rack, int track, int vel = 120)
+        {
+            engine::notes::LiveNote n{};
+            n.pad = static_cast<std::int8_t>(track & 15);
+            n.rack = static_cast<std::int8_t>(rack & 15);
+            n.track = static_cast<std::uint8_t>(track & 15);
+            n.velocity = static_cast<std::uint8_t>(vel);
+            n.kind = engine::notes::NoteKind::On;
+            REQUIRE(rig.engine->bridge().postNote(n));
+        };
 
-        // Clear slot before next effect.
-        REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, model::EffectType::Off));
-        rig.drainBridge();
-        ++testedEffects;
-    }
-    CHECK(testedEffects == 22);
+        // 1. Sweep ALL 22 non-Off model::EffectType values across compatible 3/3/2/2/3 DeviceChain targets.
+        const std::array<model::EffectType, 22> allEffects = {
+            model::EffectType::Chorus,        model::EffectType::Flanger,         model::EffectType::Phaser,
+            model::EffectType::ParametricEq2, model::EffectType::MultiModeFilter, model::EffectType::InsertDelay,
+            model::EffectType::SendDelay,     model::EffectType::Reverb,          model::EffectType::LoFi,
+            model::EffectType::Distortion,    model::EffectType::Compressor,      model::EffectType::Ducker,
+            model::EffectType::VintagePitch,  model::EffectType::Plugin,          model::EffectType::Utility,
+            model::EffectType::StudioEq,      model::EffectType::StudioComp,      model::EffectType::AutoFilter,
+            model::EffectType::Saturator,     model::EffectType::MasterLimiter,   model::EffectType::MultiDelay,
+            model::EffectType::MultiReverb,
+        };
 
-    // 2. Simultaneous full 3/3/2/2/3 DeviceChain + hot multi-rack gain -> Master Limiter prevents unbounded blowup.
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::StudioEq));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 1}, model::EffectType::Chorus));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 2}, model::EffectType::Saturator));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 0}, model::EffectType::Compressor));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 1}, model::EffectType::AutoFilter));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 2}, model::EffectType::Utility));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 0, 0}, model::EffectType::SendDelay));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 0, 1}, model::EffectType::Reverb));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 1, 0}, model::EffectType::MultiDelay));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 1, 1}, model::EffectType::MultiReverb));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 0}, model::EffectType::StudioEq));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 1}, model::EffectType::StudioComp));
-    REQUIRE(
-        domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 2}, model::EffectType::MasterLimiter));
-
-    // Push hot multi-rack gain (volume 127 across Racks 0, 1, 2 + Master volume 127 + Limiter on).
-    for (int r = 0; r < 3; ++r)
-        REQUIRE(rig.gui->router().command({gui::cmd::kRackSetVolume, r, 127}));
-    REQUIRE(rig.bus.execute(
-        std::make_unique<edit::SetParam>(params::ParamId::ProjectMasterVolume, base::Scope::project(), 127.0)));
-    rig.engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, true);
-    rig.drainBridge();
-    rig.engine->collect();
-
-    triggerPad(0, 0, 127);
-    triggerPad(0, 1, 127);
-    triggerPad(1, 0, 127);
-    triggerPad(2, 0, 127);
-    const float limitedPeak = rig.processAudioBlocks(8);
-    CHECK(limitedPeak > 1e-4f);
-    CHECK(limitedPeak <= 1.5f); // Master Limiter prevents unbounded blowup
-
-    // 3. AmpEnvelope (ADSR) + MultiModeFilter (LP/HP/BP + resonance) + LFO multi-target modulation (UiFeed::focusedMod).
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvAttack, scopeR0T0, 12.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvDecay, scopeR0T0, 30.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvSustain, scopeR0T0, 96.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvRelease, scopeR0T0, 24.0)));
-    REQUIRE(
-        domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::MultiModeFilter));
-    for (int mode = 0; mode < 3; ++mode)
-    {
-        (void)domain::setChainFxOption(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, "type1", mode);
-        (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 0, 0.45);
-        (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 1, 0.65);
-        rig.drainBridge();
-        triggerPad(0, 0, 110);
-        CHECK(rig.processAudioBlocks(3) > 1e-5f);
-    }
-
-    // LFO modulation + focusedMod telemetry check.
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoSpeed, scopeR0T0, 90.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoDepth, scopeR0T0, 100.0)));
-    REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoShape, scopeR0T0, 0.0)));
-    REQUIRE(rig.engine->engine().matrix().set(0, params::ParamId::TrackVolume, engine::mod::ModSource::Lfo,
-                                              engine::mod::ModKind::Offset, 0.4f));
-    rig.drainBridge();
-    triggerPad(0, 0, 115);
-    CHECK(rig.processAudioBlocks(4) > 1e-5f);
-    const auto modFeed = rig.engine->feed();
-    CHECK(modFeed.focusedMod.valid == 1u);
-
-    // 4. Time-Stretch (Resample & MasterTempo) + Loop + Slice playback.
-    for (int stretch : {1, 2})
-    {
+        // Enable Track 0 Send A/B so Send-only effects also receive live audio signal!
+        const auto scopeR0T0 = base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{0});
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::SendAmount, scopeR0T0, 100.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::SendAmountB, scopeR0T0, 100.0)));
         REQUIRE(rig.bus.execute(
-            std::make_unique<edit::SetParam>(params::ParamId::PlaybackStretch, scopeR0T0, static_cast<double>(stretch))));
-        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackLoop, scopeR0T0, 1.0)));
+            std::make_unique<edit::SetParam>(params::ParamId::ProjectSendVolume, base::Scope::project(), 100.0)));
+        REQUIRE(rig.bus.execute(
+            std::make_unique<edit::SetParam>(params::ParamId::ProjectSendBVolume, base::Scope::project(), 100.0)));
         rig.drainBridge();
+
+        int testedEffects = 0;
+        for (std::size_t idx = 0; idx < allEffects.size(); ++idx)
+        {
+            const auto fxType = allEffects[idx];
+            CAPTURE(idx, static_cast<int>(fxType));
+
+            // Mount on first compatible target in priority order: Track -> Rack -> Master -> Send.
+            domain::ChainAddress addr{domain::ChainTarget::Track, 0,
+                                      static_cast<std::uint8_t>(idx % base::kTrackChainMax)};
+            if (domain::chainTypeAllowed(domain::ChainTarget::Track, fxType))
+                addr = {domain::ChainTarget::Track, 0, static_cast<std::uint8_t>(idx % base::kTrackChainMax)};
+            else if (domain::chainTypeAllowed(domain::ChainTarget::Rack, fxType))
+                addr = {domain::ChainTarget::Rack, 0, static_cast<std::uint8_t>(idx % base::kRackChainMax)};
+            else if (domain::chainTypeAllowed(domain::ChainTarget::Master, fxType))
+                addr = {domain::ChainTarget::Master, 0, static_cast<std::uint8_t>(idx % base::kMasterChainMax)};
+            else
+                addr = {domain::ChainTarget::Send, static_cast<std::uint8_t>(idx & 1u),
+                        static_cast<std::uint8_t>(idx % base::kSendChainMax)};
+
+            REQUIRE(domain::chainTypeAllowed(addr.target, fxType));
+            REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, fxType));
+            // Service OnDemand FX instances before running audio blocks (zero RT alloc!).
+            rig.engine->collect();
+            rig.drainBridge();
+            rig.engine->collect();
+
+            triggerPad(0, 0, 120);
+            const float peak = rig.processAudioBlocks(4);
+            CHECK(std::isfinite(peak));
+            CHECK(peak > 1e-5f);
+
+            // Clear slot before next effect.
+            REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, model::EffectType::Off));
+            rig.drainBridge();
+            ++testedEffects;
+        }
+        CHECK(testedEffects == 22);
+
+        // 2. Simultaneous full 3/3/2/2/3 DeviceChain + hot multi-rack gain -> Master Limiter prevents unbounded blowup.
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::StudioEq));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 1}, model::EffectType::Chorus));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 2}, model::EffectType::Saturator));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 0}, model::EffectType::Compressor));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 1}, model::EffectType::AutoFilter));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Rack, 0, 2}, model::EffectType::Utility));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 0, 0}, model::EffectType::SendDelay));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 0, 1}, model::EffectType::Reverb));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 1, 0}, model::EffectType::MultiDelay));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Send, 1, 1}, model::EffectType::MultiReverb));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 0}, model::EffectType::StudioEq));
+        REQUIRE(
+            domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 1}, model::EffectType::StudioComp));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Master, 0, 2},
+                                          model::EffectType::MasterLimiter));
+
+        // Push hot multi-rack gain (volume 127 across Racks 0, 1, 2 + Master volume 127 + Limiter on).
+        for (int r = 0; r < 3; ++r)
+            REQUIRE(rig.gui->router().command({gui::cmd::kRackSetVolume, r, 127}));
+        REQUIRE(rig.bus.execute(
+            std::make_unique<edit::SetParam>(params::ParamId::ProjectMasterVolume, base::Scope::project(), 127.0)));
+        rig.engine->bridge().control(engine::bridge::ControlId::MasterLimiter, 0.0f, true);
+        rig.drainBridge();
+        rig.engine->collect();
+
+        triggerPad(0, 0, 127);
+        triggerPad(0, 1, 127);
+        triggerPad(1, 0, 127);
+        triggerPad(2, 0, 127);
+        const float limitedPeak = rig.processAudioBlocks(8);
+        CHECK(limitedPeak > 1e-4f);
+        CHECK(limitedPeak <= 1.5f); // Master Limiter prevents unbounded blowup
+
+        // 3. AmpEnvelope (ADSR) + MultiModeFilter (LP/HP/BP + resonance) + LFO multi-target modulation
+        // (UiFeed::focusedMod).
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvAttack, scopeR0T0, 12.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvDecay, scopeR0T0, 30.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvSustain, scopeR0T0, 96.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvRelease, scopeR0T0, 24.0)));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0},
+                                          model::EffectType::MultiModeFilter));
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            (void)domain::setChainFxOption(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, "type1", mode);
+            (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 0, 0.45);
+            (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 1, 0.65);
+            rig.drainBridge();
+            triggerPad(0, 0, 110);
+            CHECK(rig.processAudioBlocks(3) > 1e-5f);
+        }
+
+        // LFO modulation + focusedMod telemetry check.
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoSpeed, scopeR0T0, 90.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoDepth, scopeR0T0, 100.0)));
+        REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::LfoShape, scopeR0T0, 0.0)));
+        REQUIRE(rig.engine->engine().matrix().set(0, params::ParamId::TrackVolume, engine::mod::ModSource::Lfo,
+                                                  engine::mod::ModKind::Offset, 0.4f));
+        rig.drainBridge();
+        triggerPad(0, 0, 115);
+        CHECK(rig.processAudioBlocks(4) > 1e-5f);
+        const auto modFeed = rig.engine->feed();
+        CHECK(modFeed.focusedMod.valid == 1u);
+
+        // 4. Time-Stretch (Resample & MasterTempo) + Loop + Slice playback.
+        for (int stretch : {1, 2})
+        {
+            REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackStretch, scopeR0T0,
+                                                                     static_cast<double>(stretch))));
+            REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackLoop, scopeR0T0, 1.0)));
+            rig.drainBridge();
+            triggerPad(0, 0, 110);
+            CHECK(rig.processAudioBlocks(4) > 1e-5f);
+        }
+        rig.tap(Control::PadModeSlice);
+        rig.tap(Control::Pad1, 110);
+        rig.processAudioBlocks(4);
+        rig.tap(Control::PadModeTrack);
+
+        // 5. Send A & B levels + pre/post fader + Sidechain/Ducker cross-track ducking.
+        REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendAPreFader, 0}));
+        REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendBPreFader, 0}));
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, model::EffectType::Ducker));
+        model::SidechainSource sc{};
+        sc.kind = model::BusKind::Track;
+        sc.index = 0;
+        sc.rack = 0;
+        REQUIRE(domain::setDeviceSidechain(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, sc));
+        rig.drainBridge();
+        triggerPad(0, 0, 127);
+        triggerPad(0, 1, 120);
+        CHECK(rig.processAudioBlocks(4) > 1e-5f);
+
+        // 6. TouchStrip pitch/repeat/FX modulation + AFS physical controls.
+        for (int m = 0; m < 3; ++m)
+        {
+            rig.tap(Control::StripMode);
+            rig.control(Kind::Press, Control::Pad1, 100);
+            rig.control(Kind::Touch, Control::Strip, 40, hal::kSourceStrip);
+            rig.control(Kind::Value, Control::Strip, 110, hal::kSourceStrip);
+            rig.processAudioBlocks(3);
+            rig.control(Kind::Release, Control::Strip, 0, hal::kSourceStrip);
+            rig.control(Kind::Release, Control::Pad1, 0);
+        }
+
+        rig.tap(Control::AfsActive);
+        for (Control afsCtrl : {Control::AfsDrive, Control::AfsCutoff, Control::AfsResonance, Control::AfsHpCutoff})
+        {
+            rig.control(Kind::Value, afsCtrl, 0);
+            rig.control(Kind::Value, afsCtrl, 512);
+            rig.control(Kind::Value, afsCtrl, 1023);
+        }
         triggerPad(0, 0, 110);
         CHECK(rig.processAudioBlocks(4) > 1e-5f);
-    }
-    rig.tap(Control::PadModeSlice);
-    rig.tap(Control::Pad1, 110);
-    rig.processAudioBlocks(4);
-    rig.tap(Control::PadModeTrack);
-
-    // 5. Send A & B levels + pre/post fader + Sidechain/Ducker cross-track ducking.
-    REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendAPreFader, 0}));
-    REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendBPreFader, 0}));
-    REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, model::EffectType::Ducker));
-    model::SidechainSource sc{};
-    sc.kind = model::BusKind::Track;
-    sc.index = 0;
-    sc.rack = 0;
-    REQUIRE(domain::setDeviceSidechain(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, sc));
-    rig.drainBridge();
-    triggerPad(0, 0, 127);
-    triggerPad(0, 1, 120);
-    CHECK(rig.processAudioBlocks(4) > 1e-5f);
-
-    // 6. TouchStrip pitch/repeat/FX modulation + AFS physical controls.
-    for (int m = 0; m < 3; ++m)
-    {
-        rig.tap(Control::StripMode);
-        rig.control(Kind::Press, Control::Pad1, 100);
-        rig.control(Kind::Touch, Control::Strip, 40, hal::kSourceStrip);
-        rig.control(Kind::Value, Control::Strip, 110, hal::kSourceStrip);
-        rig.processAudioBlocks(3);
-        rig.control(Kind::Release, Control::Strip, 0, hal::kSourceStrip);
-        rig.control(Kind::Release, Control::Pad1, 0);
-    }
-
-    rig.tap(Control::AfsActive);
-    for (Control afsCtrl :
-         {Control::AfsDrive, Control::AfsCutoff, Control::AfsResonance, Control::AfsHpCutoff})
-    {
-        rig.control(Kind::Value, afsCtrl, 0);
-        rig.control(Kind::Value, afsCtrl, 512);
-        rig.control(Kind::Value, afsCtrl, 1023);
-    }
-    triggerPad(0, 0, 110);
-    CHECK(rig.processAudioBlocks(4) > 1e-5f);
-    rig.renderFrame();
-    verifyGlassAndLamps(rig);
+        rig.renderFrame();
+        verifyGlassAndLamps(rig);
     }
     sampleLib.handles.clear();
     pool.purge();
@@ -1501,253 +1515,254 @@ TEST_CASE("wire-to-glass e2e: full app lifecycle — 16x16 ForkJoin polyphony, M
     auto sampleLib = loadE2eSampleLibrary(tmp.path / "wav-library", workers, pool);
 
     {
-    E2eRig rig;
+        E2eRig rig;
 
-    // 1. 16x16 multi-rack polyphony with real ForkJoin DSP helper thread + GlobalVoicePool stress.
-    base::threads::ThreadMap threadMap{};
-    REQUIRE(rig.engine->startDspHelper(threadMap));
-    REQUIRE(rig.engine->dspHelperActive());
+        // 1. 16x16 multi-rack polyphony with real ForkJoin DSP helper thread + GlobalVoicePool stress.
+        base::threads::ThreadMap threadMap{};
+        REQUIRE(rig.engine->startDspHelper(threadMap));
+        REQUIRE(rig.engine->dspHelperActive());
 
-    {
-        auto proj = model::newProject();
-        proj->settings.tempo = 124.0;
+        {
+            auto proj = model::newProject();
+            proj->settings.tempo = 124.0;
+            for (int r = 0; r < 8; ++r)
+            {
+                proj->scenes[static_cast<std::size_t>(r)].bus.mute = false;
+                proj->scenes[static_cast<std::size_t>(r)].bus.volume = 105;
+                proj->scenes[static_cast<std::size_t>(r)].patterns[0].length = 16;
+                for (int t = 0; t < 4; ++t)
+                {
+                    auto& tr = proj->scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)];
+                    tr.type = model::TrackType::Sample;
+                    tr.volume = 100;
+                    if (r == 0 && t == 0)
+                        proj->scenes[0].patterns[0].cells[0][0].trig = model::Trig::Full;
+                }
+            }
+            // Track 1 (0-based 1) in Rack 0 = MIDI Out track with Trig::Full at step 0 for MIDI Out E2E!
+            proj->scenes[0].tracks[1].type = model::TrackType::Midi;
+            proj->scenes[0].tracks[1].midi.notes[0] = 64;
+            proj->scenes[0].patterns[0].cells[1][0].trig = model::Trig::Full;
+            proj->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::Chorus;
+            rig.bus.replaceProject(std::move(proj));
+            rig.engine->sync().installProject(rig.bus.project());
+        }
+
+        // Install real SamplePool-decoded WAV buffers across 8 racks x 4 tracks.
+        std::size_t libIdx = 0u;
         for (int r = 0; r < 8; ++r)
         {
-            proj->scenes[static_cast<std::size_t>(r)].bus.mute = false;
-            proj->scenes[static_cast<std::size_t>(r)].bus.volume = 105;
-            proj->scenes[static_cast<std::size_t>(r)].patterns[0].length = 16;
             for (int t = 0; t < 4; ++t)
             {
-                auto& tr = proj->scenes[static_cast<std::size_t>(r)].tracks[static_cast<std::size_t>(t)];
-                tr.type = model::TrackType::Sample;
-                tr.volume = 100;
-                if (r == 0 && t == 0)
-                    proj->scenes[0].patterns[0].cells[0][0].trig = model::Trig::Full;
+                if (r == 0 && t == 1)
+                    continue; // MIDI Out track
+                const auto* buf = sampleLib.handles[libIdx % sampleLib.handles.size()].get();
+                REQUIRE(rig.engine->bridge().installSample(r, t, buf));
+                ++libIdx;
             }
         }
-        // Track 1 (0-based 1) in Rack 0 = MIDI Out track with Trig::Full at step 0 for MIDI Out E2E!
-        proj->scenes[0].tracks[1].type = model::TrackType::Midi;
-        proj->scenes[0].tracks[1].midi.notes[0] = 64;
-        proj->scenes[0].patterns[0].cells[1][0].trig = model::Trig::Full;
-        proj->scenes[0].tracks[0].chainSlot(0).type = model::EffectType::Chorus;
-        rig.bus.replaceProject(std::move(proj));
-        rig.engine->sync().installProject(rig.bus.project());
-    }
+        rig.drainBridge();
+        // Enter TrackView so physical pads sound live across all 8 concurrent racks.
+        REQUIRE(rig.gui->router().command({"scene.focus", 0}));
+        REQUIRE(rig.gui->shell().open("track.menu"));
+        rig.renderFrame();
+        rig.drainBridge();
+        REQUIRE(rig.engine->engine().router().padState().mode != engine::notes::PadMode::Mute);
 
-    // Install real SamplePool-decoded WAV buffers across 8 racks x 4 tracks.
-    std::size_t libIdx = 0u;
-    for (int r = 0; r < 8; ++r)
-    {
-        for (int t = 0; t < 4; ++t)
+        // Fire 31 simultaneous voices across Racks 0..7 through EngineBridge -> NoteRouter -> GlobalVoicePool ->
+        // ForkJoin.
+        for (int r = 0; r < 8; ++r)
         {
-            if (r == 0 && t == 1)
-                continue; // MIDI Out track
-            const auto* buf = sampleLib.handles[libIdx % sampleLib.handles.size()].get();
-            REQUIRE(rig.engine->bridge().installSample(r, t, buf));
-            ++libIdx;
-        }
-    }
-    rig.drainBridge();
-    // Enter TrackView so physical pads sound live across all 8 concurrent racks.
-    REQUIRE(rig.gui->router().command({"scene.focus", 0}));
-    REQUIRE(rig.gui->shell().open("track.menu"));
-    rig.renderFrame();
-    rig.drainBridge();
-    REQUIRE(rig.engine->engine().router().padState().mode != engine::notes::PadMode::Mute);
-
-    // Fire 31 simultaneous voices across Racks 0..7 through EngineBridge -> NoteRouter -> GlobalVoicePool -> ForkJoin.
-    for (int r = 0; r < 8; ++r)
-    {
-        for (int t = 0; t < 4; ++t)
-        {
-            if (r == 0 && t == 1)
-                continue;
-            engine::notes::LiveNote n{};
-            n.pad = static_cast<std::int8_t>(t);
-            n.rack = static_cast<std::int8_t>(r);
-            n.track = static_cast<std::uint8_t>(t);
-            n.velocity = 100;
-            n.kind = engine::notes::NoteKind::On;
-            REQUIRE(rig.engine->bridge().postNote(n));
-        }
-    }
-    const float polyPeak = rig.processAudioBlocks(12);
-    CHECK(polyPeak > 1e-4f);
-    const auto polyFeed = rig.engine->feed();
-    float maxRackMeter = 0.0f;
-    for (int r = 0; r < 8; ++r)
-        maxRackMeter = std::max(maxRackMeter, std::max(polyFeed.rackPeak[r][0], polyFeed.rackPeak[r][1]));
-    CHECK(maxRackMeter > 1e-4f);
-    rig.renderFrame();
-    verifyGlassAndLamps(rig);
-
-    // Cleanly stop ForkJoin helper before continuing single-threaded stages.
-    rig.engine->stopDspHelper();
-    CHECK_FALSE(rig.engine->dspHelperActive());
-
-    // 2. Real MIDI Input -> Engine voice trigger + MIDI Out generated by Sequencer.
-    {
-        auto& midi = rig.engine->engine().midi();
-        midi.setEnable(false, engine::midi_rt::Enable::NoteCc, true);
-        midi.setEnable(true, engine::midi_rt::Enable::NoteCc, true);
-        midi.setUnitOutPorts(1u);
-        midi.hub().setOutputMask(1u);
-        midi.setInChannel(0, 1);
-        midi.setInRackTrackChannel(0, 0, 1);
-        midi.setOutChannel(1, 2);
-        midi.setOutRackTrackChannel(0, 1, 2);
-
-        // Drain any stale MIDI Out events first.
-        engine::midi_rt::MidiOutEvent drainEv{};
-        while (midi.hub().popOut(0, drainEv))
-        {
-        }
-
-        // Push real MIDI NoteOn (ch 1, note 60, vel 115) & CC 7 (volume 110) into MidiHub port 0.
-        engine::midi_rt::MidiInEvent noteIn{};
-        noteIn.port = 0;
-        noteIn.size = 3;
-        noteIn.bytes = {0x90u, 60u, 115u};
-        REQUIRE(midi.hub().pushIn(0, noteIn));
-
-        engine::midi_rt::MidiInEvent ccIn{};
-        ccIn.port = 0;
-        ccIn.size = 3;
-        ccIn.bytes = {0xB0u, 7u, 110u};
-        REQUIRE(midi.hub().pushIn(0, ccIn));
-
-        const float midiInPeak = rig.processAudioBlocks(8);
-        CHECK(midiInPeak > 1e-5f);
-        const auto stats = midi.stats();
-        CHECK(stats.notesIn >= 1u);
-        CHECK(stats.ccsIn >= 1u);
-
-        // Start playback so MIDI Track 1 (step 0, note 64) emits real MIDI Out events on port 0.
-        rig.engine->bridge().transport(engine::TransportCmd::Play);
-        rig.processAudioBlocks(8);
-        rig.engine->bridge().transport(engine::TransportCmd::Stop);
-        rig.processAudioBlocks(2);
-
-        int midiOutCount = 0;
-        bool sawNoteOn = false;
-        engine::midi_rt::MidiOutEvent outEv{};
-        while (midi.hub().popOut(0, outEv))
-        {
-            ++midiOutCount;
-            if ((outEv.bytes[0] & 0xF0u) == 0x90u && outEv.bytes[1] == 64u)
-                sawNoteOn = true;
-        }
-        CHECK(midiOutCount > 0);
-        CHECK(sawNoteOn);
-    }
-
-    // 3. Real OfflineRender -> WAV file written to disk with valid RIFF/WAVE header & finite non-silent PCM.
-    {
-        domain::render::Job job{};
-        job.source = domain::render::Source::Pattern;
-        job.scene = 0;
-        job.pattern = 0;
-        job.repeats = 1;
-        job.remainder = domain::render::Remainder::Cut;
-        job.bitDepth = 16;
-
-        const dsp::SampleBuffer* r0t0Sample = rig.engine->engine().sample(0, 0);
-        REQUIRE(r0t0Sample != nullptr);
-        domain::render::SampleLookup lookup = [r0t0Sample](int s, int t) -> const dsp::SampleBuffer*
-        { return (s == 0 && t == 0) ? r0t0Sample : nullptr; };
-
-        domain::render::OfflineRender renderer(rig.bus.project(), job, lookup);
-        int guard = 0;
-        while (! renderer.done() && guard++ < 500)
-            renderer.step(32);
-        REQUIRE(renderer.done());
-        auto rendered = renderer.take();
-        REQUIRE_FALSE(rendered.cancelled);
-        REQUIRE_FALSE(rendered.left.empty());
-        REQUIRE(rendered.left.size() == rendered.right.size());
-
-        float renderPeak = 0.0f;
-        for (std::size_t i = 0; i < rendered.left.size(); ++i)
-        {
-            REQUIRE(std::isfinite(rendered.left[i]));
-            REQUIRE(std::isfinite(rendered.right[i]));
-            renderPeak = std::max(renderPeak, std::max(std::fabs(rendered.left[i]), std::fabs(rendered.right[i])));
-        }
-        CHECK(renderPeak > 1e-4f);
-
-        const fs::path wavPath = tmp.path / "e2e_lifecycle.wav";
-        double peakDb = -120.0;
-        const auto wRes = domain::render::writeWav(wavPath, rendered, 16, false, peakDb);
-        REQUIRE(wRes.ok());
-        CHECK(peakDb > -80.0);
-
-        std::ifstream in(wavPath, std::ios::binary);
-        REQUIRE(in.good());
-        char hdr[12]{};
-        in.read(hdr, 12);
-        REQUIRE(in.gcount() == 12);
-        CHECK(std::memcmp(hdr, "RIFF", 4) == 0);
-        CHECK(std::memcmp(hdr + 8, "WAVE", 4) == 0);
-        CHECK(fs::file_size(wavPath) > 44u);
-    }
-
-    // 4. Real Bundle Save & Reload into a brand-new E2eRig with full 16x16 state & audio playback parity.
-    const fs::path bundlePath = tmp.path / "lifecycle-16x16.sixteen";
-    {
-        REQUIRE(services::store::saveBundle(rig.bus.project(), bundlePath).ok());
-        auto opened = services::store::openBundle(bundlePath);
-        REQUIRE(opened.ok());
-        REQUIRE(opened.value().project != nullptr);
-
-        E2eRig reloadedRig;
-        reloadedRig.bus.replaceProject(std::move(opened.value().project));
-        reloadedRig.engine->sync().installProject(reloadedRig.bus.project());
-        REQUIRE(reloadedRig.engine->bridge().installSample(0, 0, sampleLib.handles[0].get()));
-        reloadedRig.drainBridge();
-
-        CHECK(reloadedRig.bus.project().settings.tempo == Catch::Approx(124.0));
-        CHECK(reloadedRig.bus.project().scenes[0].bus.volume == 105);
-        CHECK(reloadedRig.bus.project().scenes[7].bus.volume == 105);
-        CHECK(reloadedRig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Chorus);
-        CHECK(reloadedRig.bus.project().scenes[0].tracks[1].type == model::TrackType::Midi);
-        CHECK(reloadedRig.bus.project().scenes[0].patterns[0].cells[0][0].trig == model::Trig::Full);
-
-        reloadedRig.tap(Control::Play);
-        const float reloadPeak = reloadedRig.processAudioBlocks(16);
-        CHECK(reloadPeak > 1e-4f);
-        reloadedRig.tap(Control::Stop);
-        reloadedRig.processAudioBlocks(2);
-        reloadedRig.renderFrame();
-        verifyGlassAndLamps(reloadedRig);
-    }
-
-    // 5. Real StandbyHandoff persisting dirty state + writing fsynced receipt + kExitCode == 76.
-    {
-        STATIC_REQUIRE(app::StandbyHandoff::kExitCode == 76);
-        const fs::path receiptPath = tmp.path / "bootmenu-standby.ready";
-        const fs::path standbyBundle = tmp.path / "standby-dirty.sixteen";
-
-        app::StandbyHandoff handoff(receiptPath.string());
-        REQUIRE(handoff.offered());
-        CHECK_FALSE(handoff.ready());
-        handoff.request();
-        CHECK(handoff.takeRequest());
-        CHECK_FALSE(handoff.takeRequest());
-
-        bool persistCalled = false;
-        const auto prep = handoff.prepare(
-            [&]() -> base::Result<void>
+            for (int t = 0; t < 4; ++t)
             {
-                persistCalled = true;
-                return services::store::saveBundle(rig.bus.project(), standbyBundle);
-            });
-        REQUIRE(prep.ok());
-        CHECK(persistCalled);
-        CHECK(handoff.ready());
-        CHECK(fs::exists(receiptPath));
-        CHECK(fs::exists(standbyBundle));
-        CHECK(services::store::openBundle(standbyBundle).ok());
-    }
+                if (r == 0 && t == 1)
+                    continue;
+                engine::notes::LiveNote n{};
+                n.pad = static_cast<std::int8_t>(t);
+                n.rack = static_cast<std::int8_t>(r);
+                n.track = static_cast<std::uint8_t>(t);
+                n.velocity = 100;
+                n.kind = engine::notes::NoteKind::On;
+                REQUIRE(rig.engine->bridge().postNote(n));
+            }
+        }
+        const float polyPeak = rig.processAudioBlocks(12);
+        CHECK(polyPeak > 1e-4f);
+        const auto polyFeed = rig.engine->feed();
+        float maxRackMeter = 0.0f;
+        for (int r = 0; r < 8; ++r)
+            maxRackMeter = std::max(maxRackMeter, std::max(polyFeed.rackPeak[r][0], polyFeed.rackPeak[r][1]));
+        CHECK(maxRackMeter > 1e-4f);
+        rig.renderFrame();
+        verifyGlassAndLamps(rig);
+
+        // Cleanly stop ForkJoin helper before continuing single-threaded stages.
+        rig.engine->stopDspHelper();
+        CHECK_FALSE(rig.engine->dspHelperActive());
+
+        // 2. Real MIDI Input -> Engine voice trigger + MIDI Out generated by Sequencer.
+        {
+            auto& midi = rig.engine->engine().midi();
+            midi.setEnable(false, engine::midi_rt::Enable::NoteCc, true);
+            midi.setEnable(true, engine::midi_rt::Enable::NoteCc, true);
+            midi.setUnitOutPorts(1u);
+            midi.hub().setOutputMask(1u);
+            midi.setInChannel(0, 1);
+            midi.setInRackTrackChannel(0, 0, 1);
+            midi.setOutChannel(1, 2);
+            midi.setOutRackTrackChannel(0, 1, 2);
+
+            // Drain any stale MIDI Out events first.
+            engine::midi_rt::MidiOutEvent drainEv{};
+            while (midi.hub().popOut(0, drainEv))
+            {
+            }
+
+            // Push real MIDI NoteOn (ch 1, note 60, vel 115) & CC 7 (volume 110) into MidiHub port 0.
+            engine::midi_rt::MidiInEvent noteIn{};
+            noteIn.port = 0;
+            noteIn.size = 3;
+            noteIn.bytes = {0x90u, 60u, 115u};
+            REQUIRE(midi.hub().pushIn(0, noteIn));
+
+            engine::midi_rt::MidiInEvent ccIn{};
+            ccIn.port = 0;
+            ccIn.size = 3;
+            ccIn.bytes = {0xB0u, 7u, 110u};
+            REQUIRE(midi.hub().pushIn(0, ccIn));
+
+            const float midiInPeak = rig.processAudioBlocks(8);
+            CHECK(midiInPeak > 1e-5f);
+            const auto stats = midi.stats();
+            CHECK(stats.notesIn >= 1u);
+            CHECK(stats.ccsIn >= 1u);
+
+            // Start playback so MIDI Track 1 (step 0, note 64) emits real MIDI Out events on port 0.
+            rig.engine->bridge().transport(engine::TransportCmd::Play);
+            rig.processAudioBlocks(8);
+            rig.engine->bridge().transport(engine::TransportCmd::Stop);
+            rig.processAudioBlocks(2);
+
+            int midiOutCount = 0;
+            bool sawNoteOn = false;
+            engine::midi_rt::MidiOutEvent outEv{};
+            while (midi.hub().popOut(0, outEv))
+            {
+                ++midiOutCount;
+                if ((outEv.bytes[0] & 0xF0u) == 0x90u && outEv.bytes[1] == 64u)
+                    sawNoteOn = true;
+            }
+            CHECK(midiOutCount > 0);
+            CHECK(sawNoteOn);
+        }
+
+        // 3. Real OfflineRender -> WAV file written to disk with valid RIFF/WAVE header & finite non-silent PCM.
+        {
+            domain::render::Job job{};
+            job.source = domain::render::Source::Pattern;
+            job.scene = 0;
+            job.pattern = 0;
+            job.repeats = 1;
+            job.remainder = domain::render::Remainder::Cut;
+            job.bitDepth = 16;
+
+            const dsp::SampleBuffer* r0t0Sample = rig.engine->engine().sample(0, 0);
+            REQUIRE(r0t0Sample != nullptr);
+            domain::render::SampleLookup lookup = [r0t0Sample](int s, int t) -> const dsp::SampleBuffer*
+            { return (s == 0 && t == 0) ? r0t0Sample : nullptr; };
+
+            domain::render::OfflineRender renderer(rig.bus.project(), job, lookup);
+            int guard = 0;
+            while (! renderer.done() && guard++ < 500)
+                renderer.step(32);
+            REQUIRE(renderer.done());
+            auto rendered = renderer.take();
+            REQUIRE_FALSE(rendered.cancelled);
+            REQUIRE_FALSE(rendered.left.empty());
+            REQUIRE(rendered.left.size() == rendered.right.size());
+
+            float renderPeak = 0.0f;
+            for (std::size_t i = 0; i < rendered.left.size(); ++i)
+            {
+                REQUIRE(std::isfinite(rendered.left[i]));
+                REQUIRE(std::isfinite(rendered.right[i]));
+                renderPeak = std::max(renderPeak, std::max(std::fabs(rendered.left[i]), std::fabs(rendered.right[i])));
+            }
+            CHECK(renderPeak > 1e-4f);
+
+            const fs::path wavPath = tmp.path / "e2e_lifecycle.wav";
+            double peakDb = -120.0;
+            const auto wRes = domain::render::writeWav(wavPath, rendered, 16, false, peakDb);
+            REQUIRE(wRes.ok());
+            CHECK(peakDb > -80.0);
+
+            std::ifstream in(wavPath, std::ios::binary);
+            REQUIRE(in.good());
+            char hdr[12]{};
+            in.read(hdr, 12);
+            REQUIRE(in.gcount() == 12);
+            CHECK(std::memcmp(hdr, "RIFF", 4) == 0);
+            CHECK(std::memcmp(hdr + 8, "WAVE", 4) == 0);
+            CHECK(fs::file_size(wavPath) > 44u);
+        }
+
+        // 4. Real Bundle Save & Reload into a brand-new E2eRig with full 16x16 state & audio playback parity.
+        const fs::path bundlePath = tmp.path / "lifecycle-16x16.sixteen";
+        {
+            REQUIRE(services::store::saveBundle(rig.bus.project(), bundlePath).ok());
+            auto opened = services::store::openBundle(bundlePath);
+            REQUIRE(opened.ok());
+            REQUIRE(opened.value().project != nullptr);
+
+            E2eRig reloadedRig;
+            reloadedRig.bus.replaceProject(std::move(opened.value().project));
+            reloadedRig.engine->sync().installProject(reloadedRig.bus.project());
+            REQUIRE(reloadedRig.engine->bridge().installSample(0, 0, sampleLib.handles[0].get()));
+            reloadedRig.drainBridge();
+
+            CHECK(reloadedRig.bus.project().settings.tempo == Catch::Approx(124.0));
+            CHECK(reloadedRig.bus.project().scenes[0].bus.volume == 105);
+            CHECK(reloadedRig.bus.project().scenes[7].bus.volume == 105);
+            CHECK(reloadedRig.bus.project().scenes[0].tracks[0].chainSlot(0).type == model::EffectType::Chorus);
+            CHECK(reloadedRig.bus.project().scenes[0].tracks[1].type == model::TrackType::Midi);
+            CHECK(reloadedRig.bus.project().scenes[0].patterns[0].cells[0][0].trig == model::Trig::Full);
+
+            reloadedRig.tap(Control::Play);
+            const float reloadPeak = reloadedRig.processAudioBlocks(16);
+            CHECK(reloadPeak > 1e-4f);
+            reloadedRig.tap(Control::Stop);
+            reloadedRig.processAudioBlocks(2);
+            reloadedRig.renderFrame();
+            verifyGlassAndLamps(reloadedRig);
+        }
+
+        // 5. Real StandbyHandoff persisting dirty state + writing fsynced receipt + kExitCode == 76.
+        {
+            STATIC_REQUIRE(app::StandbyHandoff::kExitCode == 76);
+            const fs::path receiptPath = tmp.path / "bootmenu-standby.ready";
+            const fs::path standbyBundle = tmp.path / "standby-dirty.sixteen";
+
+            app::StandbyHandoff handoff(receiptPath.string());
+            REQUIRE(handoff.offered());
+            CHECK_FALSE(handoff.ready());
+            handoff.request();
+            CHECK(handoff.takeRequest());
+            CHECK_FALSE(handoff.takeRequest());
+
+            bool persistCalled = false;
+            const auto prep = handoff.prepare(
+                [&]() -> base::Result<void>
+                {
+                    persistCalled = true;
+                    return services::store::saveBundle(rig.bus.project(), standbyBundle);
+                });
+            REQUIRE(prep.ok());
+            CHECK(persistCalled);
+            CHECK(handoff.ready());
+            CHECK(fs::exists(receiptPath));
+            CHECK(fs::exists(standbyBundle));
+            CHECK(services::store::openBundle(standbyBundle).ok());
+        }
     }
     sampleLib.handles.clear();
     pool.purge();

@@ -22,9 +22,16 @@ namespace
 {
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER,
                                  CLAP_PLUGIN_FEATURE_STEREO, nullptr};
-const clap_plugin_descriptor_t kDescriptor = {
-    CLAP_VERSION, kPluginId, "Example Synth", "freesp16 SDK", "https://github.com/labestiaroot/livesp16", "", "",
-    "1.0.0", "The SP16:LIVE SDK's example synth", kFeatures};
+const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION,
+                                              kPluginId,
+                                              "Example Synth",
+                                              "freesp16 SDK",
+                                              "https://github.com/labestiaroot/livesp16",
+                                              "",
+                                              "",
+                                              "1.0.0",
+                                              "The SP16:LIVE SDK's example synth",
+                                              kFeatures};
 
 Plugin& self(const clap_plugin_t* p) { return *static_cast<Plugin*>(p->plugin_data); }
 

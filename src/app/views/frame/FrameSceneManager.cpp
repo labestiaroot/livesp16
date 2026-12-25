@@ -217,8 +217,8 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                      const bool afsNotice =
                          sc::copyTrackAfsNotice(s->project(), srcScene, srcTrack, dstScene, dstTrack);
                      std::string warning;
-                     if (! s->run(sc::copyTrackTo(s->project(), srcScene, srcTrack, dstScene, dstTrack, c.c != 0,
-                                                  &warning)))
+                     if (! s->run(
+                             sc::copyTrackTo(s->project(), srcScene, srcTrack, dstScene, dstTrack, c.c != 0, &warning)))
                          return false;
                      if (! warning.empty())
                          showToast(warning);
@@ -253,8 +253,8 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                              break;
                          }
                      std::string warning;
-                     if (! s->run(sc::copyTrackToScenes(s->project(), srcScene, srcTrack, targetMask, c.c != 0,
-                                                        &warning)))
+                     if (! s->run(
+                             sc::copyTrackToScenes(s->project(), srcScene, srcTrack, targetMask, c.c != 0, &warning)))
                          return false;
                      if (! warning.empty())
                          showToast(warning);
@@ -262,8 +262,8 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                      {
                          const int count = std::popcount(targetMask);
                          char buf[80]{};
-                         std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d rack%s%s", srcScene + 1, srcTrack + 1,
-                                       count, count == 1 ? "" : "s", afsNotice ? " (AFS bypassed)" : "");
+                         std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d rack%s%s", srcScene + 1,
+                                       srcTrack + 1, count, count == 1 ? "" : "s", afsNotice ? " (AFS bypassed)" : "");
                          showToast(buf);
                      }
                      return true;

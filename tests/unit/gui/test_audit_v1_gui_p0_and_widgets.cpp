@@ -625,11 +625,14 @@ TEST_CASE("audit-v1 P2-30: TrackTile::middleTruncate preserves valid UTF-8 for m
 
     // 2-byte (Latin accented), 3-byte (CJK), 4-byte (emoji), and mixed UTF-8 inputs across extreme tight widths.
     const std::array<std::string_view, 5> samples{
-        "Caf\xC3\xA9_Pi\xC3\xB1" "a_Colada_\xC3\x9C" "ber",                     // 2-byte UTF-8
+        "Caf\xC3\xA9_Pi\xC3\xB1"
+        "a_Colada_\xC3\x9C"
+        "ber",                                                                      // 2-byte UTF-8
         "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x83\x89\xE3\x83\xA9\xE3\x83\xA0", // 3-byte CJK
         "\xF0\x9F\xA5\x81\xF0\x9F\x8E\x9B\xF0\x9F\x94\xA5\xF0\x9F\x8E\xB9",         // 4-byte emoji
-        "\xE2\x80\xA6",                                                              // single 3-byte ellipsis
-        "A\xC3\xA9\xE6\x97\xA5\xF0\x9F\xA5\x81" "Z",                                // mixed 1/2/3/4-byte
+        "\xE2\x80\xA6",                                                             // single 3-byte ellipsis
+        "A\xC3\xA9\xE6\x97\xA5\xF0\x9F\xA5\x81"
+        "Z", // mixed 1/2/3/4-byte
     };
     const std::array<float, 7> widths{0.0f, 1.0f, 4.0f, 8.0f, 24.0f, 48.0f, 80.0f};
 

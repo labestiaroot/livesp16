@@ -149,7 +149,8 @@ public:
     }
     std::uint16_t thruRacksMask() const noexcept { return thruRacksMask_; }
     std::uint16_t pluginRacksMask() const noexcept { return pluginRacksMask_; }
-    // Core 1 post-ForkJoin reconciliation of pluginTracksMask_ / pluginRacksMask_ for fading tails ended in renderImpl().
+    // Core 1 post-ForkJoin reconciliation of pluginTracksMask_ / pluginRacksMask_ for fading tails ended in
+    // renderImpl().
     void reconcileFadeMasks() noexcept;
 
     static constexpr int kFading = 4; // instruments fading out per (rack, track) (matches PreviewVoice kMaxFadingHeads)

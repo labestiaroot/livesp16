@@ -246,8 +246,9 @@ public:
                 const auto rx = pickupX_.move(x, host_->state().shift);
                 const auto ry = pickupY_.move(y, host_->state().shift);
                 const touch::GesturePhase phase = mergeSplitPhase(rx.phase, ry.phase);
-                const touch::Pickup2DResult res{phase, rx.valueChanged || ry.valueChanged,
-                                                rx.justCaught || ry.justCaught, false, rx.value01, ry.value01};
+                const touch::Pickup2DResult res{
+                    phase,     rx.valueChanged || ry.valueChanged, rx.justCaught || ry.justCaught, false, rx.value01,
+                    ry.value01};
                 if (rx.valueChanged || ry.valueChanged)
                 {
                     applyHandleA(rx.valueChanged, rx.value01, ry.valueChanged, ry.value01, m);
@@ -326,8 +327,8 @@ public:
                     if (rx.valueChanged || ry.valueChanged)
                     {
                         applyHandleA(rx.valueChanged, rx.value01, ry.valueChanged, ry.value01, m);
-                        const touch::Pickup2DResult res{phase, true, rx.justCaught || ry.justCaught, false,
-                                                        rx.value01, ry.value01};
+                        const touch::Pickup2DResult res{phase, true,       rx.justCaught || ry.justCaught,
+                                                        false, rx.value01, ry.value01};
                         publishOverlay(drag_, x, y, model(ctx.nowMs), res, plot);
                     }
                     return true;
@@ -449,7 +450,8 @@ private:
         {
             const int dx = pickupX_.catchDirection();
             const int dy = pickupY_.catchDirection();
-            ov.ghostValue01 = dx != 0 ? pickupX_.startValue01() : (dy != 0 ? pickupY_.startValue01() : pickupX_.startValue01());
+            ov.ghostValue01 =
+                dx != 0 ? pickupX_.startValue01() : (dy != 0 ? pickupY_.startValue01() : pickupX_.startValue01());
             ov.catchDir = dx != 0 ? dx : dy;
         }
         else

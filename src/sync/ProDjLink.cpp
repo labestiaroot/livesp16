@@ -206,7 +206,7 @@ base::Result<void> ProDjLinkListener::start(base::os::Ipv4 address, ListenerPort
     const auto resetSockets = [&]() noexcept
     {
         for (auto& sock : sockets_)
-            sock = base::os::UdpSocket {};
+            sock = base::os::UdpSocket{};
         bound_.fill(0);
     };
     const std::array<std::uint16_t, 3> want {ports.announce, ports.beat, ports.status};

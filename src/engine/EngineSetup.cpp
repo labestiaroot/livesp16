@@ -11,13 +11,16 @@
 namespace engine
 {
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
-    : stripModBusStore_(std::make_unique<mod::StripPlugModBus>()), stripModBus_(*stripModBusStore_), // rt-ok: constructor
-      fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),                 // rt-ok: constructor
-      fxScenes_(*fxScenesStore_), sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()),      // rt-ok: constructor
-      flightRecorder_(std::make_unique<RtFlightRecorder>())                                         // rt-ok: constructor
+    // clang-format off
+    : stripModBusStore_(std::make_unique<mod::StripPlugModBus>()),                             // rt-ok: constructor
+      stripModBus_(*stripModBusStore_),                                                        // rt-ok: constructor
+      fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),            // rt-ok: constructor
+      fxScenes_(*fxScenesStore_), sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
+      flightRecorder_(std::make_unique<RtFlightRecorder>())                                    // rt-ok: constructor
+    // clang-format on
 {
-    b_ = std::make_unique<BlockBuffers>();                       // rt-ok: constructor
-    inputTap_ = std::make_unique<base::capture::CaptureRing>();  // rt-ok: constructor
+    b_ = std::make_unique<BlockBuffers>();                      // rt-ok: constructor
+    inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
     inputTap_->allocate(kInputTapFrames); // rt-ok: constructor (no memory: no tap, never a reading)
     inCollect_ = std::make_unique<std::array<Block, kInputs>>(); // rt-ok: constructor
     inReady_ = std::make_unique<std::array<Block, kInputs>>();   // rt-ok: constructor

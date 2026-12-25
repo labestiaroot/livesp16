@@ -22,8 +22,7 @@ constexpr std::array<LockSlot, base::kMidiNotesPerStep> kNoteLocks{LockSlot::Mid
 int lockOr(const notes::NoteEvent& e, LockSlot slot, int fallback) noexcept
 {
     float v = 0.0f;
-    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) &&
-        std::isfinite(v))
+    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) && std::isfinite(v))
     {
         const double d = std::clamp(static_cast<double>(v), static_cast<double>(std::numeric_limits<int>::min()),
                                     static_cast<double>(std::numeric_limits<int>::max()));
@@ -34,8 +33,7 @@ int lockOr(const notes::NoteEvent& e, LockSlot slot, int fallback) noexcept
 float lockOr(const notes::NoteEvent& e, LockSlot slot, float fallback) noexcept
 {
     float v = 0.0f;
-    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) &&
-        std::isfinite(v))
+    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) && std::isfinite(v))
         return v;
     return fallback;
 }

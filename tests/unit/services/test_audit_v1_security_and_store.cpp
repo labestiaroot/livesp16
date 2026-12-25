@@ -51,8 +51,7 @@ bool hasWarningContaining(const store::DecodeReport& report, std::string_view ne
     return false;
 }
 
-bool hasMigrationItem(const MigrationReport& report, Severity sev, std::string_view pathPart,
-                      std::string_view rulePart)
+bool hasMigrationItem(const MigrationReport& report, Severity sev, std::string_view pathPart, std::string_view rulePart)
 {
     for (const auto& item : report.items())
     {
@@ -190,7 +189,7 @@ TEST_CASE("audit-v1 P1-15: dynamic FLAC Decoder rejects non-finite maxSeconds an
     const auto flacBytes = flactest::encodeFlac(spec, {pcm});
     REQUIRE_FALSE(flacBytes.empty());
 
-    const std::array<double, 4> nonFiniteAndNeg {
+    const std::array<double, 4> nonFiniteAndNeg{
         std::numeric_limits<double>::quiet_NaN(),
         std::numeric_limits<double>::infinity(),
         -std::numeric_limits<double>::infinity(),

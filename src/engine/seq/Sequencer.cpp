@@ -681,8 +681,7 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
             if (current)
             {
                 const long long supBase = supBase_[ri][ti];
-                auto& rec =
-                    pass == supBase ? suppress_[ri][ti] : pass == supBase + 1 ? suppressNext_[ri][ti] : noBits;
+                auto& rec = pass == supBase ? suppress_[ri][ti] : pass == supBase + 1 ? suppressNext_[ri][ti] : noBits;
                 if ((rec >> s & 1u) != 0)
                 {
                     rec &= ~(std::uint64_t{1} << s); // the live hit already sounded this pass
@@ -790,14 +789,14 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                 const double at = grid + off * offsetPpq;
                 if (at < lo || at >= hi)
                     continue;
-                const long long pass =
-                    isBg ? floorDiv(idx, len) : (w.pass + floorDiv(static_cast<long long>(n), len));
+                const long long pass = isBg ? floorDiv(idx, len) : (w.pass + floorDiv(static_cast<long long>(n), len));
                 const auto passIndex = static_cast<std::uint64_t>(pass >= 0 ? pass : 0);
                 if (current)
                 {
                     const long long supBase = supBase_[ri][ti];
-                    auto& rec =
-                        pass == supBase ? suppress_[ri][ti] : pass == supBase + 1 ? suppressNext_[ri][ti] : noBits;
+                    auto& rec = pass == supBase       ? suppress_[ri][ti]
+                                : pass == supBase + 1 ? suppressNext_[ri][ti]
+                                                      : noBits;
                     if ((rec >> s & 1u) != 0)
                     {
                         rec &= ~(std::uint64_t{1} << s);

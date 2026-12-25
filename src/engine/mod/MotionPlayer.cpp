@@ -228,14 +228,14 @@ void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& 
         while (remaining != 0)
         {
             const int t0 = std::countr_zero(remaining);
-            const std::uint8_t pat = static_cast<std::uint8_t>((*activeTrackPatterns)[static_cast<std::size_t>(t0)] &
-                                                               (base::kPatterns - 1));
+            const std::uint8_t pat =
+                static_cast<std::uint8_t>((*activeTrackPatterns)[static_cast<std::size_t>(t0)] & (base::kPatterns - 1));
             std::uint16_t groupMask = 0;
             for (std::uint16_t m = remaining; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
             {
                 const int t = std::countr_zero(m);
-                const std::uint8_t tp = static_cast<std::uint8_t>(
-                    (*activeTrackPatterns)[static_cast<std::size_t>(t)] & (base::kPatterns - 1));
+                const std::uint8_t tp = static_cast<std::uint8_t>((*activeTrackPatterns)[static_cast<std::size_t>(t)] &
+                                                                  (base::kPatterns - 1));
                 if (tp == pat)
                     groupMask = static_cast<std::uint16_t>(groupMask | (1u << t));
             }
@@ -489,8 +489,8 @@ bool MotionPlayer::processBackgroundRacks(
         while (remaining != 0)
         {
             const int t0 = std::countr_zero(remaining);
-            const std::uint8_t pat = static_cast<std::uint8_t>(rackTrackPatterns[ri][static_cast<std::size_t>(t0)] &
-                                                               (base::kPatterns - 1));
+            const std::uint8_t pat =
+                static_cast<std::uint8_t>(rackTrackPatterns[ri][static_cast<std::size_t>(t0)] & (base::kPatterns - 1));
             std::uint16_t groupMask = 0;
             for (std::uint16_t m = remaining; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
             {

@@ -26,8 +26,8 @@ public:
     {
         for (int s = 0; s < base::kScenes; ++s)
             for (int t = 0; t < base::kTracks; ++t)
-                patterns_[frameAt(s)][frameAt(t)] = static_cast<std::uint8_t>(
-                    feed.activeTrackPattern[frameAt(s)][frameAt(t)] & (base::kPatterns - 1));
+                patterns_[frameAt(s)][frameAt(t)] =
+                    static_cast<std::uint8_t>(feed.activeTrackPattern[frameAt(s)][frameAt(t)] & (base::kPatterns - 1));
     }
     std::string_view label() const override { return "SYNC PATTERNS"; }
     void apply(model::Project& p) override
@@ -125,9 +125,9 @@ void FrameState::follow()
     bool differs = false;
     for (int s = 0; s < base::kScenes && ! differs; ++s)
         for (int t = 0; t < base::kTracks && ! differs; ++t)
-            differs = project().scenes[frameAt(s)].trackPatterns[frameAt(t)] !=
-                      static_cast<std::uint8_t>(feed.activeTrackPattern[frameAt(s)][frameAt(t)] &
-                                                (base::kPatterns - 1));
+            differs =
+                project().scenes[frameAt(s)].trackPatterns[frameAt(t)] !=
+                static_cast<std::uint8_t>(feed.activeTrackPattern[frameAt(s)][frameAt(t)] & (base::kPatterns - 1));
     if (differs)
         run(std::make_unique<SyncActivePatternsQuiet>(feed));
 }

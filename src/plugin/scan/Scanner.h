@@ -51,9 +51,9 @@ public:
     explicit Scanner(ScanOptions options);
     ~Scanner();
     Scanner(const Scanner&) = delete;
-    Scanner& operator= (const Scanner&) = delete;
+    Scanner& operator=(const Scanner&) = delete;
     Scanner(Scanner&&) = delete;
-    Scanner& operator= (Scanner&&) = delete;
+    Scanner& operator=(Scanner&&) = delete;
 
     // $CLAP_PATH (':'-separated) first, then ~/.clap, /usr/lib/clap, /usr/local/lib/clap (the CLAP convention).
     static std::vector<std::string> defaultSearchPaths();

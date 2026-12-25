@@ -1484,17 +1484,20 @@ bool TrackModSink::liveValue01(int rack, int track, params::ParamId dest, const 
     case ParamId::EnvSustain:
         if (sources_ == nullptr || track < 0 || track >= kTracks)
             return false;
-        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).sustain) / 127.0f), 0.0f, 1.0f);
+        out01 =
+            clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).sustain) / 127.0f), 0.0f, 1.0f);
         return true;
     case ParamId::EnvRelease:
         if (sources_ == nullptr || track < 0 || track >= kTracks)
             return false;
-        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).release) / 128.0f), 0.0f, 1.0f);
+        out01 =
+            clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).release) / 128.0f), 0.0f, 1.0f);
         return true;
     case ParamId::EnvVelocity:
         if (sources_ == nullptr || track < 0 || track >= kTracks)
             return false;
-        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).velocity) / 127.0f), 0.0f, 1.0f);
+        out01 =
+            clampF(v.apply(static_cast<float>(sources_->envelopes().params(r, track).velocity) / 127.0f), 0.0f, 1.0f);
         return true;
     case ParamId::SeqStepProb:
         out01 = clampF(v.apply(1.0f), 0.0f, 1.0f);

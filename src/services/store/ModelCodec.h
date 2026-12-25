@@ -830,8 +830,7 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 report.warn(trackPath + ".lfo.triggerMode", "invalid LfoTriggerMode (reset to Retrigger)");
                 track.lfo.triggerMode = model::LfoTriggerMode::Retrigger;
             }
-            if (static_cast<std::uint8_t>(track.lfo.triggerOn) >
-                static_cast<std::uint8_t>(model::LfoTriggerOn::Both))
+            if (static_cast<std::uint8_t>(track.lfo.triggerOn) > static_cast<std::uint8_t>(model::LfoTriggerOn::Both))
             {
                 report.warn(trackPath + ".lfo.triggerOn", "invalid LfoTriggerOn (reset to Pad)");
                 track.lfo.triggerOn = model::LfoTriggerOn::Pad;

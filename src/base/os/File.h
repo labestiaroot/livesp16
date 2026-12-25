@@ -33,8 +33,7 @@ using CopyStepObserver = std::function<void(std::string_view step, const std::st
 // Atomically copies a regular non-symlink file `src` to `dst` via an exclusive non-followed random temp sibling
 // (`<dst>.tmp-<pid>-<hex>`, O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW, 0600), fsyncs it, renames it over `dst`,
 // and syncs the destination parent directory.
-Result<void> copyRegularFileAtomically(std::string_view src, std::string_view dst,
-                                       const CopyStepObserver& onStep = {});
+Result<void> copyRegularFileAtomically(std::string_view src, std::string_view dst, const CopyStepObserver& onStep = {});
 
 Result<std::vector<std::byte>> readFile(const std::string& path, std::size_t maxBytes = SIZE_MAX);
 // Makes a file's data durable (fdatasync) / a directory's entries durable (fsync of the directory).

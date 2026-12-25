@@ -718,8 +718,9 @@ int XyFx::loopLength(double beats) const noexcept
 {
     if (ring_ == nullptr || ring_->frames <= static_cast<std::size_t>(kWrapFrames + kBlockFrames))
         return kBlockFrames;
-    const double bpm =
-        (block_ != nullptr && std::isfinite(block_->bpm) && block_->bpm > 0.0) ? block_->bpm : 120.0; // lint-ok: stopped tempo
+    const double bpm = (block_ != nullptr && std::isfinite(block_->bpm) && block_->bpm > 0.0)
+                           ? block_->bpm
+                           : 120.0; // lint-ok: stopped tempo
     double len = beats * 60.0 / bpm * sampleRate_;
     const double room = static_cast<double>(ring_->frames) - kWrapFrames - kBlockFrames;
     if (! std::isfinite(len) || len <= 1.0 || ! std::isfinite(room) || room <= 1.0)
@@ -750,8 +751,9 @@ void XyFx::startLoop() noexcept
             {
                 constexpr double kMaxI64 = 9223372036854774784.0; // largest double < 2^63
                 const double maxForward =
-                    frame_ > 0 ? std::min(kMaxI64, static_cast<double>(std::numeric_limits<std::int64_t>::max() - frame_))
-                               : kMaxI64;
+                    frame_ > 0
+                        ? std::min(kMaxI64, static_cast<double>(std::numeric_limits<std::int64_t>::max() - frame_))
+                        : kMaxI64;
                 const double clampedOffset = std::clamp(rawOffset, -static_cast<double>(history), maxForward);
                 const auto offset = static_cast<std::int64_t>(std::llround(clampedOffset));
                 const std::int64_t safeOffset = std::max(offset, -history);

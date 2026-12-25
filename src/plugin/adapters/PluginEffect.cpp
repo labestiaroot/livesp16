@@ -134,8 +134,7 @@ void PluginEffect::drainStripMods() noexcept
     const int slot = busSlot_.load(std::memory_order_acquire);
     if (bus == nullptr || slot < 0 || slot >= engine::mod::kBusFxSlots)
         return;
-    constexpr int kSharedFxSlotBase =
-        engine::mod::kBusTrackInsertSlots + base::kRackBuses * base::kRackChainMax;
+    constexpr int kSharedFxSlotBase = engine::mod::kBusTrackInsertSlots + base::kRackBuses * base::kRackChainMax;
     const bool sharedSlot = slot >= kSharedFxSlotBase && slot < base::kTotalFxChainSlots;
     const std::uint16_t targetMask = bus->targetSceneMaskFx(slot);
     if (! sharedSlot && (targetMask & mask) == 0u)

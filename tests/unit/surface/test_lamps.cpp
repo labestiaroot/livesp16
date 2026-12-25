@@ -381,7 +381,8 @@ TEST_CASE("apply stages every lamp control on the panel and commits once")
     CHECK(panel.commits == 1);
     REQUIRE(panel.lamps.count(Control::Play) == 1);
     CHECK(panel.lamps[Control::Play].first == hal::Rgb {0x28, 0xF0, 0x3C});
-    // P0-01: LampRules::apply() passes full logical 0..255 levels; PanelCodec::TxFrame::setRgb() clamps to 0x4A on wire.
+    // P0-01: LampRules::apply() passes full logical 0..255 levels; PanelCodec::TxFrame::setRgb() clamps to 0x4A on
+    // wire.
     CHECK(panel.lamps[Control::Play].second == 255);
     CHECK(panel.lamps.count(Control::Knob1) == 0); // no lamp
     CHECK(panel.lamps.count(Control::BarPosition2) == 1);

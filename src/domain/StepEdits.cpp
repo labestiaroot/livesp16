@@ -103,8 +103,7 @@ int clearSteps(model::Pattern& p, int track, std::uint64_t steps)
         c = model::StepCell {};
     }
     std::erase_if(p.locks, [&](const model::StepLock& l) { return l.track == t && (steps >> l.step & 1u) != 0; });
-    std::erase_if(p.stepExtras.overrides,
-                  [&](const model::StepModifier& ov)
+    std::erase_if(p.stepExtras.overrides, [&](const model::StepModifier& ov)
                   { return ov.track == t && ov.step < base::kStepsPerPattern && ((steps >> ov.step) & 1u) != 0; });
     return n;
 }
