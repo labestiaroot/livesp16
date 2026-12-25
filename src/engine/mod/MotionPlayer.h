@@ -24,8 +24,14 @@
 #include "model/TrackLoop.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
+
+namespace engine::fxbank
+{
+class FxSlotBank;
+}
 
 namespace engine::mod
 {
@@ -63,8 +69,22 @@ public:
     // ---- audio thread ----
     void install(int scene, int pattern, const MotionSet* set) noexcept
     {
-        sets_[static_cast<std::size_t>(scene & (kScenes - 1))]
-             [static_cast<std::size_t>(pattern & (base::kPatterns - 1))] = set;
+        const auto si = static_cast<std::size_t>(scene & (kScenes - 1));
+        const auto pi = static_cast<std::size_t>(pattern & (base::kPatterns - 1));
+        sets_[si][pi] = set;
+        bool any = false;
+        for (const auto* p : sets_[si])
+        {
+            if (p != nullptr)
+            {
+                any = true;
+                break;
+            }
+        }
+        if (any)
+            installedRacksMask_ = static_cast<std::uint16_t>(installedRacksMask_ | (1u << si));
+        else
+            installedRacksMask_ = static_cast<std::uint16_t>(installedRacksMask_ & ~(1u << si));
     }
     const MotionSet* installed(int scene, int pattern) const noexcept
     {
@@ -74,10 +94,23 @@ public:
     // Before ModMatrix::applyBlock.
     void process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix,
                  const double* trackOriginsPpq = nullptr) noexcept;
+    bool processBackgroundRacks(const BlockContext& ctx, const BlockBuffers::Timing& timing, int focusedRack,
+                                std::uint16_t emitMask, const std::array<std::uint8_t, kScenes>& rackPatterns,
+                                const std::array<const double*, kScenes>& rackOriginsPpq, fxbank::FxSlotBank& fx,
+                                ParamStateSink& sink,
+                                const std::array<double, kScenes>* rackPatternStartPpq = nullptr) noexcept;
     void releaseAll(ModMatrix& matrix) noexcept;
+    void releaseBackgroundRack(int rack, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+    void releaseAllBackground(fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+    void releaseAll(ModMatrix& matrix, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+    void reset() noexcept;
 
     // ---- inspection ----
     int published() const noexcept { return count_; }
+    int bgPublished(int rack) const noexcept
+    {
+        return (rack >= 0 && rack < kScenes) ? bgCount_[static_cast<std::size_t>(rack)] : 0;
+    }
     double playheadSteps() const noexcept { return playhead_; }
     std::uint64_t refused() const noexcept { return refused_; }
 
@@ -87,11 +120,25 @@ private:
         std::uint8_t track = 0;
         params::ParamId dest = kNoDest;
     };
+    struct BgPublished
+    {
+        std::uint8_t track = 0;
+        params::ParamId dest = kNoDest;
+        std::int8_t fxType = -1;
+        std::int16_t fxSlot = -1;
+    };
+    static void releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+
     std::array<std::array<const MotionSet*, base::kPatterns>, kScenes> sets_{};
     std::array<Published, kMaxPublished> pub_{};
     std::array<Published, kMaxPublished> next_{};
     int count_ = 0;
     double playhead_ = 0.0;
     std::uint64_t refused_ = 0;
+    std::array<std::array<BgPublished, kMaxPublished>, kScenes> bgPub_{};
+    std::array<BgPublished, kMaxPublished> bgNext_{};
+    std::array<int, kScenes> bgCount_{};
+    std::uint16_t installedRacksMask_ = 0;
+    std::uint16_t bgPublishedMask_ = 0;
 };
 } // namespace engine::mod

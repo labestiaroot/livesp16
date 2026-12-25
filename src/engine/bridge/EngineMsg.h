@@ -11,7 +11,7 @@
 //   InstallMsg   an object swap: the engine takes the pointer at the block start and retires the old one (≥ 2 blocks
 //                grace) through the bridge's retire queue, or releases a sample reference
 //
-// Trivially copyable, ≤ 48 bytes; no allocation anywhere.
+// Trivially copyable, ≤ 32 bytes; no allocation anywhere.
 #pragma once
 
 #include "base/Limits.h"
@@ -249,7 +249,7 @@ struct MuteLatchMsg
 static_assert(std::is_trivially_copyable_v<MuteLatchMsg>);
 
 using EngineMsg = std::variant<ParamMsg, LfoDestMsg, TransportCmd, SwitchMsg, RackMsg, FxMsg, ControlMsg, InstallMsg,
-                               RibbonTargetMsg, MuteLatchMsg>;
+                               RibbonTargetMsg>;
 static_assert(std::is_trivially_copyable_v<EngineMsg>);
-static_assert(sizeof(EngineMsg) <= 48);
+static_assert(sizeof(EngineMsg) <= 32);
 } // namespace engine::bridge

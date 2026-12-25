@@ -7,6 +7,7 @@
 #include "model/LfoLaw.h"
 #include "model/Unknown.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -227,7 +228,8 @@ struct Lfo // LfoData
 {
     double speed = 21.0;             // the stock default
     int depth = 63, phaseOffset = 0; // depth: the stock default
-    std::string destination{};       // a parameter key ("" = none); the importer maps stock destination ids
+    // Legacy compatibility mirror of `targets[0].destination` ("" = none; importer maps stock destination ids).
+    std::string destination{};
     LfoShape shape = LfoShape::Sine;
     LfoTriggerMode triggerMode = LfoTriggerMode::Retrigger; // the stock default (TRIGGER)
     LfoTriggerOn triggerOn = LfoTriggerOn::Pad;
@@ -235,10 +237,44 @@ struct Lfo // LfoData
     int randomSeedCount = 0;
     bool bypass = false;
     lfo::SyncTable syncTable = lfo::SyncTable::Steps; // SYNC SPEED's division table
-    std::array<LfoTarget, kLfoTargets> targets{};
+    std::array<LfoTarget, kLfoTargets> targets{};     // sole runtime SSOT for LFO modulation targets
     Unknown unknown{};
     friend bool operator==(const Lfo&, const Lfo&) = default;
 };
+
+// Single SSOT normalization helper for Lfo:
+// `targets[]` is the sole runtime SSOT; `destination` is kept synchronized as a legacy compat mirror.
+// When all `targets[]` destinations are empty and legacy `destination` is populated, promotes legacy
+// `destination` (and clamped `depth`) into `targets[0]`; otherwise mirrors `targets[0].destination` back to
+// legacy `destination`. Also clamps every target's `depth` to [-100, +100] and `fxUnit` to [0, kTrackChainMax-1].
+inline void normalizeLfo(Lfo& lfo) noexcept
+{
+    bool allTargetsEmpty = true;
+    for (auto& lt : lfo.targets)
+    {
+        lt.depth = static_cast<std::int8_t>(std::clamp<int>(lt.depth, -100, 100));
+        if (lt.fxUnit >= static_cast<std::uint8_t>(base::kTrackChainMax))
+            lt.fxUnit = static_cast<std::uint8_t>(base::kTrackChainMax - 1);
+        if (! lt.destination.empty())
+            allTargetsEmpty = false;
+    }
+    try
+    {
+        if (allTargetsEmpty && ! lfo.destination.empty())
+        {
+            lfo.targets[0].destination = lfo.destination;
+            lfo.targets[0].depth = static_cast<std::int8_t>(std::clamp(lfo.depth, -100, 100));
+        }
+        else
+        {
+            lfo.destination = lfo.targets[0].destination;
+        }
+    }
+    catch (...)
+    {
+        lfo.destination.clear();
+    }
+}
 
 struct MidiCc
 {

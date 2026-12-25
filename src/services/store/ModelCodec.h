@@ -224,9 +224,7 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
         }
         else if (hasRackTrackChannels && ! hasLegacyChannels)
         {
-            for (std::size_t t = 0; t < base::kTracks; ++t)
-                out.channels[t] =
-                    static_cast<int>(std::clamp<std::uint8_t>(out.rackTrackChannels[0][t], 0, base::kMidiChannels));
+            model::normalizeMidiPortSettings(out);
         }
         else if (hasLegacyChannels && hasRackTrackChannels)
         {
@@ -243,11 +241,7 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
                 for (std::size_t t = 0; t < base::kTracks; ++t)
                     out.rackTrackChannels[0][t] = static_cast<std::uint8_t>(out.channels[t]);
             }
-            else
-            {
-                for (std::size_t t = 0; t < base::kTracks; ++t)
-                    out.channels[t] = static_cast<int>(out.rackTrackChannels[0][t]);
-            }
+            model::normalizeMidiPortSettings(out);
         }
     }
 }
@@ -668,11 +662,7 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
             for (std::size_t t = 0; t < base::kTracks; ++t)
                 port.rackTrackChannels[0][t] = static_cast<std::uint8_t>(port.channels[t]);
         }
-        else
-        {
-            for (std::size_t t = 0; t < base::kTracks; ++t)
-                port.channels[t] = static_cast<int>(port.rackTrackChannels[0][t]);
-        }
+        model::normalizeMidiPortSettings(port);
     };
     sanitizeMidiPort(project.midi.input, "midi.input");
     sanitizeMidiPort(project.midi.output, "midi.output");
@@ -791,11 +781,6 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 report.warn(trackPath + ".lfo.shape", "invalid LfoShape (reset to Sine)");
                 track.lfo.shape = model::LfoShape::Sine;
             }
-            if (track.lfo.targets[0].destination.empty() && ! track.lfo.destination.empty())
-            {
-                track.lfo.targets[0].destination = track.lfo.destination;
-                track.lfo.targets[0].depth = static_cast<std::int8_t>(std::clamp(track.lfo.depth, -100, 100));
-            }
             for (int k = 0; k < model::kLfoTargets; ++k)
             {
                 auto& lt = track.lfo.targets[static_cast<std::size_t>(k)];
@@ -811,6 +796,7 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                     lt.fxUnit = static_cast<std::uint8_t>(base::kTrackChainMax - 1);
                 }
             }
+            model::normalizeLfo(track.lfo);
             if (static_cast<std::uint8_t>(track.plugin.mark.origin) >
                 static_cast<std::uint8_t>(model::PresetOrigin::Init))
             {
