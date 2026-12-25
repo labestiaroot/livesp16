@@ -166,7 +166,7 @@ class TestCaptureDsl(unittest.TestCase):
 
     def test_popup_and_effect_coverage_parse(self) -> None:
         _shots, _screens, popups, effects = self.mod.parse_capture_details(CAPTURE_PATH)
-        self.assertEqual(len(popups), 44)
+        self.assertEqual(len(popups), 66)
         self.assertEqual(len(effects), 24)
         self.assertNotIn("scene.bpmPrompt", popups)
 
