@@ -165,12 +165,13 @@ struct UiFeed
     std::uint8_t arrangerRemaining = 0;                 // passes left in it, the current one included
     std::uint64_t blocks = 0;                           // engine blocks since prepare
     std::uint32_t transportSeq = 0;                     // monotonic counter bumped on bridge transport/scene commands
-    float afsOver = 0.0f;          // the analog filter's drive output peak, held (OVER ≥ afs::kOverThreshold)
-    std::int32_t afsLatency = 0;   // the loop's measured latency in frames (0 none, −1 failed)
-    std::uint32_t afsPings = 0;    // measurements finished so far
-    bool afsLoop = false;          // the send and the return ports are there (else the filter passes through)
-    bool afsLooping = false;       // ACTIVE and the loop in use
-    fxbank::FxMeterFeed fx{};      // the metered FX slot's peaks and telemetry (the effect panel's visual)
+    float afsOver = 0.0f;        // the analog filter's drive output peak, held (OVER ≥ afs::kOverThreshold)
+    std::int32_t afsLatency = 0; // the loop's measured latency in frames (0 none, −1 failed)
+    std::uint32_t afsPings = 0;  // measurements finished so far
+    bool afsLoop = false;        // the send and the return ports are there (else the filter passes through)
+    bool afsLooping = false;     // ACTIVE and the loop in use
+    fxbank::FxMeterFeed fx{};    // the metered FX slot's peaks and telemetry (the effect panel's visual)
+    mod::FocusedModFeed focusedMod{};
     std::uint8_t syncSource = 0;   // midi_rt::SyncSource
     float syncBpm = 0.0f;          // the followed tempo shown (0 = INTERNAL, or none yet)
     bool syncLost = false;         // the followed source is lost now (the transport keeps its tempo)
@@ -308,6 +309,11 @@ public:
     void activateScene(int s) noexcept;
     void setFocusedRack(int rack) noexcept;
     int focusedRack() const noexcept { return router_.focusedRack(); }
+    void setFocusedTrack(int track) noexcept
+    {
+        focusedTrack_.store(static_cast<std::uint8_t>(track & (kTracks - 1)), std::memory_order_relaxed);
+    }
+    int focusedTrack() const noexcept { return static_cast<int>(focusedTrack_.load(std::memory_order_relaxed)); }
     std::uint16_t emitRacksMask() const noexcept { return emitRacksMask_; }
     std::uint16_t sleepingRacksMask() const noexcept { return sleepingRacks_; }
     std::uint16_t sleepingTracksMask(int rack) const noexcept
@@ -545,6 +551,7 @@ private:
     std::unique_ptr<BlockBuffers> b_;
     BlockContext ctx_{};
     std::atomic<std::uint64_t> blockIndexAtomic_{0};
+    std::atomic<std::uint8_t> focusedTrack_{0};
 
     // The period adapter: the device input of the block being collected and of the previous block (read by the
     // next engine block), and the output of the last block not yet handed to the device.

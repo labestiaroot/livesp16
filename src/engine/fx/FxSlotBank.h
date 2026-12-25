@@ -100,6 +100,7 @@ public:
     std::uint64_t chainAllocFailed() const noexcept { return chainAllocFailed_.load(std::memory_order_relaxed); }
     void setFocusedRack(int rack) noexcept;
     int focusedRack() const noexcept { return focusedRack_; }
+    int meteredLogicalSlot() const noexcept { return meteredLogical_; }
 
     bool setTrackType(int rack, int track, int unit, int type) noexcept;
     bool setTrackBypass(int rack, int track, int unit, bool on) noexcept;

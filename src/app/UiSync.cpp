@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace app
 {
@@ -53,8 +54,8 @@ viewmodel::TransportBpmView projectDisplayBpm(const model::Project& p, const eng
 } // namespace
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
-                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
-                 std::uint64_t projectRevision, bool dirty) noexcept
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
+                 bool dirty) noexcept
 {
     st.dirty = dirty;
     const int playingScene =
@@ -68,7 +69,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     // answer while P != F; with focusedScene < 0 in Global Rack View the UI-only preview cursor (Selector turn, zero
     // audio commands) owns it while the pads paint racks (LampModel::paintScenePads), so the LCD's tracks and the
     // pads can never show two different racks at once.
-    const viewmodel::RackCursorView rackCursor {st.focusedScene, st.previewRack, playingScene};
+    const viewmodel::RackCursorView rackCursor{st.focusedScene, st.previewRack, playingScene};
     const int viewScene = rackCursor.effectiveRack();
     const auto& scene = p.scenes[static_cast<std::size_t>(viewScene)];
 
@@ -79,8 +80,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         for (int r = 0; r < base::kScenes; ++r)
             cache->sceneHasContent[static_cast<std::size_t>(r)] = domain::scenes::hasContent(p, r);
     }
-    const bool staticChanged = cache == nullptr || revChanged || cache->scene != viewScene ||
-                               cache->inputs != inputs || cache->inputsRevision != inputsRevision;
+    const bool staticChanged = cache == nullptr || revChanged || cache->scene != viewScene || cache->inputs != inputs ||
+                               cache->inputsRevision != inputsRevision;
 
     if (staticChanged)
     {
@@ -203,8 +204,8 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         // Single rack-meter truth: UiSync owns the instantaneous levels and mute/volume gating; the decaying
         // numeric holds live in EngineFeeds (GuiHost no longer overwrites state.rackPeakHold from the feeds).
         const bool silenced = feed == nullptr || rb.mute || rb.volume <= 0;
-        const float maxPeak = (feed != nullptr && ! silenced) ? std::max(feed->rackPeak[r][0], feed->rackPeak[r][1])
-                                                              : 0.0f;
+        const float maxPeak =
+            (feed != nullptr && ! silenced) ? std::max(feed->rackPeak[r][0], feed->rackPeak[r][1]) : 0.0f;
         const float db = maxPeak > 1e-6f ? std::max(-120.0f, 20.0f * std::log10(maxPeak)) : -120.0f;
         rack.levelDb = db;
         rack.peakDb = db;
@@ -278,20 +279,77 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
 }
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
-                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
-                 std::uint64_t projectRevision, const edit::CommandBus& bus) noexcept
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
+                 const edit::CommandBus& bus) noexcept
 {
     fillUiState(st, p, feed, inputs, cache, projectRevision, bus.dirty());
 }
 
 void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed* feed,
-                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache,
-                 std::uint64_t projectRevision, const edit::CommandBus* bus) noexcept
+                 const gui::popups::InputSourcesView* inputs, UiSyncCache* cache, std::uint64_t projectRevision,
+                 const edit::CommandBus* bus) noexcept
 {
     fillUiState(st, p, feed, inputs, cache, projectRevision, bus != nullptr ? bus->dirty() : false);
 }
 
-void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
+viewmodel::FocusedModSnapshot toFocusedModSnapshot(const engine::mod::FocusedModFeed& src) noexcept
+{
+    using EM = engine::mod::ModTickSlot;
+    using VM = viewmodel::ModTickSlot;
+    static_assert(static_cast<int>(EM::Level) == static_cast<int>(VM::Level));
+    static_assert(static_cast<int>(EM::Pan) == static_cast<int>(VM::Pan));
+    static_assert(static_cast<int>(EM::SendA) == static_cast<int>(VM::SendA));
+    static_assert(static_cast<int>(EM::SendB) == static_cast<int>(VM::SendB));
+    static_assert(static_cast<int>(EM::Pitch) == static_cast<int>(VM::Pitch));
+    static_assert(static_cast<int>(EM::FilterCutoff) == static_cast<int>(VM::FilterCutoff));
+    static_assert(static_cast<int>(EM::FilterReso) == static_cast<int>(VM::FilterReso));
+    static_assert(static_cast<int>(EM::AmpAttack) == static_cast<int>(VM::AmpAttack));
+    static_assert(static_cast<int>(EM::AmpHold) == static_cast<int>(VM::AmpHold));
+    static_assert(static_cast<int>(EM::AmpDecay) == static_cast<int>(VM::AmpDecay));
+    static_assert(static_cast<int>(EM::AmpSustain) == static_cast<int>(VM::AmpSustain));
+    static_assert(static_cast<int>(EM::AmpRelease) == static_cast<int>(VM::AmpRelease));
+    static_assert(static_cast<int>(EM::SampleStart) == static_cast<int>(VM::SampleStart));
+    static_assert(static_cast<int>(EM::SampleEnd) == static_cast<int>(VM::SampleEnd));
+    static_assert(static_cast<int>(EM::Slice) == static_cast<int>(VM::Slice));
+    static_assert(static_cast<int>(EM::StepProb) == static_cast<int>(VM::StepProb));
+    static_assert(static_cast<int>(EM::StepMute) == static_cast<int>(VM::StepMute));
+    static_assert(static_cast<int>(EM::AmpVelocity) == static_cast<int>(VM::AmpVelocity));
+    static_assert(static_cast<int>(EM::Count) == static_cast<int>(VM::Count));
+
+    using ER = engine::mod::RackModTickSlot;
+    using VR = viewmodel::RackModTickSlot;
+    static_assert(static_cast<int>(ER::Volume) == static_cast<int>(VR::Volume));
+    static_assert(static_cast<int>(ER::Pan) == static_cast<int>(VR::Pan));
+    static_assert(static_cast<int>(ER::SendA) == static_cast<int>(VR::SendA));
+    static_assert(static_cast<int>(ER::SendB) == static_cast<int>(VR::SendB));
+    static_assert(static_cast<int>(ER::Count) == static_cast<int>(VR::Count));
+
+    static_assert(sizeof(src.trackVal01) / sizeof(src.trackVal01[0]) == static_cast<std::size_t>(VM::Count));
+    static_assert(sizeof(src.rackVal01) / sizeof(src.rackVal01[0]) == static_cast<std::size_t>(VR::Count));
+    static_assert(sizeof(src.trackVal01) == sizeof(viewmodel::FocusedModSnapshot::trackVal01));
+    static_assert(sizeof(src.rackVal01) == sizeof(viewmodel::FocusedModSnapshot::rackVal01));
+    static_assert(sizeof(src.fxVal01) == sizeof(viewmodel::FocusedModSnapshot::fxVal01));
+
+    viewmodel::FocusedModSnapshot dst{};
+    dst.rack = src.rack;
+    dst.track = src.track;
+    dst.valid = src.valid;
+    dst.fxMask = src.fxMask;
+    dst.trackMask = src.trackMask;
+    dst.rackMask = src.rackMask;
+    dst.pad_ = src.pad_;
+    dst.fxSlot = src.fxSlot;
+    for (std::size_t i = 0; i < std::size(dst.trackVal01); ++i)
+        dst.trackVal01[i] = src.trackVal01[i];
+    for (std::size_t i = 0; i < std::size(dst.rackVal01); ++i)
+        dst.rackVal01[i] = src.rackVal01[i];
+    for (std::size_t i = 0; i < std::size(dst.fxVal01); ++i)
+        dst.fxVal01[i] = src.fxVal01[i];
+    return dst;
+}
+
+void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed,
+                 viewmodel::FocusedModSnapshot* focusedMod) noexcept
 {
     viewmodel::MeterSnapshot m;
     for (int t = 0; t < base::kTracks; ++t)
@@ -314,6 +372,8 @@ void supplyFeeds(gui::EngineFeeds& feeds, const engine::UiFeed& feed) noexcept
     viewmodel::PlayheadSnapshot ph;
     ph.trackPosition = feed.position;
     feeds.supply(m, ph);
+    if (focusedMod != nullptr)
+        *focusedMod = toFocusedModSnapshot(feed.focusedMod);
 }
 
 double heardPatternStep(double heardPpq, double patternStartPpq, double ppq) noexcept

@@ -2,8 +2,9 @@
 // ProjectSettingsStore (S3-SETTINGS). Preserves 100% SettingsValues public API compatibility as a ParamSource the GUI's
 // ModelParamSource falls back to. Message thread only.
 //
-// The keys the project stores (the MIDI switches and channel maps, the touch strip's user ranges: domain/SystemSettings)
-// go through ProjectSettingsStore once attachProject() was called. Machine preferences and text/list preferences
+// The keys the project stores (the MIDI switches and channel maps, the touch strip's user ranges:
+// domain/SystemSettings) go through ProjectSettingsStore once attachProject() was called. Machine preferences and
+// text/list preferences
 // ("audio.interface", "library.locations") live in MachinePrefsStore. Subsystems follow machine changes by polling
 // revision() (app/MidiHost, app/ExtAudioHost).
 #pragma once
@@ -56,6 +57,12 @@ public:
     // PR-B4A: touchscreen knob/slider pickup mode (0 = RELATIVE default, 1 = CATCH).
     int touchPickupMode() const noexcept;
     void setTouchPickupMode(int mode);
+    // PR-B7B: waveform rendering style (0 = TWO TONE default, 1 = STANDARD) and long-name marquee scrolling (default
+    // ON).
+    int waveformStyle() const noexcept;
+    void setWaveformStyle(int style);
+    bool scrollNames() const noexcept;
+    void setScrollNames(bool on);
     void setDevModeLockedOff(bool locked) noexcept { devModeLockedOff_ = locked; }
     bool isDevModeLockedOff() const noexcept { return devModeLockedOff_; }
 

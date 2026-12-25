@@ -4,6 +4,7 @@
 #include "base/Limits.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
@@ -13,6 +14,90 @@ namespace viewmodel
 inline constexpr std::string_view kSystemInfoView = "system.info";
 inline constexpr std::string_view kFxTelemetryView = "fx.telemetry";
 inline constexpr std::string_view kSurfaceStateView = "surface.state";
+inline constexpr std::string_view kFocusedModView = "mod.focused";
+
+enum class ModTickSlot : std::uint8_t
+{
+    Level = 0,
+    Pan,
+    SendA,
+    SendB,
+    Pitch,
+    FilterCutoff,
+    FilterReso,
+    AmpAttack,
+    AmpHold,
+    AmpDecay,
+    AmpSustain,
+    AmpRelease,
+    SampleStart,
+    SampleEnd,
+    Slice,
+    StepProb,
+    StepMute,
+    AmpVelocity,
+    Count
+};
+inline constexpr std::size_t kModTickTrackSlots = 17;
+static_assert(static_cast<std::size_t>(ModTickSlot::StepMute) + 1u == kModTickTrackSlots);
+static_assert(static_cast<std::size_t>(ModTickSlot::Count) <= 18u);
+
+enum class RackModTickSlot : std::uint8_t
+{
+    Volume = 0,
+    Pan,
+    SendA,
+    SendB,
+    Count
+};
+static_assert(static_cast<std::size_t>(RackModTickSlot::Count) == 4u);
+
+struct FocusedModSnapshot
+{
+    std::uint8_t rack = 0;       // focused rack 0..15
+    std::uint8_t track = 0;      // focused track 0..15
+    std::uint8_t valid = 0;      // 1 when snapshot populated
+    std::uint8_t fxMask = 0;     // bits 0..5: knob 0..5 of currently metered FX slot has active modulation
+    std::uint32_t trackMask = 0; // bit static_cast<unsigned>(ModTickSlot) = active modulation on focused track
+    std::uint8_t rackMask = 0;   // bit static_cast<unsigned>(RackModTickSlot) = active modulation on focused rack bus
+    std::uint8_t pad_ = 0;
+    std::uint16_t fxSlot = 0xFFFFu; // logical FX slot 0..102 of currently metered FX, or 0xFFFF if none
+    std::array<float, 18> trackVal01{};
+    std::array<float, 4> rackVal01{};
+    std::array<float, 6> fxVal01{};
+
+    [[nodiscard]] constexpr bool trackActive(ModTickSlot slot) const noexcept
+    {
+        const auto idx = static_cast<unsigned>(slot);
+        return valid != 0 && idx < trackVal01.size() && ((trackMask >> idx) & 1u) != 0u;
+    }
+    [[nodiscard]] constexpr float trackValue(ModTickSlot slot) const noexcept
+    {
+        const auto idx = static_cast<std::size_t>(slot);
+        return idx < trackVal01.size() ? trackVal01[idx] : 0.0f;
+    }
+    [[nodiscard]] constexpr bool rackActive(RackModTickSlot slot) const noexcept
+    {
+        const auto idx = static_cast<unsigned>(slot);
+        return valid != 0 && idx < rackVal01.size() && ((rackMask >> idx) & 1u) != 0u;
+    }
+    [[nodiscard]] constexpr float rackValue(RackModTickSlot slot) const noexcept
+    {
+        const auto idx = static_cast<std::size_t>(slot);
+        return idx < rackVal01.size() ? rackVal01[idx] : 0.0f;
+    }
+    [[nodiscard]] constexpr bool fxKnobActive(int knob) const noexcept
+    {
+        return valid != 0 && knob >= 0 && knob < static_cast<int>(fxVal01.size()) &&
+               ((fxMask >> static_cast<unsigned>(knob)) & 1u) != 0u;
+    }
+    [[nodiscard]] constexpr float fxKnobValue(int knob) const noexcept
+    {
+        return (knob >= 0 && knob < static_cast<int>(fxVal01.size())) ? fxVal01[static_cast<std::size_t>(knob)] : 0.0f;
+    }
+};
+static_assert(std::is_trivially_copyable_v<FocusedModSnapshot>);
+static_assert(sizeof(FocusedModSnapshot) <= 128);
 
 struct HardwareSurfaceState
 {

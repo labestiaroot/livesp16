@@ -1312,6 +1312,108 @@ void TrackModSink::releaseRack(int rack, int track, params::ParamId dest) noexce
     apply(rack, track, dest, nullptr);
 }
 
+bool TrackModSink::liveValue01(int rack, int track, params::ParamId dest, const ModValue& v,
+                               float& out01) const noexcept
+{
+    const int r = (rack >= 0 && rack < kScenes) ? rack : (sources_ != nullptr ? sources_->focusedRack() : 0);
+    switch (dest)
+    {
+    case ParamId::TrackVolume:
+        if (mixer_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->applied(r, track).volume) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::TrackPan:
+        if (mixer_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF((static_cast<float>(mixer_->applied(r, track).pan) + 64.0f) / 128.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::SendAmount:
+        if (mixer_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->applied(r, track).send) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::SendAmountB:
+        if (mixer_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->applied(r, track).sendB) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::RackVolume:
+        if (mixer_ == nullptr)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->appliedRackBus(r).volume) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::RackPan:
+        if (mixer_ == nullptr)
+            return false;
+        out01 = clampF((static_cast<float>(mixer_->appliedRackBus(r).pan) + 64.0f) / 128.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::RackSendA:
+        if (mixer_ == nullptr)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->appliedRackBus(r).send) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::RackSendB:
+        if (mixer_ == nullptr)
+            return false;
+        out01 = clampF(static_cast<float>(mixer_->appliedRackBus(r).sendB) / 127.0f, 0.0f, 1.0f);
+        return true;
+    case ParamId::PlaybackPitch:
+    {
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        const float base = sources_->voicePool() != nullptr ? sources_->basePitchCents(r, track)
+                                                            : sources_->sample(track).basePitchCents();
+        const float base01 = clampF((base + kPitchSpanCents * 0.5f) / kPitchSpanCents, 0.0f, 1.0f);
+        out01 = clampF(v.apply(base01), 0.0f, 1.0f);
+        return true;
+    }
+    case ParamId::EnvAttack:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).attack) / 127.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::EnvHold:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).hold) / 128.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::EnvDecay:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).decay) / 127.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::EnvSustain:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).sustain) / 127.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::EnvRelease:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).release) / 128.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::EnvVelocity:
+        if (sources_ == nullptr || track < 0 || track >= kTracks)
+            return false;
+        out01 = clampF(v.apply(static_cast<float>(sources_->envelopes().params(track).velocity) / 127.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::SeqStepProb:
+        out01 = clampF(v.apply(1.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::SeqStepMute:
+        out01 = clampF(v.apply(0.0f), 0.0f, 1.0f);
+        return true;
+    case ParamId::PlaybackStart:
+    case ParamId::PlaybackLength:
+    case ParamId::SliceNumber:
+        out01 = clampF(v.apply(0.5f), 0.0f, 1.0f);
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool TrackModSink::apply(int rack, int track, params::ParamId dest, const ModValue* v) noexcept
 {
     if (sources_ == nullptr || track < 0 || track >= kTracks)

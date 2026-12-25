@@ -93,6 +93,8 @@ struct UiState
     int trackMenuReturnMode = -1;
     bool sequenceFollow = false; // PR-D2 D-14: OFF by default (shownBar stays fixed while editing)
     bool developerMode = false;  // PR-D2 D-16: OFF by default (fail-closed on hardware)
+    int waveformStyle = 0;       // PR-B7B: 0 = TWO TONE (default), 1 = STANDARD
+    bool scrollNames = true;     // PR-B7B: ON by default
     bool dark = true;            // UID-051 / D-19: TORAIZ PRO STUDIO dark-only canonical theme
     bool reduceMotion = false;   // UID-066
     // The SCENE | PATTERN context item is greyed (UI-206): set by the body each frame while switching is

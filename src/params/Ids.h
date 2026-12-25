@@ -66,6 +66,8 @@ enum class SettingId : std::uint16_t
     UiEnvAutoZoom,
     UiShowDsp,
     TouchPickupMode,
+    WaveformStyle,
+    ScrollNames,
     SceneSwitchMode,
     ArrangementLoop,
     RibbonApplyTo,
@@ -155,30 +157,29 @@ inline constexpr std::size_t kMeterBusCount = static_cast<std::size_t>(MeterBusI
 
 std::string_view toString(SettingId id) noexcept;
 std::string_view toString(RouteId id) noexcept;
-inline std::string_view routeName(RouteId id) noexcept { return toString(id); }
+inline std::string_view routeName(RouteId id) noexcept
+{
+    return toString(id);
+}
 std::string_view toString(MeterBusId id) noexcept;
 
 std::optional<SettingId> settingIdFromString(std::string_view s) noexcept;
 std::optional<RouteId> routeIdFromString(std::string_view s) noexcept;
 std::optional<MeterBusId> meterBusIdFromString(std::string_view s) noexcept;
 
-template <typename Id>
-std::optional<Id> fromString(std::string_view s) noexcept = delete;
+template <typename Id> std::optional<Id> fromString(std::string_view s) noexcept = delete;
 
-template <>
-inline std::optional<SettingId> fromString<SettingId>(std::string_view s) noexcept
+template <> inline std::optional<SettingId> fromString<SettingId>(std::string_view s) noexcept
 {
     return settingIdFromString(s);
 }
 
-template <>
-inline std::optional<RouteId> fromString<RouteId>(std::string_view s) noexcept
+template <> inline std::optional<RouteId> fromString<RouteId>(std::string_view s) noexcept
 {
     return routeIdFromString(s);
 }
 
-template <>
-inline std::optional<MeterBusId> fromString<MeterBusId>(std::string_view s) noexcept
+template <> inline std::optional<MeterBusId> fromString<MeterBusId>(std::string_view s) noexcept
 {
     return meterBusIdFromString(s);
 }

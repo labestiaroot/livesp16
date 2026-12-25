@@ -20,6 +20,16 @@
 
 namespace app
 {
+namespace
+{
+bool focusedModEqual(const viewmodel::FocusedModSnapshot& a, const viewmodel::FocusedModSnapshot& b) noexcept
+{
+    return a.rack == b.rack && a.track == b.track && a.valid == b.valid && a.fxMask == b.fxMask &&
+           a.trackMask == b.trackMask && a.rackMask == b.rackMask && a.fxSlot == b.fxSlot &&
+           a.trackVal01 == b.trackVal01 && a.rackVal01 == b.rackVal01 && a.fxVal01 == b.fxVal01;
+}
+} // namespace
+
 // The renderer's pixels: an offscreen canvas-sized buffer (persistent, so damage tracking holds), copied centred into
 // the surface's back buffer at present.
 class GuiHost::Presenter final : public gui::PixelPresenter
@@ -127,6 +137,7 @@ GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir
     context_.surface = surface_.get();
     surface_->exitToBootmenu = context_.exitToBootmenu;
     router_.addView(viewmodel::kSurfaceStateView, [this] { return &surface_->hardwareState(); });
+    router_.addView(viewmodel::kFocusedModView, [this] { return static_cast<const void*>(&focusedMod_); });
     context_.setParamInterceptor = [this](std::function<bool(std::string_view, std::uint16_t)> fn)
     { values_.setParamInterceptor(std::move(fn)); };
     registerAreas(router_, context_);
@@ -243,21 +254,31 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     const bool live = engine_ != nullptr;
     if (live)
     {
+        const int track0 = (state.selectedTrack - 1) & (base::kTracks - 1);
+        if (track0 != lastFocusedTrack_)
+        {
+            engine_->bridge().setFocusedTrack(track0);
+            lastFocusedTrack_ = track0;
+        }
         engine_->collect();
         frameFeed_ = engine_->feed();
         context_.frameFeed = &frameFeed_;
-        supplyFeeds(shell_->feeds(), frameFeed_);
+        supplyFeeds(shell_->feeds(), frameFeed_, &focusedMod_);
     }
     else
     {
         frameFeed_ = {};
         context_.frameFeed = nullptr;
+        focusedMod_ = {};
+        lastFocusedTrack_ = -1;
     }
     if (context_.settings != nullptr)
     {
         context_.settings->flushIfDue(nowMs);
         state.sequenceFollow = context_.settings->sequenceFollow();
         state.developerMode = context_.settings->developerMode();
+        state.waveformStyle = context_.settings->waveformStyle();
+        state.scrollNames = context_.settings->scrollNames();
         state.dark = true; // PR-D2 D-19: canonical TORAIZ PRO STUDIO dark palette
     }
     fillUiState(state, bus_.project(), live ? &frameFeed_ : nullptr,
@@ -265,6 +286,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
                 &uiSyncCache_, bus_.revision(), &bus_);
     pattern_ = state.pattern - 1;
     const bool cpuChanged = state.cpu.view() != lastCpu_.view() || state.cpuHigh != lastCpuHigh_;
+    const bool modChanged = ! focusedModEqual(focusedMod_, lastFocusedMod_);
     const bool input = surface_->frame(nowMs, live ? &frameFeed_ : nullptr);
     router_.frame(nowMs);
     if (context_.power != nullptr)
@@ -278,7 +300,8 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     }
     const bool unblank = ! blank && blanked_;
     const bool moving = live && frameFeed_.playing;
-    if (! blank && ! unblank && ! shell_->dirty(nowMs) && ! moving && ! input && ! cpuChanged && drawn_ > 0)
+    if (! blank && ! unblank && ! shell_->dirty(nowMs) && ! moving && ! input && ! cpuChanged && ! modChanged &&
+        drawn_ > 0)
     {
         idle_ = true;
         return false;
@@ -308,6 +331,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     renderer_->render(dl_, timing);
     lastCpu_ = state.cpu;
     lastCpuHigh_ = state.cpuHigh;
+    lastFocusedMod_ = focusedMod_;
     ++drawn_;
     return true;
 }

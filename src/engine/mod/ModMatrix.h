@@ -27,6 +27,7 @@
 #pragma once
 
 #include "engine/Block.h"
+#include "engine/mod/FocusedModFeed.h"
 #include "engine/mod/ModValue.h"
 #include "params/Params.h"
 
@@ -93,6 +94,15 @@ public:
         release(track, dest);
     }
 
+    virtual bool liveValue01(int rack, int track, params::ParamId dest, const ModValue& v, float& out01) const noexcept
+    {
+        (void)rack;
+        (void)track;
+        (void)dest;
+        out01 = v.apply(0.5f);
+        return true;
+    }
+
 protected:
     ~ParamStateSink() = default;
 };
@@ -150,7 +160,11 @@ class ModMatrix
 {
 public:
     // Message thread (or before the device starts): clears every slot without releasing anything.
-    void prepare() noexcept { tracks_ = {}; }
+    void prepare() noexcept
+    {
+        tracks_ = {};
+        activeTracksMask_ = 0;
+    }
 
     // ---- audio thread, before applyBlock() ----
     // Source `src`'s contribution to `dest` of `track` (replaces its previous one there). false = invalid track or
@@ -166,6 +180,10 @@ public:
     // rack >= 0: route non-FX destinations through rack-explicit sink overloads and apply FX to that rack.
     // rack < 0: legacy focused-rack behavior.
     void applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink, int rack = -1) noexcept;
+
+    // Populates the focused-rack/track/FX live modulation snapshot (O(1) early-out when no modulations are active).
+    void fillFocusedSnapshot(int rack, int track, const ParamStateSink& sink, const fxbank::FxSlotBank& fx,
+                             int meteredLogicalSlot, FocusedModFeed& out) const noexcept;
 
     // ---- inspection (audio thread; tests and the stages) ----
     ModValue value(int track, params::ParamId dest) const noexcept;                    // zero if not modulated
@@ -201,5 +219,6 @@ private:
     void applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& fx, int rack) noexcept;
 
     std::array<Track, kTracks> tracks_{};
+    std::uint16_t activeTracksMask_ = 0;
 };
 } // namespace engine::mod
