@@ -565,23 +565,29 @@ bool Sequencer::shouldFireStep(int rack, int track, int step, std::uint64_t pass
     float probDelta = 0.0f;
     bool stepMuted = false;
     if (lfoStage_ != nullptr && lfoStage_->hasSeqMod(rack, track))
-    {
         lfoStage_->evalSeqMod(rack, track, probDelta, stepMuted);
-    }
-    else if (modMatrix_ != nullptr && (rack & kSceneMask) == cur_.scene)
+    if (modMatrix_ != nullptr && (rack & kSceneMask) == cur_.scene)
     {
         const auto pv = modMatrix_->value(track, params::ParamId::SeqStepProb);
         if (pv.hasOverride || pv.offset01 != 0.0f)
-            probDelta = pv.hasOverride ? (pv.override01 * 200.0f - 100.0f) : (pv.offset01 * 100.0f);
+        {
+            const float mmDelta =
+                pv.hasOverride ? ((pv.override01 * 200.0f - 100.0f) + pv.offset01 * 100.0f) : (pv.offset01 * 100.0f);
+            if (isFiniteF(mmDelta))
+                probDelta += mmDelta;
+        }
         const auto mv = modMatrix_->value(track, params::ParamId::SeqStepMute);
-        if (mv.hasOverride ? (mv.override01 >= 0.5f) : (mv.offset01 > 0.0f))
+        if (mv.hasOverride ? ((mv.override01 + mv.offset01) >= 0.5f) : (mv.offset01 > 0.0f))
             stepMuted = true;
     }
 
     if (stepMuted)
         return false;
 
-    const int delta = static_cast<int>(model::trackloop::floorExact(static_cast<double>(probDelta) + 0.5));
+    if (! isFiniteF(probDelta))
+        probDelta = 0.0f;
+    const float clampedDelta = std::clamp(probDelta, -200.0f, 200.0f);
+    const int delta = static_cast<int>(model::trackloop::floorExact(static_cast<double>(clampedDelta) + 0.5));
     const int eff = static_cast<int>(baseProb) + delta;
     if (eff <= 0)
         return false;

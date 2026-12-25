@@ -547,17 +547,44 @@ constexpr const char* backendName() noexcept
 #endif
 }
 
-// Vectorized peakAbs (4-wide body + scalar tail; exact finite semantics).
+// Vectorized peakAbs (4-wide body + scalar tail; any non-finite sample returns +Inf).
 inline float peakAbs(const float* x, int n) noexcept
 {
+    if (x == nullptr || n <= 0)
+        return 0.0f;
     auto p4 = F32x4::zero();
+    M32x4 nonFinite{};
+    const auto expMask = I32x4::splat(0x7F800000);
     const int body = n - n % 4;
     for (int i = 0; i < body; i += 4)
-        p4 = max(p4, abs(F32x4::load(x + i)));
+    {
+        const auto v = F32x4::load(x + i);
+#if APP_SIMD_NEON
+        const uint32x4_t bits = vreinterpretq_u32_f32(v.v);
+        const uint32x4_t mask = vreinterpretq_u32_s32(expMask.v);
+        nonFinite = nonFinite | M32x4{vceqq_u32(vandq_u32(bits, mask), mask)};
+#elif APP_SIMD_SSE2
+        const __m128i bits = _mm_castps_si128(v.v);
+        nonFinite = nonFinite | M32x4{_mm_cmpeq_epi32(_mm_and_si128(bits, expMask.v), expMask.v)};
+#else
+        const auto bits = bitsOf(v);
+        for (int k = 0; k < 4; ++k)
+            if ((static_cast<std::uint32_t>(bits.v[k]) & 0x7F800000u) == 0x7F800000u)
+                nonFinite.v[k] = ~0u;
+#endif
+        p4 = max(p4, abs(v));
+    }
+    if (any(nonFinite))
+        return std::numeric_limits<float>::infinity();
     float p = horizontalMax(p4);
     for (int i = body; i < n; ++i)
     {
-        const float a = x[i] < 0.0f ? -x[i] : x[i];
+        const float v = x[i];
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        if ((bits & 0x7F800000u) == 0x7F800000u)
+            return std::numeric_limits<float>::infinity();
+        const float a = v < 0.0f ? -v : v;
         p = a > p ? a : p;
     }
     return p;

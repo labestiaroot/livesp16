@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -118,7 +119,7 @@ void Engine::publishFeed() noexcept
     sources_.fillPlayPositions(focusedRack(), feedAcc_.position.data());
     feedAcc_.ppq = transport_.ppq();
     feedAcc_.patternStartPpq = b_->timing.patternStartPpq;
-    feedAcc_.focusedTrackOriginPpq = sequencer_.trackOriginPpq(focusedRack(), router_.selectedTrack());
+    feedAcc_.focusedTrackOriginPpq = sequencer_.trackOriginPpq(focusedRack(), focusedTrack());
     {
         // The playhead is what is heard: the render's position less the output latency (the MIDI clock's lead).
         const auto& a = midi_.clock().anchor();
@@ -360,10 +361,11 @@ void Engine::stepTransport() noexcept
     voicePool_.setGatedRacksMask(static_cast<std::uint16_t>(~(emitMask | ghostKeyRacks)));
     midi_.setGatedRacksMask(static_cast<std::uint16_t>(~audibleEmitMask));
     b.activeTrackPattern = b.timing.activeTrackPattern;
-    if (r.switched)
+    for (std::uint16_t m = r.switchedRacksMask; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
     {
-        fx_.clearRackStepLocks(b.timing.scene);
-        sources_.resetPlaybackLocksForRack(b.timing.scene);
+        const int rIdx = std::countr_zero(m);
+        fx_.clearRackStepLocks(rIdx);
+        sources_.resetPlaybackLocksForRack(rIdx);
     }
     if (r.sceneChanged)
         activateScene(b.timing.scene);
@@ -456,7 +458,7 @@ void Engine::stepModulation() noexcept
                 inst->pushStripMod(ev);
         },
         [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
-        { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
+        { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this, &fx_);
     if (lfos_.concurrentRacks())
         lfos_.processBackgroundRacks(
             ctx_, b.timing.scene, router_.blockEvents(), fx_, modSink_,
@@ -468,18 +470,27 @@ void Engine::stepModulation() noexcept
             },
             [](void* user, int fxSlot, const mod::StripPlugMod& ev) noexcept
             { static_cast<Engine*>(user)->stripModBus_.pushFx(fxSlot, ev); }, this);
-    motion_.process(ctx_, b.timing, matrix_, sequencer_.rackOriginsPpq(b.timing.scene));
+    const int focusedScene = b.timing.scene & (kScenes - 1);
+    std::array<std::uint8_t, kTracks> focusedTrackPatterns{};
+    for (int t = 0; t < kTracks; ++t)
+        focusedTrackPatterns[static_cast<std::size_t>(t)] = sequencer_.activePattern(focusedScene, t);
+    motion_.process(ctx_, b.timing, matrix_, sequencer_.rackOriginsPpq(focusedScene), &focusedTrackPatterns);
     if (lfos_.concurrentRacks())
     {
-        std::array<std::uint8_t, kScenes> bgRackPatterns{};
+        std::array<std::array<std::uint8_t, kTracks>, kScenes> bgRackPatterns{};
         std::array<const double*, kScenes> bgRackOrigins{};
         for (int r = 0; r < kScenes; ++r)
         {
-            bgRackPatterns[static_cast<std::size_t>(r)] = sequencer_.activePattern(r, 0);
-            bgRackOrigins[static_cast<std::size_t>(r)] = sequencer_.rackOriginsPpq(r);
+            const auto ri = static_cast<std::size_t>(r);
+            if (r == focusedScene)
+                bgRackPatterns[ri] = focusedTrackPatterns;
+            else
+                for (int t = 0; t < kTracks; ++t)
+                    bgRackPatterns[ri][static_cast<std::size_t>(t)] = sequencer_.activePattern(r, t);
+            bgRackOrigins[ri] = sequencer_.rackOriginsPpq(r);
         }
-        if (motion_.processBackgroundRacks(ctx_, b.timing, b.timing.scene, emitRacksMask_, bgRackPatterns,
-                                           bgRackOrigins, fx_, modSink_))
+        if (motion_.processBackgroundRacks(ctx_, b.timing, focusedScene, emitRacksMask_, bgRackPatterns, bgRackOrigins,
+                                           fx_, modSink_))
             matrix_.touchAll();
     }
     ribbon_.publish(matrix_);
@@ -490,7 +501,16 @@ void Engine::stepModulation() noexcept
             if (auto* inst = sources_.instrument(rack, track); inst != nullptr)
                 inst->pushStripMod(ev);
         },
-        [this](int fxSlot, const mod::StripPlugMod& ev) noexcept { stripModBus_.pushFx(fxSlot, ev); },
+        [this](int fxSlot, const mod::StripPlugMod& ev) noexcept
+        {
+            const int phys = fx_.mapLogicalToPhysical(static_cast<int>(ev.scene), fxSlot);
+            if (phys >= 0 && phys < base::kSparseTotalFxChainSlots)
+            {
+                mod::StripPlugMod physEv = ev;
+                physEv.fxSlot = static_cast<std::uint16_t>(phys);
+                stripModBus_.pushFx(phys, physEv);
+            }
+        },
         sources_.pluginTracksMask(focused));
     sources_.advancePlaybackGlides(kBlockFrames);
     seq::applyFxLocks(router_, fx_);

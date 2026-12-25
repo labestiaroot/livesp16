@@ -580,11 +580,15 @@ std::optional<double> getRaw(const model::Project& project, ParamId id, base::Sc
 
 bool setRaw(model::Project& project, ParamId id, base::Scope scope, double modelValue) noexcept
 {
-    return withRoot(project, spec(id), scope, false,
-                    [modelValue](auto get, auto put, auto& root)
+    const auto& s = spec(id);
+    const double lo = std::min(s.minValue * s.modelScale, s.maxValue * s.modelScale);
+    const double hi = std::max(s.minValue * s.modelScale, s.maxValue * s.modelScale);
+    const double safe = std::clamp(std::isfinite(modelValue) ? modelValue : s.defaultValue * s.modelScale, lo, hi);
+    return withRoot(project, s, scope, false,
+                    [safe](auto get, auto put, auto& root)
                     {
                         const double before = get(root);
-                        put(root, modelValue);
+                        put(root, safe);
                         return get(root) != before;
                     });
 }

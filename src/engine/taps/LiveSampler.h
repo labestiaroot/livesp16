@@ -75,6 +75,7 @@ struct LiveTake
     std::int64_t start = -1, length = 0; // ring window [start, start + length)
     std::int32_t nudge = 0;
     bool loopAfterRec = false;
+    std::uint8_t rack = 0;
     std::uint8_t track = 0;
 };
 

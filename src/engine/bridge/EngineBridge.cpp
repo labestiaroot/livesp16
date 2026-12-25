@@ -189,6 +189,13 @@ int EngineBridge::queuedPatternFor(int scene, int track) const noexcept
     return static_cast<int>(engine_.switcher().queuedPatternFor(scene, track));
 }
 
+int EngineBridge::physicalFxSlot(int scene, int logicalSlot) const noexcept
+{
+    if (! validScene(scene))
+        return -1;
+    return engine_.fx().mapLogicalToPhysical(scene, logicalSlot);
+}
+
 bool EngineBridge::installRaw(InstallKind kind, int scene, int index, const void* object,
                               void (*destroy)(const void*) noexcept) noexcept
 {

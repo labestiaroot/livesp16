@@ -718,12 +718,16 @@ int XyFx::loopLength(double beats) const noexcept
 {
     if (ring_ == nullptr || ring_->frames <= static_cast<std::size_t>(kWrapFrames + kBlockFrames))
         return kBlockFrames;
-    const double bpm = block_ != nullptr && block_->bpm > 0.0 ? block_->bpm : 120.0; // lint-ok: stopped tempo
+    const double bpm =
+        (block_ != nullptr && std::isfinite(block_->bpm) && block_->bpm > 0.0) ? block_->bpm : 120.0; // lint-ok: stopped tempo
     double len = beats * 60.0 / bpm * sampleRate_;
     const double room = static_cast<double>(ring_->frames) - kWrapFrames - kBlockFrames;
+    if (! std::isfinite(len) || len <= 1.0 || ! std::isfinite(room) || room <= 1.0)
+        return kBlockFrames;
     while (len > room && len > 1.0)
         len *= 0.5;
-    return std::max(1, static_cast<int>(len));
+    const double maxInt = static_cast<double>(std::numeric_limits<int>::max());
+    return std::max(1, static_cast<int>(std::clamp(len, 1.0, maxInt)));
 }
 
 void XyFx::startLoop() noexcept
@@ -733,13 +737,32 @@ void XyFx::startLoop() noexcept
     repeatGain_ = 1.0f;
     loopLen_ = 0;
     if (ring_ != nullptr && ring_->frames > static_cast<std::size_t>(kWrapFrames + kBlockFrames) && block_ != nullptr &&
-        block_->playing && block_->ppqEnd > block_->ppqStart)
+        block_->playing && std::isfinite(block_->ppqStart) && std::isfinite(block_->ppqEnd) &&
+        block_->ppqEnd > block_->ppqStart)
     {
         const double ppqPerFrame = (block_->ppqEnd - block_->ppqStart) / kBlockFrames;
-        const double nearest = std::round(block_->ppqStart);
-        const auto offset = static_cast<std::int64_t>(std::llround((nearest - block_->ppqStart) / ppqPerFrame));
         const auto history = static_cast<std::int64_t>(ring_->frames) - kWrapFrames - kBlockFrames;
-        anchor_ = std::max(historyStart_, frame_ + std::max(offset, -history));
+        if (std::isfinite(ppqPerFrame) && ppqPerFrame > 0.0)
+        {
+            const double nearest = std::round(block_->ppqStart);
+            const double rawOffset = (nearest - block_->ppqStart) / ppqPerFrame;
+            if (std::isfinite(rawOffset))
+            {
+                constexpr double kMaxI64 = 9223372036854774784.0; // largest double < 2^63
+                const double maxForward =
+                    frame_ > 0 ? std::min(kMaxI64, static_cast<double>(std::numeric_limits<std::int64_t>::max() - frame_))
+                               : kMaxI64;
+                const double clampedOffset = std::clamp(rawOffset, -static_cast<double>(history), maxForward);
+                const auto offset = static_cast<std::int64_t>(std::llround(clampedOffset));
+                const std::int64_t safeOffset = std::max(offset, -history);
+                if (safeOffset > 0 && frame_ > std::numeric_limits<std::int64_t>::max() - safeOffset)
+                    anchor_ = std::numeric_limits<std::int64_t>::max();
+                else if (safeOffset < 0 && frame_ < std::numeric_limits<std::int64_t>::min() - safeOffset)
+                    anchor_ = historyStart_;
+                else
+                    anchor_ = std::max(historyStart_, frame_ + safeOffset);
+            }
+        }
     }
     preRoll_ = static_cast<int>(std::min<std::int64_t>(kWrapFrames, anchor_ - historyStart_));
 }

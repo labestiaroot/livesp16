@@ -32,6 +32,9 @@ template <int N> void AmpEnvelopeLanes<N>::prepare(double sampleRate) noexcept
     tables_.prepare(sampleRate);
     for (int i = 0; i < 128; ++i)
         peakGain_[static_cast<std::size_t>(i)] = AmpEnvTables::velocityLevel(i);
+    focusedRack_ = 0;
+    for (int r = 0; r < base::kScenes; ++r)
+        rackBase_[static_cast<std::size_t>(r)].fill(AmpEnvParams{});
     for (int lane = 0; lane < N; ++lane)
     {
         base_[static_cast<std::size_t>(lane)] = AmpEnvParams{};
@@ -44,15 +47,43 @@ template <int N> void AmpEnvelopeLanes<N>::setTempo(double bpm) noexcept
     tables_.setTempo(bpm);
 }
 
-template <int N> void AmpEnvelopeLanes<N>::setParams(int lane, const AmpEnvParams& p, double bpm) noexcept
+template <int N> void AmpEnvelopeLanes<N>::setFocusedRack(int rack) noexcept
 {
-    auto& base = base_[static_cast<std::size_t>(lane)];
+    const int r = rack & (base::kScenes - 1);
+    if (r == focusedRack_)
+        return;
+    focusedRack_ = r;
+    const auto ri = static_cast<std::size_t>(r);
+    for (int lane = 0; lane < N; ++lane)
+    {
+        const auto li = static_cast<std::size_t>(lane);
+        base_[li] = rackBase_[ri][li];
+    }
+}
+
+template <int N>
+void AmpEnvelopeLanes<N>::setParams(int rack, int lane, const AmpEnvParams& p, double bpm) noexcept
+{
+    if (lane < 0 || lane >= N)
+        return;
+    const int r = rack & (base::kScenes - 1);
+    const auto ri = static_cast<std::size_t>(r);
+    const auto li = static_cast<std::size_t>(lane);
+    rackBase_[ri][li] = p;
+    if (r != focusedRack_)
+        return;
+    auto& base = base_[li];
     const bool bypassFlip = base.bypass != p.bypass;
     base = p;
     if (p.sync)
         tables_.setTempo(bpm);
     if (bypassFlip)
         bypassChanged(lane);
+}
+
+template <int N> void AmpEnvelopeLanes<N>::setParams(int lane, const AmpEnvParams& p, double bpm) noexcept
+{
+    setParams(focusedRack_, lane, p, bpm);
 }
 
 template <int N> void AmpEnvelopeLanes<N>::setModulation(int lane, AmpEnvField field, const ModValue* v) noexcept

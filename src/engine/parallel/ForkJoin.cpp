@@ -83,8 +83,10 @@ void ForkJoin::run(Job job, void* ctx, std::uint32_t maskA, std::uint32_t maskB)
     for (std::uint32_t d = done_.load(std::memory_order_acquire); ! reached(d, ticket);
          d = done_.load(std::memory_order_acquire))
     {
-        if (! hasWorker()) // the helper stopped before taking the job: do it here
+        if (! hasWorker()) // the helper stopped before taking the job (or after completing it): re-check done_
         {
+            if (reached(done_.load(std::memory_order_acquire), ticket))
+                return;
             job(ctx, maskB);
             return;
         }

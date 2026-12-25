@@ -28,6 +28,12 @@ constexpr float kHyst = 1.4125376f;                        // 0x3fb4ce08, +3 dB
 constexpr float kMeterDecay = 0.89125091f;                 // 0x3f642905, −1 dB per block
 constexpr double kSqrt2 = static_cast<double>(1.4142135f); // the double of the float literal (0x3ff6a09e60000000)
 
+bool isFiniteSample(float x) noexcept
+{
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &x, sizeof(bits));
+    return (bits & 0x7F800000u) != 0x7F800000u;
+}
 int rintEven(float x) noexcept
 {
     return static_cast<int>(std::nearbyintf(x));
@@ -311,12 +317,22 @@ void Compressor::detectRms(const float* l, const float* r) noexcept // slot 25 i
         else
             w = 1.0f;
         const float old = w * ring[pos];
-        const float a = l[i] * l[i];
-        const float b = r[i] * r[i];
-        const float x = a > b ? a : b;
+        const float li = isFiniteSample(l[i]) ? l[i] : 0.0f;
+        const float ri = isFiniteSample(r[i]) ? r[i] : 0.0f;
+        const float a = li * li;
+        const float b = ri * ri;
+        float x = a > b ? a : b;
+        if (! std::isfinite(x) || x < 0.0f)
+            x = 0.0f;
         s = s - static_cast<double>(old);
         ring[pos] = x;
         s = s + static_cast<double>(x);
+        if (! std::isfinite(s) || s < 0.0)
+        {
+            std::fill(ring_.begin(), ring_.end(), 0.0f);
+            s = 0.0;
+            cnt_ = 0;
+        }
         const float ms = static_cast<float>(s * static_cast<double>(invWin_));
         if (ms > mx)
         {
@@ -329,7 +345,7 @@ void Compressor::detectRms(const float* l, const float* r) noexcept // slot 25 i
     pos_ = pos;
     sum_ = s;
     const float lv = static_cast<float>(std::sqrt(static_cast<double>(mx)) * kSqrt2);
-    peak_ = lv < ck::kLevelFloor ? ck::kLevelFloor : lv;
+    peak_ = (! std::isfinite(lv) || lv < ck::kLevelFloor) ? ck::kLevelFloor : lv;
 }
 
 void Compressor::gainComputer() noexcept // gain_stage 0xf8c40 up to the per-sample ramp
@@ -630,8 +646,22 @@ void Compressor::processVector(float* left, float* right) noexcept
 void Compressor::process(float* left, float* right, const ProcessContext& ctx) noexcept
 {
     scActive_ = (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr);
-    const float* keyL = ctx.sidechainL != nullptr ? ctx.sidechainL : left;
-    const float* keyR = ctx.sidechainR != nullptr ? ctx.sidechainR : right;
+    alignas(16) float scL[base::kBlockFrames];
+    alignas(16) float scR[base::kBlockFrames];
+    const float* keyL = left;
+    const float* keyR = right;
+    if (ctx.sidechainL != nullptr)
+    {
+        for (int i = 0; i < base::kBlockFrames; ++i)
+            scL[i] = isFiniteSample(ctx.sidechainL[i]) ? ctx.sidechainL[i] : 0.0f;
+        keyL = scL;
+    }
+    if (ctx.sidechainR != nullptr)
+    {
+        for (int i = 0; i < base::kBlockFrames; ++i)
+            scR[i] = isFiniteSample(ctx.sidechainR[i]) ? ctx.sidechainR[i] : 0.0f;
+        keyR = scR;
+    }
     run<true>(left, right, keyL, keyR);
 }
 } // namespace fx::effects

@@ -176,25 +176,33 @@ std::int8_t ScenePatternSwitcher::queuedPatternFor(int scene, int track) const n
     return queuedTrackPattern_[static_cast<std::size_t>(scene)][static_cast<std::size_t>(track)];
 }
 
-void ScenePatternSwitcher::applyScopedQueue() noexcept
+std::uint16_t ScenePatternSwitcher::applyScopedQueue() noexcept
 {
+    std::uint16_t switchedMask = 0;
     for (std::uint32_t m = scopedPendingScenesMask_; m != 0; m &= m - 1)
     {
         const int s = __builtin_ctz(m);
         const auto si = static_cast<std::size_t>(s);
+        bool sceneSwitched = false;
         for (std::uint32_t tm = scopedPendingTrackMask_[si]; tm != 0; tm &= tm - 1)
         {
             const int t = __builtin_ctz(tm);
             const auto ti = static_cast<std::size_t>(t);
             const std::int8_t q = queuedTrackPattern_[si][ti];
             if (q >= 0 && validPattern(q))
+            {
                 activeTrackPattern_[si][ti] = static_cast<std::uint8_t>(q);
+                sceneSwitched = true;
+            }
             queuedTrackPattern_[si][ti] = -1;
         }
+        if (sceneSwitched)
+            switchedMask = static_cast<std::uint16_t>(switchedMask | (1u << (si & (kScenes - 1))));
         scopedPendingTrackMask_[si] = 0;
     }
     scopedPendingScenesMask_ = 0;
     ++patternVersion_;
+    return switchedMask;
 }
 
 void ScenePatternSwitcher::applyQueue(float value) noexcept
@@ -314,6 +322,8 @@ void ScenePatternSwitcher::switchTo(double at, int frame, SwitchResult& r) noexc
     else
         start = at; // RESTART: the new pattern's step 1 sits on the boundary
     r.switched = true;
+    r.switchedRacksMask =
+        static_cast<std::uint16_t>(r.switchedRacksMask | (1u << (static_cast<unsigned>(scene) & (kScenes - 1))));
     r.sceneChanged = scene != state_.scene;
     r.frame = frame;
     lastSwitchFrame_ = static_cast<std::uint8_t>(frame);
@@ -380,8 +390,9 @@ SwitchResult ScenePatternSwitcher::advance(const BlockContext& ctx, BlockBuffers
                     switchTo(b, frame, r);
                 if (scopedPending)
                 {
-                    applyScopedQueue();
-                    if (! legacyPending)
+                    const std::uint16_t scopedMask = applyScopedQueue();
+                    r.switchedRacksMask = static_cast<std::uint16_t>(r.switchedRacksMask | scopedMask);
+                    if (! legacyPending && scopedMask != 0)
                     {
                         r.switched = true;
                         r.frame = frame;
@@ -423,8 +434,9 @@ SwitchResult ScenePatternSwitcher::advance(const BlockContext& ctx, BlockBuffers
             switchTo(p0 > 0.0 ? p0 : 0.0, 0, r); // SCN-024: stopped (or counting in) — immediate, at the block start
         if (scopedPending)
         {
-            applyScopedQueue();
-            if (! legacyPending)
+            const std::uint16_t scopedMask = applyScopedQueue();
+            r.switchedRacksMask = static_cast<std::uint16_t>(r.switchedRacksMask | scopedMask);
+            if (! legacyPending && scopedMask != 0)
             {
                 r.switched = true;
                 r.frame = 0;

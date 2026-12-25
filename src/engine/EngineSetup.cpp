@@ -189,7 +189,9 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         sources_.setRackInput(s, t, tr.input);
         sources_.setChokeGroup(s, t, tr.chokeGroup);
         sources_.setPlayback(s, t, tr.playback);
-        voicePool_.setEnvParams(s, t, tr.env, ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
+        const double bpm = ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm();
+        sources_.envelopes().setParams(s, t, tr.env, bpm);
+        voicePool_.setEnvParams(s, t, tr.env, bpm);
     }
     for (int p = 0; p < seq::kPatterns; ++p)
     {
@@ -315,7 +317,7 @@ void Engine::activateScene(int s) noexcept
             src.setSample(samples_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]);
             src.setPlayback(playback_.at(s, t));
             src.setSliceMap(m);
-            sources_.envelopes().setParams(t, env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)],
+            sources_.envelopes().setParams(s, t, env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)],
                                            ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
         }
         slicePads_.setMap(t, m);
@@ -394,8 +396,7 @@ void Engine::setEnvelope(int s, int t, const mod::AmpEnvParams& p) noexcept
     env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = p;
     const double bpm = ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm();
     voicePool_.setEnvParams(s, t, p, bpm);
-    if (s == currentScene())
-        sources_.envelopes().setParams(t, p, bpm);
+    sources_.envelopes().setParams(s, t, p, bpm);
 }
 
 int Engine::heardOffset(std::int64_t timeNs) const noexcept

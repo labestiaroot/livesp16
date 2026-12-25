@@ -149,6 +149,8 @@ public:
     }
     std::uint16_t thruRacksMask() const noexcept { return thruRacksMask_; }
     std::uint16_t pluginRacksMask() const noexcept { return pluginRacksMask_; }
+    // Core 1 post-ForkJoin reconciliation of pluginTracksMask_ / pluginRacksMask_ for fading tails ended in renderImpl().
+    void reconcileFadeMasks() noexcept;
 
     static constexpr int kFading = 4; // instruments fading out per (rack, track) (matches PreviewVoice kMaxFadingHeads)
     std::uint64_t fadeForcedDrops() const noexcept { return fadeForcedDrops_; }
@@ -198,6 +200,8 @@ private:
 
     std::array<std::uint16_t, base::kScenes> thruTracksMask_{};
     std::array<std::uint16_t, base::kScenes> pluginTracksMask_{};
+    std::array<std::atomic<std::uint16_t>, base::kScenes> fadeClearedTracks_{};
+    static_assert(std::atomic<std::uint16_t>::is_always_lock_free);
     std::array<std::uint16_t, base::kScenes> glidingTracksMask_{};
     std::uint16_t thruRacksMask_ = 0;
     std::uint16_t pluginRacksMask_ = 0;

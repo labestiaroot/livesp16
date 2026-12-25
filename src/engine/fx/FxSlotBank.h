@@ -78,6 +78,7 @@ public:
     bool releaseTrackChain(int rack, int track) noexcept;
     int trackChainFor(int rack, int track) const noexcept;
     int insertSlotForRack(int rack, int track, int unit) const noexcept;
+    int mapLogicalToPhysical(int rack, int logicalSlot) const noexcept;
     const std::array<std::uint64_t, kTrackChainMaskWords>& allocatedChainsMask() const noexcept
     {
         return allocatedChainsMask_;
@@ -300,7 +301,6 @@ private:
     };
 
     int mapLogicalToPhysical(int rack, int logicalSlot, bool allocIfMissing) noexcept;
-    int mapLogicalToPhysical(int rack, int logicalSlot) const noexcept;
     void pushPhysical(int p, int type, int k) noexcept;
     ::fx::effects::Plugin* pluginEffectPhysical(int p) const noexcept;
     void attachPluginPhysical(int p) noexcept;

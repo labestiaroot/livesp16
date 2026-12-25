@@ -439,7 +439,7 @@ void FxSlotBank::applyTrackStepLocksToChain(int chain, const FxStepLocks& locks)
 {
     if (chain < 0 || chain >= kMaxTrackChains)
         return;
-    for (int u = 0; u < base::kInsertsPerTrack; ++u)
+    for (int u = 0; u < base::kTrackChainMax; ++u)
     {
         const int p = sparseInsertSlot(chain, u);
         const int t = physicalSlot(p).pending();

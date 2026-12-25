@@ -131,6 +131,7 @@ public:
     std::uint64_t switchSeq() const noexcept { return switchSeq_.load(std::memory_order_acquire); }
     int activePatternFor(int scene, int track) const noexcept;
     int queuedPatternFor(int scene, int track) const noexcept;
+    int physicalFxSlot(int scene, int logicalSlot) const noexcept;
 
 private:
     struct Held

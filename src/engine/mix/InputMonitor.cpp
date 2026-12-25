@@ -3,6 +3,9 @@
 #include "dsp/GainLaw.h"
 #include "engine/mix/RouterKernels.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace engine::mix
 {
 namespace
@@ -25,8 +28,13 @@ void InputMonitor::prepare(double) noexcept
 
 void InputMonitor::setLevel(float index) noexcept
 {
-    int i = static_cast<int>(index < 0.0f ? index - 0.5f : index + 0.5f);
-    i = i < 0 ? 0 : (i > 127 ? 127 : i);
+    int i = 0;
+    if (std::isfinite(index))
+    {
+        const double d = std::clamp(static_cast<double>(index), 0.0, 127.0);
+        i = static_cast<int>(d + 0.5);
+        i = i < 0 ? 0 : (i > 127 ? 127 : i);
+    }
     levelIndex_ = i;
     level_.setTarget(dsp::GainLaw::gain(i), 0);
 }

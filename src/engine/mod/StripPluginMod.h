@@ -41,7 +41,7 @@ struct StripPlugMod
     StripPlugScope scope = StripPlugScope::TrackInstrument;
     std::uint8_t scene = 0;
     std::uint8_t track = 0;
-    std::uint16_t fxSlot = 0; // 0..173
+    std::uint16_t fxSlot = 0; // 0..438 (base::kSparseTotalFxChainSlots - 1)
     std::uint8_t channel = 0; // 0=track default, 1..16 explicit
     std::uint8_t flags = 0;
 };
@@ -115,7 +115,7 @@ public:
 
     bool pushFx(int slot, const StripPlugMod& ev) noexcept
     {
-        if (slot < 0 || slot >= base::kTotalFxChainSlots)
+        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
             return false;
         fxTargetScenes_[static_cast<std::size_t>(slot)].store(ev.scene, std::memory_order_release);
         return fxQueues_[static_cast<std::size_t>(slot)].push(ev);
@@ -123,14 +123,14 @@ public:
 
     bool popFx(int slot, StripPlugMod& out) noexcept
     {
-        if (slot < 0 || slot >= base::kTotalFxChainSlots)
+        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
             return false;
         return fxQueues_[static_cast<std::size_t>(slot)].pop(out);
     }
 
     std::uint8_t targetSceneFx(int slot) const noexcept
     {
-        if (slot < 0 || slot >= base::kTotalFxChainSlots)
+        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
             return 0xFFu;
         return fxTargetScenes_[static_cast<std::size_t>(slot)].load(std::memory_order_acquire);
     }
@@ -138,15 +138,15 @@ public:
     // Consumer side only (the thread that pops): true when the slot's queue holds strip-mod events.
     bool hasFx(int slot) const noexcept
     {
-        if (slot < 0 || slot >= base::kTotalFxChainSlots)
+        if (slot < 0 || slot >= base::kSparseTotalFxChainSlots)
             return false;
         return fxQueues_[static_cast<std::size_t>(slot)].hasItems();
     }
 
 private:
     static constexpr std::size_t kFxQueueCapacity = 16;
-    std::array<StripPlugModSpsc<kFxQueueCapacity>, base::kTotalFxChainSlots> fxQueues_ {};
-    std::array<std::atomic<std::uint8_t>, base::kTotalFxChainSlots> fxTargetScenes_ {};
+    std::array<StripPlugModSpsc<kFxQueueCapacity>, base::kSparseTotalFxChainSlots> fxQueues_ {};
+    std::array<std::atomic<std::uint8_t>, base::kSparseTotalFxChainSlots> fxTargetScenes_ {};
 };
 
 class StripPlugModRegistry

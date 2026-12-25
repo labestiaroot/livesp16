@@ -635,9 +635,43 @@ bool FxShell::process(float* left, float* right, const ProcessContext& ctx, bool
                               measurePeak ? &peakL : nullptr, measurePeak ? &peakR : nullptr)) [[unlikely]]
         muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
     if (measurePeak)
-        inputPeak_ = peakL > peakR ? peakL : peakR;
+    {
+        const float p = peakL > peakR ? peakL : peakR;
+        inputPeak_ = std::isfinite(p) ? p : 0.0f;
+    }
     gate_.in.apply(cl_ + i0, cr_ + i0, n); // input fade 0x1074c4 (a no-op at gain 1 in mode 0)
-    effect_->process(cl_, cr_, ctx);       // slot 25: 64 frames, wet only
+    ProcessContext cleanCtx = ctx;
+    alignas(16) float scL[base::kBlockFrames];
+    alignas(16) float scR[base::kBlockFrames];
+    if (ctx.sidechainL != nullptr || ctx.sidechainR != nullptr)
+    {
+        const float* inL = ctx.sidechainL != nullptr ? ctx.sidechainL : ctx.sidechainR;
+        const float* inR = ctx.sidechainR != nullptr ? ctx.sidechainR : ctx.sidechainL;
+        if (hasNonFinite(inL, inR, base::kBlockFrames)) [[unlikely]]
+        {
+            if (ctx.sidechainL != nullptr)
+            {
+                for (int i = 0; i < base::kBlockFrames; ++i)
+                {
+                    std::uint32_t bits = 0;
+                    std::memcpy(&bits, &ctx.sidechainL[i], sizeof(bits));
+                    scL[i] = isNonFiniteBits(bits) ? 0.0f : ctx.sidechainL[i];
+                }
+                cleanCtx.sidechainL = scL;
+            }
+            if (ctx.sidechainR != nullptr)
+            {
+                for (int i = 0; i < base::kBlockFrames; ++i)
+                {
+                    std::uint32_t bits = 0;
+                    std::memcpy(&bits, &ctx.sidechainR[i], sizeof(bits));
+                    scR[i] = isNonFiniteBits(bits) ? 0.0f : ctx.sidechainR[i];
+                }
+                cleanCtx.sidechainR = scR;
+            }
+        }
+    }
+    effect_->process(cl_, cr_, cleanCtx);  // slot 25: 64 frames, wet only
     if (hasNonFinite(cl_, cr_, base::kBlockFrames)) [[unlikely]]
         muteAndResetBlock(cl_, cr_, left, right, effect_, hpf_);
     if (law_ == nullptr)
