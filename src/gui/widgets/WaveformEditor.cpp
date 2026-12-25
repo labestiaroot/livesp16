@@ -108,9 +108,13 @@ bool pyramidOf(const WaveOverview& o, Pyramid& p) noexcept
 
 float sampleAt(const WaveOverview& o, int c, std::int64_t i) noexcept
 {
+    if (c < 0 || c >= o.channels || i < 0 || i >= o.frames)
+        return 0.0f;
     if (o.ch != nullptr && o.ch[c] != nullptr)
         return o.ch[c][i];
-    return static_cast<float>(o.ch16[c][i]) * (1.0f / 32768.0f);
+    if (o.ch16 != nullptr && o.ch16[c] != nullptr)
+        return static_cast<float>(o.ch16[c][i]) * (1.0f / 32768.0f);
+    return 0.0f;
 }
 
 // The straight line between samples at frame t (clamped to the sample), every channel.

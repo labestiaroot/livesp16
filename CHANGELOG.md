@@ -6,6 +6,11 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
 
 ## [Unreleased]
 
+### Changed
+- Post-v1.0.0 development (Mainline Linux 6.12 LTS drivers, USB Audio UAC2 Multitrack, and Ableton Link remain in DEV STAGE).
+
+## [1.0.0] - 2026-12-27
+
 ### Added
 - **PR-B7B — Live Modulation Ticks, TWO TONE Waveform, SCROLL NAMES Marquee, Bloque 7 800x480 Visual Audit & Illustrated User Manual (`#182`):**
   - **Live Modulation Ticks (See What You Hear):** compact lock-free `viewmodel::FocusedModSnapshot` (`124 B` POD, `kFocusedModView`) populated with O(1) idle skip in `ModMatrix::fillFocusedSnapshot` / `LfoStage::TrackModSink::liveValue01` / `Engine::publishFeed` without inflating `EngineMsg <= 32`, driving live `p.mod` ticks across `ParamColumn`, `ShellStrip` (Track/Rack/FX), `MixerScreen`/`ChannelStrip` (Layer 1 Racks & Layer 2 Tracks), and `EffectPanelPaint`.
@@ -265,6 +270,7 @@ release notes (`0.1.0`–`0.2.3`) are preserved below for lineage.
     Touch Strip release debounce, selector acceleration, targeted RT memory locking, and off-RT disk streaming.
 
 ### Fixed
+- **v1.0.0 Release Candidate Hardening & Certification (`#183`):** guarded `WaveformEditor::sampleAt` against null channel pointers and out-of-range channel/frame indices, closed Bloque 8 L4 Forensic Mutation Testing (`12/12`, `100% KILLED`, adding producer-side `markMuted=false` PostFader silence assertion for `MixerRack`), bumped version `0.0.1 -> 1.0.0`, updated `docs/HARDWARE-BURNIN-CHECKLIST.md` for all v1.0.0 stage features, and certified the hardware `armel softfp <= GLIBC_2.13` release binary.
 - **PR-B7A-R3 — Bloque 7 Round 3 Final 16x16 Swiss-Watch SSOT Closure (`#181`):**
   - **16x16 Concurrent Background-Rack Motion Sequences (`MotionPlayer`, `Engine`):** added `MotionPlayer::processBackgroundRacks(...)` (zero-alloc, per-rack polymeter `ownGridMask` + `rackOriginsPpq`, exact `ModMatrix` override parity across Track/Rack/Send A/Send B FX and Track params, clean focused-rack handoff via `matrix_.touchAll()`, and full release on mute/stop/pattern change/reset) wired into `Engine::stepModulation`.
   - **Restored `sizeof(EngineMsg) <= 32` (`EngineMsg`, `EngineBridge`):** moved `MuteLatchMsg` (34 B) out of the `EngineMsg` variant (`variant_size == 9`) into a wait-free atomic seqlock staging path in `EngineBridge::setArmedMutes()`/`drain()` and restored `static_assert(sizeof(EngineMsg) <= 32)`.
@@ -613,7 +619,8 @@ and TORAIZ AS-1 tracks. It also opens SP-16 projects.
 ### Not available yet
 - PRO DJ LINK sync, SAVE AS PACKAGE, EXPORT / IMPORT SCENE, AUDIO INPUT BPM, and a ready-made Linux build.
 
-[Unreleased]: https://github.com/labestiaroot/livesp16/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/labestiaroot/livesp16/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/labestiaroot/livesp16/compare/v0.0.1...v1.0.0
 [0.0.1]: https://github.com/labestiaroot/livesp16/releases/tag/v0.0.1
 [0.2.3]: https://github.com/freesp16/freesp16/releases/tag/v0.2.3
 [0.2.2]: https://github.com/freesp16/freesp16/releases/tag/v0.2.2
