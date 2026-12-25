@@ -104,7 +104,8 @@ struct SequencePart
                 feed != nullptr &&
                 (feed->pattern == patIdx ||
                  (sh.ctx.surface != nullptr && sh.ctx.surface->performer().activePatternFor(sh.scene(), t) == patIdx));
-            if (feed != nullptr && feed->playing && feed->ppq >= 0.0 && feed->scene == sh.scene() && patPlaying)
+            if (feed != nullptr && feed->playing && feed->ppq >= 0.0 &&
+                static_cast<int>(feed->focusedRack) == sh.scene() && patPlaying)
             {
                 const double heardPpq =
                     (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0) ? feed->heardPpq : feed->ppq;

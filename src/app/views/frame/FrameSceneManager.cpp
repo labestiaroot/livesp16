@@ -24,8 +24,14 @@ public:
     explicit SetScopeOnlyQuiet(model::PatternScope scope) noexcept : Command(edit::CommandKind::Other), scope_(scope) {}
     std::string_view label() const override { return "PATTERN SCOPE"; }
     void apply(model::Project& p) override { p.settings.patternScope = scope_; }
-    std::unique_ptr<edit::Command> inverse(const model::Project&) const override { return nullptr; }
-    void collectChanges(edit::ChangeSet&) const override {}
+    std::unique_ptr<edit::Command> inverse(const model::Project& before) const override
+    {
+        return std::make_unique<SetScopeOnlyQuiet>(before.settings.patternScope);
+    }
+    void collectChanges(edit::ChangeSet& cs) const override
+    {
+        cs.add(edit::StructuralChange{edit::Structure::TrackPattern, base::Scope::project(), {}});
+    }
     std::size_t sizeBytes() const override { return sizeof(*this); }
 
 private:
@@ -300,8 +306,10 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addCommand("track.toggleMuteInRack",
                  [s](const UiCommand& c)
                  {
-                     const int scene = c.a & (base::kScenes - 1);
-                     const int track = c.b & (base::kTracks - 1);
+                     if (c.a < 0 || c.a >= base::kScenes || c.b < 0 || c.b >= base::kTracks)
+                         return false;
+                     const int scene = c.a;
+                     const int track = c.b;
                      const bool on = s->project().scenes[frameAt(scene)].tracks[frameAt(track)].mute;
                      const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{track});
                      return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackMute, scope, on ? 0.0 : 1.0,
@@ -310,8 +318,10 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
     r.addCommand("track.toggleSoloInRack",
                  [s](const UiCommand& c)
                  {
-                     const int scene = c.a & (base::kScenes - 1);
-                     const int track = c.b & (base::kTracks - 1);
+                     if (c.a < 0 || c.a >= base::kScenes || c.b < 0 || c.b >= base::kTracks)
+                         return false;
+                     const int scene = c.a;
+                     const int track = c.b;
                      const bool on = s->project().scenes[frameAt(scene)].tracks[frameAt(track)].solo;
                      const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{track});
                      return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackSolo, scope, on ? 0.0 : 1.0,

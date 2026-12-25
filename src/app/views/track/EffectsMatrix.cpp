@@ -153,7 +153,8 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
         outRow.thruBypass = tr.thruBypass;
         outRow.muted = domain::effectiveTrackMuted(tr.mute, tr.solo, selAnySolo);
         outRow.soloed = tr.solo;
-        outRow.hasContent = ! tr.playback.sample.empty() || tr.type != model::TrackType::Sample;
+        outRow.hasContent = tr.type != model::TrackType::Sample ||
+                            (! tr.playback.sample.empty() && proj.sample(tr.playback.sample) != nullptr);
         if (! tr.name.empty())
             outRow.name.set(tr.name);
         else if (tr.type == model::TrackType::Sample && ! tr.playback.sample.empty())
@@ -183,7 +184,8 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
         for (int t = 0; t < base::kTracks; ++t)
         {
             const auto& tr = sc.tracks[static_cast<std::size_t>(t)];
-            if (! tr.playback.sample.empty() || tr.type != model::TrackType::Sample)
+            if (tr.type != model::TrackType::Sample ||
+                (! tr.playback.sample.empty() && proj.sample(tr.playback.sample) != nullptr))
                 rackHasTrackContent = true;
             for (int u = 0; u < base::kTrackChainMax; ++u)
             {

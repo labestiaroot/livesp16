@@ -255,10 +255,10 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
     if (live)
     {
         const int track0 = (state.selectedTrack - 1) & (base::kTracks - 1);
-        if (track0 != lastFocusedTrack_)
+        if (track0 != lastPostedFocusedTrack_)
         {
-            engine_->bridge().setFocusedTrack(track0);
-            lastFocusedTrack_ = track0;
+            if (engine_->bridge().control(engine::bridge::ControlId::SelectedTrack, 0.0f, false, track0))
+                lastPostedFocusedTrack_ = track0;
         }
         engine_->collect();
         frameFeed_ = engine_->feed();
@@ -270,7 +270,7 @@ bool GuiHost::frame(hal::RenderSurface& surface, double nowMs)
         frameFeed_ = {};
         context_.frameFeed = nullptr;
         focusedMod_ = {};
-        lastFocusedTrack_ = -1;
+        lastPostedFocusedTrack_ = -1;
     }
     if (context_.settings != nullptr)
     {

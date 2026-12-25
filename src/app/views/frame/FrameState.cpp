@@ -22,12 +22,12 @@ using SwitchOp = engine::bridge::SwitchOp;
 class SyncActivePatternsQuiet final : public edit::Command
 {
 public:
-    explicit SyncActivePatternsQuiet(const engine::seq::ScenePatternSwitcher& sw) noexcept
-        : Command(edit::CommandKind::Other)
+    explicit SyncActivePatternsQuiet(const engine::UiFeed& feed) noexcept : Command(edit::CommandKind::Other)
     {
         for (int s = 0; s < base::kScenes; ++s)
             for (int t = 0; t < base::kTracks; ++t)
-                patterns_[frameAt(s)][frameAt(t)] = sw.activePatternFor(s, t);
+                patterns_[frameAt(s)][frameAt(t)] = static_cast<std::uint8_t>(
+                    feed.activeTrackPattern[frameAt(s)][frameAt(t)] & (base::kPatterns - 1));
     }
     std::string_view label() const override { return "SYNC PATTERNS"; }
     void apply(model::Project& p) override
@@ -122,13 +122,14 @@ void FrameState::follow()
         requestedScene = requestedPattern = -1;
     }
     run(sc::setCurrent(project(), feed.scene, feed.pattern));
-    const auto& sw = ctx.engine->engine().switcher();
     bool differs = false;
     for (int s = 0; s < base::kScenes && ! differs; ++s)
         for (int t = 0; t < base::kTracks && ! differs; ++t)
-            differs = project().scenes[frameAt(s)].trackPatterns[frameAt(t)] != sw.activePatternFor(s, t);
+            differs = project().scenes[frameAt(s)].trackPatterns[frameAt(t)] !=
+                      static_cast<std::uint8_t>(feed.activeTrackPattern[frameAt(s)][frameAt(t)] &
+                                                (base::kPatterns - 1));
     if (differs)
-        run(std::make_unique<SyncActivePatternsQuiet>(sw));
+        run(std::make_unique<SyncActivePatternsQuiet>(feed));
 }
 
 // A project was opened: the engine starts from its saved selection.

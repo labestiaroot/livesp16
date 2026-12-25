@@ -14,6 +14,7 @@
 
 #include "model/Reflect.h"
 #include "model/SliceTable.h"
+#include "params/Params.h"
 #include "services/store/Cbor.h"
 
 #include <algorithm>
@@ -466,6 +467,15 @@ inline void sanitizeEffectSlot(model::EffectSlot& slot, const std::string& slotP
         report.warn(slotPath + ".type", "invalid EffectType (reset to Off)");
         slot.type = model::EffectType::Off;
     }
+    for (std::size_t k = 0; k < slot.params.size(); ++k)
+    {
+        const double v = slot.params[k];
+        if (! std::isfinite(v) || v < 0.0 || v > 1.0)
+        {
+            report.warn(slotPath + ".params[" + std::to_string(k) + "]", "out of range (clamped)");
+            slot.params[k] = std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+        }
+    }
     if (static_cast<std::uint8_t>(slot.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
     {
         report.warn(slotPath + ".preset.origin", "invalid PresetOrigin (reset to None)");
@@ -483,6 +493,16 @@ inline void sanitizeEffectSlot(model::EffectSlot& slot, const std::string& slotP
         {
             report.warn(slotPath + ".memory[" + std::to_string(m) + "].type", "invalid EffectType (reset to Off)");
             mem.type = model::EffectType::Off;
+        }
+        for (std::size_t k = 0; k < mem.params.size(); ++k)
+        {
+            const double v = mem.params[k];
+            if (! std::isfinite(v) || v < 0.0 || v > 1.0)
+            {
+                report.warn(slotPath + ".memory[" + std::to_string(m) + "].params[" + std::to_string(k) + "]",
+                            "out of range (clamped)");
+                mem.params[k] = std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+            }
         }
         if (static_cast<std::uint8_t>(mem.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
         {
@@ -745,6 +765,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         {
             auto& track = scene.tracks[static_cast<std::size_t>(t)];
             const std::string trackPath = rackPath + ".tracks[" + std::to_string(t) + "]";
+            if (track.colour < 0 || track.colour >= model::kPaletteColours)
+            {
+                report.warn(trackPath + ".colour", "out of range (clamped)");
+                track.colour = std::clamp(track.colour, 0, model::kPaletteColours - 1);
+            }
             if (static_cast<std::uint8_t>(track.type) > static_cast<std::uint8_t>(model::TrackType::Plugin))
             {
                 report.warn(trackPath + ".type", "invalid TrackType (reset to Sample)");
@@ -970,7 +995,20 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                         locksModified = true;
                         continue;
                     }
-                    if (! std::isfinite(lock.value))
+                    if (const auto* spec = params::forLock(lock.slot))
+                    {
+                        if (! std::isfinite(lock.value))
+                        {
+                            lock.value = spec->defaultValue;
+                            locksModified = true;
+                        }
+                        else if (lock.value < spec->minValue || lock.value > spec->maxValue)
+                        {
+                            lock.value = std::clamp(lock.value, spec->minValue, spec->maxValue);
+                            locksModified = true;
+                        }
+                    }
+                    else if (! std::isfinite(lock.value))
                     {
                         lock.value = 0.0;
                         locksModified = true;

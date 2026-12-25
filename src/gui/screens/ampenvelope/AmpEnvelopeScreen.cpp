@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 namespace gui::screens
 {
@@ -40,6 +39,19 @@ namespace env = ::params::display::ampenv;
 using Kind = hal::ControlEvent::Kind;
 constexpr double kRefitMs = 600; // amp-envelope-lfo.md: re-fit 600 ms after the last change
 constexpr int kRailSetting = 1;  // rail: hole (PRESET, P2) · SETTING · SYNC
+
+constexpr touch::GesturePhase mergeSplitPhase(touch::GesturePhase px, touch::GesturePhase py) noexcept
+{
+    if (px == touch::GesturePhase::DirectSet || py == touch::GesturePhase::DirectSet)
+        return touch::GesturePhase::DirectSet;
+    if (px == touch::GesturePhase::Dragging || py == touch::GesturePhase::Dragging)
+        return touch::GesturePhase::Dragging;
+    if (px == touch::GesturePhase::Catching || py == touch::GesturePhase::Catching)
+        return touch::GesturePhase::Catching;
+    if (px == touch::GesturePhase::Armed || py == touch::GesturePhase::Armed)
+        return touch::GesturePhase::Armed;
+    return touch::GesturePhase::Idle;
+}
 
 // PR-D2 D-12/D-13: Centered floating modal (activeModalRect {88,120,1104,544} above KnobStrip; inner
 // {104,188,1072,464}).
@@ -74,7 +86,7 @@ public:
         m.colour = theme::trackColour(padColour(sh, t));
         m.gate = trackFlag(sh, "track.triggerMode", t);
         m.activeHandle = active_;
-        m.bpm = static_cast<float>(std::max(20.0, std::strtod(host_->state().bpm.text, nullptr)));
+        m.bpm = static_cast<float>(host_->state().effectiveBpm());
         // Playing: the dot rides the envelope of the track's last trigger as the shell's feeds saw it
         // (EngineFeeds::lastHitMs; a UI frame late at most), until the release ends (or the window, at INFINITY).
         const double hit =
@@ -233,18 +245,7 @@ public:
             {
                 const auto rx = pickupX_.move(x, host_->state().shift);
                 const auto ry = pickupY_.move(y, host_->state().shift);
-                const bool xActive =
-                    rx.phase == touch::GesturePhase::Dragging || rx.phase == touch::GesturePhase::DirectSet;
-                const bool yActive =
-                    ry.phase == touch::GesturePhase::Dragging || ry.phase == touch::GesturePhase::DirectSet;
-                const bool catching =
-                    rx.phase == touch::GesturePhase::Catching || ry.phase == touch::GesturePhase::Catching;
-                const touch::GesturePhase phase =
-                    (xActive || yActive)
-                        ? ((rx.phase == touch::GesturePhase::DirectSet || ry.phase == touch::GesturePhase::DirectSet)
-                               ? touch::GesturePhase::DirectSet
-                               : touch::GesturePhase::Dragging)
-                        : (catching ? touch::GesturePhase::Catching : touch::GesturePhase::Armed);
+                const touch::GesturePhase phase = mergeSplitPhase(rx.phase, ry.phase);
                 const touch::Pickup2DResult res{phase, rx.valueChanged || ry.valueChanged,
                                                 rx.justCaught || ry.justCaught, false, rx.value01, ry.value01};
                 if (rx.valueChanged || ry.valueChanged)
@@ -295,21 +296,21 @@ public:
                 }
                 else if (h == 1)
                 {
-                    curX01 = std::clamp(EnvelopeEditor::sustainStartS(m) / w, 0.0f, 1.0f);
+                    curX01 = w > 0.0f ? std::clamp(EnvelopeEditor::sustainStartS(m) / w, 0.0f, 1.0f) : 0.0f;
                     curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
                 }
                 else if (h == 2)
                 {
                     curX01 = (! m.isAdsrActive() && m.holdInf)
                                  ? 1.0f
-                                 : std::clamp(EnvelopeEditor::sustainEndS(m) / w, 0.0f, 1.0f);
+                                 : (w > 0.0f ? std::clamp(EnvelopeEditor::sustainEndS(m) / w, 0.0f, 1.0f) : 0.0f);
                     curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
                 }
                 else
                 {
                     curX01 = (m.releaseInf || (! m.isAdsrActive() && m.holdInf))
                                  ? 1.0f
-                                 : std::clamp(EnvelopeEditor::releaseEndS(m) / w, 0.0f, 1.0f);
+                                 : (w > 0.0f ? std::clamp(EnvelopeEditor::releaseEndS(m) / w, 0.0f, 1.0f) : 0.0f);
                     curY01 = handleY01;
                 }
                 if (h == 0 && mode == touch::PickupMode::Catch)
@@ -321,10 +322,11 @@ public:
                     splitCatch_ = true;
                     const auto rx = pickupX_.begin(x, curX01, plot.x, plot.right(), false, mode, host_->state().shift);
                     const auto ry = pickupY_.begin(y, curY01, plot.y, plot.bottom(), true, mode, host_->state().shift);
+                    const touch::GesturePhase phase = mergeSplitPhase(rx.phase, ry.phase);
                     if (rx.valueChanged || ry.valueChanged)
                     {
                         applyHandleA(rx.valueChanged, rx.value01, ry.valueChanged, ry.value01, m);
-                        const touch::Pickup2DResult res{rx.phase, true, rx.justCaught || ry.justCaught, false,
+                        const touch::Pickup2DResult res{phase, true, rx.justCaught || ry.justCaught, false,
                                                         rx.value01, ry.value01};
                         publishOverlay(drag_, x, y, model(ctx.nowMs), res, plot);
                     }
@@ -353,7 +355,7 @@ private:
     {
         EnvelopeModel m;
         const bool sync = get("env.sync", 0) >= 0.5f;
-        const double bpm = std::max(20.0, std::strtod(st.bpm.text, nullptr));
+        const double bpm = st.effectiveBpm();
         const auto ia = env::clampIndex(env::EnvStage::Attack, get("env.attack", 0));
         const auto ih = env::clampIndex(env::EnvStage::Hold, get("env.hold", 128));
         const auto id = env::clampIndex(env::EnvStage::Attack, get("env.decay", 0));
@@ -392,7 +394,7 @@ private:
     void applyHandleA(bool setAttack, float x01, bool setVelocity, float y01, const EnvelopeModel& m)
     {
         const int t = host_->state().selectedTrack;
-        const double bpm = std::max(20.0, std::strtod(host_->state().bpm.text, nullptr));
+        const double bpm = host_->state().effectiveBpm();
         if (setAttack)
         {
             const float s = std::max(0.0f, std::clamp(x01, 0.0f, 1.0f) * m.windowS);
@@ -405,7 +407,7 @@ private:
     void applyNorm(int h, float x01, float y01, const EnvelopeModel& m, bool pastEnd)
     {
         const int t = host_->state().selectedTrack;
-        const double bpm = std::max(20.0, std::strtod(host_->state().bpm.text, nullptr));
+        const double bpm = host_->state().effectiveBpm();
         const float s = std::max(0.0f, std::clamp(x01, 0.0f, 1.0f) * m.windowS);
         const float clampedY = std::clamp(y01, 0.0f, 1.0f);
         if (h == 0)

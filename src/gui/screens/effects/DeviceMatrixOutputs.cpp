@@ -338,13 +338,14 @@ void DeviceMatrixBody::drawOutputsTab(DrawList& dl, const UiContext& ctx, const 
                                                  : emptyRow;
         const bool selected = row == selRow;
         const RectF lblR{kOutLabelX, ry, lo.labelW, kOutRowH};
+        const int trackColIdx = rData.colour > 0 ? static_cast<int>(rData.colour) : padColour(*host_, row + 1);
         const std::uint32_t col =
             outputLayer_ == 0
                 ? theme::trackColour(host_->state().racks[static_cast<std::size_t>(row)].colour >= 0
                                          ? (host_->state().racks[static_cast<std::size_t>(row)].colour & (kRacks - 1)) +
                                                1
                                          : (row + 1))
-                : theme::trackColour(padColour(*host_, row + 1));
+                : theme::trackColour(trackColIdx);
 
         dl.fill(lblR, p.surface2, rad);
         dl.fill({lblR.x, lblR.y, 4.0f, lblR.h}, col);

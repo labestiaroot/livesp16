@@ -295,6 +295,7 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
         onStep("write", tmpStr);
     bool ok = true;
     int errNo = 0;
+    const std::string* errPath = &srcStr;
     std::vector<std::byte> buffer(1u << 20);
     while (ok)
     {
@@ -305,6 +306,7 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
                 continue;
             ok = false;
             errNo = errno;
+            errPath = &srcStr;
             break;
         }
         if (got == 0)
@@ -313,6 +315,7 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
         {
             ok = false;
             errNo = errno;
+            errPath = &tmpStr;
             break;
         }
     }
@@ -324,6 +327,7 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
         {
             ok = false;
             errNo = errno;
+            errPath = &tmpStr;
         }
         else if (onStep)
             onStep("fsync", tmpStr);
@@ -332,16 +336,18 @@ Result<void> copyRegularFileAtomically(std::string_view src, std::string_view ds
     {
         ok = false;
         errNo = errno;
+        errPath = &tmpStr;
     }
     if (ok && ::rename(tmpStr.c_str(), dstStr.c_str()) != 0)
     {
         ok = false;
         errNo = errno;
+        errPath = &dstStr;
     }
     if (! ok)
     {
         ::unlink(tmpStr.c_str());
-        return ioErrorWithErrno("Could not copy a file", srcStr, errNo);
+        return ioErrorWithErrno("Could not copy a file", *errPath, errNo);
     }
     if (onStep)
         onStep("rename", dstStr);

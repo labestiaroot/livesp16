@@ -129,11 +129,8 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     b_->activeTracksMask.fill(0);
     b_->activeRacksMask = 0;
     b_->activeTrackPattern.fill(0);
-    feedAcc_.sceneTriggeredMask = 0;
-    feedAcc_.rackClip = 0;
-    for (auto& k : feedAcc_.rackPeak)
-        k[0] = k[1] = 0.0f;
-    std::fill(std::begin(feedAcc_.rackGrDb), std::end(feedAcc_.rackGrDb), 0.0f);
+    feedAcc_ = UiFeed{};
+    feed_.store(feedAcc_);
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);

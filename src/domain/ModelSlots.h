@@ -65,12 +65,12 @@ inline edit::ExchangeSlot<model::EffectSlot> effectValue(int slot, int scene, in
     }
 }
 
-// Unified 174-slot DeviceChain addressing (ADR-TWL-02 / Dual Global Send):
-//   0..95     Track(16) x 6
-//   96..159   Rack(16) x 4
-//   160..163  Send A x 4
-//   164..167  Send B x 4
-//   168..173  Master x 6
+// Unified 103-slot DeviceChain addressing (Pro Groovebox 3/3/2/2/3, ADR-TWL-02 / Dual Global Send):
+//   0..47     Track(16) x 3
+//   48..95    Rack(16) x 3
+//   96..97    Send A x 2
+//   98..99    Send B x 2
+//   100..102  Master x 3
 enum class ChainTarget : std::uint8_t
 {
     Track = 0,

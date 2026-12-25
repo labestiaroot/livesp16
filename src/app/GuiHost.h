@@ -97,6 +97,6 @@ private:
     engine::UiFeed frameFeed_{};
     viewmodel::FocusedModSnapshot focusedMod_{};
     viewmodel::FocusedModSnapshot lastFocusedMod_{};
-    int lastFocusedTrack_ = -1;
+    int lastPostedFocusedTrack_ = -1;
 };
 } // namespace app

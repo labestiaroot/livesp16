@@ -9,8 +9,10 @@
 #include "gui/core/UiSessionMemory.h"
 #include "viewmodel/UiStateView.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
@@ -57,6 +59,7 @@ struct UiState
     // its bypass instead of focusing or opening it. Ends with a second BYPASS tap or when the screen changes.
     bool bypassMode = false;
     FixedText<12> bpm{"120.0"}, quantize{"1/16"}, position{"001:01:01"};
+    float bpmValue = 120.0f;
     FixedText<20> cpu{};
     bool cpuHigh = false;
     FixedText<96> notice{};
@@ -119,6 +122,10 @@ struct UiState
     std::uint16_t armedRackMuteMask = 0;
     std::array<std::uint16_t, base::kRacks> armedTrackMuteMask{};
 
+    double effectiveBpm() const noexcept
+    {
+        return (bpmValue > 0.0f && std::isfinite(bpmValue)) ? std::max(20.0, static_cast<double>(bpmValue)) : 120.0;
+    }
     std::uint16_t effectiveStepHeldMask() const noexcept
     {
         if (stepHeldMask != 0)

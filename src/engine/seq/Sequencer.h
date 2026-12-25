@@ -222,6 +222,7 @@ private:
         double start = 0.0;
         long long pass = 0;
         bool first = true;
+        bool concurrentBg = false;
     };
     struct PendingOff
     {
@@ -295,7 +296,8 @@ private:
               std::uint8_t origin = EngineEvent::kOriginLive, RecordPitch pitch = {}, int scene = -1,
               int pattern = -1) noexcept;
     void clearSuppress() noexcept;
-    void advancePass(long long pass) noexcept;
+    void advancePass(int rack, int track, long long pass) noexcept;
+    static long long concurrentGridBase(double startPpq) noexcept;
 
     static float gateOf(float trackGate, const notes::LockSet* locks) noexcept;
     static std::int64_t addSat(std::int64_t a, std::int64_t b) noexcept;
@@ -322,10 +324,10 @@ private:
     model::QuantizeUnit quantize_ = model::QuantizeUnit::Step; // PAD QUANTIZE default 1/16 (SEQ-042)
     bool armed_ = false, padStarts_ = false, startRequest_ = false;
     std::uint16_t erase_ = 0;
-    // "Recorded this pass": bit s = step s of (rack, track) must not sound again — for grid pass supBase_ (suppress_)
-    // and the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
+    // "Recorded this pass": bit s = step s of (rack, track) must not sound again — for grid pass supBase_[r][t]
+    // (suppress_) and the one after it (suppressNext_: a hit quantised onto the next pass's step 1).
     std::array<std::array<std::uint64_t, kTracks>, kRacks> suppress_{}, suppressNext_{};
-    long long supBase_ = 0;
+    std::array<std::array<long long, kTracks>, kRacks> supBase_{};
 
     // The block being processed (collect → onLiveHit, same block).
     bool playing_ = false, preCount_ = false, hasPrev_ = false, boundary_ = false;

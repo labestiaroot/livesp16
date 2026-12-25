@@ -179,6 +179,7 @@ private:
     std::array<std::int32_t, N> noteId_{}; // the sounding note's id (an Off of another id is ignored)
     // Parameters and the queued events of this block.
     int focusedRack_ = 0;
+    double lastBpm_ = 120.0;
     std::array<std::array<AmpEnvParams, N>, base::kScenes> rackBase_{};
     std::array<AmpEnvParams, N> base_{};
     std::array<std::array<ModValue, kAmpEnvModSlots>, N> mod_{}; // Velocity, Attack, Hold, Release, Decay, Sustain

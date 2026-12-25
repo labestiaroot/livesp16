@@ -688,7 +688,6 @@ private:
         if (isRackLayer())
         {
             const int r0 = (ch1Based - 1) & (base::kRackBuses - 1);
-            host_->state().racks[static_cast<std::size_t>(r0)].volume = clamped;
             host_->command({cmd::kRackSetVolume, r0, clamped});
             return;
         }

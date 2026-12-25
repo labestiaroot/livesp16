@@ -134,15 +134,26 @@ void PluginEffect::drainStripMods() noexcept
     const int slot = busSlot_.load(std::memory_order_acquire);
     if (bus == nullptr || slot < 0 || slot >= engine::mod::kBusFxSlots)
         return;
-    const std::uint8_t targetScene = bus->targetSceneFx(slot);
-    if (targetScene >= base::kScenes || ((mask >> targetScene) & 1u) == 0)
+    constexpr int kSharedFxSlotBase =
+        engine::mod::kBusTrackInsertSlots + base::kRackBuses * base::kRackChainMax;
+    const bool sharedSlot = slot >= kSharedFxSlotBase && slot < base::kTotalFxChainSlots;
+    const std::uint16_t targetMask = bus->targetSceneMaskFx(slot);
+    if (! sharedSlot && (targetMask & mask) == 0u)
         return;
+    if (! bus->hasFx(slot))
+    {
+        if (sharedSlot && targetMask != 0u)
+            bus->clearTargetSceneMaskFx(slot, targetMask);
+        return;
+    }
     engine::mod::StripPlugMod ev {};
     while (bus->popFx(slot, ev))
     {
         if (ev.scene < base::kScenes && ((mask >> ev.scene) & 1u) != 0)
             applyStripMod(ev);
     }
+    if (! bus->hasFx(slot))
+        bus->clearTargetSceneMaskFx(slot, sharedSlot ? targetMask : mask);
 }
 
 void PluginEffect::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept

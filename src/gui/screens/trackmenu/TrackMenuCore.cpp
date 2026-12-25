@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <memory>
 
 namespace gui::screens
@@ -159,12 +158,52 @@ std::string_view TrackPanel::boundKey(int column0) const noexcept
 
 const StripSpec* TrackPanel::fxStrip() const
 {
-    const auto& v = fxSlotOf(host_->viewAs<FxSlotsView>("fx.slots"), FxSlot::Fx1);
     fxStripIndex_ ^= 1;
     auto& strip = fxStrips_[static_cast<std::size_t>(fxStripIndex_)];
     strip = {"DEVICE CHAIN", {}, 0};
-    if (! fxIsNone(v.effect))
-        strip.columns = v.columns;
+    const auto* fxs = host_->viewAs<FxSlotsView>("fx.slots");
+    const auto hasAnyColumn = [](const std::array<std::string_view, base::kKnobs>& cols) noexcept
+    {
+        for (const auto k : cols)
+            if (! k.empty())
+                return true;
+        return false;
+    };
+    if (const auto* dc = host_->viewAs<DeviceChainView>("device.chain"))
+    {
+        const auto& sc = dc->scopes[static_cast<std::size_t>(DeviceScope::Track)];
+        const int count = std::min(sc.capacity, kMaxSlots);
+        for (int u = 0; u < count; ++u)
+        {
+            const auto& sl = sc.slots[static_cast<std::size_t>(u)];
+            if (fxIsNone(sl.effect))
+                continue;
+            if (hasAnyColumn(sl.page1))
+            {
+                strip.columns = sl.page1;
+                return &strip;
+            }
+            if (u < 2 && fxs != nullptr)
+            {
+                const auto& fv = fxSlotOf(fxs, u == 0 ? FxSlot::Fx1 : FxSlot::Fx2);
+                if (! fxIsNone(fv.effect))
+                {
+                    strip.columns = fv.columns;
+                    return &strip;
+                }
+            }
+            return &strip;
+        }
+    }
+    for (const FxSlot s : {FxSlot::Fx1, FxSlot::Fx2})
+    {
+        const auto& v = fxSlotOf(fxs, s);
+        if (! fxIsNone(v.effect))
+        {
+            strip.columns = v.columns;
+            break;
+        }
+    }
     return &strip;
 }
 
@@ -204,12 +243,15 @@ bool TrackPanel::pluginFocused() const noexcept
 
 void TrackPanel::bindFocused() const
 {
+    const auto* dc = host_->viewAs<DeviceChainView>("device.chain");
     const auto* fxs = host_->viewAs<FxSlotsView>("fx.slots");
-    const std::uint32_t fk = (focus_ == kFocusChain && fxs != nullptr) ? (fxs->changes + 1) : 0;
+    const std::uint32_t ck = (focus_ == kFocusChain && dc != nullptr) ? (dc->changes + 1u) : 0u;
+    const std::uint32_t fk = (focus_ == kFocusChain && fxs != nullptr) ? (fxs->changes + 1u) : 0u;
     const StripSpec* plugin = pluginFocused() ? knobs_.strip() : nullptr;
-    if (focus_ == boundFocus_ && fk == boundFx_ && plugin == boundPlugin_)
+    if (focus_ == boundFocus_ && ck == boundChain_ && fk == boundFx_ && plugin == boundPlugin_)
         return;
     boundFocus_ = focus_;
+    boundChain_ = ck;
     boundFx_ = fk;
     boundPlugin_ = plugin;
     boundStrip_ = plugin != nullptr ? plugin : stripOf(focus_);
@@ -362,7 +404,7 @@ EnvelopeModel TrackPanel::envelopeModel(int t, std::uint32_t colour) const
     EnvelopeModel m;
     m.colour = colour;
     const bool sync = trackFlag(*host_, "env.sync", t);
-    const double bpm = std::max(20.0, std::strtod(state().bpm.text, nullptr));
+    const double bpm = state().effectiveBpm();
     const auto ia = env::clampIndex(env::EnvStage::Attack, trackParam(*host_, "env.attack", t));
     const auto ih = env::clampIndex(env::EnvStage::Hold, trackParam(*host_, "env.hold", t, 128));
     const auto id = env::clampIndex(env::EnvStage::Attack, trackParam(*host_, "env.decay", t, 0));

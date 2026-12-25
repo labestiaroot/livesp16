@@ -8,6 +8,7 @@
 #include "gui/core/UiState.h"
 #include "gui/popups/InputSourcesView.h"
 #include "model/Project.h"
+#include "model/TrackLoop.h"
 #include "viewmodel/FeedsView.h"
 #include "viewmodel/TransportView.h"
 
@@ -225,6 +226,7 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
     st.syncBadge = bpmView.syncBadge;
     st.syncLost = bpmView.syncLost;
     st.bpm.format("%.1f", bpmView.effectiveBpm);
+    st.bpmValue = static_cast<float>(bpmView.effectiveBpm);
     st.playing = feed != nullptr && feed->playing;
     st.sceneTriggeredMask = feed != nullptr ? feed->sceneTriggeredMask : 0u;
     st.activeRacksMask = feed != nullptr ? feed->activeRacksMask : 0u;
@@ -239,16 +241,38 @@ void fillUiState(gui::UiState& st, const model::Project& p, const engine::UiFeed
         st.position.format("%03lld:%02lld:%02lld", steps / 16 + 1, steps / 4 % 4 + 1, steps % 4 + 1); // lint-ok: 4/4
         // PR-D2 D-14: SEQUENCE FOLLOW — only auto-track the playhead bar when explicitly enabled (default OFF)
         // and no step key is held for parameter locking.
-        if (st.sequenceFollow && feed->playing && viewScene == playingScene && st.effectiveStepHeldMask() == 0 &&
-            feed->ppq >= 0.0)
+        const int focusedRack = static_cast<int>(feed->focusedRack) & (base::kScenes - 1);
+        const bool followRack =
+            (viewScene == playingScene) ||
+            (viewScene == focusedRack &&
+             (feed->playingRacksMask == 0u || ((feed->playingRacksMask >> viewScene) & 1u) != 0u));
+        if (st.sequenceFollow && feed->playing && followRack && st.effectiveStepHeldMask() == 0 && feed->ppq >= 0.0)
         {
-            const int playingPat = feed->pattern & (base::kPatterns - 1);
-            const int patLen = std::clamp(scene.patterns[static_cast<std::size_t>(playingPat)].length,
-                                          base::kMinPatternSteps, base::kStepsPerPattern);
+            const int selectedTrack0 = (st.selectedTrack - 1) & (base::kTracks - 1);
+            int playingPat = feed->pattern & (base::kPatterns - 1);
+            const int trackPat = static_cast<int>(
+                feed->activeTrackPattern[static_cast<std::size_t>(viewScene)][static_cast<std::size_t>(selectedTrack0)]);
+            if (trackPat >= 0 && trackPat < base::kPatterns &&
+                (trackPat != 0 || feed->blocks > 0 || p.settings.patternScope != model::PatternScope::Global))
+                playingPat = trackPat;
+            const auto& pat = scene.patterns[static_cast<std::size_t>(playingPat)];
+            const int patLen = std::clamp(pat.length, base::kMinPatternSteps, base::kStepsPerPattern);
             const int maxBars = std::clamp((patLen + 15) / 16, 1, 4);
-            const double stepPos = heardPatternStep(feed->heardPpq, feed->patternStartPpq, feed->ppq);
-            const long long whole = static_cast<long long>(std::floor(stepPos));
-            const int playStep0 = static_cast<int>(((whole % patLen) + patLen) % patLen);
+            const auto grid = model::trackloop::makeGrid(pat.trackLoops, selectedTrack0, patLen);
+            int playStep0 = 0;
+            if (grid.isOwn && viewScene == focusedRack)
+            {
+                const double heardPpq =
+                    (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0) ? feed->heardPpq : feed->ppq;
+                const double originPpq = std::isfinite(feed->focusedTrackOriginPpq) ? feed->focusedTrackOriginPpq : 0.0;
+                playStep0 = model::trackloop::stepAt(grid, heardPpq - originPpq);
+            }
+            else
+            {
+                const double stepPos = heardPatternStep(feed->heardPpq, feed->patternStartPpq, feed->ppq);
+                const long long whole = static_cast<long long>(std::floor(stepPos));
+                playStep0 = static_cast<int>(((whole % patLen) + patLen) % patLen);
+            }
             st.shownBar = std::clamp(playStep0 / 16, 0, maxBars - 1);
         }
     }

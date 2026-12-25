@@ -142,6 +142,17 @@ struct EngineConfig
     double measuredCyclesScale = 1.0;
 };
 
+namespace detail
+{
+constexpr std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> filledTrackGrid(std::int8_t v) noexcept
+{
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> grid{};
+    for (auto& row : grid)
+        row.fill(v);
+    return grid;
+}
+} // namespace detail
+
 // What the UI shows of the engine (meters, play positions, transport), published once per device period through a
 // SeqLock (wait-free for the audio thread; the UI's load() retries over a concurrent store). Peaks are the max |x|
 // over the period's blocks (tracks post-fader, the send return, the master after the limiter; mix::MeterBlock order),
@@ -199,6 +210,9 @@ struct UiFeed
     std::uint32_t muteLatchCommitSeq = 0;
     std::uint16_t muteLatchCommittedRackMask = 0;
     std::array<std::uint16_t, base::kRacks> muteLatchCommittedTrackMask{};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> activeTrackPattern{};
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> queuedTrackPattern = detail::filledTrackGrid(-1);
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap = detail::filledTrackGrid(-1);
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
 

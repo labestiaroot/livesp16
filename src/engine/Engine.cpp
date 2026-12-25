@@ -135,6 +135,17 @@ void Engine::publishFeed() noexcept
     feedAcc_.pattern = b_->timing.pattern;
     feedAcc_.pendingScene = switcher_.state().pendingScene;
     feedAcc_.pendingPattern = switcher_.state().pendingPattern;
+    for (int r = 0; r < base::kRacks; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        for (int t = 0; t < base::kTracks; ++t)
+        {
+            const auto ti = static_cast<std::size_t>(t);
+            feedAcc_.activeTrackPattern[ri][ti] = static_cast<std::int8_t>(switcher_.activePatternFor(r, t));
+            feedAcc_.queuedTrackPattern[ri][ti] = switcher_.queuedPatternFor(r, t);
+            feedAcc_.fxMap[ri][ti] = static_cast<std::int8_t>(fx_.trackChainFor(r, t));
+        }
+    }
     const auto row = arranger_.playing();
     feedAcc_.arrangerRow = row.row;
     feedAcc_.arrangerRemaining = row.remaining;
@@ -145,8 +156,22 @@ void Engine::publishFeed() noexcept
     feedAcc_.afsLoop = afs_.loopAvailable();
     feedAcc_.afsLooping = afs_.looping();
     fx_.publish(feedAcc_.fx);
-    matrix_.fillFocusedSnapshot(focusedRack(), focusedTrack(), modSink_, fx_, fx_.meteredLogicalSlot(),
-                                feedAcc_.focusedMod);
+    const int focused = focusedRack() & (kScenes - 1);
+    if (focused == static_cast<int>(b_->timing.scene & (kScenes - 1)))
+    {
+        matrix_.fillFocusedSnapshot(focused, focusedTrack(), modSink_, fx_, fx_.meteredLogicalSlot(),
+                                    feedAcc_.focusedMod);
+    }
+    else
+    {
+        const int metered = fx_.meteredLogicalSlot();
+        feedAcc_.focusedMod = {};
+        feedAcc_.focusedMod.rack = static_cast<std::uint8_t>(focused);
+        feedAcc_.focusedMod.track = static_cast<std::uint8_t>(focusedTrack() & (kTracks - 1));
+        feedAcc_.focusedMod.valid = 1;
+        feedAcc_.focusedMod.fxSlot =
+            (metered >= 0 && metered < fxbank::kFxSlots) ? static_cast<std::uint16_t>(metered) : 0xFFFFu;
+    }
     for (int r = 0; r < base::kRacks; ++r)
         feedAcc_.rackGrDb[r] = feedAcc_.fx.rackGrDb[static_cast<std::size_t>(r)];
     feedAcc_.syncSource = static_cast<std::uint8_t>(midi_.syncSource());
