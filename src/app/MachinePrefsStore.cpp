@@ -16,18 +16,19 @@ namespace utility = gui::screens::utility;
 
 namespace
 {
-constexpr std::string_view kBrowseSortLabels[] = {"A\xE2\x86\x92Z", "Z\xE2\x86\x92" "A"};
+constexpr std::string_view kBrowseSortLabels[] = {"A\xE2\x86\x92Z", "Z\xE2\x86\x92"
+                                                                    "A"};
 constexpr std::string_view kBrowsePreviewMonitorLabels[] = {"Master + Headphones", "Headphones"};
 constexpr std::string_view kBrowseLoadToLabels[] = {"TRACK", "SLICES", "FOLDER \xE2\x86\x92 TRACKS"};
 
-constexpr params::EnumLabels lBrowseSort {kBrowseSortLabels, static_cast<int>(std::size(kBrowseSortLabels))};
-constexpr params::EnumLabels lBrowsePreviewMonitor {kBrowsePreviewMonitorLabels,
-                                                    static_cast<int>(std::size(kBrowsePreviewMonitorLabels))};
-constexpr params::EnumLabels lBrowseLoadTo {kBrowseLoadToLabels, static_cast<int>(std::size(kBrowseLoadToLabels))};
+constexpr params::EnumLabels lBrowseSort{kBrowseSortLabels, static_cast<int>(std::size(kBrowseSortLabels))};
+constexpr params::EnumLabels lBrowsePreviewMonitor{kBrowsePreviewMonitorLabels,
+                                                   static_cast<int>(std::size(kBrowsePreviewMonitorLabels))};
+constexpr params::EnumLabels lBrowseLoadTo{kBrowseLoadToLabels, static_cast<int>(std::size(kBrowseLoadToLabels))};
 
 utility::Setting makeBackendEnum(params::SettingId id, const params::EnumLabels& labels, float def) noexcept
 {
-    utility::Setting s {};
+    utility::Setting s{};
     s.id = id;
     s.key = params::toString(id);
     s.column.label = params::settingLabel(id);
@@ -54,7 +55,7 @@ const utility::Setting* findBackendSetting(params::SettingId id) noexcept
     {
         static const utility::Setting kBrowsePreview = []
         {
-            utility::Setting s {};
+            utility::Setting s{};
             s.id = params::SettingId::BrowsePreview;
             s.key = params::toString(params::SettingId::BrowsePreview);
             s.column.label = params::settingLabel(params::SettingId::BrowsePreview);
@@ -71,7 +72,7 @@ const utility::Setting* findBackendSetting(params::SettingId id) noexcept
     {
         static const utility::Setting kBrowsePreviewVolume = []
         {
-            utility::Setting s {};
+            utility::Setting s{};
             s.id = params::SettingId::BrowsePreviewVolume;
             s.key = params::toString(params::SettingId::BrowsePreviewVolume);
             s.column.label = params::settingLabel(params::SettingId::BrowsePreviewVolume);
@@ -146,6 +147,8 @@ const utility::Setting* findBackendSetting(params::SettingId id) noexcept
     case params::SettingId::UiEnvAutoZoom:
     case params::SettingId::UiShowDsp:
     case params::SettingId::TouchPickupMode:
+    case params::SettingId::WaveformStyle:
+    case params::SettingId::ScrollNames:
     case params::SettingId::SceneSwitchMode:
     case params::SettingId::ArrangementLoop:
     case params::SettingId::RibbonApplyTo:
@@ -242,7 +245,7 @@ void MachinePrefsStore::setClamped(params::SettingId id, std::uint16_t scope, fl
 std::string MachinePrefsStore::text(std::string_view key) const
 {
     const auto it = texts_.find(key);
-    return it != texts_.end() ? it->second : std::string {};
+    return it != texts_.end() ? it->second : std::string{};
 }
 
 void MachinePrefsStore::setText(std::string_view key, std::string value)
@@ -324,7 +327,7 @@ void MachinePrefsStore::load()
                 continue;
             }
         }
-        std::istringstream fields {std::string(trimmed)};
+        std::istringstream fields{std::string(trimmed)};
         std::string key;
         unsigned scope = 0;
         std::string rawValue;

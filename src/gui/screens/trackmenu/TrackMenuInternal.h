@@ -331,6 +331,7 @@ private:
     mutable std::uint32_t pluginChanges_ = 0;
     mutable std::uint32_t paintedChainChanges_ = 0;
     mutable float paintedMeterDb_ = -120.0f;
+    mutable bool hasScrollingText_ = false;
     mutable std::array<StripSpec, 2> fxStrips_{};
     mutable int fxStripIndex_ = 0;
 

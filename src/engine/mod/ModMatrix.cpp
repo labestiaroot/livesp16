@@ -2,10 +2,75 @@
 
 #include "engine/fx/FxSlotBank.h"
 
+#include <bit>
+
 namespace engine::mod
 {
 namespace
 {
+float clamp01(float v) noexcept
+{
+    return ! (v >= 0.0f) ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+int trackTickSlotOf(params::ParamId id) noexcept
+{
+    switch (id)
+    {
+    case params::ParamId::TrackVolume:
+        return static_cast<int>(ModTickSlot::Level);
+    case params::ParamId::TrackPan:
+        return static_cast<int>(ModTickSlot::Pan);
+    case params::ParamId::SendAmount:
+        return static_cast<int>(ModTickSlot::SendA);
+    case params::ParamId::SendAmountB:
+        return static_cast<int>(ModTickSlot::SendB);
+    case params::ParamId::PlaybackPitch:
+        return static_cast<int>(ModTickSlot::Pitch);
+    case params::ParamId::EnvAttack:
+        return static_cast<int>(ModTickSlot::AmpAttack);
+    case params::ParamId::EnvHold:
+        return static_cast<int>(ModTickSlot::AmpHold);
+    case params::ParamId::EnvDecay:
+        return static_cast<int>(ModTickSlot::AmpDecay);
+    case params::ParamId::EnvSustain:
+        return static_cast<int>(ModTickSlot::AmpSustain);
+    case params::ParamId::EnvRelease:
+        return static_cast<int>(ModTickSlot::AmpRelease);
+    case params::ParamId::EnvVelocity:
+        return static_cast<int>(ModTickSlot::AmpVelocity);
+    case params::ParamId::PlaybackStart:
+        return static_cast<int>(ModTickSlot::SampleStart);
+    case params::ParamId::PlaybackLength:
+        return static_cast<int>(ModTickSlot::SampleEnd);
+    case params::ParamId::SliceNumber:
+        return static_cast<int>(ModTickSlot::Slice);
+    case params::ParamId::SeqStepProb:
+        return static_cast<int>(ModTickSlot::StepProb);
+    case params::ParamId::SeqStepMute:
+        return static_cast<int>(ModTickSlot::StepMute);
+    default:
+        return -1;
+    }
+}
+
+int rackTickSlotOf(params::ParamId id) noexcept
+{
+    switch (id)
+    {
+    case params::ParamId::RackVolume:
+        return static_cast<int>(RackModTickSlot::Volume);
+    case params::ParamId::RackPan:
+        return static_cast<int>(RackModTickSlot::Pan);
+    case params::ParamId::RackSendA:
+        return static_cast<int>(RackModTickSlot::SendA);
+    case params::ParamId::RackSendB:
+        return static_cast<int>(RackModTickSlot::SendB);
+    default:
+        return -1;
+    }
+}
+
 int logicalFxSlotOf(int track, FxKnob knob, const fxbank::FxSlotBank& fx) noexcept
 {
     switch (knob.scope)
@@ -67,6 +132,7 @@ bool ModMatrix::set(int track, params::ParamId dest, ModSource src, ModKind kind
     slot->sources = static_cast<std::uint8_t>(slot->sources | bit);
     slot->overrides = overrides;
     slot->value[s] = value01;
+    activeTracksMask_ = static_cast<std::uint16_t>(activeTracksMask_ | (1u << track));
     return true;
 }
 
@@ -271,8 +337,11 @@ void ModMatrix::applyFx(int track, Slot& slot, FxKnob knob, fxbank::FxSlotBank& 
 // released once and freed.
 void ModMatrix::applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink, int rack) noexcept
 {
-    for (int track = 0; track < kTracks; ++track)
+    if (activeTracksMask_ == 0)
+        return;
+    for (std::uint16_t tm = activeTracksMask_; tm != 0; tm = static_cast<std::uint16_t>(tm & (tm - 1u)))
     {
+        const int track = std::countr_zero(tm);
         auto& t = tracks_[static_cast<std::size_t>(track)];
         for (std::uint32_t used = t.used, i = 0; used != 0; used >>= 1, ++i)
         {
@@ -346,6 +415,94 @@ void ModMatrix::applyBlock(fxbank::FxSlotBank& fx, ParamStateSink& sink, int rac
             {
                 slot.fxRack = -1;
                 t.used = static_cast<std::uint16_t>(t.used & ~(1u << i));
+            }
+        }
+        if (t.used == 0)
+            activeTracksMask_ = static_cast<std::uint16_t>(activeTracksMask_ & ~(1u << track));
+    }
+}
+
+void ModMatrix::fillFocusedSnapshot(int rack, int track, const ParamStateSink& sink, const fxbank::FxSlotBank& fx,
+                                    int meteredLogicalSlot, FocusedModFeed& out) const noexcept
+{
+    out = {};
+    const int r = rack & (kScenes - 1);
+    const int focusedTrack = track & (kTracks - 1);
+    out.rack = static_cast<std::uint8_t>(r);
+    out.track = static_cast<std::uint8_t>(focusedTrack);
+    out.valid = 1;
+    out.fxSlot = (meteredLogicalSlot >= 0 && meteredLogicalSlot < fxbank::kFxSlots)
+                     ? static_cast<std::uint16_t>(meteredLogicalSlot)
+                     : 0xFFFFu;
+    if (activeTracksMask_ == 0)
+        return;
+
+    for (std::uint16_t tm = activeTracksMask_; tm != 0; tm = static_cast<std::uint16_t>(tm & (tm - 1u)))
+    {
+        const int t = std::countr_zero(tm);
+        const auto& tr = tracks_[static_cast<std::size_t>(t)];
+        for (std::uint16_t sm = tr.used; sm != 0; sm = static_cast<std::uint16_t>(sm & (sm - 1u)))
+        {
+            const int i = std::countr_zero(sm);
+            const auto& slot = tr.slot[static_cast<std::size_t>(i)];
+            if (slot.sources == 0)
+                continue;
+
+            if (t == focusedTrack)
+            {
+                if (const int idx = trackTickSlotOf(slot.dest);
+                    idx >= 0 && idx < static_cast<int>(out.trackVal01.size()))
+                {
+                    const ModValue mv = sum(slot);
+                    float val01 = 0.0f;
+                    if (sink.liveValue01(r, focusedTrack, slot.dest, mv, val01))
+                    {
+                        out.trackMask |= (std::uint32_t{1} << static_cast<unsigned>(idx));
+                        out.trackVal01[static_cast<std::size_t>(idx)] = clamp01(val01);
+                    }
+                }
+            }
+
+            if (const int rIdx = rackTickSlotOf(slot.dest); rIdx >= 0 && rIdx < static_cast<int>(out.rackVal01.size()))
+            {
+                const ModValue mv = sum(slot);
+                float val01 = 0.0f;
+                if (sink.liveValue01(r, t, slot.dest, mv, val01))
+                {
+                    out.rackMask = static_cast<std::uint8_t>(out.rackMask | (1u << static_cast<unsigned>(rIdx)));
+                    out.rackVal01[static_cast<std::size_t>(rIdx)] = clamp01(val01);
+                }
+            }
+
+            if (meteredLogicalSlot >= 0 && meteredLogicalSlot < fxbank::kFxSlots && ! slot.stale)
+            {
+                const FxKnob knob = fxKnobOf(slot.dest);
+                if (knob.unit >= 0 && knob.k >= 0 && knob.k < base::kKnobs)
+                {
+                    int s = -1;
+                    switch (knob.scope)
+                    {
+                    case FxKnobScope::Track:
+                        s = fxbank::insertSlot(t, knob.unit);
+                        break;
+                    case FxKnobScope::Rack:
+                        s = fxbank::rackSlot(r, knob.unit);
+                        break;
+                    case FxKnobScope::SendA:
+                        s = fxbank::sendASlot(knob.unit);
+                        break;
+                    case FxKnobScope::SendB:
+                        s = fxbank::sendBSlot(knob.unit);
+                        break;
+                    }
+                    if (s == meteredLogicalSlot)
+                    {
+                        const float base01 = fx.effective(meteredLogicalSlot, knob.k);
+                        const float live01 = clamp01(sum(slot).apply(base01));
+                        out.fxMask = static_cast<std::uint8_t>(out.fxMask | (1u << static_cast<unsigned>(knob.k)));
+                        out.fxVal01[static_cast<std::size_t>(knob.k)] = live01;
+                    }
+                }
             }
         }
     }

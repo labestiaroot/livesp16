@@ -1,6 +1,8 @@
 #include "gui/core/ShellInternal.h"
 
 #include "gui/core/Timing.h"
+#include "params/Params.h"
+#include "viewmodel/FeedsView.h"
 
 #include <algorithm>
 #include <bit>
@@ -13,6 +15,165 @@ bool isInsertFxLockKey(std::string_view key) noexcept
 {
     return key.starts_with("fx1.") || key.starts_with("fx2.") || key.starts_with("trk2.") || key.starts_with("trk3.") ||
            key.starts_with("trk4.") || key.starts_with("trk5.");
+}
+
+bool mapTrackModSlot(params::ParamId id, viewmodel::ModTickSlot& out) noexcept
+{
+    using Id = params::ParamId;
+    using Slot = viewmodel::ModTickSlot;
+    switch (id)
+    {
+    case Id::TrackVolume:
+        out = Slot::Level;
+        return true;
+    case Id::TrackPan:
+        out = Slot::Pan;
+        return true;
+    case Id::SendAmount:
+        out = Slot::SendA;
+        return true;
+    case Id::SendAmountB:
+        out = Slot::SendB;
+        return true;
+    case Id::PlaybackPitch:
+        out = Slot::Pitch;
+        return true;
+    case Id::EnvAttack:
+        out = Slot::AmpAttack;
+        return true;
+    case Id::EnvHold:
+        out = Slot::AmpHold;
+        return true;
+    case Id::EnvDecay:
+        out = Slot::AmpDecay;
+        return true;
+    case Id::EnvSustain:
+        out = Slot::AmpSustain;
+        return true;
+    case Id::EnvRelease:
+        out = Slot::AmpRelease;
+        return true;
+    case Id::EnvVelocity:
+        out = Slot::AmpVelocity;
+        return true;
+    case Id::PlaybackStart:
+        out = Slot::SampleStart;
+        return true;
+    case Id::PlaybackLength:
+        out = Slot::SampleEnd;
+        return true;
+    case Id::SliceNumber:
+        out = Slot::Slice;
+        return true;
+    case Id::SeqStepProb:
+        out = Slot::StepProb;
+        return true;
+    case Id::SeqStepMute:
+        out = Slot::StepMute;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool mapRackModSlot(const params::ParamSpec* ps, std::string_view key, viewmodel::RackModTickSlot& out) noexcept
+{
+    using Id = params::ParamId;
+    using Slot = viewmodel::RackModTickSlot;
+    if (key == "rack.sendA")
+    {
+        out = Slot::SendA;
+        return true;
+    }
+    if (ps == nullptr)
+        return false;
+    switch (ps->id)
+    {
+    case Id::RackVolume:
+        out = Slot::Volume;
+        return true;
+    case Id::RackPan:
+        out = Slot::Pan;
+        return true;
+    case Id::RackSendA:
+        out = Slot::SendA;
+        return true;
+    case Id::RackSendB:
+        out = Slot::SendB;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool parseFxKnobSuffix(std::string_view key, std::string_view prefix, int& knobIdx) noexcept
+{
+    if (key.size() != prefix.size() + 2 || ! key.starts_with(prefix) || key[prefix.size()] != 'p')
+        return false;
+    const char d = key[prefix.size() + 1];
+    if (d < '1' || d > static_cast<char>('0' + base::kKnobs))
+        return false;
+    knobIdx = d - '1';
+    return true;
+}
+
+bool mapStaticFxKnob(std::string_view key, int scopeRack, int scopeTrack, int& logicalSlot, int& knobIdx) noexcept
+{
+    const int trackBase = scopeTrack * base::kTrackChainMax;
+    if (parseFxKnobSuffix(key, "fx1.", knobIdx))
+    {
+        logicalSlot = trackBase + 0;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "fx2.", knobIdx))
+    {
+        logicalSlot = trackBase + 1;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "fx3.", knobIdx))
+    {
+        logicalSlot = trackBase + 2;
+        return true;
+    }
+    const int rackBase = base::kTracks * base::kTrackChainMax + scopeRack * base::kRackChainMax;
+    if (parseFxKnobSuffix(key, "rack.fx1.", knobIdx))
+    {
+        logicalSlot = rackBase + 0;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "rack.fx2.", knobIdx))
+    {
+        logicalSlot = rackBase + 1;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "rack.fx3.", knobIdx))
+    {
+        logicalSlot = rackBase + 2;
+        return true;
+    }
+    constexpr int kSendABase = base::kTracks * base::kTrackChainMax + base::kRackBuses * base::kRackChainMax;
+    if (parseFxKnobSuffix(key, "sendA.fx1.", knobIdx))
+    {
+        logicalSlot = kSendABase + 0;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "sendA.fx2.", knobIdx))
+    {
+        logicalSlot = kSendABase + 1;
+        return true;
+    }
+    constexpr int kSendBBase = kSendABase + base::kSendChainMax;
+    if (parseFxKnobSuffix(key, "sendB.fx1.", knobIdx))
+    {
+        logicalSlot = kSendBBase + 0;
+        return true;
+    }
+    if (parseFxKnobSuffix(key, "sendB.fx2.", knobIdx))
+    {
+        logicalSlot = kSendBBase + 1;
+        return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -289,6 +450,14 @@ void Shell::updateStripModel(double nowMs)
     else
         m.tab = t;
     const auto scope = activeStripScope();
+    const auto* mod = viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    drawnHasFocusedMod_ = (mod != nullptr);
+    if (mod != nullptr)
+        drawnFocusedMod_ = *mod;
+    else
+        drawnFocusedMod_ = {};
+    const int scopeRack = static_cast<int>((scope / base::kTracks) & (base::kScenes - 1));
+    const int scopeTrack = static_cast<int>(scope % base::kTracks);
     for (std::size_t n = 0; n < m.columns.size(); ++n)
     {
         auto& c = m.columns[n];
@@ -298,6 +467,8 @@ void Shell::updateStripModel(double nowMs)
             continue;
         const auto key = boundKey_[n];
         c.spec = spec;
+        c.scrollNames = state_.scrollNames;
+        c.reduceMotion = state_.reduceMotion;
         if (values_ != nullptr)
         {
             c.value = values_->get(key, scope);
@@ -323,6 +494,39 @@ void Shell::updateStripModel(double nowMs)
             c.disabled = ! spec->lockable;
         c.touched = nowMs - touchedMs_[n] < timing::recentlyTouchedMs;
         c.fine = state_.shift;
+        if (mod != nullptr && mod->valid != 0 && ! key.empty())
+        {
+            const auto* ps = params::find(key);
+            if (ps != nullptr && static_cast<int>(mod->rack) == scopeRack && static_cast<int>(mod->track) == scopeTrack)
+            {
+                viewmodel::ModTickSlot slot{};
+                if (mapTrackModSlot(ps->id, slot) && mod->trackActive(slot))
+                {
+                    c.hasModTick = true;
+                    c.modValue01 = mod->trackValue(slot);
+                }
+            }
+            if (! c.hasModTick && static_cast<int>(mod->rack) == scopeRack)
+            {
+                viewmodel::RackModTickSlot rSlot{};
+                if (mapRackModSlot(ps, key, rSlot) && mod->rackActive(rSlot))
+                {
+                    c.hasModTick = true;
+                    c.modValue01 = mod->rackValue(rSlot);
+                }
+            }
+            if (! c.hasModTick && mod->fxSlot != 0xFFFFu)
+            {
+                int logicalSlot = -1;
+                int knobIdx = -1;
+                if (mapStaticFxKnob(key, scopeRack, scopeTrack, logicalSlot, knobIdx) &&
+                    logicalSlot == static_cast<int>(mod->fxSlot) && mod->fxKnobActive(knobIdx))
+                {
+                    c.hasModTick = true;
+                    c.modValue01 = mod->fxKnobValue(knobIdx);
+                }
+            }
+        }
         if (stripOwner_ != nullptr && ! popupStrip_)
             stripOwner_->stripColumn(static_cast<int>(n), c);
     }

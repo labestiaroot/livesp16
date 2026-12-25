@@ -224,6 +224,8 @@ public:
     void release(int track, params::ParamId dest) noexcept override;
     bool modulateRack(int rack, int track, params::ParamId dest, const ModValue& v) noexcept override;
     void releaseRack(int rack, int track, params::ParamId dest) noexcept override;
+    bool liveValue01(int rack, int track, params::ParamId dest, const ModValue& v,
+                     float& out01) const noexcept override;
 
 private:
     bool apply(int rack, int track, params::ParamId dest, const ModValue* v) noexcept; // null = release

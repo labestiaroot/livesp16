@@ -64,6 +64,8 @@ constexpr std::array<SettingMeta, kSettingCount> kSettings = {{
     {SettingId::UiEnvAutoZoom, "ui.envAutoZoom", "AMP ENV AUTO ZOOM"},
     {SettingId::UiShowDsp, "ui.showDsp", "DSP / CPU USAGE"},
     {SettingId::TouchPickupMode, "touch.pickupMode", "TOUCH PICKUP"},
+    {SettingId::WaveformStyle, "display.waveformStyle", "WAVEFORM STYLE"},
+    {SettingId::ScrollNames, "display.scrollNames", "SCROLL NAMES"},
     {SettingId::SceneSwitchMode, "scene.switchMode", "SWITCH MODE"},
     {SettingId::ArrangementLoop, "arrangement.loop", "ARRANGEMENT END"},
     {SettingId::RibbonApplyTo, "ribbon.applyTo", "STRIP ACTS ON"},
@@ -169,19 +171,19 @@ static_assert(tablesAligned(), "Ids.cpp metadata tables must match enum class or
 std::string_view toString(SettingId id) noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
-    return idx < kSettingCount ? kSettings[idx].key : std::string_view {};
+    return idx < kSettingCount ? kSettings[idx].key : std::string_view{};
 }
 
 std::string_view toString(RouteId id) noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
-    return idx < kRouteCount ? kRoutes[idx].name : std::string_view {};
+    return idx < kRouteCount ? kRoutes[idx].name : std::string_view{};
 }
 
 std::string_view toString(MeterBusId id) noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
-    return idx < kMeterBusCount ? kMeterBuses[idx].name : std::string_view {};
+    return idx < kMeterBusCount ? kMeterBuses[idx].name : std::string_view{};
 }
 
 std::optional<SettingId> settingIdFromString(std::string_view s) noexcept
@@ -214,6 +216,6 @@ std::optional<MeterBusId> meterBusIdFromString(std::string_view s) noexcept
 std::string_view settingLabel(SettingId id) noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
-    return idx < kSettingCount ? kSettings[idx].label : std::string_view {};
+    return idx < kSettingCount ? kSettings[idx].label : std::string_view{};
 }
 } // namespace params

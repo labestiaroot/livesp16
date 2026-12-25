@@ -144,6 +144,8 @@ void Engine::publishFeed() noexcept
     feedAcc_.afsLoop = afs_.loopAvailable();
     feedAcc_.afsLooping = afs_.looping();
     fx_.publish(feedAcc_.fx);
+    matrix_.fillFocusedSnapshot(focusedRack(), focusedTrack(), modSink_, fx_, fx_.meteredLogicalSlot(),
+                                feedAcc_.focusedMod);
     for (int r = 0; r < base::kRacks; ++r)
         feedAcc_.rackGrDb[r] = feedAcc_.fx.rackGrDb[static_cast<std::size_t>(r)];
     feedAcc_.syncSource = static_cast<std::uint8_t>(midi_.syncSource());

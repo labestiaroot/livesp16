@@ -14,6 +14,22 @@ namespace
 {
 namespace tk = ::gui::tokens;
 constexpr float kPi = 3.14159265f;
+
+// Matches gui::screens::volumeDb() (GainDb.h) 1:1 without depending on screens/.
+float faderVolumeDb(float index) noexcept
+{
+    const long i = std::lround(index);
+    if (i <= 0)
+        return -120.0f;
+    double g = 0.0;
+    if (i < 10)
+        g = std::pow(10.0, (-54.0 + static_cast<double>(i - 1) * (13.0 / 8.0)) / 20.0);
+    else if (i <= 100)
+        g = (static_cast<double>(i) / 100.0) * (static_cast<double>(i) / 100.0);
+    else
+        g = std::exp2(std::log(static_cast<double>(i > 127 ? 127 : i) / 100.0) / std::log(1.27));
+    return static_cast<float>(20.0 * std::log10(g));
+}
 } // namespace
 
 void ChannelStrip::arc(DrawList& dl, float cx, float cy, float r, float a0, float a1, float width, std::uint32_t c)
@@ -89,11 +105,30 @@ void ChannelStrip::drawInRect(DrawList& dl, const UiContext& ctx, RectF r, const
         else
             miniRing(dl, ctx, cx, ringY, 0.5f + 0.5f * std::clamp(m.pan, -1.0f, 1.0f), true, m.colour, "P", dim);
 
+        constexpr float kRingR = 12.0f;
+        const float a0 = kPi * 0.75f, a1 = kPi * 2.25f;
+        if (m.hasPanMod)
+        {
+            const float panCx = m.midi ? cx : x + w * 0.72f;
+            const float ang = a0 + (a1 - a0) * std::clamp(m.panMod01, 0.0f, 1.0f);
+            dl.fill({panCx + kRingR * std::cos(ang) - 2.0f, ringY + kRingR * std::sin(ang) - 2.0f, 4.0f, 4.0f}, p.mod,
+                    2.0f);
+        }
+        if (m.hasSendAMod && ! m.midi)
+        {
+            const float sendCx = x + w * 0.28f;
+            const float ang = a0 + (a1 - a0) * std::clamp(m.sendAMod01, 0.0f, 1.0f);
+            dl.fill({sendCx + kRingR * std::cos(ang) - 2.0f, ringY + kRingR * std::sin(ang) - 2.0f, 4.0f, 4.0f}, p.mod,
+                    2.0f);
+        }
+        if (m.hasSendBMod && ! m.midi)
+            dl.fill({x + w * 0.28f - 2.0f, ringY + 13.0f, 4.0f, 4.0f}, p.mod, 2.0f);
+
         // Passive micro-badges M / S (PR-D2 D-07: zero 32 touch MUTE/SOLO buttons; hardware MUTE + Pad toggles).
         const float badgeW = (w - 10.0f) / 2.0f;
         const float badgeY = r.y + 62.0f;
-        const RectF mBadge {x + 4.0f, badgeY, badgeW, 18.0f};
-        const RectF sBadge {x + 6.0f + badgeW, badgeY, badgeW, 18.0f};
+        const RectF mBadge{x + 4.0f, badgeY, badgeW, 18.0f};
+        const RectF sBadge{x + 6.0f + badgeW, badgeY, badgeW, 18.0f};
         dl.fill(mBadge, m.mute ? p.accent : p.surface3, rad);
         dl.text(mBadge.x + mBadge.w / 2, mBadge.y + 10.0f, Align::Centre, TextStyleId::Caption,
                 m.mute ? p.onAccent : p.text3, "M");
@@ -124,10 +159,18 @@ void ChannelStrip::drawInRect(DrawList& dl, const UiContext& ctx, RectF r, const
     mm.markerOver = true;
     mm.topDb = kMeterTopDb;
     Meter::drawBars(dl, ctx, x + (w - kBarsW) / 2, mr.y + 4.0f, mr.y + mr.h - 4.0f, 10.0f, mm);
+    if (m.hasLevelMod)
+    {
+        const float modVol = std::clamp(m.levelMod01, 0.0f, 1.0f) * 127.0f;
+        const float modDb = faderVolumeDb(modVol);
+        const float modY =
+            std::clamp(meterY(modDb, mr.y + 4.0f, mr.y + mr.h - 4.0f, kMeterTopDb), mr.y + 6.0f, mr.y + mr.h - 6.0f);
+        dl.fill({x + (w - kBarsW) / 2.0f - 4.0f, modY - 1.5f, kBarsW + 8.0f, 3.0f}, p.mod, 1.0f);
+    }
 
     // Pure square rigid footer at bottom (aligned with SND A / SND B / MST bus footers).
     const auto chip = m.hasContent ? m.colour : m.colourDim;
-    const RectF footer {x + 2.0f, r.y + r.h - 32.0f, w - 4.0f, 30.0f};
+    const RectF footer{x + 2.0f, r.y + r.h - 32.0f, w - 4.0f, 30.0f};
     dl.fill(footer, m.mute ? theme::withOpacity(chip, 0.45f) : chip, rad);
     char number[8];
     std::string_view label = m.footerLabel;

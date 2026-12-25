@@ -368,6 +368,117 @@ expect popup fx2.ducker.type1
 shot pop-fx2-ducker-type1
 dismiss
 
+# Additional 16x16 multi-scope Ducker SOURCE popups (PR #179: 66/66 PopupSpec parity)
+popup trk2.ducker.type1
+expect popup trk2.ducker.type1
+shot pop-trk2-ducker-type1
+dismiss
+
+popup trk3.ducker.type1
+expect popup trk3.ducker.type1
+shot pop-trk3-ducker-type1
+dismiss
+
+popup trk4.ducker.type1
+expect popup trk4.ducker.type1
+shot pop-trk4-ducker-type1
+dismiss
+
+popup trk5.ducker.type1
+expect popup trk5.ducker.type1
+shot pop-trk5-ducker-type1
+dismiss
+
+popup rack0.ducker.type1
+expect popup rack0.ducker.type1
+shot pop-rack0-ducker-type1
+dismiss
+
+popup rack1.ducker.type1
+expect popup rack1.ducker.type1
+shot pop-rack1-ducker-type1
+dismiss
+
+popup rack2.ducker.type1
+expect popup rack2.ducker.type1
+shot pop-rack2-ducker-type1
+dismiss
+
+popup rack3.ducker.type1
+expect popup rack3.ducker.type1
+shot pop-rack3-ducker-type1
+dismiss
+
+popup send.ducker.type1
+expect popup send.ducker.type1
+shot pop-send-ducker-type1
+dismiss
+
+popup senda1.ducker.type1
+expect popup senda1.ducker.type1
+shot pop-senda1-ducker-type1
+dismiss
+
+popup senda2.ducker.type1
+expect popup senda2.ducker.type1
+shot pop-senda2-ducker-type1
+dismiss
+
+popup senda3.ducker.type1
+expect popup senda3.ducker.type1
+shot pop-senda3-ducker-type1
+dismiss
+
+popup sendb0.ducker.type1
+expect popup sendb0.ducker.type1
+shot pop-sendb0-ducker-type1
+dismiss
+
+popup sendb1.ducker.type1
+expect popup sendb1.ducker.type1
+shot pop-sendb1-ducker-type1
+dismiss
+
+popup sendb2.ducker.type1
+expect popup sendb2.ducker.type1
+shot pop-sendb2-ducker-type1
+dismiss
+
+popup sendb3.ducker.type1
+expect popup sendb3.ducker.type1
+shot pop-sendb3-ducker-type1
+dismiss
+
+popup master.ducker.type1
+expect popup master.ducker.type1
+shot pop-master-ducker-type1
+dismiss
+
+popup mst1.ducker.type1
+expect popup mst1.ducker.type1
+shot pop-mst1-ducker-type1
+dismiss
+
+popup mst2.ducker.type1
+expect popup mst2.ducker.type1
+shot pop-mst2-ducker-type1
+dismiss
+
+popup mst3.ducker.type1
+expect popup mst3.ducker.type1
+shot pop-mst3-ducker-type1
+dismiss
+
+popup mst4.ducker.type1
+expect popup mst4.ducker.type1
+shot pop-mst4-ducker-type1
+dismiss
+
+popup mst5.ducker.type1
+expect popup mst5.ducker.type1
+shot pop-mst5-ducker-type1
+dismiss
+
 open track.playback
 popup track.source
 expect popup track.source

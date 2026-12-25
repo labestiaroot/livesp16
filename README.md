@@ -247,6 +247,7 @@ On desktop, **Ctrl + mouse wheel** controls the touch strip, **F11** toggles str
 
 ### Deeper Documentation
 
+- [Illustrated User Manual (`docs/USER-MANUAL.md`)](docs/USER-MANUAL.md)
 - [Architecture Atlas (`docs/atlas/INDEX.md`)](docs/atlas/INDEX.md)
 - [Inception PRD &amp; ADRs (`docs/00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md`)](docs/00-inception/PRD-SP16-LIVE-V5-MULTIRACK.md)
 - [SP-16 Hardware Invariants (`docs/HARDWARE-INVARIANTS.md`)](docs/HARDWARE-INVARIANTS.md)

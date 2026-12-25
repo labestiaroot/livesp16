@@ -55,6 +55,7 @@ public:
             for (int y = clip_.y0; y < clip_.y1; ++y)
                 std::fill(px_ + static_cast<std::ptrdiff_t>(y) * stride_ + clip_.x0,
                           px_ + static_cast<std::ptrdiff_t>(y) * stride_ + clip_.x1, 0u);
+        const IRect baseClip = clip_;
         const float cy0 = (static_cast<float>(clip_.y0) - t_.offsetY) / t_.scale - 1;
         const float cy1 = (static_cast<float>(clip_.y1) - t_.offsetY) / t_.scale + 1;
         const float cx0 = (static_cast<float>(clip_.x0) - t_.offsetX) / t_.scale - 1;
@@ -74,6 +75,19 @@ public:
                 if (c.rect.y - g > cy1 || c.rect.bottom() + g < cy0 || c.rect.x - g > cx1 || c.rect.right() + g < cx0)
                     continue;
             }
+            if (c.clip.w > 0.0f && c.clip.h > 0.0f)
+            {
+                const IRect cmdClip{static_cast<int>(std::floor(t_.offsetX + c.clip.x * t_.scale)),
+                                    static_cast<int>(std::floor(t_.offsetY + c.clip.y * t_.scale)),
+                                    static_cast<int>(std::ceil(t_.offsetX + c.clip.right() * t_.scale)),
+                                    static_cast<int>(std::ceil(t_.offsetY + c.clip.bottom() * t_.scale))};
+                clip_ = intersect(baseClip, cmdClip);
+                if (clip_.empty())
+                {
+                    clip_ = baseClip;
+                    continue;
+                }
+            }
             switch (c.op)
             {
             case DrawCmd::Op::Fill:
@@ -89,6 +103,7 @@ public:
                 image(c);
                 break;
             }
+            clip_ = baseClip;
         }
     }
 

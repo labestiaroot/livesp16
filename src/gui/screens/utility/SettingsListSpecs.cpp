@@ -100,6 +100,8 @@ constexpr RowSpec kDisplayRows[] = {
     {kValue, "DSP / CPU USAGE", "ui.showDsp"},
     {kAction, "TOUCH PANEL CALIBRATION", {}, "utility.touchCalibration", "needs:touchCalibration"},
     {kValue, "UI SCALE", "ui.scale", {}, {}, true, false, true},
+    {kValue, "WAVEFORM STYLE", "display.waveformStyle"},
+    {kValue, "SCROLL NAMES", "display.scrollNames"},
 };
 constexpr SectionSpec kDisplay[] = {{{}, kDisplayRows}};
 
@@ -237,6 +239,8 @@ bool isProjectSettingId(params::SettingId id) noexcept
     case params::SettingId::UiEnvAutoZoom:
     case params::SettingId::UiShowDsp:
     case params::SettingId::TouchPickupMode:
+    case params::SettingId::WaveformStyle:
+    case params::SettingId::ScrollNames:
     case params::SettingId::SceneSwitchMode:
     case params::SettingId::ArrangementLoop:
     case params::SettingId::RibbonApplyTo:

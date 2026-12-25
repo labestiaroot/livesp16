@@ -17,6 +17,7 @@
 #include "gui/render/Renderer.h"
 #include "hal/Display.h"
 #include "hal/Input.h"
+#include "viewmodel/FeedsView.h"
 
 #include <memory>
 #include <string>
@@ -94,5 +95,8 @@ private:
     bool lastCpuHigh_ = false;
     UiSyncCache uiSyncCache_{};
     engine::UiFeed frameFeed_{};
+    viewmodel::FocusedModSnapshot focusedMod_{};
+    viewmodel::FocusedModSnapshot lastFocusedMod_{};
+    int lastFocusedTrack_ = -1;
 };
 } // namespace app

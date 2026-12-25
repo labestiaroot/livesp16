@@ -2,9 +2,9 @@
 
 #include "gui/widgets/EffectIcon.h"
 
+#include "gui/theme/Arc.h"
 #include "gui/theme/Draw.h"
 #include "gui/theme/Glyphs.h"
-#include "gui/theme/Arc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +110,7 @@ void ModuleCard::draw(DrawList& dl, const UiContext& ctx, const ModuleCardModel&
                 const float cy = t.y + 6 + 38;
                 WaveformEditor::drawColumns(dl, *m.wave, m.waveFrom, m.waveTo, 70, t.x + 6, 2, 1.2f, cy, 38 * 0.92f,
                                             static_cast<std::int64_t>(m.waveFrom), static_cast<std::int64_t>(m.waveTo),
-                                            m.colour);
+                                            m.colour, m.twoTone);
                 draw::hline(dl, t.x + 6, t.x + 146, cy, p.border);
                 if (m.playhead >= 0)
                     dl.fill({t.x + 6 + 140 * std::min(1.0f, m.playhead) - 1, t.y + 4, 2, t.h - 8}, p.playhead);

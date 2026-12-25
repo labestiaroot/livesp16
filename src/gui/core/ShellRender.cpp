@@ -15,6 +15,35 @@ namespace
 namespace tk = ::gui::tokens;
 namespace L = layout;
 using namespace shell_detail;
+
+bool focusedModChanged(const viewmodel::FocusedModSnapshot* cur, bool prevHas,
+                       const viewmodel::FocusedModSnapshot& prev) noexcept
+{
+    if ((cur != nullptr) != prevHas)
+        return true;
+    if (cur == nullptr)
+        return false;
+    if (cur->valid != prev.valid)
+        return true;
+    if (cur->valid == 0)
+        return false;
+    if (cur->rack != prev.rack || cur->track != prev.track || cur->fxSlot != prev.fxSlot ||
+        cur->trackMask != prev.trackMask || cur->rackMask != prev.rackMask || cur->fxMask != prev.fxMask)
+        return true;
+    for (std::size_t i = 0; i < cur->trackVal01.size(); ++i)
+        if (((cur->trackMask >> static_cast<unsigned>(i)) & 1u) != 0u &&
+            std::fabs(cur->trackVal01[i] - prev.trackVal01[i]) > 1e-4f)
+            return true;
+    for (std::size_t i = 0; i < cur->rackVal01.size(); ++i)
+        if (((static_cast<unsigned>(cur->rackMask) >> static_cast<unsigned>(i)) & 1u) != 0u &&
+            std::fabs(cur->rackVal01[i] - prev.rackVal01[i]) > 1e-4f)
+            return true;
+    for (std::size_t i = 0; i < cur->fxVal01.size(); ++i)
+        if (((static_cast<unsigned>(cur->fxMask) >> static_cast<unsigned>(i)) & 1u) != 0u &&
+            std::fabs(cur->fxVal01[i] - prev.fxVal01[i]) > 1e-4f)
+            return true;
+    return false;
+}
 } // namespace
 
 void Shell::updateFrameModels(double nowMs)
@@ -241,6 +270,9 @@ void Shell::frame(DrawList& dl, double nowMs)
     if (slide != 0)
         for (const auto& c : slideList_.commands())
         {
+            const bool clipped = c.clip.w > 0.0f && c.clip.h > 0.0f;
+            if (clipped)
+                dl.pushClip({c.clip.x + slide, c.clip.y, c.clip.w, c.clip.h});
             const RectF r{c.rect.x + slide, c.rect.y, c.rect.w, c.rect.h};
             if (c.op == DrawCmd::Op::Fill)
                 dl.fill(r, c.argb, c.radius);
@@ -250,6 +282,8 @@ void Shell::frame(DrawList& dl, double nowMs)
                 dl.image(r, *c.image, c.argb);
             else if (c.op == DrawCmd::Op::Text)
                 dl.text(r.x, r.y, c.align, c.style, c.argb, slideList_.textOf(c));
+            if (clipped)
+                dl.popClip();
         }
 
     // The frame regions never animate (UID-015: static chrome).
@@ -348,6 +382,9 @@ bool Shell::dirty(double nowMs) const
          hw->globalRackPads != drawnSurfaceState_.globalRackPads ||
          hw->stripPosition != drawnSurfaceState_.stripPosition ||
          hw->modeHoldProgress != drawnSurfaceState_.modeHoldProgress))
+        return true;
+    const auto* fm = viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    if (focusedModChanged(fm, drawnHasFocusedMod_, drawnFocusedMod_))
         return true;
     if (state_.cpu.view().empty() && dspLoad_ &&
         (dspShown() != dspShown_ || (dspShown_ && nowMs - dspSampledMs_ >= kDspIntervalMs)))

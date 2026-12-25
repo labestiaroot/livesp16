@@ -130,6 +130,26 @@ void SettingsValues::setTouchPickupMode(int mode)
     set(params::SettingId::TouchPickupMode, 0, static_cast<float>(std::clamp(mode, 0, 1)));
 }
 
+int SettingsValues::waveformStyle() const noexcept
+{
+    return std::clamp(static_cast<int>(std::lround(get(params::SettingId::WaveformStyle, 0))), 0, 1);
+}
+
+void SettingsValues::setWaveformStyle(int style)
+{
+    set(params::SettingId::WaveformStyle, 0, static_cast<float>(std::clamp(style, 0, 1)));
+}
+
+bool SettingsValues::scrollNames() const noexcept
+{
+    return get(params::SettingId::ScrollNames, 0) >= 0.5f;
+}
+
+void SettingsValues::setScrollNames(bool on)
+{
+    set(params::SettingId::ScrollNames, 0, on ? 1.0f : 0.0f);
+}
+
 std::string SettingsValues::text(std::string_view key) const
 {
     return machine_.text(key);

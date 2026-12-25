@@ -547,6 +547,9 @@ void EffectPanel::paintKnobs(DrawList& dl, const UiContext& ctx, bool editor) co
     const auto& p = ctx.palette;
     const auto& sv = slot();
     const bool bypassed = (deviceMode_ || fxIsInsert(slot_)) && sv.bypass;
+    const auto* mod = host_->viewAs<viewmodel::FocusedModSnapshot>(viewmodel::kFocusedModView);
+    const int logicalSlot = currentLogicalSlot();
+    snapshotPaintedFxMod();
     if (editor) // EDITOR: only the encoders' captions, under the screen
     {
         const float labelY = editorZone().bottom() - 20;
@@ -565,6 +568,19 @@ void EffectPanel::paintKnobs(DrawList& dl, const UiContext& ctx, bool editor) co
         const bool locked = lockedValue(*s, sv.columns[n], v);
         const auto arc = locked ? theme::withOpacity(p.mod, bypassed ? 0.4f : 1.0f) : baseInk; // UID-836
         knobGlyph(dl, p, knobX(static_cast<int>(n)), kKnobY, s->normalised(v), s->bipolar, arc);
+        if (mod != nullptr && mod->valid != 0 && logicalSlot >= 0 && static_cast<int>(mod->fxSlot) == logicalSlot &&
+            mod->fxKnobActive(static_cast<int>(n)))
+        {
+            const float mPos = std::clamp(mod->fxKnobValue(static_cast<int>(n)), 0.0f, 1.0f);
+            const auto& t = arcTable();
+            const int mIdx = std::clamp(static_cast<int>(std::lround(mPos * kArcSteps)), 0, kArcSteps);
+            const float mc = t.c[static_cast<std::size_t>(mIdx)], ms = t.s[static_cast<std::size_t>(mIdx)];
+            const float cx = knobX(static_cast<int>(n)), cy = kKnobY;
+            const auto modInk = theme::withOpacity(p.mod, bypassed ? 0.4f : 1.0f);
+            glyph::line(dl, cx + (kBodyR + 1.0f) * mc, cy + (kBodyR + 1.0f) * ms, cx + (kArcR + 3.0f) * mc,
+                        cy + (kArcR + 3.0f) * ms, 2.5f, modInk);
+            dl.fill({cx + kArcR * mc - 2.5f, cy + kArcR * ms - 2.5f, 5.0f, 5.0f}, modInk, 2.5f);
+        }
     }
 }
 } // namespace gui::screens::effects_detail

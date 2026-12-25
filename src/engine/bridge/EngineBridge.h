@@ -74,6 +74,7 @@ public:
     bool setTrackRackBus(int scene, int track, int rackBus) noexcept;
     bool setFxSidechain(int scene, int slot, model::SidechainSource source) noexcept;
     void setArmedMutes(std::uint16_t rackMask, const std::array<std::uint16_t, base::kRacks>& trackMask) noexcept;
+    void setFocusedTrack(int track) noexcept;
     // Hands `object` to the engine (scene / index as InstallKind says). False = the queue is full (the object is
     // freed here: it never reached the audio thread).
     template <class T> bool install(InstallKind kind, int scene, int index, std::unique_ptr<T> object) noexcept

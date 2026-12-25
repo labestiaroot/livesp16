@@ -174,6 +174,11 @@ void EngineBridge::setArmedMutes(std::uint16_t rackMask,
     armedMutesSeq_.store(s + 2u, std::memory_order_release); // even: published
 }
 
+void EngineBridge::setFocusedTrack(int track) noexcept
+{
+    engine_.setFocusedTrack(track);
+}
+
 int EngineBridge::activePatternFor(int scene, int track) const noexcept
 {
     return static_cast<int>(engine_.switcher().activePatternFor(scene, track));
@@ -836,6 +841,7 @@ void EngineBridge::applyControl(Engine& e, const ControlMsg& m) noexcept
         break;
     case ControlId::SelectedTrack:
         e.router().setSelected(m.a);
+        e.setFocusedTrack(m.a);
         break;
     case ControlId::Shift:
         e.router().setShift(m.flag);

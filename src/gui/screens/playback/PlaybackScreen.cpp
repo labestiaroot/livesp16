@@ -39,7 +39,7 @@ namespace tk = ::gui::tokens;
 using Kind = hal::ControlEvent::Kind;
 constexpr std::string_view kCursorIds[] = {"playback.start", "playback.loopStart", "playback.length"};
 constexpr int kMaxSlices = base::kStepsPerPattern; // SET SLICE: up to 64 slices (SLC-001)
-constexpr float kV1FrameSpan = 16777215.0f;         // 2^24 − 1
+constexpr float kV1FrameSpan = 16777215.0f;        // 2^24 − 1
 constexpr int kEditCount = 5;
 constexpr std::string_view kEditLabels[kEditCount] = {"TRIM", "NORM", "FADE IN", "FADE OUT", "REV"};
 constexpr std::string_view kEditCommands[kEditCount] = {"sample.trim", "sample.normalize", "sample.fadeIn",
@@ -107,7 +107,7 @@ public:
         m.overview = view_.empty() ? nullptr : view_.overview;
         m.frames = view_.frames;
         m.gridSnap = trackFlag(h, "playback.gridSnap", t);
-        m.gridCount = SliceView {}.gridCount;
+        m.gridCount = SliceView{}.gridCount;
         if (const auto* sl = h.viewAs<SliceView>("slices")) // the track's slice grid and its points (SLC-011)
         {
             m.gridCount = sl->gridCount;
@@ -156,6 +156,7 @@ public:
         m.zoomX = zoomX_;
         m.zoomY = zoomY_;
         m.zoomCentre = centre_;
+        m.twoTone = (st.waveformStyle == 0);
         return m;
     }
 
@@ -218,8 +219,8 @@ private:
             return best;
         }
         const int n = std::max(1, m.gridCount);
-        const auto g = std::clamp<std::int64_t>(std::llround(static_cast<double>(f) * n / static_cast<double>(m.frames)),
-                                                end ? 1 : 0, end ? n : n - 1);
+        const auto g = std::clamp<std::int64_t>(
+            std::llround(static_cast<double>(f) * n / static_cast<double>(m.frames)), end ? 1 : 0, end ? n : n - 1);
         return g * m.frames / n;
     }
     float zoomLevel() const noexcept
@@ -227,10 +228,7 @@ private:
         const double maxZoom = std::max(2.0, static_cast<double>(view_.frames) / 1004.0);
         return static_cast<float>(std::log2(zoomX_) / std::log2(maxZoom));
     }
-    float zoomYLevel() const noexcept
-    {
-        return static_cast<float>(std::log2(std::clamp(zoomY_, 1.0, 8.0)) / 3.0);
-    }
+    float zoomYLevel() const noexcept { return static_cast<float>(std::log2(std::clamp(zoomY_, 1.0, 8.0)) / 3.0); }
     void zoom(int detents, bool vertical)
     {
         if (vertical)
@@ -252,7 +250,7 @@ private:
         const float x = touch::x(e), y = touch::y(e);
         const auto m = model();
         constexpr auto ed = WaveformEditor::kPlaybackEditor;
-        constexpr RectF plot {ed.x + 8.0f, ed.y, ed.w - 16.0f, ed.h};
+        constexpr RectF plot{ed.x + 8.0f, ed.y, ed.w - 16.0f, ed.h};
         const auto ov = WaveformEditor::kOverview;
         if (e.value == touch::kUp)
         {
@@ -420,10 +418,10 @@ private:
     double dragWinStart_ = 0.0, dragWinLen_ = 1.0;
     double zoomX_ = 1, zoomY_ = 1, centre_ = 0.5;
     int drag_ = -1;
-    mutable SampleView view_ {};
-    mutable std::array<RectF, kEditCount> editRects_ {};
-    mutable std::array<std::int64_t, kMaxSlices + 1> points_ {};
-    mutable std::array<ColumnSpec, 3> shownSpecs_ {};
+    mutable SampleView view_{};
+    mutable std::array<RectF, kEditCount> editRects_{};
+    mutable std::array<std::int64_t, kMaxSlices + 1> points_{};
+    mutable std::array<ColumnSpec, 3> shownSpecs_{};
     mutable float last_[3] = {0, 0, 0};
     mutable bool seen_ = false;
     mutable int active_ = 0;
@@ -442,15 +440,15 @@ constexpr RailItemSpec kPlaybackRail[] = {{RailItemSpec::Kind::Button, "SET SLIC
 void registerPlayback(ScreenRegistry& screens, BodyRegistry& bodies)
 {
     bodies.add("WaveformEditor", &makeWaveformEditor);
-    screens.add(ScreenSpec {.id = "track.playback",
-                            .title = "PLAYBACK",
-                            .parent = "track.menu",
-                            .body = BodyTemplate::RailContent,
-                            .contextBar = ContextBarKind::TrackContext,
-                            .rail = kPlaybackRail,
-                            .bodyComponent = "WaveformEditor",
-                            .strip = {"PLAYBACK",
-                                      {"playback.pitch", "playback.start", "playback.loopStart", "playback.length",
-                                       "playback.loop", "track.triggerMode"}}});
+    screens.add(ScreenSpec{.id = "track.playback",
+                           .title = "PLAYBACK",
+                           .parent = "track.menu",
+                           .body = BodyTemplate::RailContent,
+                           .contextBar = ContextBarKind::TrackContext,
+                           .rail = kPlaybackRail,
+                           .bodyComponent = "WaveformEditor",
+                           .strip = {"PLAYBACK",
+                                     {"playback.pitch", "playback.start", "playback.loopStart", "playback.length",
+                                      "playback.loop", "track.triggerMode"}}});
 }
 } // namespace gui::screens

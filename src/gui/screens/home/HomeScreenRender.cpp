@@ -7,6 +7,7 @@
 
 #include "gui/core/Feeds.h"
 #include "gui/core/Layout.h"
+#include "gui/core/Marquee.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/Screens.h"
 #include "gui/screens/TrackInfo.h"
@@ -65,10 +66,10 @@ void drawVerticalMiniMeter(DrawList& dl, RectF b, float db, std::uint32_t colour
                 k < segs ? colour : offColour, 1.0f);
     }
 }
-} // namespace
 
-void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& state, const EngineFeeds* feeds,
-                    int globalSceneCursor, double breathStartMs, float blockOpacity, bool racksFocused)
+void drawRackTileD2Impl(DrawList& dl, const UiContext& ctx, int r1, const UiState& state, const EngineFeeds* feeds,
+                        int globalSceneCursor, double breathStartMs, float blockOpacity, bool racksFocused,
+                        bool& scrolling)
 {
     const auto& p = ctx.palette;
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
@@ -145,10 +146,22 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
     const auto rname = rack.name.view();
     if (! rname.empty())
     {
-        char nameBuf[32];
-        dl.text(b.x + 8.0f, b.y + 46.0f, Align::Left, TextStyleId::BodyStrong, p.text1,
-                TrackTile::middleTruncate(rname, b.w - 16.0f, TextStyleId::BodyStrong, ctx.measure, nameBuf,
-                                          sizeof nameBuf));
+        const float maxW = b.w - 16.0f;
+        if (racksFocused && isTargetRack && state.scrollNames && ! state.reduceMotion && ctx.measure &&
+            ctx.measure(TextStyleId::BodyStrong, rname) > maxW)
+        {
+            if (gui::marquee::drawMarqueeText(dl, {b.x + 8.0f, b.y + 34.0f, maxW, 24.0f}, rname,
+                                              TextStyleId::BodyStrong, p.text1, ctx.measure,
+                                              gui::marquee::toTimeMs(ctx.nowMs), state.scrollNames, state.reduceMotion))
+                scrolling = true;
+        }
+        else
+        {
+            char nameBuf[32];
+            dl.text(
+                b.x + 8.0f, b.y + 46.0f, Align::Left, TextStyleId::BodyStrong, p.text1,
+                TrackTile::middleTruncate(rname, maxW, TextStyleId::BodyStrong, ctx.measure, nameBuf, sizeof nameBuf));
+        }
     }
     else
     {
@@ -189,8 +202,8 @@ void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& s
         dl.stroke(b, p.border, 1.0f, rad);
 }
 
-void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTileModel& m, float blockOpacity,
-                     bool tracksFocused)
+void drawTrackTileD2Impl(DrawList& dl, const UiContext& ctx, int t1, const TrackTileModel& m, float blockOpacity,
+                         bool tracksFocused, bool scrollNames, bool reduceMotion, bool& scrolling)
 {
     const auto& p = ctx.palette;
     const float rad = std::clamp(ctx.style.cornerRadius, 0.0f, static_cast<float>(tk::radiusM));
@@ -240,9 +253,21 @@ void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTile
     }
     else if (s.hasContent && ! s.name.empty())
     {
-        char buf[64];
-        dl.text(b.x + 8.0f, b.y + 54.0f, Align::Left, TextStyleId::BodyStrong, s.missing ? p.text3 : p.text1,
-                TrackTile::middleTruncate(s.name, textW, TextStyleId::BodyStrong, ctx.measure, buf, sizeof buf));
+        const std::uint32_t nameCol = s.missing ? p.text3 : p.text1;
+        if (tracksFocused && (m.selected || m.focused) && scrollNames && ! reduceMotion && ctx.measure &&
+            ctx.measure(TextStyleId::BodyStrong, s.name) > textW)
+        {
+            if (gui::marquee::drawMarqueeText(dl, {b.x + 8.0f, b.y + 42.0f, textW, 24.0f}, s.name,
+                                              TextStyleId::BodyStrong, nameCol, ctx.measure,
+                                              gui::marquee::toTimeMs(ctx.nowMs), scrollNames, reduceMotion))
+                scrolling = true;
+        }
+        else
+        {
+            char buf[64];
+            dl.text(b.x + 8.0f, b.y + 54.0f, Align::Left, TextStyleId::BodyStrong, nameCol,
+                    TrackTile::middleTruncate(s.name, textW, TextStyleId::BodyStrong, ctx.measure, buf, sizeof buf));
+        }
     }
     else
     {
@@ -278,6 +303,22 @@ void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTile
     else
         dl.stroke(b, p.border, 1.0f, rad);
 }
+} // namespace
+
+void drawRackTileD2(DrawList& dl, const UiContext& ctx, int r1, const UiState& state, const EngineFeeds* feeds,
+                    int globalSceneCursor, double breathStartMs, float blockOpacity, bool racksFocused)
+{
+    bool scrolling = false;
+    drawRackTileD2Impl(dl, ctx, r1, state, feeds, globalSceneCursor, breathStartMs, blockOpacity, racksFocused,
+                       scrolling);
+}
+
+void drawTrackTileD2(DrawList& dl, const UiContext& ctx, int t1, const TrackTileModel& m, float blockOpacity,
+                     bool tracksFocused)
+{
+    bool scrolling = false;
+    drawTrackTileD2Impl(dl, ctx, t1, m, blockOpacity, tracksFocused, false, false, scrolling);
+}
 
 void drawShiftEditOverlay(DrawList& dl, const UiContext& ctx, const UiState& state, int globalSceneCursor)
 {
@@ -312,6 +353,7 @@ using namespace home_detail;
 
 void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
 {
+    hasScrollingText_ = false;
     if (variant_ == TrackTileModel::Variant::Home)
     {
         static const UiState kDefaultState{};
@@ -366,8 +408,9 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
                 focusTracks ? racksPal.text2 : racksPal.text1, racksHdr);
 
         for (int r = 1; r <= kScenes; ++r)
-            drawRackTileD2(dl, racksCtx, r, state, feeds, effectiveCursor,
-                           sceneBreathMs_[static_cast<std::size_t>(r - 1)], racksOp, ! focusTracks);
+            drawRackTileD2Impl(dl, racksCtx, r, state, feeds, effectiveCursor,
+                               sceneBreathMs_[static_cast<std::size_t>(r - 1)], racksOp, ! focusTracks,
+                               hasScrollingText_);
 
         if (! focusTracks)
             dl.stroke(kRacksPanel, ctx.palette.accent, ctx.style.focusOutlineWidth, rad);
@@ -401,7 +444,8 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
                 TextStyleId::Caption, focusTracks ? tracksPal.text2 : tracksPal.text3, barBuf);
 
         for (int t = 1; t <= kTracks; ++t)
-            drawTrackTileD2(dl, tracksCtx, t, model(t, tracksCtx), tracksOp, focusTracks);
+            drawTrackTileD2Impl(dl, tracksCtx, t, model(t, tracksCtx), tracksOp, focusTracks, state.scrollNames,
+                                state.reduceMotion, hasScrollingText_);
 
         if (focusTracks)
             dl.stroke(kTracksPanel, ctx.palette.accent, ctx.style.focusOutlineWidth, rad);

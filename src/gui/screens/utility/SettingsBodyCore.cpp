@@ -92,6 +92,12 @@ void SettingsBody::write(const SettingsRow& row, float v)
             case params::SettingId::PlaybackSequenceFollow:
                 host_->state().sequenceFollow = v >= 0.5f;
                 break;
+            case params::SettingId::WaveformStyle:
+                host_->state().waveformStyle = v >= 0.5f ? 1 : 0;
+                break;
+            case params::SettingId::ScrollNames:
+                host_->state().scrollNames = v >= 0.5f;
+                break;
             case params::SettingId::SystemDeveloperMode:
                 host_->state().developerMode = v >= 0.5f;
                 devMode_ = host_->state().developerMode;

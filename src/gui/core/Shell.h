@@ -221,6 +221,8 @@ private:
     bool drawnIdleSleep_{false};
     bool drawnHasSurfaceState_ = false;
     viewmodel::HardwareSurfaceState drawnSurfaceState_{};
+    bool drawnHasFocusedMod_ = false;
+    viewmodel::FocusedModSnapshot drawnFocusedMod_{};
 
     enum class TouchOwner : std::uint8_t
     {

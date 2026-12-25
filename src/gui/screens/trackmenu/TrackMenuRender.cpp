@@ -1,5 +1,6 @@
 #include "gui/screens/trackmenu/TrackMenuInternal.h"
 
+#include "gui/core/Marquee.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/motion/MotionView.h"
 #include "gui/screens/sequence/SequenceView.h"
@@ -51,12 +52,22 @@ void TrackPanel::drawBand1(DrawList& dl, const UiContext& ctx, int t, std::uint3
     dl.text(kNameRect.x, kNameRect.y + 12.0f, Align::Left, TextStyleId::Caption, p.text3, typeBadge);
     const std::string_view rawName =
         summary.name.empty() ? std::string_view(mode_ == 0 ? "No sample" : "Track") : summary.name;
-    char truncBuf[36];
-    const auto shownName =
-        TrackTile::middleTruncate(rawName, kNameRect.w - 4.0f, TextStyleId::Title, ctx.measure, truncBuf,
-                                  sizeof truncBuf);
-    dl.text(kNameRect.x, kNameRect.y + 32.0f, Align::Left, TextStyleId::Title,
-            summary.name.empty() ? p.text3 : p.text1, shownName);
+    const std::uint32_t nameCol = summary.name.empty() ? p.text3 : p.text1;
+    const float maxNameW = kNameRect.w - 4.0f;
+    if (st.scrollNames && ! st.reduceMotion && ctx.measure && ctx.measure(TextStyleId::Title, rawName) > maxNameW)
+    {
+        if (gui::marquee::drawMarqueeText(dl, {kNameRect.x, kNameRect.y + 20.0f, maxNameW, 24.0f}, rawName,
+                                          TextStyleId::Title, nameCol, ctx.measure, gui::marquee::toTimeMs(ctx.nowMs),
+                                          st.scrollNames, st.reduceMotion))
+            hasScrollingText_ = true;
+    }
+    else
+    {
+        char truncBuf[36];
+        const auto shownName =
+            TrackTile::middleTruncate(rawName, maxNameW, TextStyleId::Title, ctx.measure, truncBuf, sizeof truncBuf);
+        dl.text(kNameRect.x, kNameRect.y + 32.0f, Align::Left, TextStyleId::Title, nameCol, shownName);
+    }
 
     // Vector pencil rename icon button (44x44)
     dl.fill(kRenameBtn, p.surface2, rad);

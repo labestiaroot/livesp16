@@ -1,6 +1,7 @@
 #include "gui/screens/trackmenu/TrackMenuInternal.h"
 
 #include "gui/core/Feeds.h"
+#include "gui/core/Marquee.h"
 #include "gui/popups/PluginSelectView.h"
 #include "gui/screens/TrackInfo.h"
 #include "gui/screens/playback/SampleView.h"
@@ -51,7 +52,8 @@ void TrackPanel::drawSignalCard(DrawList& dl, const UiContext& ctx, int idx, int
         {
             const int cols = std::max(8, static_cast<int>((body.w - 16.0f) / 3.0f));
             WaveformEditor::drawColumns(dl, *sv.overview, 0.0, static_cast<double>(sv.frames), cols, body.x + 8.0f,
-                                        3.0f, 2.0f, body.y + body.h * 0.5f, body.h * 0.38f, 0, sv.frames, ink);
+                                        3.0f, 2.0f, body.y + body.h * 0.5f, body.h * 0.38f, 0, sv.frames, ink,
+                                        state().waveformStyle == 0);
             draw::hline(dl, body.x + 4.0f, body.right() - 4.0f, body.y + body.h * 0.5f, p.border);
         }
         else
@@ -145,11 +147,25 @@ void TrackPanel::drawSignalCard(DrawList& dl, const UiContext& ctx, int idx, int
         const auto* pv = host_->viewAs<popups::PluginSelectView>("plugin.select");
         const std::string_view pname =
             (pv != nullptr && ! pv->currentName.empty()) ? std::string_view(pv->currentName) : "NONE";
-        char tBuf[36];
-        const auto shown =
-            TrackTile::middleTruncate(pname, body.w - 24.0f, TextStyleId::Title, ctx.measure, tBuf, sizeof tBuf);
-        dl.text(body.x + body.w * 0.5f, body.y + body.h * 0.5f - 8.0f, Align::Centre, TextStyleId::Title,
-                pv != nullptr && ! pv->currentName.empty() ? p.text1 : p.text3, shown);
+        const std::uint32_t pnameCol = pv != nullptr && ! pv->currentName.empty() ? p.text1 : p.text3;
+        const float maxPnameW = body.w - 24.0f;
+        if (state().scrollNames && ! state().reduceMotion && ctx.measure &&
+            ctx.measure(TextStyleId::Title, pname) > maxPnameW)
+        {
+            if (gui::marquee::drawMarqueeText(dl, {body.x + 12.0f, body.y + body.h * 0.5f - 20.0f, maxPnameW, 24.0f},
+                                              pname, TextStyleId::Title, pnameCol, ctx.measure,
+                                              gui::marquee::toTimeMs(ctx.nowMs), state().scrollNames,
+                                              state().reduceMotion, Align::Centre))
+                hasScrollingText_ = true;
+        }
+        else
+        {
+            char tBuf[36];
+            const auto shown =
+                TrackTile::middleTruncate(pname, maxPnameW, TextStyleId::Title, ctx.measure, tBuf, sizeof tBuf);
+            dl.text(body.x + body.w * 0.5f, body.y + body.h * 0.5f - 8.0f, Align::Centre, TextStyleId::Title, pnameCol,
+                    shown);
+        }
         dl.text(body.x + body.w * 0.5f, body.y + body.h * 0.5f + 18.0f, Align::Centre, TextStyleId::Caption, p.text3,
                 "CLAP INSTRUMENT");
         dl.text(r.x + 12.0f, r.bottom() - 18.0f, Align::Left, TextStyleId::Caption, p.text2,
@@ -251,10 +267,24 @@ void TrackPanel::drawDeviceChain(DrawList& dl, const UiContext& ctx) const
             EffectIcon::draw(dl, iconId, cx - 24.0f, sr.y + 74.0f, 48.0f, sl.bypass ? p.text3 : p.accent);
 
             const std::string_view rawName = sl.name.empty() ? sl.effect : sl.name;
-            char nBuf[32];
-            const auto shown = TrackTile::middleTruncate(rawName, sr.w - 20.0f, TextStyleId::BodyStrong, ctx.measure,
-                                                         nBuf, sizeof nBuf);
-            dl.text(cx, sr.y + 164.0f, Align::Centre, TextStyleId::BodyStrong, sl.bypass ? p.text3 : p.text1, shown);
+            const std::uint32_t fxNameCol = sl.bypass ? p.text3 : p.text1;
+            const float maxFxW = sr.w - 20.0f;
+            if (state().scrollNames && ! state().reduceMotion && ctx.measure &&
+                ctx.measure(TextStyleId::BodyStrong, rawName) > maxFxW)
+            {
+                if (gui::marquee::drawMarqueeText(dl, {sr.x + 10.0f, sr.y + 152.0f, maxFxW, 24.0f}, rawName,
+                                                  TextStyleId::BodyStrong, fxNameCol, ctx.measure,
+                                                  gui::marquee::toTimeMs(ctx.nowMs), state().scrollNames,
+                                                  state().reduceMotion, Align::Centre))
+                    hasScrollingText_ = true;
+            }
+            else
+            {
+                char nBuf[32];
+                const auto shown =
+                    TrackTile::middleTruncate(rawName, maxFxW, TextStyleId::BodyStrong, ctx.measure, nBuf, sizeof nBuf);
+                dl.text(cx, sr.y + 164.0f, Align::Centre, TextStyleId::BodyStrong, fxNameCol, shown);
+            }
             dl.text(cx, sr.y + 190.0f, Align::Centre, TextStyleId::Caption, sl.bypass ? p.warn : p.text3,
                     sl.bypass ? "BYPASSED" : "ACTIVE");
         }

@@ -79,6 +79,7 @@ constexpr std::string_view kAutosave[] = {"OFF", "1 min", "5 min"};             
 constexpr std::string_view kTheme[] = {"TORAIZ PRO STUDIO"}; // PR-D2 D-19: canonical dark-only theme (light removed)
 constexpr std::string_view kShowDsp[] = {"OFF", "DSP", "CPU", "BOTH"};
 constexpr std::string_view kTouchPickupMode[] = {"RELATIVE", "CATCH"};
+constexpr std::string_view kWaveformStyle[] = {"TWO TONE", "STANDARD"};
 constexpr std::string_view kSwitchMode[] = {"RESTART", "CONTINUE"};                    // SCN-025
 constexpr std::string_view kSongEnd[] = {"STOP", "LOOP"};                              // ARR-005
 constexpr std::string_view kApplyTo[] = {"HELD PADS", "SELECTED TRACK", "ALL TRACKS"}; // RIB-002
@@ -110,6 +111,7 @@ APP_LABELS(lAutosave, kAutosave)
 APP_LABELS(lTheme, kTheme)
 APP_LABELS(lShowDsp, kShowDsp)
 APP_LABELS(lTouchPickupMode, kTouchPickupMode)
+APP_LABELS(lWaveformStyle, kWaveformStyle)
 APP_LABELS(lSwitchMode, kSwitchMode)
 APP_LABELS(lSongEnd, kSongEnd)
 APP_LABELS(lApplyTo, kApplyTo)
@@ -282,6 +284,8 @@ const std::span<const Setting> settingsTable() noexcept
         choice(S::UiEnvAutoZoom, lOffOn, 0),
         choice(S::UiShowDsp, lShowDsp, 0),
         choice(S::TouchPickupMode, lTouchPickupMode, 0),
+        choice(S::WaveformStyle, lWaveformStyle, 0),
+        choice(S::ScrollNames, lOffOn, 1, Kind::Bool),
         choice(S::SceneSwitchMode, lSwitchMode, 0),
         choice(S::ArrangementLoop, lSongEnd, 0),
         choice(S::RibbonApplyTo, lApplyTo, 1),
@@ -373,6 +377,8 @@ const Setting* findSetting(params::SettingId id) noexcept
     case params::SettingId::UiEnvAutoZoom:
     case params::SettingId::UiShowDsp:
     case params::SettingId::TouchPickupMode:
+    case params::SettingId::WaveformStyle:
+    case params::SettingId::ScrollNames:
     case params::SettingId::SceneSwitchMode:
     case params::SettingId::ArrangementLoop:
     case params::SettingId::RibbonApplyTo:
