@@ -38,6 +38,10 @@ int wrap(int v, int n) noexcept
 {
     return ((v % n) + n) % n;
 }
+bool isNoteTrig(int trig) noexcept
+{
+    return trig == static_cast<int>(model::Trig::Full) || trig == static_cast<int>(model::Trig::Half);
+}
 base::SceneIndex sceneOf(int s) noexcept
 {
     return base::SceneIndex{wrap(s, base::kScenes)};
@@ -767,7 +771,9 @@ bool Performer::applyCommittedMuteLatch(std::uint16_t committedRackMask,
     }
     if (! any)
         return false;
-    bus_.beginGroup("MUTE LATCH");
+    const bool ownGroup = ! bus_.inGroup();
+    if (ownGroup)
+        bus_.beginGroup("MUTE LATCH");
     for (int r = 0; r < base::kRacks; ++r)
     {
         if ((committedRackMask & (1u << r)) != 0u)
@@ -777,7 +783,8 @@ bool Performer::applyCommittedMuteLatch(std::uint16_t committedRackMask,
             if ((tm & (1u << t)) != 0u)
                 toggleMute(r, t);
     }
-    bus_.endGroup();
+    if (ownGroup)
+        bus_.endGroup();
     armedRackMuteMask_ = static_cast<std::uint16_t>(armedRackMuteMask_ & ~committedRackMask);
     for (int r = 0; r < base::kRacks; ++r)
     {
@@ -837,11 +844,14 @@ bool Performer::clearTriggers(int scene, int pattern, int track)
         std::any_of(src.cells[t].begin(), src.cells[t].end(), [](const model::StepCell& c) { return ! c.empty(); });
     const bool anyLock =
         std::any_of(src.locks.begin(), src.locks.end(), [&](const model::StepLock& l) { return l.track == ti; });
-    if (! anyCell && ! anyLock)
+    const bool anyOverride = std::any_of(src.stepExtras.overrides.begin(), src.stepExtras.overrides.end(),
+                                         [&](const model::StepModifier& ov) { return ov.track == ti; });
+    if (! anyCell && ! anyLock && ! anyOverride)
         return false;
     auto copy = std::make_unique<model::Pattern>(src);
     copy->cells[t] = {};
     std::erase_if(copy->locks, [&](const model::StepLock& l) { return l.track == ti; });
+    std::erase_if(copy->stepExtras.overrides, [&](const model::StepModifier& ov) { return ov.track == ti; });
     bus_.execute(
         edit::makeExchange("CLEAR TRIGGERS", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
     return true;
@@ -856,9 +866,39 @@ bool Performer::setPatternLength(int scene, int pattern, int steps)
     auto copy = std::make_unique<model::Pattern>(src);
     // Longer: the new bars repeat the pattern so far, as the panel's length mode does (SCN-011).
     if (n > src.length && src.length > 0)
+    {
         for (auto& cells : copy->cells)
             for (int s = src.length; s < n; ++s)
                 cells[static_cast<std::size_t>(s)] = cells[static_cast<std::size_t>(s % src.length)];
+        std::erase_if(copy->locks, [&](const model::StepLock& l) { return l.step >= src.length && l.step < n; });
+        for (const auto& l : src.locks)
+        {
+            if (l.step >= src.length)
+                continue;
+            for (int s = static_cast<int>(l.step) + src.length; s < n; s += src.length)
+            {
+                auto dup = l;
+                dup.step = static_cast<std::uint8_t>(s);
+                copy->locks.push_back(dup);
+            }
+        }
+        std::sort(copy->locks.begin(), copy->locks.end(), model::StepLock::before);
+
+        std::erase_if(copy->stepExtras.overrides,
+                      [&](const model::StepModifier& ov) { return ov.step >= src.length && ov.step < n; });
+        for (const auto& ov : src.stepExtras.overrides)
+        {
+            if (ov.step >= src.length)
+                continue;
+            for (int s = static_cast<int>(ov.step) + src.length; s < n; s += src.length)
+            {
+                auto dup = ov;
+                dup.step = static_cast<std::uint8_t>(s);
+                copy->stepExtras.overrides.push_back(dup);
+            }
+        }
+        std::sort(copy->stepExtras.overrides.begin(), copy->stepExtras.overrides.end(), model::StepModifier::before);
+    }
     copy->length = n;
     bus_.execute(
         edit::makeExchange("PATTERN LENGTH", edit::patternSlot(sceneOf(scene), patternOf(pattern)), std::move(copy)));
@@ -941,11 +981,13 @@ int Performer::randomizeSlices(int scene, int pattern, int track)
     std::uint32_t rng = (seq * 0x9E3779B9u) ^ (static_cast<std::uint32_t>(scene) << 24) ^
                         (static_cast<std::uint32_t>(pattern) << 16) ^ (static_cast<std::uint32_t>(track) << 8) ^
                         0x6D2B79F5u;
-    bus_.beginGroup("RANDOMIZE SLICES");
+    const bool ownGroup = ! bus_.inGroup();
+    if (ownGroup)
+        bus_.beginGroup("RANDOMIZE SLICES");
     int randomized = 0;
     for (int s = 0; s < patLen; ++s)
     {
-        if (stepTrig(scene, pattern, track, s) != 1)
+        if (! isNoteTrig(stepTrig(scene, pattern, track, s)))
             continue;
         const int sliceIdx = static_cast<int>(nextSplitMix32(rng) % static_cast<std::uint32_t>(count));
         const edit::StepAt at{sceneOf(scene), patternOf(pattern), trackOf(track), s};
@@ -953,7 +995,8 @@ int Performer::randomizeSlices(int scene, int pattern, int track)
             at, model::LockSlot::Slice, edit::SetStepLock::Lock{static_cast<double>(sliceIdx)}, edit::Coalesce::No));
         ++randomized;
     }
-    bus_.endGroup();
+    if (ownGroup)
+        bus_.endGroup();
     return randomized;
 }
 
@@ -1276,7 +1319,7 @@ bool Performer::canRandomizeSlices(int scene, int pattern, int track) const noex
         return false;
     const int patLen = std::clamp(patternLength(scene, pattern), 0, base::kStepsPerPattern);
     for (int s = 0; s < patLen; ++s)
-        if (stepTrig(scene, pattern, track, s) == 1)
+        if (isNoteTrig(stepTrig(scene, pattern, track, s)))
             return true;
     return false;
 }

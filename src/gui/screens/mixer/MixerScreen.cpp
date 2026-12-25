@@ -169,7 +169,7 @@ public:
         const int activeRack = h.state().activeScene() + 1;
         m.selected = r1 == activeRack;
         m.faderDb = volumeDb(static_cast<float>(std::clamp(rack.volume, 0, 127)));
-        m.pan = static_cast<float>(std::clamp(rack.pan, -64, 63)) / 64.0f;
+        m.pan = static_cast<float>(std::clamp(rack.pan, -64, 64)) / 64.0f;
         m.send01 = static_cast<float>(std::clamp(rack.sendA, 0, 127)) / 127.0f;
         m.mute = rack.mute;
         m.solo = rack.solo;

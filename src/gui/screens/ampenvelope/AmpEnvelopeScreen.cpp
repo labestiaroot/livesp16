@@ -258,12 +258,8 @@ public:
                 float curX01 = 0.0f, curY01 = 0.5f;
                 if (h == 0)
                 {
-                    curX01 = (mode == touch::PickupMode::Catch)
-                                 ? std::clamp((r.x + r.w * 0.5f - plot.x) / std::max(1.0f, plot.w), 0.0f, 1.0f)
-                                 : std::clamp(m.attackS / w, 0.0f, 1.0f);
-                    curY01 = (mode == touch::PickupMode::Catch)
-                                 ? handleY01
-                                 : std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
+                    curX01 = w > 0.0f ? std::clamp(m.attackS / w, 0.0f, 1.0f) : 0.0f;
+                    curY01 = std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
                 }
                 else if (h == 1)
                 {

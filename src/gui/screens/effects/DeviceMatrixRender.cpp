@@ -146,12 +146,17 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
         const int t1 = t0 + 1;
         const bool selected = t1 == selTrack;
         const auto& ts = host_->state().tracks[static_cast<std::size_t>(t0)];
-        const bool rowMs = ts.muted || ts.soloed;
-        const std::uint32_t tCol = theme::trackColour(padColour(*host_, t1));
+        const DeviceMatrixOutputRow* row = mv != nullptr ? &mv->trackOutputs[static_cast<std::size_t>(t0)] : nullptr;
+        const bool hasContent = row != nullptr ? row->hasContent : ts.hasContent;
+        const bool rowMuted = row != nullptr ? row->muted : ts.muted;
+        const bool rowSoloed = row != nullptr ? row->soloed : ts.soloed;
+        const bool rowMs = rowMuted || rowSoloed;
+        const int colIdx = (row != nullptr && row->colour > 0) ? static_cast<int>(row->colour) : padColour(*host_, t1);
+        const std::uint32_t tCol = theme::trackColour(colIdx);
         const RectF lblR{kTracksVpX, ry, kTrackLabelW, kTrackRowH};
 
         dl.fill(lblR, p.surface2, rad);
-        dl.fill({lblR.x, lblR.y, 4.0f, lblR.h}, ts.hasContent ? tCol : theme::trackColour(padColour(*host_, t1), true));
+        dl.fill({lblR.x, lblR.y, 4.0f, lblR.h}, hasContent ? tCol : theme::trackColour(colIdx, true));
         dl.stroke(lblR, muteView ? pmCol : (selected ? p.accent : p.border),
                   (selected || muteView || rowMs) ? ctx.style.focusOutlineWidth : 1.0f, rad);
 
@@ -160,22 +165,23 @@ void DeviceMatrixBody::drawTracksTab(DrawList& dl, const UiContext& ctx, const R
         dl.text(lblR.x + 12.0f, lblR.y + lblR.h * 0.5f + 1.0f, Align::Left, TextStyleId::Label,
                 selected ? p.accent : p.text1, tNum);
 
-        if (! ts.name.empty())
+        const std::string_view rowName = row != nullptr ? row->name.view() : ts.name;
+        if (! rowName.empty() && rowName != std::string_view(tNum))
         {
             char nBuf[28];
-            const auto nm = TrackTile::middleTruncate(ts.name, lblR.w - (rowMs ? 80.0f : 56.0f), TextStyleId::Caption,
+            const auto nm = TrackTile::middleTruncate(rowName, lblR.w - (rowMs ? 80.0f : 56.0f), TextStyleId::Caption,
                                                       ctx.measure, nBuf, sizeof nBuf);
             dl.text(lblR.x + 48.0f, lblR.y + lblR.h * 0.5f + 1.0f, Align::Left, TextStyleId::Caption,
-                    ts.hasContent ? p.text2 : p.text3, nm);
+                    hasContent ? p.text2 : p.text3, nm);
         }
         if (rowMs)
         {
             const RectF msR{lblR.right() - 22.0f, lblR.y + (lblR.h - 18.0f) * 0.5f, 18.0f, 18.0f};
-            const auto msCol = ts.soloed ? p.warn : p.accent;
+            const auto msCol = rowSoloed ? p.warn : p.accent;
             dl.fill(msR, p.surface3, rad);
             dl.stroke(msR, msCol, 1.0f, rad);
             dl.text(msR.x + msR.w * 0.5f, msR.y + msR.h * 0.5f + 1.0f, Align::Centre, TextStyleId::Caption, msCol,
-                    ts.soloed ? "S" : "M");
+                    rowSoloed ? "S" : "M");
         }
 
         for (int u = 0; u < kTrackSlots; ++u)

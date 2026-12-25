@@ -365,10 +365,15 @@ EnvelopeModel TrackPanel::envelopeModel(int t, std::uint32_t colour) const
     const double bpm = std::max(20.0, std::strtod(state().bpm.text, nullptr));
     const auto ia = env::clampIndex(env::EnvStage::Attack, trackParam(*host_, "env.attack", t));
     const auto ih = env::clampIndex(env::EnvStage::Hold, trackParam(*host_, "env.hold", t, 128));
+    const auto id = env::clampIndex(env::EnvStage::Attack, trackParam(*host_, "env.decay", t, 0));
+    const auto is = env::clampIndex(env::EnvStage::Attack, trackParam(*host_, "env.sustain", t, 127));
     const auto ir = env::clampIndex(env::EnvStage::Release, trackParam(*host_, "env.release", t, 0));
+    m.sync = sync;
     m.attackS = env::envSeconds(env::EnvStage::Attack, ia, sync, bpm);
     m.holdInf = env::isInfinite(env::EnvStage::Hold, ih);
     m.holdS = m.holdInf ? 0.35f : env::envSeconds(env::EnvStage::Hold, ih, sync, bpm);
+    m.decayS = id == 0 ? 0.0 : env::envSecondsExact(env::EnvStage::Release, id, sync, bpm);
+    m.sustain01 = static_cast<float>(is) / 127.0f;
     m.releaseInf = env::isInfinite(env::EnvStage::Release, ir);
     m.releaseS = m.releaseInf ? 0.25f : env::envSeconds(env::EnvStage::Release, ir, sync, bpm);
     m.a = trackFlag(*host_, "env.attackCurve", t) ? EnvCurve::Curve : EnvCurve::Linear;

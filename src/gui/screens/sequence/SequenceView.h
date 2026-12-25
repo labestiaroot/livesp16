@@ -24,6 +24,8 @@ struct SequenceView
     int phaseReset = 0;
     std::array<std::uint8_t, base::kStepsPerPattern> stepCond{};
     std::array<std::uint8_t, base::kStepsPerPattern> stepProb{};
+    std::uint8_t trackCond = 0;
+    std::uint8_t trackProb = 100;
     bool canRandomizeSlices = false;
 };
 } // namespace gui::screens

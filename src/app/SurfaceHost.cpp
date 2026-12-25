@@ -347,6 +347,8 @@ bool SurfaceHost::frame(double nowMs, const engine::UiFeed* feed)
     {
         projectGeneration_ = gen;
         perf_.resetStripState();
+        perf_.clearArmedMutes();
+        router_.pads().clearArmMuteMode();
     }
     if (nowMs - settingsReadMs_ >= kSettingsEveryMs)
     {

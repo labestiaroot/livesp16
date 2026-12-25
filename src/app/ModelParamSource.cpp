@@ -172,6 +172,10 @@ void ModelParamSource::setLock(std::string_view key, std::uint16_t scope, int st
         return;
     edit::StepAt at{s.scene, base::PatternIndex{patIdx}, s.track, step - 1};
     edit::SetStepLock::Lock lock;
+    const auto& pat =
+        bus_.project().scenes[static_cast<std::size_t>(s.scene.value())].patterns[static_cast<std::size_t>(patIdx)];
+    if (const auto* existing = pat.lock(step - 1, s.track.value(), *p->lockSlot); existing != nullptr)
+        lock.change = existing->change;
     lock.value = p->clamp(static_cast<double>(value));
     bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock));
 }
@@ -207,6 +211,8 @@ bool ModelParamSource::setLockMulti(std::string_view key, std::uint16_t scope, s
     if (! resolvePatternIndex(s.scene.value(), patVal))
         return false;
     const base::PatternIndex patIdx{patVal};
+    const auto& pat =
+        bus_.project().scenes[static_cast<std::size_t>(s.scene.value())].patterns[static_cast<std::size_t>(patVal)];
     const double clamped = p->clamp(static_cast<double>(value));
     const bool ownGroup = ! bus_.inGroup();
     if (ownGroup)
@@ -218,6 +224,8 @@ bool ModelParamSource::setLockMulti(std::string_view key, std::uint16_t scope, s
             continue;
         edit::StepAt at{s.scene, patIdx, s.track, step0};
         edit::SetStepLock::Lock lock;
+        if (const auto* existing = pat.lock(step0, s.track.value(), *p->lockSlot); existing != nullptr)
+            lock.change = existing->change;
         lock.value = clamped;
         if (bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock)))
             wrote = true;

@@ -31,7 +31,9 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace gui::screens
 {
@@ -620,23 +622,29 @@ private:
         const auto& sec = rows()[static_cast<std::size_t>(row)];
         const std::uint16_t curMask =
             sec.rackMask != 0 ? sec.rackMask : static_cast<std::uint16_t>(1u << (sec.scene & kLast));
+        auto labels = std::make_shared<std::vector<std::string>>();
+        labels->reserve(static_cast<std::size_t>(base::kRacks + 2));
         ListRequest req;
         req.title = "ROW RACKS";
-        req.items.push_back({"ALL RACKS", sec.rackMask == 0xFFFFu ? "ON" : "", {}, -1});
-        req.items.push_back({"SINGLE RACK", sec.rackMask == 0 ? "ON" : "", {}, -2});
+        req.items.reserve(static_cast<std::size_t>(base::kRacks + 2));
+        req.chips.reserve(static_cast<std::size_t>(base::kRacks + 2));
+        labels->emplace_back(sec.rackMask == 0xFFFFu ? "ALL RACKS  ON" : "ALL RACKS");
+        req.items.push_back({labels->back(), {}, {}, -1});
+        labels->emplace_back(sec.rackMask == 0 ? "SINGLE RACK  ON" : "SINGLE RACK");
+        req.items.push_back({labels->back(), {}, {}, -2});
         req.chips.push_back({});
         req.chips.push_back({});
-        static constexpr std::array<std::string_view, base::kRacks> kRackLabels{
-            "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08",
-            "R09", "R10", "R11", "R12", "R13", "R14", "R15", "R16"};
         for (int r = 0; r < base::kRacks; ++r)
         {
             const bool on = ((curMask >> r) & 1u) != 0;
-            req.items.push_back({kRackLabels[static_cast<std::size_t>(r)], on ? "ON" : "OFF", {}, r});
+            char buf[20];
+            std::snprintf(buf, sizeof buf, "R%02d  %s", r + 1, on ? "ON" : "OFF");
+            labels->emplace_back(buf);
+            req.items.push_back({labels->back(), {}, {}, r});
             req.chips.push_back({r + 1, r + 1, ! on, ! on});
         }
-        req.current = 0;
-        req.onChoose = [this, row, curMask](int, const ListItem& it)
+        req.current = sec.rackMask == 0xFFFFu ? 0 : (sec.rackMask == 0 ? 1 : -1);
+        req.onChoose = [this, row, curMask, labels](int, const ListItem& it)
         {
             if (host_ == nullptr)
                 return;
@@ -649,6 +657,7 @@ private:
                 nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t{1} << it.value));
             host_->command({"arranger.setRackMask", row, static_cast<int>(nextMask)});
         };
+        req.onCancel = [labels]() {};
         host_->showList(std::move(req));
     }
 

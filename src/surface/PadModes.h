@@ -63,6 +63,7 @@ public:
     bool trackHeld() const noexcept { return trackDown_; }
     bool armMuteMode() const noexcept { return armMuteMode_; }
     void setArmMuteMode(bool on) noexcept { armMuteMode_ = on; }
+    void clearArmMuteMode() noexcept { armMuteMode_ = false; }
     bool toggleArmMuteMode() noexcept
     {
         armMuteMode_ = ! armMuteMode_;

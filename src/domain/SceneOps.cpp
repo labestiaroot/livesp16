@@ -270,6 +270,12 @@ void clearLocksAt(Pattern& pat, int step, int track)
     std::erase_if(pat.locks, [&](const model::StepLock& l) { return l.step == step && l.track == track; });
 }
 
+void clearOverrideAt(Pattern& pat, int step, int track)
+{
+    std::erase_if(pat.stepExtras.overrides,
+                  [&](const model::StepModifier& ov) { return ov.step == step && ov.track == track; });
+}
+
 bool trackReaches(const Scene& scene, int startTrack, int targetTrack) noexcept
 {
     if (! trackOk(startTrack) || ! trackOk(targetTrack))
@@ -410,6 +416,43 @@ void sanitizeSceneTrackSidechains(const Project& p, int scene, Scene& next)
     }
 }
 
+void sanitizeSceneRackBusSidechains(const Project& p, int scene, Scene& next)
+{
+    model::Project tmp = p;
+    tmp.scenes[at(scene)] = next;
+    for (int u = 0; u < base::kRackChainMax; ++u)
+    {
+        auto& sc = next.bus.chainSlot(u).sidechain;
+        if (! sc.isActive())
+            continue;
+        const auto kindVal = static_cast<std::uint8_t>(sc.kind);
+        const auto tapVal = static_cast<std::uint8_t>(sc.tap);
+        if (kindVal > static_cast<std::uint8_t>(model::BusKind::Master) ||
+            tapVal > static_cast<std::uint8_t>(model::SidechainTap::PostInsert))
+        {
+            sc = {};
+            tmp.scenes[at(scene)].bus.chainSlot(u).sidechain = {};
+            continue;
+        }
+        if ((sc.kind == model::BusKind::Track &&
+             (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks)) ||
+            (sc.kind == model::BusKind::Rack && sc.index >= base::kRackBuses) ||
+            (sc.kind == model::BusKind::Send && sc.index >= base::kSendBuses) ||
+            (sc.kind == model::BusKind::Master && sc.index != 0))
+        {
+            sc = {};
+            tmp.scenes[at(scene)].bus.chainSlot(u).sidechain = {};
+            continue;
+        }
+        const ChainAddress addr{ChainTarget::Rack, static_cast<std::uint8_t>(scene), static_cast<std::uint8_t>(u)};
+        if (wouldCreateSidechainCycle(tmp, scene, addr, sc))
+        {
+            sc = {};
+            tmp.scenes[at(scene)].bus.chainSlot(u).sidechain = {};
+        }
+    }
+}
+
 model::AfsSettings clearedRackAfs(const Project& p)
 {
     model::AfsSettings cleared = p.settings.afs;
@@ -537,29 +580,50 @@ bool hasContent(const Project& p, int scene) noexcept
 Column columnOf(const Pattern& p, int track)
 {
     Column c;
-    c.cells = p.cells[at(track)];
+    const auto t = at(track);
+    c.cells = p.cells[t];
     for (auto l : p.locks)
         if (l.track == track)
         {
             l.track = 0;
             c.locks.push_back(l);
         }
-    c.mute = p.trackMutes[at(track)];
-    c.solo = p.trackSolos[at(track)];
+    for (auto ov : p.stepExtras.overrides)
+        if (ov.track == track)
+        {
+            ov.track = 0;
+            c.overrides.push_back(ov);
+        }
+    c.loopStart = p.trackLoops.start[t];
+    c.loopLength = p.trackLoops.length[t];
+    c.loopRate = p.trackLoops.rate[t];
+    c.trackProb = p.stepExtras.trackProb[t];
+    c.trackCond = p.stepExtras.trackCond[t];
+    c.mute = p.trackMutes[t];
+    c.solo = p.trackSolos[t];
     return c;
 }
 
 void putColumn(Pattern& p, int track, const Column& c)
 {
-    p.cells[at(track)] = c.cells;
+    const auto t = at(track);
+    p.cells[t] = c.cells;
     std::erase_if(p.locks, [&](const model::StepLock& l) { return l.track == track; });
     for (auto l : c.locks)
     {
         l.track = static_cast<std::uint8_t>(track);
         p.setLock(l);
     }
-    p.trackMutes[at(track)] = c.mute;
-    p.trackSolos[at(track)] = c.solo;
+    p.trackLoops.start[t] = c.loopStart;
+    p.trackLoops.length[t] = c.loopLength;
+    p.trackLoops.rate[t] = c.loopRate;
+    p.stepExtras.trackProb[t] = c.trackProb;
+    p.stepExtras.trackCond[t] = c.trackCond;
+    std::erase_if(p.stepExtras.overrides, [&](const model::StepModifier& ov) { return ov.track == track; });
+    for (const auto& ov : c.overrides)
+        p.stepExtras.setOverride(ov.step, track, ov.prob, ov.cond);
+    p.trackMutes[t] = c.mute;
+    p.trackSolos[t] = c.solo;
 }
 
 // ---- the clipboard
@@ -665,6 +729,7 @@ std::unique_ptr<edit::Command> Clipboard::pasteScene(const Project& p, int scene
         }
     }
     sanitizeSceneTrackSidechains(p, scene, *next);
+    sanitizeSceneRackBusSidechains(p, scene, *next);
     if (*next == p.scenes[at(scene)])
     {
         return nullptr;
@@ -713,6 +778,13 @@ std::unique_ptr<edit::Command> Clipboard::pasteSteps(const Project& p, int scene
                     l.step = static_cast<std::uint8_t>(to);
                     l.track = static_cast<std::uint8_t>(dst);
                     next.setLock(l);
+                }
+            clearOverrideAt(next, to, dst);
+            for (const auto& ov : col.overrides)
+                if (ov.step == from)
+                {
+                    next.stepExtras.setOverride(to, dst, ov.prob, ov.cond);
+                    break;
                 }
         }
     }
@@ -848,6 +920,7 @@ std::unique_ptr<edit::Command> copySceneTo(const Project& p, int srcScene, int d
         }
     }
     sanitizeSceneTrackSidechains(p, dstScene, *next);
+    sanitizeSceneRackBusSidechains(p, dstScene, *next);
     if (*next == p.scenes[at(dstScene)])
     {
         return nullptr;
@@ -869,41 +942,16 @@ std::unique_ptr<edit::Command> swapScenes(const Project& p, int a, int b)
         return nullptr;
     auto intoA = std::make_unique<Scene>(p.scenes[at(b)]);
     auto intoB = std::make_unique<Scene>(p.scenes[at(a)]);
-    sanitizeSceneTrackSidechains(p, a, *intoA);
-    sanitizeSceneTrackSidechains(p, b, *intoB);
-    const std::pair<int, Scene*> targets[]{{a, intoA.get()}, {b, intoB.get()}};
-    for (const auto& entry : targets)
-    {
-        model::Project tmp = p;
-        tmp.scenes[at(entry.first)] = *entry.second;
-        for (int u = 0; u < base::kRackChainMax; ++u)
-        {
-            auto& sc = entry.second->bus.chainSlot(u).sidechain;
-            if (! sc.isActive())
-                continue;
-            const auto kindVal = static_cast<std::uint8_t>(sc.kind);
-            const auto tapVal = static_cast<std::uint8_t>(sc.tap);
-            if (kindVal > static_cast<std::uint8_t>(model::BusKind::Master) ||
-                tapVal > static_cast<std::uint8_t>(model::SidechainTap::PostInsert))
-            {
-                sc = {};
-                continue;
-            }
-            if ((sc.kind == model::BusKind::Track &&
-                 (sc.index >= base::kTracks || sc.rack < -1 || sc.rack >= base::kRacks)) ||
-                (sc.kind == model::BusKind::Rack && sc.index >= base::kRackBuses) ||
-                (sc.kind == model::BusKind::Send && sc.index >= base::kSendBuses) ||
-                (sc.kind == model::BusKind::Master && sc.index != 0))
-            {
-                sc = {};
-                continue;
-            }
-            const ChainAddress addr{ChainTarget::Rack, static_cast<std::uint8_t>(entry.first),
-                                    static_cast<std::uint8_t>(u)};
-            if (wouldCreateSidechainCycle(tmp, entry.first, addr, sc))
-                sc = {};
-        }
-    }
+    model::Project swapped = p;
+    swapped.scenes[at(a)] = *intoA;
+    swapped.scenes[at(b)] = *intoB;
+    sanitizeSceneTrackSidechains(swapped, a, *intoA);
+    swapped.scenes[at(a)] = *intoA;
+    sanitizeSceneTrackSidechains(swapped, b, *intoB);
+    swapped.scenes[at(b)] = *intoB;
+    sanitizeSceneRackBusSidechains(swapped, a, *intoA);
+    swapped.scenes[at(a)] = *intoA;
+    sanitizeSceneRackBusSidechains(swapped, b, *intoB);
     if (*intoA == p.scenes[at(a)] && *intoB == p.scenes[at(b)] && p.settings.afs.targetRack != a &&
         p.settings.afs.targetRack != b)
         return nullptr;
@@ -960,9 +1008,15 @@ std::unique_ptr<edit::Command> resetScene(const Project& p, int scene)
     if (! sceneOk(scene))
         return nullptr;
     auto fresh = std::make_unique<Scene>(defaultScene(scene));
-    if (*fresh == p.scenes[at(scene)])
-        return nullptr;
-    return edit::makeExchange("DELETE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(fresh));
+    const auto& afs = p.settings.afs;
+    const bool clearAfs = afs.enabled && afs.routeMode != model::AfsRouteMode::Master &&
+                          afs.targetKind != model::AfsTargetKind::Master && afs.targetRack == scene;
+    auto g = std::make_unique<edit::CommandGroup>("DELETE SCENE");
+    if (*fresh != p.scenes[at(scene)])
+        g->add(edit::makeExchange("DELETE SCENE", edit::sceneSlot(sceneIx(scene)), std::move(fresh)));
+    if (clearAfs)
+        g->add(std::make_unique<edit::SetProjectAfs>(clearedRackAfs(p)));
+    return finish(std::move(g));
 }
 
 std::unique_ptr<edit::Command> resetPattern(const Project& p, int scene, int pattern)
@@ -990,6 +1044,7 @@ std::unique_ptr<edit::Command> clearSteps(const Project& p, int scene, int patte
         {
             next.cells[at(t)][at(s)] = model::StepCell{};
             clearLocksAt(next, s, t);
+            clearOverrideAt(next, s, t);
         }
     }
     if (next == patternOf(p, scene, pattern))
@@ -1024,6 +1079,12 @@ std::unique_ptr<edit::Command> resetTrack(const Project& p, int scene, int track
         }
         if (p.scenes[at(scene)].trackPatterns[at(track)] != 0)
             g->add(std::make_unique<SetTrackPattern>(scene, track, 0));
+    }
+    const auto& afs = p.settings.afs;
+    if (afs.enabled && afs.routeMode != model::AfsRouteMode::Master &&
+        afs.targetKind == model::AfsTargetKind::Track && afs.targetRack == scene && afs.sendTrack == track)
+    {
+        g->add(std::make_unique<edit::SetProjectAfs>(clearedRackAfs(p)));
     }
     return finish(std::move(g));
 }

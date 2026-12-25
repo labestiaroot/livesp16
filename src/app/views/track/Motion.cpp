@@ -5,6 +5,7 @@
 //   - Layer 2 (Send): live Send return params (project.sendVolume, project.sendBVolume) and active Send A/B FX1..2
 //   knobs.
 //   - Command motion.setLayer switches the active layer (0 = Track, 1 = Rack, 2 = Send).
+#include "app/SurfaceHost.h"
 #include "app/views/track/FxKeys.h"
 #include "app/views/track/TrackShared.h"
 
@@ -76,7 +77,18 @@ struct MotionPart
     std::uint64_t added = 0;
     int addedAt = -1;
 
-    int where() const noexcept { return (sh.scene() * base::kPatterns + sh.pattern()) * base::kTracks + sh.track(); }
+    int resolvedPattern(int track) const noexcept
+    {
+        const int tr = track & (base::kTracks - 1);
+        return sh.ctx.surface != nullptr ? sh.ctx.surface->router().steps().editPatternFor(sh.scene(), tr)
+                                         : sh.pattern();
+    }
+
+    int where() const noexcept
+    {
+        const int tr = sh.track();
+        return (sh.scene() * base::kPatterns + resolvedPattern(tr)) * base::kTracks + tr;
+    }
 
     void appendChainFxSlots(std::vector<PendingSlot>& out, domain::ChainTarget target, int busIndex, int unit,
                             const model::EffectSlot& fx, params::ParamId baseParamId, std::string_view group,
@@ -125,8 +137,8 @@ struct MotionPart
     {
         const auto& p = sh.project();
         const auto& scene = p.scenes[static_cast<std::size_t>(sh.scene())];
-        const auto& pat = scene.patterns[static_cast<std::size_t>(sh.pattern())];
         const int t = sh.track();
+        const auto& pat = scene.patterns[static_cast<std::size_t>(resolvedPattern(t))];
         const auto& track = scene.tracks[static_cast<std::size_t>(t)];
 
         view.length = pat.length;
@@ -226,7 +238,8 @@ struct MotionPart
 
     domain::TrackPattern at(int track) const noexcept
     {
-        return {sh.scene(), sh.pattern(), track & (base::kTracks - 1)};
+        const int tr = track & (base::kTracks - 1);
+        return {sh.scene(), resolvedPattern(tr), tr};
     }
 
     void clearAll(int track)

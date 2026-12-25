@@ -3,6 +3,7 @@
 
 #include "app/ExtAudioHost.h"
 #include "app/PluginHost.h"
+#include "domain/Performer.h"
 #include "edit/CommandBus.h"
 #include "edit/Commands.h"
 #include "fx/effects/Plugin.h"
@@ -133,6 +134,9 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
     deviceMatrix.maxChains = base::kMaxActiveTrackChains;
 
     const auto& selScene = proj.scenes[static_cast<std::size_t>(selRack)];
+    bool selAnySolo = false;
+    for (const auto& tr : selScene.tracks)
+        selAnySolo |= tr.solo;
     for (int t = 0; t < base::kTracks; ++t)
     {
         const auto ti = static_cast<std::size_t>(t);
@@ -143,8 +147,11 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
         auto& outRow = deviceMatrix.trackOutputs[ti];
         outRow.output = static_cast<std::uint8_t>(
             std::clamp(static_cast<int>(tr.output), 0, static_cast<int>(model::OutputAssign::Mono8)));
+        outRow.colour = static_cast<std::uint8_t>((tr.colour & (base::kTracks - 1)) + 1);
         outRow.isThru = (tr.type == model::TrackType::Thru);
         outRow.thruBypass = tr.thruBypass;
+        outRow.muted = domain::effectiveTrackMuted(tr.mute, tr.solo, selAnySolo);
+        outRow.soloed = tr.solo;
         outRow.hasContent = ! tr.playback.sample.empty() || tr.type != model::TrackType::Sample;
         if (! tr.name.empty())
             outRow.name.set(tr.name);
@@ -157,7 +164,12 @@ const gui::screens::DeviceMatrixView* EffectsPart::fillDeviceMatrix() noexcept
         }
         else
             outRow.name.format("T%02d", t + 1);
-        h = (h ^ (static_cast<std::uint32_t>(outRow.output) << 4 | (outRow.thruBypass ? 1u : 0u))) * 16777619u;
+        h = (h ^ (static_cast<std::uint32_t>(outRow.output) << 9 | static_cast<std::uint32_t>(outRow.colour) << 4 |
+                  (outRow.hasContent ? 8u : 0u) | (outRow.muted ? 4u : 0u) | (outRow.soloed ? 2u : 0u) |
+                  (outRow.thruBypass ? 1u : 0u))) *
+            16777619u;
+        for (const char ch : outRow.name.view())
+            h = (h ^ static_cast<std::uint32_t>(static_cast<unsigned char>(ch))) * 16777619u;
     }
 
     int totalDevs = 0;

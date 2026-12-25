@@ -43,9 +43,12 @@ struct DeviceMatrixOutputRow
 {
     FixedText<24> name{};
     std::uint8_t output = 0; // model::OutputAssign (0..12)
+    std::uint8_t colour = 0; // 1..16 palette index (0 = fallback to slot default)
     bool hasContent = false;
     bool isThru = false;
     bool thruBypass = false;
+    bool muted = false;
+    bool soloed = false;
 };
 
 struct DeviceMatrixView

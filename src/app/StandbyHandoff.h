@@ -1,5 +1,5 @@
 // The unit's standby (the POWER key, AUTO STANDBY) through the boot menu that started the program (its standby
-// handoff, github.com/freesp16/bootmenu docs/apps.md): the menu passes a fresh receipt path in BOOTMENU_STANDBY_READY.
+// handoff, sp16boot / bootmenu docs/apps.md): the menu passes a fresh receipt path in BOOTMENU_STANDBY_READY.
 // The program writes everything to storage and checks each write, creates the receipt, quits and exits with status
 // 76. The launcher needs both: it then releases the program's storage, syncs and unmounts the stick, and only then
 // sends the panel the standby that cuts the power. The program never cuts the power itself, with the stick mounted.

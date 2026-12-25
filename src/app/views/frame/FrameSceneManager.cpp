@@ -9,6 +9,7 @@
 #include <bit>
 #include <cstdio>
 #include <memory>
+#include <string>
 
 namespace app
 {
@@ -130,14 +131,29 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                          return false;
                      if (s->ctx.plugins != nullptr)
                          s->ctx.plugins->snapshotSceneStates(c.a);
-                     if (! s->run(sc::copySceneTo(s->project(), c.a, c.b)))
+                     std::string warning;
+                     if (! s->run(sc::copySceneTo(s->project(), c.a, c.b, &warning)))
                          return false;
-                     char buf[64]{};
-                     std::snprintf(buf, sizeof(buf), "Copied R%02d -> R%02d", c.a + 1, c.b + 1);
-                     showToast(buf);
+                     if (! warning.empty())
+                         showToast(warning);
+                     else
+                     {
+                         char buf[64]{};
+                         std::snprintf(buf, sizeof(buf), "Copied R%02d -> R%02d", c.a + 1, c.b + 1);
+                         showToast(buf);
+                     }
                      return true;
                  });
-    r.addCommand("scene.paste", [s](const UiCommand& c) { return s->run(s->clip.pasteScene(s->project(), c.a)); });
+    r.addCommand("scene.paste",
+                 [s, showToast](const UiCommand& c)
+                 {
+                     std::string warning;
+                     if (! s->run(s->clip.pasteScene(s->project(), c.a, &warning)))
+                         return false;
+                     if (! warning.empty())
+                         showToast(warning);
+                     return true;
+                 });
     r.addCommand("scene.swap", [s](const UiCommand& c) { return s->run(sc::swapScenes(s->project(), c.a, c.b)); });
     r.addCommand("scene.delete",
                  [s](const UiCommand& c)
@@ -194,12 +210,19 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                          s->ctx.plugins->snapshotTrackStates(srcScene, srcTrack);
                      const bool afsNotice =
                          sc::copyTrackAfsNotice(s->project(), srcScene, srcTrack, dstScene, dstTrack);
-                     if (! s->run(sc::copyTrackTo(s->project(), srcScene, srcTrack, dstScene, dstTrack, c.c != 0)))
+                     std::string warning;
+                     if (! s->run(sc::copyTrackTo(s->project(), srcScene, srcTrack, dstScene, dstTrack, c.c != 0,
+                                                  &warning)))
                          return false;
-                     char buf[80]{};
-                     std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d -> R%02d>T%02d%s", srcScene + 1, srcTrack + 1,
-                                   dstScene + 1, dstTrack + 1, afsNotice ? " (AFS bypassed)" : "");
-                     showToast(buf);
+                     if (! warning.empty())
+                         showToast(warning);
+                     else
+                     {
+                         char buf[80]{};
+                         std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d -> R%02d>T%02d%s", srcScene + 1,
+                                       srcTrack + 1, dstScene + 1, dstTrack + 1, afsNotice ? " (AFS bypassed)" : "");
+                         showToast(buf);
+                     }
                      return true;
                  });
     r.addCommand("track.copyToScenes",
@@ -223,22 +246,32 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                              afsNotice = true;
                              break;
                          }
-                     if (! s->run(sc::copyTrackToScenes(s->project(), srcScene, srcTrack, targetMask, c.c != 0)))
+                     std::string warning;
+                     if (! s->run(sc::copyTrackToScenes(s->project(), srcScene, srcTrack, targetMask, c.c != 0,
+                                                        &warning)))
                          return false;
-                     const int count = std::popcount(targetMask);
-                     char buf[80]{};
-                     std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d rack%s%s", srcScene + 1, srcTrack + 1,
-                                   count, count == 1 ? "" : "s", afsNotice ? " (AFS bypassed)" : "");
-                     showToast(buf);
+                     if (! warning.empty())
+                         showToast(warning);
+                     else
+                     {
+                         const int count = std::popcount(targetMask);
+                         char buf[80]{};
+                         std::snprintf(buf, sizeof(buf), "Copied R%02d>T%02d to %d rack%s%s", srcScene + 1, srcTrack + 1,
+                                       count, count == 1 ? "" : "s", afsNotice ? " (AFS bypassed)" : "");
+                         showToast(buf);
+                     }
                      return true;
                  });
     r.addCommand("track.paste",
                  [s, showToast](const UiCommand& c)
                  {
                      const bool dstOwnedAfs = sc::trackOwnsAfs(s->project(), c.a, c.b);
-                     if (! s->run(s->clip.pasteTrack(s->project(), c.a, c.b, c.c != 0)))
+                     std::string warning;
+                     if (! s->run(s->clip.pasteTrack(s->project(), c.a, c.b, c.c != 0, &warning)))
                          return false;
-                     if (dstOwnedAfs && ! sc::trackOwnsAfs(s->project(), c.a, c.b))
+                     if (! warning.empty())
+                         showToast(warning);
+                     else if (dstOwnedAfs && ! sc::trackOwnsAfs(s->project(), c.a, c.b))
                          showToast("AFS bypassed on destination track");
                      return true;
                  });
@@ -259,6 +292,26 @@ void registerFrameSceneManager(UiRouter& r, const std::shared_ptr<FrameState>& s
                  {
                      const int scene = s->current().first;
                      const int track = c.a & (base::kTracks - 1);
+                     const bool on = s->project().scenes[frameAt(scene)].tracks[frameAt(track)].solo;
+                     const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{track});
+                     return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackSolo, scope, on ? 0.0 : 1.0,
+                                                                    edit::Coalesce::No));
+                 });
+    r.addCommand("track.toggleMuteInRack",
+                 [s](const UiCommand& c)
+                 {
+                     const int scene = c.a & (base::kScenes - 1);
+                     const int track = c.b & (base::kTracks - 1);
+                     const bool on = s->project().scenes[frameAt(scene)].tracks[frameAt(track)].mute;
+                     const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{track});
+                     return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackMute, scope, on ? 0.0 : 1.0,
+                                                                    edit::Coalesce::No));
+                 });
+    r.addCommand("track.toggleSoloInRack",
+                 [s](const UiCommand& c)
+                 {
+                     const int scene = c.a & (base::kScenes - 1);
+                     const int track = c.b & (base::kTracks - 1);
                      const bool on = s->project().scenes[frameAt(scene)].tracks[frameAt(track)].solo;
                      const auto scope = base::Scope::ofTrack(base::SceneIndex{scene}, base::TrackIndex{track});
                      return s->run(std::make_unique<edit::SetParam>(params::ParamId::TrackSolo, scope, on ? 0.0 : 1.0,

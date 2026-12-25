@@ -248,7 +248,11 @@ public:
             const std::uint16_t held = host_->state().effectiveStepHeldMask();
             const std::uint64_t stepMask = held != 0 ? (static_cast<std::uint64_t>(held) << firstStep()) : targets_;
             if (seq_shift::handleShiftTurn(column, detents, host_->state().selectedTrack - 1, view(), stepMask, *host_))
+            {
+                if (held != 0)
+                    shiftEditedDuringHold_ = static_cast<std::uint16_t>(shiftEditedDuringHold_ | held);
                 return true;
+            }
         }
         if (host_ == nullptr || host_->state().effectiveStepHeldMask() != 0)
             return false; // hold + turn: the shell writes the held step's lock
@@ -261,10 +265,10 @@ public:
         }
         if (column >= kTargetColumns || targets_ == 0)
             return false; // no target: the shell edits the track value
-        // The targets' new values: OFF SET relative to each target's own, counts and speeds stepped from the first.
+        // Multi-target edits (offset, retrigger count/speed) route through setLockMulti() for a single Undo entry.
         const std::string_view key = kColumnIds[static_cast<std::size_t>(column)];
         const auto scope = host_->state().trackScope();
-        if ((column == 1 || column == 2) && std::popcount(targets_) > 1)
+        if (std::popcount(targets_) > 1)
         {
             const int firstIdx = std::countr_zero(targets_);
             if (firstIdx < base::kStepsPerPattern)
@@ -280,15 +284,11 @@ public:
             }
             return true;
         }
-        float first = 0;
-        bool seen = false;
         for (int i = 0; i < base::kStepsPerPattern; ++i)
             if ((targets_ >> i & 1u) != 0)
             {
                 const float own = targetValue(column, i);
-                if (! seen)
-                    first = own, seen = true;
-                host_->values().setLock(key, scope, i + 1, spec.step(column == 0 ? own : first, detents, fine));
+                host_->values().setLock(key, scope, i + 1, spec.step(own, detents, fine));
             }
         return true;
     }
@@ -383,6 +383,7 @@ private:
         if (down)
         {
             pressMask_ = static_cast<std::uint16_t>(pressMask_ | bit);
+            shiftEditedDuringHold_ = static_cast<std::uint16_t>(shiftEditedDuringHold_ & ~bit);
             for (int k = 0; k < kTargetColumns; ++k)
                 pressLocked_[s][static_cast<std::size_t>(k)] =
                     lockNow(k, n, pressLock_[s][static_cast<std::size_t>(k)]);
@@ -391,6 +392,10 @@ private:
         if ((pressMask_ & bit) == 0)
             return;
         pressMask_ = static_cast<std::uint16_t>(pressMask_ & ~bit);
+        const bool shiftEdited = (shiftEditedDuringHold_ & bit) != 0;
+        shiftEditedDuringHold_ = static_cast<std::uint16_t>(shiftEditedDuringHold_ & ~bit);
+        if (shiftEdited)
+            return;
         for (int k = 0; k < kTargetColumns; ++k) // hold + turn made a lock: no target toggle (UID-759)
         {
             float v = 0;
@@ -710,6 +715,7 @@ private:
     int focus_ = 0;             // TRIGGER TYPE has the focus on entry (mockup)
     int pressed_ = -1;
     std::uint16_t pressMask_ = 0;
+    std::uint16_t shiftEditedDuringHold_ = 0;
     std::array<std::array<bool, kTargetColumns>, kStepsPerBar> pressLocked_{};
     std::array<std::array<float, kTargetColumns>, kStepsPerBar> pressLock_{};
     touch::TouchPickup1D rulerPickup_{};

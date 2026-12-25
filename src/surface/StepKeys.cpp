@@ -182,9 +182,13 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice, d
         return false;
     // 10 ms switch debounce on real clocks (PanelLink frames every 3 ms); frozen synthetic test clocks
     // (nowMs <= 0.0 or dt == 0.0) bypass it so zero-delay press/release pairs in unit tests still toggle.
+    // Never drop Release events for an already-held step key or active TrackLength anchor.
     const auto idx = static_cast<std::size_t>(key - 1);
+    const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (key - 1));
     const double dtMs = nowMs - lastChangeMs_[idx];
-    if (nowMs > 0.0 && dtMs > 0.0 && dtMs < kDebounceMs)
+    const bool releaseOfHeld =
+        ! pressed && ((heldMask_ & bit) != 0 || (trackLenAnchor_ >= 0 && trackLenAnchorKey_ == key));
+    if (! releaseOfHeld && nowMs > 0.0 && dtMs > 0.0 && dtMs < kDebounceMs)
         return mode_ != KeyMode::Off;
     if (nowMs >= 0.0)
         lastChangeMs_[idx] = nowMs;
@@ -201,7 +205,6 @@ bool StepKeys::stepKey(int key, bool pressed, bool sliceMode, int activeSlice, d
         const int step = (shownBar() - 1) * kKeys + key - 1;
         const bool inside = step < perf_.patternLength(scene, pattern);
         const bool slice = sliceMode && activeSlice >= 0;
-        const auto bit = static_cast<std::uint16_t>(std::uint16_t{1} << (key - 1));
         if (pressed)
         {
             heldScene_ = scene;

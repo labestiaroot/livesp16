@@ -27,11 +27,18 @@ model::Track defaultTrack(int track);
 bool hasContent(const model::Pattern&) noexcept;            // any trigger
 bool hasContent(const model::Project&, int scene) noexcept; // any pattern with content, a sample or a name
 
-// The track's column of a pattern: its cells, locks and pattern mute / solo.
+// The track's column of a pattern: its cells, locks, step overrides, track loop / rate / prob / cond, and pattern
+// mute / solo.
 struct Column
 {
     model::TrackSteps cells {};
-    std::vector<model::StepLock> locks {}; // track = 0 (re-targeted on paste)
+    std::vector<model::StepLock> locks {};         // track = 0 (re-targeted on paste)
+    std::vector<model::StepModifier> overrides {}; // track = 0 (re-targeted on paste)
+    std::uint8_t loopStart = 0;
+    std::uint8_t loopLength = 0;
+    model::TrackRate loopRate = model::TrackRate::Div16;
+    std::uint8_t trackProb = 100;
+    model::StepCondition trackCond = model::StepCondition::Always;
     bool mute = false, solo = false;
 };
 Column columnOf(const model::Pattern&, int track);

@@ -218,7 +218,7 @@ inline bool handleShiftTurn(int column, int detents, int track, const SequenceVi
 {
     if (column == 1)
     {
-        int base = static_cast<int>(v.stepCond[0]);
+        int base = static_cast<int>(v.trackCond);
         if (stepMask != 0)
         {
             const int firstIdx = std::countr_zero(stepMask);
@@ -236,7 +236,7 @@ inline bool handleShiftTurn(int column, int detents, int track, const SequenceVi
     }
     if (column == 2)
     {
-        int base = static_cast<int>(v.stepProb[0]);
+        int base = static_cast<int>(v.trackProb);
         if (stepMask != 0)
         {
             const int firstIdx = std::countr_zero(stepMask);
