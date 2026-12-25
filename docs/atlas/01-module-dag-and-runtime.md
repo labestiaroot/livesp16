@@ -103,7 +103,7 @@ flowchart TB
 
 ### Exact Module Inventory, Corpus Baseline & [`check-deps.py`](../../tools/lint/check-deps.py) Allow-List
 
-> **Corpus Baseline Note (`50815a6ee5a0`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,138` src files [`528 .cpp` + `610 .h`] + `616` test files = `462,179` LOC, `11,510` functions, `1,901` classes, `15,715` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,129` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,129 + 9 = 1,138`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
+> **Corpus Baseline Note (`1543978dfb0c`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,139` src files [`528 .cpp` + `611 .h`] + `616` test files = `462,193` LOC, `11,510` functions, `1,901` classes, `15,715` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,130` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,130 + 9 = 1,139`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
 
 | Module | `src/` Files | Indexed LOC | Functions | Classes | Allowed Includes (`check-deps.py` `RULES`) |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -125,7 +125,7 @@ flowchart TB
 | **`domain`** | `43` | `10,061` | `628` | `64` | All `L0..L4` modules (`base`, `hal`, `dsp`, `presets`, `model`, `params`, `fx`, `engine`, `edit`, `audio`, `midi`, `sync`, `plugin`, `services`) |
 | **`surface`** | `14` | `3,303` | `152` | `28` | `base`, `hal`, `domain` (`InputRouter`, `PadModes`, `StepKeys`, `LampModel`, `LampRules`) |
 | **`viewmodel`** | `9` | `566` | `15` | `26` | `base`, `model`, `params`, `domain` (`TransportView`, `UiStateView`, `FeedsView`, `ArrangerView`, `MixerView`, `DeviceMatrixView`, `SceneManagerView`, `XyFxView`) |
-| **`gui`** | `267` | `54,050` | `2,425` | `404` | `base`, `viewmodel`, `params`, `hal` (`46` active screens / `53` records, `66` runtime popups / `42` AST, `Shell`, `Navigator`, renderers) |
+| **`gui`** | `268` | `54,064` | `2,425` | `404` | `base`, `viewmodel`, `params`, `hal` (`46` active screens / `53` records, `66` runtime popups / `42` AST, `Shell`, `Navigator`, renderers) |
 | **`platform/*`** | `131` | `17,666` | `1,027` | `160` | `platform/shared`: `base`, `hal` (never `platform/shared/linux`); `platform/shared/linux` & `platform/<p>`: `base`, `hal`, `platform/shared` |
 | **`app`** | `105` | `23,780` | `959` | `127` | `L0..L4` + `domain`, `surface`, `viewmodel`, `gui`, `platform` (composition root) |
 
