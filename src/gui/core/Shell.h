@@ -138,6 +138,7 @@ private:
     APP_PRINTF_FORMAT(2, 3) void log(const char* fmt, ...) const;
     void enterScreen(double nowMs);
     void resolveStrip();
+    std::uint16_t activeStripScope() const noexcept;
     bool hasBoundColumns() const noexcept;
     RectF activeModalRect() const noexcept;
     void updateFrameModels(double nowMs);

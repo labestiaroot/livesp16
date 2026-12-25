@@ -304,6 +304,11 @@ Open **`AMP ENVELOPE`** from `TrackMenu` (or turn the rotary on the envelope gra
 - **Global FX sync & per-rack MIDI Out:** `EngineSync::syncGlobalFx()` runs on global slot mutations/undo-redo (Send A/B/Master); `MidiStage::lastScene_` keeps `16` independent racks.
 - **`R%02d T%02d` multi-rack indicators:** LFO, Mixer SND PRE/POST, XY FX TRACKS, Sequence MUTE/SOLO, MIDI BY TRACK, FxSelect subtitles and Ducker SOURCE popups carry explicit `R%02d` / `R%02d T%02d` context badges; `MotionScreen`/`LfoScreen` refreshes are keyed by `(rack, track)`. Modal strip touch-down in `ShellPopups` resets `dragStartX_`/`stripDragged_`.
 
+## 9.7 16x16 Swiss-Watch Consistency & Live MIDI Audition (`#180`)
+- **Live Touch Piano Audition on MIDI Tracks:** tapping or dragging keys on the MIDI Track touchscreen keyboard plays live notes immediately through the active Rack/Track context.
+- **Muted Rack Bus Ghost Sidechain:** muting a Rack still feeds `PRE` (Pre-Fader) and `POST-FX` (Post-Insert) sidechain triggers to downstream Compressors and Duckers on other Racks, while muting `POST` (Post-Fader) output cleanly.
+- **Viewed Device Encoder Targeting:** turning the 6 hardware encoders, resetting with `SHIFT + Push`, or cycling lock modes while viewing any Effect Panel always edits that displayed Rack/Track/Send/Master device slot (`R01 T01.1` header badge).
+
 ---
 
 ## 10. MIDI Channel Map (IN & OUT) — Two-Layer

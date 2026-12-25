@@ -162,9 +162,8 @@ std::int64_t Sequencer::gateFrames(const notes::NoteEvent& step) const noexcept
     if (! isFiniteD(ppf_) || ppf_ <= 0.0)
         return 0;
     // The pattern that emitted it: the old one before a switch boundary in this block.
-    const int scene = (concurrentRacks_ || step.rack != 0)
-                          ? (step.rack & kSceneMask)
-                          : (boundary_ && step.frame < boundaryFrame_ ? prev_.scene : cur_.scene);
+    const int scene = concurrentRacks_ ? (step.rack & kSceneMask)
+                                       : (boundary_ && step.frame < boundaryFrame_ ? prev_.scene : cur_.scene);
     const float gate =
         gateOf(gate_[static_cast<std::size_t>(scene & kSceneMask)][static_cast<std::size_t>(step.track & kTrackMask)],
                step.locks);

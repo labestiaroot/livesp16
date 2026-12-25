@@ -17,11 +17,10 @@ struct ContextBarModel
     bool back = false; // slot A shows BACK (PROJECT pages and track screens, UI-343)
     std::string_view bpm = "120.0", quantize = "1/16", scene = "01", pattern = "01", position = "001:01:01";
     bool playing = false;
-    int patternScope = 0;       // legacy field (not drawn in ContextBar per D-03)
-    int activeDevices = 0;      // active non-bypassed device count (BUSES (N))
-    bool xyFxActive = false;    // XY FX running/active highlight
-    int menuSelected = -1;      // 0 MIXER, 1 BUSES, 2 SONG, 3 UTILITY, -1 none
-    int pressed = -1;           // Item pressed (surface-3 for motion.fast)
+    int activeDevices = 0;   // active non-bypassed device count (BUSES (N))
+    bool xyFxActive = false; // XY FX running/active highlight
+    int menuSelected = -1;   // 0 MIXER, 1 BUSES, 2 SONG, 3 UTILITY, -1 none
+    int pressed = -1;        // Item pressed (surface-3 for motion.fast)
     // TrackContext
     int track = 1;
     std::string_view trackName{}, typeBadge = "SMPL", stretchBadge{}, loopGlyph{};
@@ -44,9 +43,7 @@ public:
         None = -1,
         SlotA = 0,
         Bpm,
-        Quantize,     // legacy enumerator kept for compile compat (removed from ContextBar per D-03)
         Position,
-        PatternScope, // legacy enumerator kept for compile compat (removed from ContextBar per D-03)
         Mixer,
         Buses,
         Devices = Buses, // legacy alias for Buses

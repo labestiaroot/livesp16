@@ -105,7 +105,7 @@ bool EngineSync::syncFxSlot(const model::Project& project, int scene, const Chai
                          static_cast<std::uint8_t>(globalSlot), settings.type, static_cast<std::uint8_t>(i),
                          static_cast<float>(settings.options[i])}) &&
                      ok;
-        bridge_.prefetchFx(globalSlot, settings.type);
+        bridge_.prefetchFxForRack(targetScene, globalSlot, settings.type);
     }
     ok = bridge_.setFxSidechain(targetScene, globalSlot, settings.sidechain) && ok;
     if (! ok)

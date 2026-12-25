@@ -14,8 +14,8 @@ void DeviceMatrixBody::setTracksScroll(float v, const RectF& vp) noexcept
 void DeviceMatrixBody::selectRack(int rack0)
 {
     const int clamped = std::clamp(rack0, 0, kRacks - 1);
-    host_->state().deviceMatrixRack = clamped;
-    host_->command({"device.matrix.setRack", clamped, 0, 0});
+    if (! host_->command({"device.matrix.setRack", clamped, 0, 0}))
+        host_->state().deviceMatrixRack = clamped;
 }
 
 void DeviceMatrixBody::openAssignModePopup(const DeviceMatrixView* mv)

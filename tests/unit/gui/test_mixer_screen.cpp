@@ -90,10 +90,13 @@ struct MixerRig
         cfg.bodies = &bodies;
         cfg.popups = &popups;
         cfg.values = &values;
-        cfg.commands = [this](const gui::UiCommand& c) {
+        cfg.commands = [this](const gui::UiCommand& c)
+        {
             cmds.push_back(c);
             if (c.id == "scene.focus" && shell)
                 shell->state().focusedScene = c.a;
+            else if (c.id == "mixer.toggleLayer" && shell)
+                shell->state().mixerLayer = (c.a != 0) ? 1 : 0;
             return true;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));
@@ -113,7 +116,8 @@ struct MixerRig
         hal::ControlEvent e;
         e.kind = Kind::Touch;
         e.control = hal::Control::Screen;
-        auto setPt = [&](float cx, float cy) {
+        auto setPt = [&](float cx, float cy)
+        {
             e.x = static_cast<std::int16_t>(std::lround(cx / gui::touch::kToCanvas));
             e.y = static_cast<std::int16_t>(std::lround(cy / gui::touch::kToCanvas));
         };
@@ -140,14 +144,13 @@ struct MixerRig
 };
 } // namespace
 
-TEST_CASE("SPEC-D2-08: MixerScreen exact 1244 lpx width (16*68 + 12 + 3*48) and 4 lpx grid",
-          "[gui][prd2][spec-d2-08]")
+TEST_CASE("SPEC-D2-08: MixerScreen exact 1244 lpx width (16*68 + 12 + 3*48) and 4 lpx grid", "[gui][prd2][spec-d2-08]")
 {
     constexpr float kStripTop = 180.0f;
     constexpr float kStripH = 468.0f;
-    constexpr float kChannelsWidth = 16.0f * gui::ChannelStrip::kD2Pitch;   // 1088
-    constexpr float kDividerWidth = 12.0f;                                  // 1104..1116
-    constexpr float kBusesWidth = 3.0f * gui::ChannelStrip::kD2BusPitch;    // 144
+    constexpr float kChannelsWidth = 16.0f * gui::ChannelStrip::kD2Pitch; // 1088
+    constexpr float kDividerWidth = 12.0f;                                // 1104..1116
+    constexpr float kBusesWidth = 3.0f * gui::ChannelStrip::kD2BusPitch;  // 144
     REQUIRE(kChannelsWidth == 1088.0f);
     REQUIRE(kBusesWidth == 144.0f);
     REQUIRE(kChannelsWidth + kDividerWidth + kBusesWidth == 1244.0f);
@@ -169,8 +172,9 @@ TEST_CASE("SPEC-D2-08: MixerScreen exact 1244 lpx width (16*68 + 12 + 3*48) and 
     }
 }
 
-TEST_CASE("SPEC-D2-09: Direct-over-VU drag (markerOver) works across all 16 channels and 3 buses with [0..127] clamping",
-          "[gui][prd2][spec-d2-09]")
+TEST_CASE(
+    "SPEC-D2-09: Direct-over-VU drag (markerOver) works across all 16 channels and 3 buses with [0..127] clamping",
+    "[gui][prd2][spec-d2-09]")
 {
     // 1. Meter inverse mapping & Peak dB formatting boundary fuzzing.
     CHECK(gui::meterDbFromY(-500.0f, 100.0f, 500.0f) == Catch::Approx(gui::kMeterTopDb));
@@ -195,7 +199,7 @@ TEST_CASE("SPEC-D2-09: Direct-over-VU drag (markerOver) works across all 16 chan
     {
         gui::DrawList dl;
         gui::FocusState focus;
-        gui::UiContext ctx {gui::theme::palette(), {}, 1000.0, focus};
+        gui::UiContext ctx{gui::theme::palette(), {}, 1000.0, focus};
         gui::MeterModel m;
         m.markerOver = true;
         m.faderDb = 0.0f;
@@ -253,12 +257,13 @@ TEST_CASE("SPEC-D2-09: Direct-over-VU drag (markerOver) works across all 16 chan
     }
 }
 
-TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identical neutral interior fill + rackPeakHold dB",
-          "[gui][prd2][spec-d2-10]")
+TEST_CASE(
+    "SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identical neutral interior fill + rackPeakHold dB",
+    "[gui][prd2][spec-d2-10]")
 {
     const auto& pal = gui::theme::palette();
     gui::FocusState focus;
-    gui::UiContext ctx {pal, {}, 1000.0, focus, gui::theme::defaultStyle()};
+    gui::UiContext ctx{pal, {}, 1000.0, focus, gui::theme::defaultStyle()};
     const gui::RectF r = gui::ChannelStrip::d2Rect(2, 180.0f, 468.0f);
 
     gui::ChannelStripModel unsel;
@@ -282,10 +287,11 @@ TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identic
     CHECK(dlSel.commands()[0].argb == pal.surface2);
 
     // Selected strip has a rigid 2 lpx accent outer Stroke on rect `r`; unselected strip does NOT.
-    auto has2pxAccentFrame = [&](const gui::DrawList& dl) {
+    auto has2pxAccentFrame = [&](const gui::DrawList& dl)
+    {
         for (const auto& c : dl.commands())
-            if (c.op == gui::DrawCmd::Op::Stroke && c.argb == pal.accent && c.strokeWidth == 2.0f &&
-                c.rect.x == r.x && c.rect.y == r.y && c.rect.w == r.w && c.rect.h == r.h)
+            if (c.op == gui::DrawCmd::Op::Stroke && c.argb == pal.accent && c.strokeWidth == 2.0f && c.rect.x == r.x &&
+                c.rect.y == r.y && c.rect.w == r.w && c.rect.h == r.h)
                 return true;
         return false;
     };
@@ -294,7 +300,7 @@ TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identic
 
     // Live rackPeak flows into EngineFeeds rackPeakHoldDb() and MixerScreen numeric Peak dB display.
     MixerRig rig;
-    gui::MeterSnapshot snap {};
+    gui::MeterSnapshot snap{};
     snap.rackPeak[0] = {0.5f, 0.5f}; // ~ -6.0 dB
     rig.shell->feeds().supply(snap, {});
     rig.shell->feeds().poll(rig.now + 20.0, &rig.shell->state());
@@ -303,8 +309,9 @@ TEST_CASE("SPEC-D2-10: Selection is frame-only 2 lpx accent outline with identic
     CHECK(rig.hasText("-6.0"));
 }
 
-TEST_CASE("PR-B: MixerScreen Selector turn focuses rack + dirty() with silent meters + SelectorPush drills to Track layer",
-          "[gui][pr-b][mixer-focused]")
+TEST_CASE(
+    "PR-B: MixerScreen Selector turn focuses rack + dirty() with silent meters + SelectorPush drills to Track layer",
+    "[gui][pr-b][mixer-focused]")
 {
     MixerRig rig;
     REQUIRE(rig.shell->state().mixerLayer == 0);
@@ -357,7 +364,8 @@ TEST_CASE("PR-B: MixerScreen Selector turn focuses rack + dirty() with silent me
     CHECK_FALSE(rig.shell->body()->dirty(rig.now));
 }
 
-TEST_CASE("PR-1: Mixer Layer 1 SelectorPush opens track.menu (or track.browse with SHIFT on Sample) and BACK drops Layer 1 -> Layer 0 -> history",
+TEST_CASE("PR-1: Mixer Layer 1 SelectorPush opens track.menu (or track.browse with SHIFT on Sample) and BACK drops "
+          "Layer 1 -> Layer 0 -> history",
           "[gui][pr1][mixer-nav]")
 {
     MixerRig rig;
@@ -372,7 +380,7 @@ TEST_CASE("PR-1: Mixer Layer 1 SelectorPush opens track.menu (or track.browse wi
     REQUIRE(rig.shell->state().mixerLayer == 0);
 
     // Drill down from Layer 0 to Layer 1 via SelectorPush.
-    hal::ControlEvent push {Kind::Press, hal::Control::SelectorPush, 1};
+    hal::ControlEvent push{Kind::Press, hal::Control::SelectorPush, 1};
     rig.shell->dispatch(push, rig.now);
     rig.frame();
     REQUIRE(rig.shell->state().mixerLayer == 1);
@@ -448,7 +456,8 @@ TEST_CASE("PR-1: Mixer Layer 1 SelectorPush opens track.menu (or track.browse wi
     CHECK(rig.shell->current().id == "home");
 }
 
-TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay on master/send/sendB + Meter::bus(\"sendB\")",
+TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay on master/send/sendB + "
+          "Meter::bus(\"sendB\")",
           "[gui][pr1][mixer-sendb]")
 {
     for (int busIdx = 0; busIdx < 3; ++busIdx)
@@ -459,7 +468,7 @@ TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay
         CHECK_FALSE(rig.shell->body()->dirty(rig.now));
 
         // Inject a clipping impulse on one bus only (all racks & tracks remain silent at 0.0f).
-        gui::MeterSnapshot hot {};
+        gui::MeterSnapshot hot{};
         if (busIdx == 0)
             hot.masterPeak = {1.5f, 1.5f};
         else if (busIdx == 1)
@@ -473,13 +482,14 @@ TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay
         CHECK(rig.shell->body()->dirty(t0));
 
         // Feed silence: peakDb/holdDb decay and clip latch keep MixerBody::dirty(nowMs) true.
-        gui::MeterSnapshot silent {};
+        gui::MeterSnapshot silent{};
         rig.shell->feeds().supply(silent, {});
         const double tMid = t0 + 1000.0; // within kClipLatchMs (2000 ms)
         rig.shell->feeds().poll(tMid, &rig.shell->state());
         CHECK(rig.shell->body()->dirty(tMid));
 
-        // Advance well past decay (frameMs clamped to 100 ms/poll, 18 dB/s hold decay -> ~70 polls for >120 dB) + kClipLatchMs + 20 ms: MixerBody settles clean.
+        // Advance well past decay (frameMs clamped to 100 ms/poll, 18 dB/s hold decay -> ~70 polls for >120 dB) +
+        // kClipLatchMs + 20 ms: MixerBody settles clean.
         double t = tMid;
         for (int step = 0; step < 80; ++step)
         {
@@ -507,7 +517,7 @@ TEST_CASE("PR-1: MixerBody::dirty(nowMs) stays dirty during peak/hold/clip decay
         CHECK_FALSE(silentModel.clip[0]);
         CHECK_FALSE(silentModel.clip[1]);
 
-        gui::MeterSnapshot snap {};
+        gui::MeterSnapshot snap{};
         snap.sendBPeak = {0.5f, 1.2f}; // L ~ -6 dB, R clips
         feeds.supply(snap, {});
         feeds.poll(1000.0, &st);

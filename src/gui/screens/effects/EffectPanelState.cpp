@@ -276,8 +276,11 @@ void EffectPanel::rebind(const Key& k) const
             tabBuf.format("RACK %02d.%d", dv->rack + 1, dv->unit + 1);
             break;
         case DeviceScope::Track:
-            tabBuf.format("TRK %02d.%d", dv->bus + 1, dv->unit + 1);
+        {
+            const int rack1 = ((dv->rack >= 0 ? dv->rack : host_->state().activeScene()) & (base::kRacks - 1)) + 1;
+            tabBuf.format("R%02d T%02d.%d", rack1, (dv->bus & (base::kTracks - 1)) + 1, dv->unit + 1);
             break;
+        }
         case DeviceScope::SendA:
             tabBuf.format("SEND A %d", dv->unit + 1);
             break;

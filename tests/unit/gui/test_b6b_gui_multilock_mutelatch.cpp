@@ -223,6 +223,8 @@ struct B6bRig
         cfg.commands = [this](const gui::UiCommand& c)
         {
             cmds.push_back(c);
+            if (c.id == "mixer.toggleLayer" && shell)
+                shell->state().mixerLayer = (c.a != 0) ? 1 : 0;
             return true;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));

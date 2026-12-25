@@ -116,19 +116,36 @@ void ModelParamSource::set(std::string_view key, std::uint16_t scope, float valu
     bus_.execute(std::make_unique<edit::SetParam>(p->id, s, v));
 }
 
+bool ModelParamSource::resolvePatternIndex(int scene, int& outPattern) const noexcept
+{
+    if (patternForScene_)
+    {
+        outPattern = patternForScene_(scene) & (base::kPatterns - 1);
+        return true;
+    }
+    if (pattern_ != nullptr)
+    {
+        outPattern = *pattern_ & (base::kPatterns - 1);
+        return true;
+    }
+    return false;
+}
+
 bool ModelParamSource::lockOf(std::string_view key, std::uint16_t scope, int step, float& value) const
 {
     const auto* p = params::find(key);
     if (p == nullptr)
         return fallback_ != nullptr && fallback_->lockOf(key, scope, step, value);
-    if (! p->lockSlot || pattern_ == nullptr || step < 1 || step > base::kStepsPerPattern)
+    if (! p->lockSlot || step < 1 || step > base::kStepsPerPattern)
         return false;
     const auto s = scopeOf(*p, scope);
     if (! s.isTrack())
         return false;
-    const auto& pat = bus_.project()
-                          .scenes[static_cast<std::size_t>(s.scene.value())]
-                          .patterns[static_cast<std::size_t>(*pattern_ & (base::kPatterns - 1))];
+    int patIdx = 0;
+    if (! resolvePatternIndex(s.scene.value(), patIdx))
+        return false;
+    const auto& pat =
+        bus_.project().scenes[static_cast<std::size_t>(s.scene.value())].patterns[static_cast<std::size_t>(patIdx)];
     const auto* l = pat.lock(step - 1, s.track.value(), *p->lockSlot);
     if (l == nullptr)
         return false;
@@ -145,12 +162,15 @@ void ModelParamSource::setLock(std::string_view key, std::uint16_t scope, int st
             fallback_->setLock(key, scope, step, value);
         return;
     }
-    if (! p->lockSlot || pattern_ == nullptr || step < 1 || step > base::kStepsPerPattern)
+    if (! p->lockSlot || step < 1 || step > base::kStepsPerPattern)
         return;
     const auto s = scopeOf(*p, scope);
     if (! s.isTrack())
         return;
-    edit::StepAt at{s.scene, base::PatternIndex{*pattern_ & (base::kPatterns - 1)}, s.track, step - 1};
+    int patIdx = 0;
+    if (! resolvePatternIndex(s.scene.value(), patIdx))
+        return;
+    edit::StepAt at{s.scene, base::PatternIndex{patIdx}, s.track, step - 1};
     edit::SetStepLock::Lock lock;
     lock.value = p->clamp(static_cast<double>(value));
     bus_.execute(std::make_unique<edit::SetStepLock>(at, *p->lockSlot, lock));
@@ -178,12 +198,15 @@ bool ModelParamSource::setLockMulti(std::string_view key, std::uint16_t scope, s
             bus_.endGroup();
         return true;
     }
-    if (! p->lockSlot || pattern_ == nullptr)
+    if (! p->lockSlot)
         return false;
     const auto s = scopeOf(*p, scope);
     if (! s.isTrack())
         return false;
-    const base::PatternIndex patIdx{*pattern_ & (base::kPatterns - 1)};
+    int patVal = 0;
+    if (! resolvePatternIndex(s.scene.value(), patVal))
+        return false;
+    const base::PatternIndex patIdx{patVal};
     const double clamped = p->clamp(static_cast<double>(value));
     const bool ownGroup = ! bus_.inGroup();
     if (ownGroup)
@@ -212,11 +235,11 @@ std::uint8_t ModelParamSource::lockModeOf(std::string_view key, std::uint16_t sc
     model::LockSlot slot = model::LockSlot::Count_;
     if (! resolveLockTarget(key, scope, s, slot))
         return fallback_ != nullptr ? fallback_->lockModeOf(key, scope, step) : std::uint8_t{0};
-    if (pattern_ == nullptr)
+    int patIdx = 0;
+    if (! resolvePatternIndex(s.scene.value(), patIdx))
         return 0;
-    const auto& pat = bus_.project()
-                          .scenes[static_cast<std::size_t>(s.scene.value())]
-                          .patterns[static_cast<std::size_t>(*pattern_ & (base::kPatterns - 1))];
+    const auto& pat =
+        bus_.project().scenes[static_cast<std::size_t>(s.scene.value())].patterns[static_cast<std::size_t>(patIdx)];
     const auto* l = pat.lock(step - 1, s.track.value(), slot);
     return l != nullptr ? static_cast<std::uint8_t>(l->change) : std::uint8_t{0};
 }
@@ -230,9 +253,10 @@ bool ModelParamSource::cycleLockMode(std::string_view key, std::uint16_t scope, 
     model::LockSlot slot = model::LockSlot::Count_;
     if (! resolveLockTarget(key, scope, s, slot))
         return fallback_ != nullptr && fallback_->cycleLockMode(key, scope, stepMask, allowRing, outMode);
-    if (pattern_ == nullptr)
+    int patVal = 0;
+    if (! resolvePatternIndex(s.scene.value(), patVal))
         return false;
-    const base::PatternIndex patIdx{*pattern_ & (base::kPatterns - 1)};
+    const base::PatternIndex patIdx{patVal};
     const auto& pat = bus_.project()
                           .scenes[static_cast<std::size_t>(s.scene.value())]
                           .patterns[static_cast<std::size_t>(patIdx.value())];

@@ -5,8 +5,8 @@
 #include "snapshot/Fixture.h"
 
 #include "gui/popups/InputSourcesView.h"
-#include "gui/screens/utility/SettingsList.h"
 #include "gui/screens/sampling/SamplingView.h"
+#include "gui/screens/utility/SettingsList.h"
 #include "model/InputCodes.h"
 
 #include "gui/core/Layout.h"
@@ -124,7 +124,7 @@ TEST_CASE("source popup: walk to the USB interface's pair and choose it", "[gui]
     REQUIRE(fx.shell->open(pp::kSourcePopup));
     fx.settle();
     REQUIRE(fx.shell->popupDepth() == 1);
-    CHECK(fx.drewText("THRU SOURCE \xC2\xB7 TRACK 11"));
+    CHECK(fx.drewText("THRU SOURCE \xC2\xB7 R01 T11"));
     CHECK(fx.drewText("Scarlett 8i6 USB"));
     CHECK(fx.drewText("CONNECTED \xC2\xB7 6 INPUTS"));
     CHECK(fx.drewText("LINE IN L+R (SUMMED)"));
@@ -240,7 +240,7 @@ struct SamplingFixture
     }
     ~SamplingFixture() { shell.reset(); }
     SamplingFixture(const SamplingFixture&) = delete;
-    SamplingFixture& operator= (const SamplingFixture&) = delete;
+    SamplingFixture& operator=(const SamplingFixture&) = delete;
 
     void settle()
     {
@@ -305,7 +305,8 @@ TEST_CASE("source popup: SAMPLING/EDIT's SOURCE chip opens SAMPLING SOURCE, RESA
 }
 
 TEST_CASE("source popup: LIVE SAMPLING's SOURCE rail button marks an unplugged interface's source and opens the "
-          "picker", "[gui][popup][source]")
+          "picker",
+          "[gui][popup][source]")
 {
     SamplingFixture fx;
     fx.inputs.interfaceName = "Scarlett 8i6 USB";
@@ -349,7 +350,7 @@ TEST_CASE("source popup: UTILITY › SYNC › AUDIO IN SOURCE picks the input ta
     REQUIRE(fx.shell->popupDepth() == 1);
     CHECK(fx.drewText("AUDIO IN SOURCE"));
     CHECK_FALSE(fx.drewText("L+R MONO")); // an input tap hears the inputs only
-    fx.turn(1); // IN 3/4 → IN 5/6
+    fx.turn(1);                           // IN 3/4 → IN 5/6
     fx.push();
     CHECK(fx.shell->popupDepth() == 0);
     CHECK(fx.values.get("sync.audioSource", 0) == static_cast<float>(pp::usbPairCode(5)));

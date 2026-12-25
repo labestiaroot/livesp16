@@ -296,7 +296,8 @@ bool EffectsPart::resolveMatrixTarget(int scopeVal, int busOrRack, int unitIndex
     case gui::screens::DeviceScope::Track:
         if (busOrRack < 0 || busOrRack >= base::kTracks || unitIndex >= base::kTrackChainMax)
             return false;
-        outRack = effectiveMatrixRack();
+        outRack = (sh.ctx.host != nullptr && ! useDeviceTarget()) ? std::clamp(sh.scene(), 0, base::kRacks - 1)
+                                                                  : effectiveMatrixRack();
         outAddr = {domain::ChainTarget::Track, static_cast<std::uint8_t>(busOrRack),
                    static_cast<std::uint8_t>(unitIndex)};
         return true;

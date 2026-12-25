@@ -6,6 +6,7 @@
 #include "app/SurfaceHost.h"
 #include "edit/Commands.h"
 #include "engine/Engine.h"
+#include "engine/notes/NoteRouter.h"
 #include "engine/scene/SceneImage.h"
 
 #include <algorithm>
@@ -408,6 +409,35 @@ void registerFrameMixerAndTransport(UiRouter& r, const std::shared_ptr<FrameStat
                      if (s->ctx.engine == nullptr)
                          return false;
                      return s->ctx.engine->bridge().control(engine::bridge::ControlId::MidiNudgeReset, 0.0f);
+                 });
+    r.addCommand("midi.noteOn",
+                 [s](const UiCommand& c)
+                 {
+                     if (s->ctx.engine == nullptr || c.a < 0 || c.a >= base::kTracks || c.b < 0 || c.b > 127)
+                         return false;
+                     const int vel = std::clamp(c.c > 0 ? c.c : 100, 1, 127);
+                     engine::notes::LiveNote n{};
+                     n.pad = -1;
+                     n.rack = -1;
+                     n.track = static_cast<std::uint8_t>(c.a);
+                     n.key = static_cast<std::uint8_t>(c.b);
+                     n.velocity = static_cast<std::uint8_t>(vel);
+                     n.kind = engine::notes::NoteKind::On;
+                     return s->ctx.engine->bridge().postNote(n);
+                 });
+    r.addCommand("midi.noteOff",
+                 [s](const UiCommand& c)
+                 {
+                     if (s->ctx.engine == nullptr || c.a < 0 || c.a >= base::kTracks || c.b < 0 || c.b > 127)
+                         return false;
+                     engine::notes::LiveNote n{};
+                     n.pad = -1;
+                     n.rack = -1;
+                     n.track = static_cast<std::uint8_t>(c.a);
+                     n.key = static_cast<std::uint8_t>(c.b);
+                     n.velocity = 0;
+                     n.kind = engine::notes::NoteKind::Off;
+                     return s->ctx.engine->bridge().postNote(n);
                  });
 }
 } // namespace app

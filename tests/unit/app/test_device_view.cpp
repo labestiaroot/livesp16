@@ -1104,7 +1104,7 @@ TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetim
         panel->build(dl1, uctx);
         REQUIRE(capHost.bound.size() == 1);
         const gui::StripSpec* sTrack = capHost.bound.back();
-        CHECK(sTrack->tab == "TRK 01.1");
+        CHECK(sTrack->tab == "R01 T01.1");
 
         REQUIRE(gui.router().command({"device.setScope", 1, 0, 0})); // Rack
         gui::DrawList dl2;
@@ -1114,7 +1114,7 @@ TEST_CASE("deviceView: BUG-17 tabBufs_ double-buffering, sidechain popup lifetim
         CHECK(sRack->tab == "RACK 01.1");
         CHECK(sTrack != sRack);
         CHECK(sTrack->tab.data() != sRack->tab.data());
-        CHECK(sTrack->tab == "TRK 01.1"); // prior frame's string_view NOT overwritten in tabBufs_[2]!
+        CHECK(sTrack->tab == "R01 T01.1"); // prior frame's string_view NOT overwritten in tabBufs_[2]!
 
         REQUIRE(gui.router().command({"device.setScope", 3, 0, 0})); // Send A
         gui::DrawList dl3;

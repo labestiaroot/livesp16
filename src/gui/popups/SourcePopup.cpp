@@ -26,6 +26,7 @@
 // Input: the rotary walks INTERNAL, its channels, EXTERNAL, its channels (the right side follows the device in focus);
 // SHIFT + turn jumps between the devices; push on a device enters its channels, push on a channel chooses it and
 // closes. Touch: a device shows its channels, a channel focuses, a second tap chooses. BACK, ✕ or outside: no change.
+#include "base/Limits.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Popup.h"
 #include "gui/core/ScreenHost.h"
@@ -215,19 +216,36 @@ public:
     {
         switch (k)
         {
-        case TextKey::Up: moveFocus(-1); return true;
-        case TextKey::Down: moveFocus(1); return true;
-        case TextKey::PageUp: moveFocus(-kVisibleRows); return true;
-        case TextKey::PageDown: moveFocus(kVisibleRows); return true;
-        case TextKey::Left: focus_ = stopOf(shown(), -1); return true;
+        case TextKey::Up:
+            moveFocus(-1);
+            return true;
+        case TextKey::Down:
+            moveFocus(1);
+            return true;
+        case TextKey::PageUp:
+            moveFocus(-kVisibleRows);
+            return true;
+        case TextKey::PageDown:
+            moveFocus(kVisibleRows);
+            return true;
+        case TextKey::Left:
+            focus_ = stopOf(shown(), -1);
+            return true;
         case TextKey::Right:
             if (stops_[static_cast<std::size_t>(focus_)].row < 0)
                 push();
             return true;
-        case TextKey::Tab: jumpDevice(1); return true;
-        case TextKey::Return: push(); return true;
-        case TextKey::Escape: cancel(); return true;
-        default: return false;
+        case TextKey::Tab:
+            jumpDevice(1);
+            return true;
+        case TextKey::Return:
+            push();
+            return true;
+        case TextKey::Escape:
+            cancel();
+            return true;
+        default:
+            return false;
         }
     }
 
@@ -385,7 +403,7 @@ private:
         // Line 1: the side; line 2: the device; line 3: its state; line 4: the source in use on it.
         std::string_view side = d == 0 ? "INTERNAL" : "EXTERNAL \xC2\xB7 USB";
         dl.text(x, r.y + 20, Align::Left, TextStyleId::Caption, p.text3, side);
-        std::string_view name = d == 1                      ? std::string_view(view_.interfaceName)
+        std::string_view name = d == 1                        ? std::string_view(view_.interfaceName)
                                 : use_ != SourceUse::Sampling ? std::string_view("LINE IN")
                                                               : std::string_view("LINE IN \xC2\xB7 MASTER");
         if (d == 1 && name.empty())
@@ -489,20 +507,20 @@ private:
             ListRow::draw(dl, ctx, {x, top + L::rowH * static_cast<float>(i), w, L::rowH}, m);
         }
         if (static_cast<int>(rows.size()) > kVisibleRows)
-            Scrollbar::draw(dl, ctx, {b.right() - 8, top + 4, 4, b.bottom() - top - 8},
-                            {static_cast<float>(rows.size()), static_cast<float>(kVisibleRows),
-                             static_cast<float>(first)});
+            Scrollbar::draw(
+                dl, ctx, {b.right() - 8, top + 4, 4, b.bottom() - top - 8},
+                {static_cast<float>(rows.size()), static_cast<float>(kVisibleRows), static_cast<float>(first)});
     }
 
     SourceUse use_;
     int current_ = 0, focus_ = 0;
     Write write_;
     bool known_ = false;
-    InputSourcesView view_ {};
-    std::array<std::vector<Row>, kDevices> rows_ {};
-    std::array<int, kDevices> first_ {};
+    InputSourcesView view_{};
+    std::array<std::vector<Row>, kDevices> rows_{};
+    std::array<int, kDevices> first_{};
     std::vector<Stop> stops_;
-    std::array<char, 40> title_ {};
+    std::array<char, 40> title_{};
     touch::TouchScroll touchScroll_{};
     int touchDevice_ = -1;
     int touchStop_ = -1;
@@ -511,13 +529,13 @@ private:
 // THRU: the selected track's track.input.
 std::unique_ptr<PopupWidget> makeThruSourcePopup(const PopupSpec&, ScreenHost& h)
 {
+    const int rack = std::clamp(h.state().activeScene(), 0, base::kRacks - 1) + 1;
     const int track = h.state().selectedTrack;
     char title[40];
-    std::snprintf(title, sizeof title, "THRU SOURCE \xC2\xB7 TRACK %02d", track);
+    std::snprintf(title, sizeof title, "THRU SOURCE \xC2\xB7 R%02d T%02d", rack, track);
     const int current = static_cast<int>(std::lround(screens::trackParam(h, "track.input", track, 0)));
-    return makeSourcePicker(h, {SourceUse::Thru, current, title, [&h, track](int code) {
-                                    screens::setTrackParam(h, "track.input", track, static_cast<float>(code));
-                                }});
+    return makeSourcePicker(h, {SourceUse::Thru, current, title, [&h, track](int code)
+                                { screens::setTrackParam(h, "track.input", track, static_cast<float>(code)); }});
 }
 
 // The sampler: the session's sampling.source (the screens open this only while no take records, SMP-001).

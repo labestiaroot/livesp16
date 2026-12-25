@@ -10,6 +10,8 @@
 #include "gui/widgets/ParamColumn.h"
 #include "gui/widgets/RailItem.h"
 
+#include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace gui
@@ -81,6 +83,8 @@ public:
         (void)column0, (void)spec, (void)fine;
         return -1;
     }
+    // Optional parameter scope override for the knob strip (std::nullopt = use the shell's focused trackScope).
+    virtual std::optional<std::uint16_t> stripScope() const noexcept { return std::nullopt; }
 };
 
 // A body that shows a slot with presets (gui/core/Presets.h): the shell draws the slot's PRESET card in the context

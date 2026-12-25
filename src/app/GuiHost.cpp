@@ -11,6 +11,7 @@
 #include "gui/popups/InputSourcesView.h"
 #include "gui/render/GlesRenderer.h"
 #include "gui/screens/Screens.h"
+#include "model/Project.h"
 #include "viewmodel/FeedsView.h"
 
 #include <algorithm>
@@ -74,7 +75,21 @@ private:
 GuiHost::GuiHost(edit::CommandBus& bus, EngineHost* engine, std::string atlasDir, std::filesystem::path settingsFile,
                  AppContext context)
     : bus_(bus), engine_(engine), atlasDir_(std::move(atlasDir)),
-      settings_(std::move(settingsFile), /*deferWrites=*/true), context_(context), values_(bus, &pattern_)
+      settings_(std::move(settingsFile), /*deferWrites=*/true), context_(context),
+      values_(bus,
+              [this](int scene) noexcept
+              {
+                  const int sc = scene & (base::kScenes - 1);
+                  const int uiScene = shell_ != nullptr ? shell_->state().activeScene() : sc;
+                  const bool scoped = bus_.project().settings.patternScope != model::PatternScope::Global;
+                  if (surface_ != nullptr && (engine_ != nullptr || sc != uiScene || scoped))
+                  {
+                      const int track =
+                          shell_ != nullptr ? ((shell_->state().selectedTrack - 1) & (base::kTracks - 1)) : 0;
+                      return surface_->performer().activePatternFor(sc, track);
+                  }
+                  return pattern_;
+              })
 {
     context_.bus = &bus;
     context_.engine = engine;

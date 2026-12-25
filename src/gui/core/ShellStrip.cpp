@@ -68,6 +68,14 @@ void Shell::resolveStrip()
     tab_.set(strip.tab.empty() && nav_.current().modal ? nav_.current().title : strip.tab);
 }
 
+std::uint16_t Shell::activeStripScope() const noexcept
+{
+    if (! popupStrip_ && stripOwner_ != nullptr)
+        if (const auto s = stripOwner_->stripScope(); s.has_value())
+            return *s;
+    return state_.trackScope();
+}
+
 bool Shell::knobLockable(int n0) const
 {
     if (n0 < 0 || n0 >= base::kKnobs || values_ == nullptr)
@@ -84,7 +92,7 @@ bool Shell::knobLockable(int n0) const
     }
     if (spec == nullptr || ! spec->lockable)
         return false;
-    if (values_->columnDisabled(key, state_.trackScope()))
+    if (values_->columnDisabled(key, pendingNav ? state_.trackScope() : activeStripScope()))
         return false;
     if (! pendingNav && ! stripRebound_)
     {
@@ -107,7 +115,7 @@ void Shell::turnEncoder(int n0, int detents, double nowMs)
     const auto& col = strip_.model().columns[n];
     if (spec == nullptr || col.disabled || col.readOnly || detents == 0)
         return; // an empty or disabled column ignores its encoder (UI-002/003)
-    const auto scope = state_.trackScope();
+    const auto scope = activeStripScope();
     if (stripOwner_ != nullptr && ! popupStrip_ && stripOwner_->stripTurn(n0, *spec, detents, state_.shift))
     {
         touchedMs_[n] = nowMs;
@@ -184,7 +192,7 @@ bool Shell::resetEncoder(int n0, double nowMs)
     else
         return false;
 
-    const auto scope = state_.trackScope();
+    const auto scope = activeStripScope();
     const std::uint16_t heldMask = state_.effectiveStepHeldMask();
     if (heldMask != 0)
     {
@@ -247,7 +255,7 @@ bool Shell::cycleColumnLockMode(int n0, double nowMs)
     const std::uint64_t patMask = static_cast<std::uint64_t>(heldMask) << barOffset;
     const bool allowRing = isInsertFxLockKey(key);
     std::uint8_t newMode = 0;
-    if (! values_->cycleLockMode(key, state_.trackScope(), patMask, allowRing, &newMode))
+    if (! values_->cycleLockMode(key, activeStripScope(), patMask, allowRing, &newMode))
         return false;
     touchedMs_[n] = nowMs;
     strip_.lastTouchMs = nowMs;
@@ -280,7 +288,7 @@ void Shell::updateStripModel(double nowMs)
     }
     else
         m.tab = t;
-    const auto scope = state_.trackScope();
+    const auto scope = activeStripScope();
     for (std::size_t n = 0; n < m.columns.size(); ++n)
     {
         auto& c = m.columns[n];

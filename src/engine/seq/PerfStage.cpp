@@ -113,7 +113,8 @@ void PerfStage::process(const BlockContext& ctx, const BlockBuffers::Timing& tim
             er.cancelAll();
     }
 
-    auto anyPending = [&] {
+    auto anyPending = [&]
+    {
         if (retrig.pendingMask() != 0)
             return true;
         for (const auto& er : extraRetrigs_)
@@ -146,9 +147,10 @@ void PerfStage::process(const BlockContext& ctx, const BlockBuffers::Timing& tim
         order[static_cast<std::size_t>(j)] = static_cast<std::uint16_t>(i);
     }
 
-    Sink sink {router, seq_};
+    Sink sink{router, seq_};
     const double stepSamples = stepSamplesAt(ctx.sampleRate > 0.0 ? ctx.sampleRate : sampleRate_, ctx.bpm);
-    auto cutScene = [&] {
+    auto cutScene = [&]
+    {
         for (std::uint32_t m = retrig.pendingMask(); m != 0; m &= m - 1)
             emitted_ += retrig.emitUntil(__builtin_ctz(m), sceneCut, sink);
         retrig.cancelAll();
@@ -158,7 +160,7 @@ void PerfStage::process(const BlockContext& ctx, const BlockBuffers::Timing& tim
     {
         // A copy: the pushes below may append to the router's pending list.
         const notes::NoteEvent e = router.pendingEvents()[order[static_cast<std::size_t>(k)]];
-        const int r = (concurrent || e.rack != 0) ? (e.rack & kSceneMask) : scene_;
+        const int r = concurrent ? (e.rack & kSceneMask) : scene_;
         const int t = e.track & kTrackMask;
         auto& sched = scheduler(r);
         if (sceneCut >= 0 && e.frame >= sceneCut)
@@ -174,7 +176,8 @@ void PerfStage::process(const BlockContext& ctx, const BlockBuffers::Timing& tim
             // Repeats of the same Rack's other group members due before this hit still fire (router chokes in order).
             const int group = router.settings(r, t).chokeGroup;
             if (group != 0)
-                for (std::uint32_t m = router.chokeMask(r, group) & ~(1u << t) & sched.pendingMask(); m != 0; m &= m - 1)
+                for (std::uint32_t m = router.chokeMask(r, group) & ~(1u << t) & sched.pendingMask(); m != 0;
+                     m &= m - 1)
                     emitted_ += sched.emitUntil(__builtin_ctz(m), e.frame, sink);
             cutGroup(router, r, e);
         }

@@ -321,8 +321,6 @@ void TrackGrid::build(DrawList& dl, const UiContext& ctx) const
         if (state.focusedScene >= 0)
         {
             globalSceneCursor_ = -1;
-            if (host_ != nullptr)
-                host_->state().previewRack = -1;
         }
         else
         {

@@ -10,6 +10,7 @@
 #include "gui/core/ScreenHost.h"
 
 #include <functional>
+#include <utility>
 
 namespace edit
 {
@@ -22,10 +23,15 @@ class ModelParamSource final : public gui::ParamSource
 {
 public:
     using ParamInterceptor = std::function<bool(std::string_view key, std::uint16_t scope)>;
+    using PatternResolver = std::function<int(int scene)>;
 
     // `pattern` (0-based) = the pattern whose step locks the strip edits while a step is held: the UI's current one.
     explicit ModelParamSource(edit::CommandBus& bus, const int* pattern = nullptr) noexcept
         : bus_(bus), pattern_(pattern)
+    {
+    }
+    ModelParamSource(edit::CommandBus& bus, PatternResolver patternForScene) noexcept
+        : bus_(bus), pattern_(nullptr), patternForScene_(std::move(patternForScene))
     {
     }
     void setFallback(gui::ParamSource* f) noexcept { fallback_ = f; }
@@ -44,8 +50,11 @@ public:
                        std::uint8_t* outMode = nullptr) override;
 
 private:
+    bool resolvePatternIndex(int scene, int& outPattern) const noexcept;
+
     edit::CommandBus& bus_;
     const int* pattern_;
+    PatternResolver patternForScene_;
     gui::ParamSource* fallback_ = nullptr;
     ParamInterceptor interceptor_;
 };

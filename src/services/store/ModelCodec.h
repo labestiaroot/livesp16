@@ -228,6 +228,27 @@ template <model::Reflected S> void decodeStruct(const cbor::Value& in, S& out, P
                 out.channels[t] =
                     static_cast<int>(std::clamp<std::uint8_t>(out.rackTrackChannels[0][t], 0, base::kMidiChannels));
         }
+        else if (hasLegacyChannels && hasRackTrackChannels)
+        {
+            for (std::size_t t = 0; t < base::kTracks; ++t)
+            {
+                out.channels[t] = std::clamp(out.channels[t], 0, base::kMidiChannels);
+                out.rackTrackChannels[0][t] = std::clamp<std::uint8_t>(out.rackTrackChannels[0][t], 0,
+                                                                       static_cast<std::uint8_t>(base::kMidiChannels));
+            }
+            const bool legacyIsDefault = out.channels == model::kDefaultChannels;
+            const bool rack0IsDefault = out.rackTrackChannels[0] == model::kDefaultRackTrackChannels[0];
+            if (! legacyIsDefault && rack0IsDefault)
+            {
+                for (std::size_t t = 0; t < base::kTracks; ++t)
+                    out.rackTrackChannels[0][t] = static_cast<std::uint8_t>(out.channels[t]);
+            }
+            else
+            {
+                for (std::size_t t = 0; t < base::kTracks; ++t)
+                    out.channels[t] = static_cast<int>(out.rackTrackChannels[0][t]);
+            }
+        }
     }
 }
 

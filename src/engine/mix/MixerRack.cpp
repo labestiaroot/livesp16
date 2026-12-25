@@ -202,6 +202,7 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
     auto& sendBRamp = rackSendBRamps_[ri];
     const bool busySB = ((busyRackSendBRamps_ >> ri) & 1u) != 0 || ! sendBRamp.idle();
     const bool scSub = sidechain_ != nullptr && sidechain_->hasSubscribedRackTap(static_cast<int>(ri));
+    const bool ghostKey = sidechain_ != nullptr && ((sidechain_->ghostKeyRacksMask() >> ri) & 1u) != 0;
     if (! active && ! busy && ! busySB && rackMute_[ri].settled())
     {
         if (scSub)
@@ -232,6 +233,20 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
             lanes.end[k] = g.endIn(kN);
         }
 
+    const auto runRackFx = [&]() noexcept
+    {
+        if (h.rackFx[ri] != nullptr)
+        {
+            sanitizeBlock(blk.l, blk.r, kN);
+            h.rackFx[ri]->process(blk.l, blk.r);
+        }
+        if (h.xyFx != nullptr && h.xyFxTargetRack == static_cast<int>(ri))
+        {
+            sanitizeBlock(blk.l, blk.r, kN);
+            h.xyFx->process(blk.l, blk.r);
+        }
+    };
+
     if (! active || mk == MuteRamp::Kind::Closed)
     {
         if (busy)
@@ -244,7 +259,14 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
             sendBRamp.fill(nullptr, kN);
             res.sendBRampIdle = sendBRamp.idle();
         }
-        if (scSub)
+        if (active && ghostKey && sidechain_ != nullptr)
+        {
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, blk.l, blk.r);
+            runRackFx();
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, blk.l, blk.r);
+            sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostFader, nullptr, nullptr);
+        }
+        else if (scSub && sidechain_ != nullptr)
         {
             sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, nullptr, nullptr);
             sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, nullptr, nullptr);
@@ -255,18 +277,9 @@ void Mixer::stripRack(int r, BlockBuffers& b, const Hooks& h, bool active) noexc
 
     if (scSub)
         sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PreFader, blk.l, blk.r);
-    if (h.rackFx[ri] != nullptr)
-    {
-        sanitizeBlock(blk.l, blk.r, kN);
-        h.rackFx[ri]->process(blk.l, blk.r);
-    }
+    runRackFx();
     if (scSub)
         sidechain_->publishRackTap(static_cast<int>(ri), model::SidechainTap::PostInsert, blk.l, blk.r);
-    if (h.xyFx != nullptr && h.xyFxTargetRack == static_cast<int>(ri))
-    {
-        sanitizeBlock(blk.l, blk.r, kN);
-        h.xyFx->process(blk.l, blk.r);
-    }
 
     kernels::StripArgs a;
     a.l = blk.l;

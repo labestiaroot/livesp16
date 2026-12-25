@@ -33,7 +33,7 @@ public:
             return &s->column;
         if (key == "pattern.length")
         {
-            static constexpr gui::ColumnSpec kPatLen {"LENGTH", gui::ColumnSpec::Kind::Integer, 4.0f, 64.0f};
+            static constexpr gui::ColumnSpec kPatLen{"LENGTH", gui::ColumnSpec::Kind::Integer, 4.0f, 64.0f};
             return &kPatLen;
         }
         return nullptr;
@@ -53,7 +53,8 @@ private:
 };
 } // namespace
 
-TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, fades inactive block, and handles SHIFT & Bar1..4",
+TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, fades inactive block, and handles "
+          "SHIFT & Bar1..4",
           "[gui][prd2][spec-d2-23]")
 {
     gui::ScreenRegistry screens;
@@ -69,7 +70,8 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
-    cfg.commands = [&](const gui::UiCommand& c) {
+    cfg.commands = [&](const gui::UiCommand& c)
+    {
         if (c.id == "scene.focus" && shellPtr != nullptr)
             shellPtr->state().focusedScene = c.a;
         return true;
@@ -79,12 +81,14 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
 
     gui::DrawList dl;
     double now = 5000.0;
-    auto frame = [&] {
+    auto frame = [&]
+    {
         now += 500.0;
         dl.clear();
         shell.frame(dl, now);
     };
-    auto tap = [&](float cx, float cy) {
+    auto tap = [&](float cx, float cy)
+    {
         hal::ControlEvent e;
         e.kind = Kind::Touch;
         e.control = hal::Control::Screen;
@@ -96,7 +100,8 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
         shell.dispatch(e, now);
         frame();
     };
-    auto texts = [&] {
+    auto texts = [&]
+    {
         std::vector<std::string> out;
         for (const auto& c : dl.commands())
             if (c.op == gui::DrawCmd::Op::Text)
@@ -117,10 +122,11 @@ TEST_CASE("SPEC-D2-23: SceneView Dual 4x4 draws zero blue PAD FOCUS / HOLD PAD, 
     // 2. Focus fade-out check: when focusedScene < 0 (RACKS focus), right TRACKS panel tiles have faded alpha (< 0xA0),
     //    whereas left RACKS panel tiles remain full opacity (0xFF) with 2 lpx accent outline on kRacksPanel.
     const auto& pal = gui::theme::palette();
-    auto panelHasAccentStroke = [&](float x, float w) {
+    auto panelHasAccentStroke = [&](float x, float w)
+    {
         for (const auto& c : dl.commands())
-            if (c.op == gui::DrawCmd::Op::Stroke && c.argb == pal.accent && c.strokeWidth == 2.0f &&
-                c.rect.x == x && c.rect.w == w && c.rect.y == gui::layout::contentTop)
+            if (c.op == gui::DrawCmd::Op::Stroke && c.argb == pal.accent && c.strokeWidth == 2.0f && c.rect.x == x &&
+                c.rect.w == w && c.rect.y == gui::layout::contentTop)
                 return true;
         return false;
     };
@@ -176,10 +182,17 @@ TEST_CASE("PR-B: HomeScreen Global Selector previews rack without queue + RACKS 
     cfg.bodies = &bodies;
     cfg.popups = &popups;
     cfg.values = &values;
-    cfg.commands = [&](const gui::UiCommand& c) {
+    cfg.commands = [&](const gui::UiCommand& c)
+    {
         cmds.push_back(c);
         if (c.id == "scene.focus" && shellPtr != nullptr)
+        {
             shellPtr->state().focusedScene = c.a;
+            if (c.a >= 0)
+                shellPtr->state().previewRack = -1;
+            else if (c.b >= 0)
+                shellPtr->state().previewRack = c.b;
+        }
         return true;
     };
     gui::Shell shell(std::move(cfg));
@@ -187,7 +200,8 @@ TEST_CASE("PR-B: HomeScreen Global Selector previews rack without queue + RACKS 
 
     gui::DrawList dl;
     double now = 5000.0;
-    auto frame = [&] {
+    auto frame = [&]
+    {
         now += 500.0;
         dl.clear();
         shell.frame(dl, now);
