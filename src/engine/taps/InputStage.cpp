@@ -3,6 +3,7 @@
 #include "dsp/BlockOps.h"
 
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace engine::taps
@@ -30,9 +31,9 @@ void InputStage::process(BlockBuffers& b) noexcept
         const std::uint64_t bit = std::uint64_t {1} << c;
         const float* in = b.inputs[ci];
         const float p = dsp::peakAbs(in, kBlockFrames);
-        if (p >= kClipLevel)
+        if (! std::isfinite(p) || p >= kClipLevel)
             clip_ |= bit;
-        if (! limiterOn_ || p <= limiter_.threshold())
+        if (! limiterOn_ || (std::isfinite(p) && p <= limiter_.threshold()))
         {
             if (p != 0.0f)
             {
@@ -48,8 +49,8 @@ void InputStage::process(BlockBuffers& b) noexcept
         float* out = shaped_[ci].data();
         std::memcpy(out, in, sizeof(float) * kBlockFrames);
         limiter_.processChannel(out, kBlockFrames);
-        // The shaper is monotonic in |x|, so the post-limiter peak is the shaped raw peak (no second pass).
-        const float shapedPeak = limiter_.shape(p);
+        // The shaper is monotonic in |x| for finite inputs; if non-finite samples were scrubbed, measure the output.
+        const float shapedPeak = std::isfinite(p) ? limiter_.shape(p) : dsp::peakAbs(out, kBlockFrames);
         peak_[ci] = shapedPeak;
         if (shapedPeak != 0.0f)
             nextActive |= bit;

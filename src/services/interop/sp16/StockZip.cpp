@@ -152,12 +152,14 @@ bool isPlainEntryName(std::string_view name) noexcept
     return true;
 }
 
-R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEntryBytes)
+R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEntryBytes, std::size_t maxTotalBytes)
 {
     using Out = R<std::vector<ZipEntry>>;
     const auto damaged = [](std::string detail) { return Out::failure("The package is damaged", std::move(detail)); };
-    // Per-entry inflated cap never exceeds kMaxEntryBytes (zip bomb guard) even if the caller passes more.
+    // Per-entry and cumulative inflated caps never exceed kMaxEntryBytes / kMaxTotalInflatedBytes even if caller passes
+    // more.
     const std::size_t cap = std::min(maxEntryBytes, kMaxEntryBytes);
+    const std::size_t totalCap = std::min(maxTotalBytes, kMaxTotalInflatedBytes);
     if (b.size() < kEndSize)
         return damaged("shorter than an end record");
     // The end of central directory record: the last one within the comment's reach.
@@ -184,15 +186,16 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
     std::vector<ZipEntry> entries;
     entries.reserve(count);
     std::size_t at = dirAt;
+    std::size_t totalInflated = 0;
     for (int k = 0; k < count; ++k)
     {
-        if (at + kCentralSize > end || get32(b, at) != kCentralSig)
+        if (static_cast<std::uint64_t>(at) + kCentralSize > end || get32(b, at) != kCentralSig)
             return damaged("central directory record");
         const std::uint16_t flags = get16(b, at + 8), method = get16(b, at + 10);       // lint-ok: field offsets
         const std::uint32_t crc = get32(b, at + 16), csize = get32(b, at + 20), usize = get32(b, at + 24); // lint-ok
         const std::uint16_t nameLen = get16(b, at + 28), extraLen = get16(b, at + 30), commentLen = get16(b, at + 32); // lint-ok
         const std::uint32_t local = get32(b, at + 42);                                  // lint-ok: field offset
-        if (at + kCentralSize + nameLen + extraLen + commentLen > end)
+        if (static_cast<std::uint64_t>(at) + kCentralSize + nameLen + extraLen + commentLen > end)
             return damaged("central directory name");
         ZipEntry e;
         e.name.assign(reinterpret_cast<const char*>(b.data() + at + kCentralSize), nameLen);
@@ -209,12 +212,15 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
         }
         if (usize > cap || (method == kStored && csize != usize))
             return Out::failure("A file in the package is too large", e.name);
+        if (totalInflated > totalCap || usize > totalCap - totalInflated)
+            return Out::failure("The package is too large once unpacked", e.name);
         if (static_cast<std::uint64_t>(local) + kLocalSize > end || get32(b, local) != kLocalSig)
             return damaged("local header of " + e.name);
-        const std::size_t data = local + kLocalSize + get16(b, local + 26) + get16(b, local + 28); // lint-ok: name/extra
-        if (static_cast<std::uint64_t>(data) + csize > end)
+        const std::uint64_t data64 = static_cast<std::uint64_t>(local) + kLocalSize + get16(b, local + 26) +
+                                     get16(b, local + 28); // lint-ok: name/extra
+        if (data64 > end || data64 + csize > end)
             return damaged("data of " + e.name);
-        const auto raw = b.subspan(data, csize);
+        const auto raw = b.subspan(static_cast<std::size_t>(data64), csize);
         if (method == kStored)
             e.data.assign(raw.begin(), raw.end());
         else
@@ -224,6 +230,9 @@ R<std::vector<ZipEntry>> readZip(std::span<const std::byte> b, std::size_t maxEn
                 return in.error();
             e.data = std::move(in.value());
         }
+        if (totalInflated > totalCap || e.data.size() > totalCap - totalInflated)
+            return Out::failure("The package is too large once unpacked", e.name);
+        totalInflated += e.data.size();
         e.level = method;
         if (crc32(e.data) != crc)
             return damaged("checksum of " + e.name);
@@ -259,7 +268,8 @@ R<Bytes> writeZip(std::span<const ZipEntry> entries)
         const auto& payload = deflated ? packed : e.data;
         const std::uint32_t crc = crc32(e.data);
         const auto offset = out.size();
-        if (offset >= std::numeric_limits<std::uint32_t>::max() - payload.size())
+        if (payload.size() >= std::numeric_limits<std::uint32_t>::max() ||
+            offset >= std::numeric_limits<std::uint32_t>::max() - payload.size())
             return Out::failure("The package is too large (zip64)");
         const auto method = deflated ? kDeflated : kStored;
         const auto name = std::as_bytes(std::span(e.name.data(), e.name.size()));
@@ -297,6 +307,9 @@ R<Bytes> writeZip(std::span<const ZipEntry> entries)
         putBytes(dir, name);
     }
     const auto dirAt = out.size();
+    if (dirAt >= std::numeric_limits<std::uint32_t>::max() || dir.size() >= std::numeric_limits<std::uint32_t>::max() ||
+        dirAt > std::numeric_limits<std::uint32_t>::max() - dir.size())
+        return Out::failure("The package is too large (zip64)");
     putBytes(out, dir);
     put32(out, kEndSig);
     put16(out, 0);

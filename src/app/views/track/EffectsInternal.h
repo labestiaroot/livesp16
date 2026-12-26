@@ -143,5 +143,7 @@ struct EffectsPart
     bool insertDeviceFx(const gui::UiCommand& c);
     bool setDeviceSidechain(const gui::UiCommand& c);
     bool openDeviceSlot(const gui::UiCommand& c);
+    bool openDeviceGlobalSlot(const gui::UiCommand& c);
+    bool openResolvedDeviceSlot(int scopeVal, int unitIndex, int rack, int pinnedRack, int track, int pinnedBus);
 };
 } // namespace app::track

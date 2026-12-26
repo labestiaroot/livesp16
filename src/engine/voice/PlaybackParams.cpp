@@ -1,6 +1,8 @@
 #include "engine/voice/PlaybackParams.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine::voice
 {
@@ -32,7 +34,13 @@ bool isGlidableSlot(int slot) noexcept
 
 std::int64_t toFrames(float v) noexcept
 {
-    return v <= 0.0f ? 0 : static_cast<std::int64_t>(std::llround(static_cast<double>(v)));
+    if (! std::isfinite(v) || v <= 0.0f)
+        return 0;
+    constexpr double kMaxFrames = 9223372036854774784.0; // largest double < 2^63
+    const double d = static_cast<double>(v);
+    if (d >= kMaxFrames)
+        return std::numeric_limits<std::int64_t>::max();
+    return static_cast<std::int64_t>(std::llround(d));
 }
 
 PlaybackField fieldOfSlot(int slot) noexcept
@@ -115,7 +123,12 @@ void setField(PlaybackParams& p, PlaybackField field, float value) noexcept
         break;
     case PlaybackField::TimeStretch:
     {
-        const long m = std::lround(value);
+        if (! std::isfinite(value))
+        {
+            p.stretch = StretchMode::Off;
+            break;
+        }
+        const long m = std::lround(std::clamp(static_cast<double>(value), 0.0, 2.0));
         p.stretch = m <= 0 ? StretchMode::Off : (m == 1 ? StretchMode::Resample : StretchMode::MasterTempo);
         break;
     }

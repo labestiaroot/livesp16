@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 namespace gui::screens
 {
@@ -40,6 +39,19 @@ namespace env = ::params::display::ampenv;
 using Kind = hal::ControlEvent::Kind;
 constexpr double kRefitMs = 600; // amp-envelope-lfo.md: re-fit 600 ms after the last change
 constexpr int kRailSetting = 1;  // rail: hole (PRESET, P2) · SETTING · SYNC
+
+constexpr touch::GesturePhase mergeSplitPhase(touch::GesturePhase px, touch::GesturePhase py) noexcept
+{
+    if (px == touch::GesturePhase::DirectSet || py == touch::GesturePhase::DirectSet)
+        return touch::GesturePhase::DirectSet;
+    if (px == touch::GesturePhase::Dragging || py == touch::GesturePhase::Dragging)
+        return touch::GesturePhase::Dragging;
+    if (px == touch::GesturePhase::Catching || py == touch::GesturePhase::Catching)
+        return touch::GesturePhase::Catching;
+    if (px == touch::GesturePhase::Armed || py == touch::GesturePhase::Armed)
+        return touch::GesturePhase::Armed;
+    return touch::GesturePhase::Idle;
+}
 
 // PR-D2 D-12/D-13: Centered floating modal (activeModalRect {88,120,1104,544} above KnobStrip; inner
 // {104,188,1072,464}).
@@ -58,7 +70,7 @@ public:
     explicit AmpEnvelopeBody(const BodyArgs& a) noexcept : host_(a.host) {}
     ~AmpEnvelopeBody() override
     {
-        if (host_ != nullptr && pickup_.active())
+        if (host_ != nullptr && (pickup_.active() || pickupX_.active() || pickupY_.active()))
             host_->clearTouchOverlay();
     }
     RectF bounds() const noexcept override { return kModalInner; }
@@ -74,7 +86,7 @@ public:
         m.colour = theme::trackColour(padColour(sh, t));
         m.gate = trackFlag(sh, "track.triggerMode", t);
         m.activeHandle = active_;
-        m.bpm = static_cast<float>(std::max(20.0, std::strtod(host_->state().bpm.text, nullptr)));
+        m.bpm = static_cast<float>(host_->state().effectiveBpm());
         // Playing: the dot rides the envelope of the track's last trigger as the shell's feeds saw it
         // (EngineFeeds::lastHitMs; a UI frame late at most), until the release ends (or the window, at INFINITY).
         const double hit =
@@ -214,18 +226,40 @@ public:
         {
             if (drag_ >= 0)
                 changedAtMs_ = ctx.nowMs; // the axis re-fits kRefitMs after the finger lifts
-            if (drag_ >= 0 || pickup_.active())
+            if (drag_ >= 0 || pickup_.active() || pickupX_.active() || pickupY_.active())
             {
                 pickup_.end();
+                pickupX_.end();
+                pickupY_.end();
                 host_->clearTouchOverlay();
             }
             drag_ = -1;
+            splitCatch_ = false;
             return true;
         }
         const auto m = model(ctx.nowMs);
         const auto plot = EnvelopeEditor::plotOf(kModalGraph);
         if (e.value == touch::kDrag && drag_ >= 0)
         {
+            if (splitCatch_)
+            {
+                const auto rx = pickupX_.move(x, host_->state().shift);
+                const auto ry = pickupY_.move(y, host_->state().shift);
+                const touch::GesturePhase phase = mergeSplitPhase(rx.phase, ry.phase);
+                const touch::Pickup2DResult res{
+                    phase,     rx.valueChanged || ry.valueChanged, rx.justCaught || ry.justCaught, false, rx.value01,
+                    ry.value01};
+                if (rx.valueChanged || ry.valueChanged)
+                {
+                    applyHandleA(rx.valueChanged, rx.value01, ry.valueChanged, ry.value01, m);
+                    publishOverlay(drag_, x, y, model(ctx.nowMs), res, plot);
+                }
+                else if (phase == touch::GesturePhase::Catching)
+                {
+                    publishOverlay(drag_, x, y, m, res, plot);
+                }
+                return true;
+            }
             const auto res = pickup_.move(x, y, host_->state().shift);
             const bool activePhase =
                 res.phase == touch::GesturePhase::Dragging || res.phase == touch::GesturePhase::DirectSet;
@@ -258,32 +292,50 @@ public:
                 float curX01 = 0.0f, curY01 = 0.5f;
                 if (h == 0)
                 {
-                    curX01 = (mode == touch::PickupMode::Catch)
-                                 ? std::clamp((r.x + r.w * 0.5f - plot.x) / std::max(1.0f, plot.w), 0.0f, 1.0f)
-                                 : std::clamp(m.attackS / w, 0.0f, 1.0f);
-                    curY01 = (mode == touch::PickupMode::Catch)
-                                 ? handleY01
-                                 : std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
+                    curX01 = w > 0.0f ? std::clamp(m.attackS / w, 0.0f, 1.0f) : 0.0f;
+                    curY01 = std::clamp(static_cast<float>(m.velocity) / 127.0f, 0.0f, 1.0f);
                 }
                 else if (h == 1)
                 {
-                    curX01 = std::clamp(EnvelopeEditor::sustainStartS(m) / w, 0.0f, 1.0f);
+                    curX01 = w > 0.0f ? std::clamp(EnvelopeEditor::sustainStartS(m) / w, 0.0f, 1.0f) : 0.0f;
                     curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
                 }
                 else if (h == 2)
                 {
                     curX01 = (! m.isAdsrActive() && m.holdInf)
                                  ? 1.0f
-                                 : std::clamp(EnvelopeEditor::sustainEndS(m) / w, 0.0f, 1.0f);
+                                 : (w > 0.0f ? std::clamp(EnvelopeEditor::sustainEndS(m) / w, 0.0f, 1.0f) : 0.0f);
                     curY01 = std::clamp(m.sustain01, 0.0f, 1.0f);
                 }
                 else
                 {
                     curX01 = (m.releaseInf || (! m.isAdsrActive() && m.holdInf))
                                  ? 1.0f
-                                 : std::clamp(EnvelopeEditor::releaseEndS(m) / w, 0.0f, 1.0f);
+                                 : (w > 0.0f ? std::clamp(EnvelopeEditor::releaseEndS(m) / w, 0.0f, 1.0f) : 0.0f);
                     curY01 = handleY01;
                 }
+                if (h == 0 && mode == touch::PickupMode::Catch)
+                {
+                    // Handle A renders at the top of the plot (handleY01 ~ 0.94), independent of env.velocity:
+                    // decouple X (attack) and Y (velocity) catch axes so horizontal Catch drags update attack without
+                    // waiting on or jumping velocity.
+                    pickup_.cancel();
+                    splitCatch_ = true;
+                    const auto rx = pickupX_.begin(x, curX01, plot.x, plot.right(), false, mode, host_->state().shift);
+                    const auto ry = pickupY_.begin(y, curY01, plot.y, plot.bottom(), true, mode, host_->state().shift);
+                    const touch::GesturePhase phase = mergeSplitPhase(rx.phase, ry.phase);
+                    if (rx.valueChanged || ry.valueChanged)
+                    {
+                        applyHandleA(rx.valueChanged, rx.value01, ry.valueChanged, ry.value01, m);
+                        const touch::Pickup2DResult res{phase, true,       rx.justCaught || ry.justCaught,
+                                                        false, rx.value01, ry.value01};
+                        publishOverlay(drag_, x, y, model(ctx.nowMs), res, plot);
+                    }
+                    return true;
+                }
+                pickupX_.cancel();
+                pickupY_.cancel();
+                splitCatch_ = false;
                 const auto res = pickup_.begin(x, y, curX01, curY01, plot, true, mode, host_->state().shift);
                 if (res.valueChanged)
                 {
@@ -304,7 +356,7 @@ private:
     {
         EnvelopeModel m;
         const bool sync = get("env.sync", 0) >= 0.5f;
-        const double bpm = std::max(20.0, std::strtod(st.bpm.text, nullptr));
+        const double bpm = st.effectiveBpm();
         const auto ia = env::clampIndex(env::EnvStage::Attack, get("env.attack", 0));
         const auto ih = env::clampIndex(env::EnvStage::Hold, get("env.hold", 128));
         const auto id = env::clampIndex(env::EnvStage::Attack, get("env.decay", 0));
@@ -340,10 +392,23 @@ private:
         return static_cast<float>(best);
     }
 
+    void applyHandleA(bool setAttack, float x01, bool setVelocity, float y01, const EnvelopeModel& m)
+    {
+        const int t = host_->state().selectedTrack;
+        const double bpm = host_->state().effectiveBpm();
+        if (setAttack)
+        {
+            const float s = std::max(0.0f, std::clamp(x01, 0.0f, 1.0f) * m.windowS);
+            setTrackParam(*host_, "env.attack", t, indexFor(env::EnvStage::Attack, s, m.sync, bpm, false));
+        }
+        if (setVelocity)
+            setTrackParam(*host_, "env.velocity", t, std::round(std::clamp(y01, 0.0f, 1.0f) * 127.0f));
+    }
+
     void applyNorm(int h, float x01, float y01, const EnvelopeModel& m, bool pastEnd)
     {
         const int t = host_->state().selectedTrack;
-        const double bpm = std::max(20.0, std::strtod(host_->state().bpm.text, nullptr));
+        const double bpm = host_->state().effectiveBpm();
         const float s = std::max(0.0f, std::clamp(x01, 0.0f, 1.0f) * m.windowS);
         const float clampedY = std::clamp(y01, 0.0f, 1.0f);
         if (h == 0)
@@ -381,9 +446,20 @@ private:
         ov.fingerX = x;
         ov.fingerY = y;
         ov.phase = res.phase;
-        ov.ghostValue01 = pickup_.startX01();
-        const int dx = pickup_.catchDirX();
-        ov.catchDir = dx != 0 ? dx : pickup_.catchDirY();
+        if (splitCatch_)
+        {
+            const int dx = pickupX_.catchDirection();
+            const int dy = pickupY_.catchDirection();
+            ov.ghostValue01 =
+                dx != 0 ? pickupX_.startValue01() : (dy != 0 ? pickupY_.startValue01() : pickupX_.startValue01());
+            ov.catchDir = dx != 0 ? dx : dy;
+        }
+        else
+        {
+            ov.ghostValue01 = pickup_.startX01();
+            const int dx = pickup_.catchDirX();
+            ov.catchDir = dx != 0 ? dx : pickup_.catchDirY();
+        }
         ov.targetRect = plot;
         ov.showCrosshair = (h == 0 || h == 1);
         constexpr std::string_view kLabels[EnvelopeEditor::kHandleCount] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
@@ -447,6 +523,9 @@ private:
     static constexpr int kTrackedValues = 6; // lint-ok: attack, hold, decay, sustain, release, inf flags
     ScreenHost* host_;
     touch::TouchPickup2D pickup_{};
+    touch::TouchPickup1D pickupX_{};
+    touch::TouchPickup1D pickupY_{};
+    bool splitCatch_ = false;
     int active_ = 1, drag_ = -1;
     mutable EnvelopeModel ghost_{};
     mutable float last_[kTrackedValues] = {-1, -1, -1, -1, -1, -1};

@@ -52,6 +52,7 @@ void SourceBank::setFocusedRack(int rack) noexcept
         return;
     markMultiRack();
     focusedRack_ = rack;
+    envelopes_.setFocusedRack(rack);
 }
 
 void SourceBank::setSample(int rack, int track, const voice::SampleBuffer* buffer) noexcept
@@ -166,10 +167,44 @@ void SourceBank::rebuildMasks() noexcept
         }
         thruTracksMask_[ri] = tm;
         pluginTracksMask_[ri] = pm;
+        fadeClearedTracks_[ri].store(0u, std::memory_order_relaxed);
         if (tm != 0)
             thruRacksMask_ = static_cast<std::uint16_t>(thruRacksMask_ | (1u << ri));
         if (pm != 0)
             pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ | (1u << ri));
+    }
+}
+
+void SourceBank::reconcileFadeMasks() noexcept
+{
+    for (int r = 0; r < base::kScenes; ++r)
+    {
+        const auto ri = static_cast<std::size_t>(r);
+        // Fast path: relaxed load emits a plain load on ARMv7 with zero exclusive ops or barriers when no fade ended.
+        // ForkJoin::run() already provides release/acquire sync; exchange uses acquire to also pair directly with
+        // renderImpl()'s release fetch_or under ARMv7 weak memory ordering.
+        if (fadeClearedTracks_[ri].load(std::memory_order_relaxed) == 0u)
+            continue;
+        std::uint16_t cleared = fadeClearedTracks_[ri].exchange(0u, std::memory_order_acquire);
+        while (cleared != 0u)
+        {
+            const int t = std::countr_zero(cleared);
+            cleared = static_cast<std::uint16_t>(cleared & static_cast<std::uint16_t>(cleared - 1u));
+            if (t >= base::kTracks)
+                break;
+            const auto ti = static_cast<std::size_t>(t);
+            const auto bit = static_cast<std::uint16_t>(1u << ti);
+            const bool pluginPresent = instruments_[ri][ti] != nullptr || fadingInstruments(r, t) > 0;
+            if (pluginPresent)
+                pluginTracksMask_[ri] = static_cast<std::uint16_t>(pluginTracksMask_[ri] | bit);
+            else
+                pluginTracksMask_[ri] = static_cast<std::uint16_t>(pluginTracksMask_[ri] & ~bit);
+        }
+        const auto rackBit = static_cast<std::uint16_t>(1u << ri);
+        if (pluginTracksMask_[ri] != 0u)
+            pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ | rackBit);
+        else
+            pluginRacksMask_ = static_cast<std::uint16_t>(pluginRacksMask_ & ~rackBit);
     }
 }
 
@@ -691,7 +726,7 @@ bool SourceBank::renderImpl(int rack, int track, const float* const* in, int num
         }
     }
     if (fadeCleared)
-        updateTrackMasks(rack, track);
+        fadeClearedTracks_[ri].fetch_or(static_cast<std::uint16_t>(1u << ti), std::memory_order_release);
     return wrote;
 }
 } // namespace engine::sources

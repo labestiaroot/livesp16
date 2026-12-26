@@ -36,6 +36,7 @@ using namespace platform::imx6::io;
 namespace
 {
 constexpr std::int64_t kMs = 1'000'000;
+constexpr unsigned long kForbiddenResetIoctl = 0x40017006UL;
 
 struct Sink final : hal::TriggerSink
 {
@@ -64,7 +65,7 @@ int fakeTrapIoctl(int, unsigned long req, void* arg) noexcept
         gTrapDriver.tx.push_back(f);
         v = t->bytes;
     }
-    else if (req == kReqSetTimer || req == kReqSetEndian || req == kReqStripReset)
+    else if (req == kReqSetTimer || req == kReqSetEndian || req == kForbiddenResetIoctl)
         v = *static_cast<std::uint8_t*>(arg);
     else if (req == kReqSetBits)
         v = *static_cast<std::uint16_t*>(arg);

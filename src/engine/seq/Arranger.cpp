@@ -2,7 +2,9 @@
 
 #include "model/MusicTime.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine::seq
 {
@@ -12,7 +14,11 @@ constexpr double kEps = 1e-9; // quarter notes: as ScenePatternSwitcher.cpp
 
 int roundToInt(float v) noexcept
 {
-    return static_cast<int>(v < 0.0f ? v - 0.5f : v + 0.5f);
+    if (! std::isfinite(v))
+        return 0;
+    const double d = std::clamp(static_cast<double>(v), static_cast<double>(std::numeric_limits<int>::min()),
+                                static_cast<double>(std::numeric_limits<int>::max()));
+    return static_cast<int>(std::lround(d));
 }
 } // namespace
 
@@ -322,10 +328,21 @@ std::int64_t Arranger::songPositionAt(double ppq) const noexcept
     const int done = repeatsOf(row_) - (remaining_ < 1 ? 1 : remaining_);
     const std::int64_t base = plan_->startPpq16[static_cast<std::size_t>(row_)] + done * plan_->passLength16(row_);
     // Sixteenths into the pass (negative just before a pass end inside this block: the previous pass's tail).
-    const std::int64_t into =
-        static_cast<std::int64_t>(std::floor((ppq - passStart_) / model::musictime::kQuartersPerStep + 1e-6));
-    const std::int64_t pos = base + into;
-    const std::int64_t last = plan_->startPpq16[plan_->count] - 1;
-    return pos < 0 ? 0 : (pos > last ? last : pos);
+    const std::int64_t last = std::max<std::int64_t>(0, plan_->startPpq16[plan_->count] - 1);
+    const double raw = (ppq - passStart_) / model::musictime::kQuartersPerStep + 1e-6;
+    if (! std::isfinite(raw))
+        return std::clamp<std::int64_t>(base, 0, last);
+    const double f = std::floor(raw);
+    constexpr double kMinI64 = -9223372036854775808.0; // -2^63, exact in IEEE 754 double
+    constexpr double kMaxI64 = 9223372036854774784.0;  // 2^63 - 1024, largest double < 2^63
+    if (f <= kMinI64)
+        return 0;
+    if (f >= kMaxI64)
+        return last;
+    const std::int64_t into = static_cast<std::int64_t>(f);
+    if (into >= 0)
+        return base > std::numeric_limits<std::int64_t>::max() - into ? last
+                                                                      : std::clamp<std::int64_t>(base + into, 0, last);
+    return base < std::numeric_limits<std::int64_t>::min() - into ? 0 : std::clamp<std::int64_t>(base + into, 0, last);
 }
 } // namespace engine::seq

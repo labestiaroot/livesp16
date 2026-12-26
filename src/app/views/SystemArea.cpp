@@ -823,7 +823,7 @@ void registerSystemArea(UiRouter& router, AppContext& context)
     router.addView(params::RouteId::AudioInputs, [area] { return static_cast<const void*>(area->inputsView()); });
     const auto cmd = [area](const gui::UiCommand& c) { return area->command(c); };
     for (const char* id : {"audio.selectInterface", "library.selectLocation", "library.removeLocation",
-                           "midi.resetChannels", "system.exitBootmenu"})
+                           "midi.resetChannels", "system.exitBootmenu", "touch.calibrationPoint", "touch.calibrate"})
         router.addCommand(id, cmd);
     router.addCommand("ribbon.", cmd);
     registerControllerPages(router, context);

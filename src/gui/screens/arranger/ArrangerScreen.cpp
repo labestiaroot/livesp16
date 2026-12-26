@@ -15,6 +15,7 @@
 //   - Playing: ▶ + play bar on the playing row, its REPEAT cell `remaining / repeats` in `play` (UID-579); the view
 //     follows the playing row unless the focus moved in the last 4 s (UID-583); SCENE | PATTERN greyed (ARR-007).
 #include "gui/screens/arranger/ArrangerColumns.h"
+#include "gui/screens/arranger/ArrangerRackMaskPopup.h"
 #include "gui/screens/arranger/ArrangerView.h"
 
 #include "gui/core/Layout.h"
@@ -25,12 +26,14 @@
 #include "gui/screens/Screens.h"
 #include "gui/theme/Draw.h"
 #include "gui/widgets/DataTable.h"
+#include "gui/widgets/ListPopup.h"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
 
 namespace gui::screens
@@ -622,8 +625,10 @@ private:
             sec.rackMask != 0 ? sec.rackMask : static_cast<std::uint16_t>(1u << (sec.scene & kLast));
         ListRequest req;
         req.title = "ROW RACKS";
-        req.items.push_back({"ALL RACKS", sec.rackMask == 0xFFFFu ? "ON" : "", {}, -1});
-        req.items.push_back({"SINGLE RACK", sec.rackMask == 0 ? "ON" : "", {}, -2});
+        req.items.reserve(static_cast<std::size_t>(base::kRacks + 2));
+        req.chips.reserve(static_cast<std::size_t>(base::kRacks + 2));
+        req.items.push_back({"ALL RACKS", {}, {}, -1});
+        req.items.push_back({"SINGLE RACK", {}, {}, -2});
         req.chips.push_back({});
         req.chips.push_back({});
         static constexpr std::array<std::string_view, base::kRacks> kRackLabels{
@@ -632,10 +637,10 @@ private:
         for (int r = 0; r < base::kRacks; ++r)
         {
             const bool on = ((curMask >> r) & 1u) != 0;
-            req.items.push_back({kRackLabels[static_cast<std::size_t>(r)], on ? "ON" : "OFF", {}, r});
+            req.items.push_back({kRackLabels[static_cast<std::size_t>(r)], {}, {}, r});
             req.chips.push_back({r + 1, r + 1, ! on, ! on});
         }
-        req.current = 0;
+        req.current = sec.rackMask == 0xFFFFu ? 0 : (sec.rackMask == 0 ? 1 : -1);
         req.onChoose = [this, row, curMask](int, const ListItem& it)
         {
             if (host_ == nullptr)
@@ -649,7 +654,7 @@ private:
                 nextMask = static_cast<std::uint16_t>(curMask ^ (std::uint16_t{1} << it.value));
             host_->command({"arranger.setRackMask", row, static_cast<int>(nextMask)});
         };
-        host_->showList(std::move(req));
+        host_->showPopup(std::make_unique<arranger::RackMaskPopup>(std::move(req), sec.rackMask, curMask));
     }
 
     struct RowStrip

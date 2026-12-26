@@ -375,6 +375,7 @@ void PortManager::writerLoop(Slot& s) noexcept
     auto& queues = (*merge_)[slot];
     std::array<MergeMsg, kSlots> held {};
     std::array<bool, kSlots> hasHeld {};
+    std::array<bool, kSlots> dropSysex{};
     int sysexOwner = -1; // the input whose SysEx is being collected (the others' SysEx waits)
 
     while (! s.stopping.load(std::memory_order_acquire))
@@ -410,10 +411,30 @@ void PortManager::writerLoop(Slot& s) noexcept
                         s.writer.pushMerged(mm.timeNs, {mm.bytes.data(), mm.size});
                     else
                     {
+                        if (dropSysex[i])
+                        {
+                            if (mm.last)
+                                dropSysex[i] = false;
+                            if (! (mm.size > 0 && mm.bytes[0] == 0xF0))
+                            {
+                                hasHeld[i] = false;
+                                continue;
+                            }
+                            dropSysex[i] = false;
+                        }
                         if (sysexOwner >= 0 && sysexOwner != static_cast<int>(i))
                             break; // another input's SysEx is open: this one waits (held)
-                        s.writer.pushSysex({mm.bytes.data(), mm.size}, mm.last, mm.aborted);
-                        sysexOwner = mm.last ? -1 : static_cast<int>(i);
+                        if (! s.writer.pushSysex({mm.bytes.data(), mm.size}, mm.last, mm.aborted))
+                        {
+                            (void)s.writer.pushSysex({}, true, true);
+                            sysexOwner = -1;
+                            if (! mm.last)
+                                dropSysex[i] = true;
+                        }
+                        else
+                        {
+                            sysexOwner = mm.last ? -1 : static_cast<int>(i);
+                        }
                     }
                     hasHeld[i] = false;
                 }

@@ -36,8 +36,8 @@ body:
     id: version
     attributes:
       label: Build / Tag or Nightly Date
-      description: "e.g. v0.0.1, nightly-twl (2026-12-07), or commit SHA"
-      placeholder: "nightly-twl / v0.0.1"
+      description: "e.g. v1.0.0, nightly-twl (2026-12-25), or commit SHA"
+      placeholder: "nightly-twl / v1.0.0"
     validations:
       required: true
 

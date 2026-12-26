@@ -208,6 +208,7 @@ void LiveSampler::arm(int scene, int track) noexcept
     if (capturing())
         return; // one take at a time (the running one completes first)
     scene_ = scene & (kScenes - 1);
+    take_.rack = static_cast<std::uint8_t>(scene & (kScenes - 1));
     take_.track = static_cast<std::uint8_t>(track & (kTracks - 1));
     overdubArmed_ = false;
     lastTakeWasOverdub_ = false;
@@ -365,6 +366,7 @@ void LiveSampler::schedule(const BlockContext& ctx, int frame, std::int64_t head
             locks_.values = lockValues_.data();
             locks_.change = lockChange_.data(); // Revert: the values belong to the loop note only
             notes::NoteEvent e;
+            e.rack = take_.rack;
             e.track = take_.track;
             e.velocity = 127; // lint-ok: full MIDI velocity
             e.kind = notes::NoteKind::On;

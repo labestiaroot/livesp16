@@ -126,17 +126,24 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
             useInt16Storage(info, resample) ? dsp::SampleStorage::Int16 : dsp::SampleStorage::Float32;
         // Bound the unbounded STREAMINFO totalSamples == 0 case: cap frames and enforce an effective byte
         // limit even when options.limitBytes == 0 so decodeFlacDynamic cannot allocate unbounded memory.
+        // Reserve half of effLimitBytes for decodeFlacDynamic so the output SampleBuffer fits alongside it.
         const std::int64_t effLimitBytes = options.limitBytes > 0 ? options.limitBytes : kMaxDecodeBytes;
-        std::int64_t maxLimitFrames = 0;
-        if (options.maxSeconds > 0)
-            maxLimitFrames =
-                static_cast<std::int64_t>(std::ceil(options.maxSeconds * info.sampleRate));
-        if (maxLimitFrames <= 0 || maxLimitFrames > kMaxDecodeFrames)
-            maxLimitFrames = kMaxDecodeFrames;
+        if (effLimitBytes < 2)
+            return Result<DecodedAudio>::failure(kNoMemory, "limit too small");
+        const std::int64_t dynLimitBytes = effLimitBytes / 2;
+        std::int64_t maxLimitFrames = kMaxDecodeFrames;
+        if (std::isfinite(options.maxSeconds) && options.maxSeconds > 0.0 && std::isfinite(info.sampleRate) &&
+            info.sampleRate > 0.0)
+        {
+            const double wantedFrames = std::ceil(options.maxSeconds * info.sampleRate);
+            if (std::isfinite(wantedFrames) && wantedFrames > 0.0 &&
+                wantedFrames < static_cast<double>(kMaxDecodeFrames))
+                maxLimitFrames = static_cast<std::int64_t>(wantedFrames);
+        }
 
         std::vector<std::int16_t> dyn16[2];
         std::vector<float> dynF[2];
-        auto flacRes = decodeFlacDynamic(stream, flacMetaRes.value(), maxLimitFrames, effLimitBytes, channels,
+        auto flacRes = decodeFlacDynamic(stream, flacMetaRes.value(), maxLimitFrames, dynLimitBytes, channels,
                                          storage == dsp::SampleStorage::Int16, dyn16, dynF, 0, options.cancel,
                                          options.progress, resample ? 0.5 : 1.0);
         if (! flacRes)
@@ -179,9 +186,12 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
         if (storage == dsp::SampleStorage::Int16)
         {
             for (int c = 0; c < channels; ++c)
+            {
                 if (frames > 0)
                     std::memcpy(dsp::writableChannel16(buffer.get(), c), dyn16[c].data(),
                                 static_cast<std::size_t>(frames) * sizeof(std::int16_t));
+                std::vector<std::int16_t>().swap(dyn16[c]);
+            }
         }
         else if (rs)
         {
@@ -190,6 +200,7 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
                 if (cancelled(options))
                     return Result<DecodedAudio>::failure(kCancelled);
                 rs->process(dynF[c].data(), frames, dsp::writableChannel(buffer.get(), c), outFrames);
+                std::vector<float>().swap(dynF[c]);
                 if (options.progress != nullptr)
                     options.progress->store(0.5f + 0.5f * static_cast<float>(c + 1) / static_cast<float>(channels),
                                             std::memory_order_relaxed);
@@ -198,9 +209,12 @@ Result<DecodedAudio> Decoder::decode(ByteSource& stream, double engineRate, Deco
         else
         {
             for (int c = 0; c < channels; ++c)
+            {
                 if (frames > 0)
                     std::memcpy(dsp::writableChannel(buffer.get(), c), dynF[c].data(),
                                 static_cast<std::size_t>(frames) * sizeof(float));
+                std::vector<float>().swap(dynF[c]);
+            }
         }
 
         if (options.progress != nullptr)

@@ -325,6 +325,7 @@ private:
     mutable int mode_ = 0;
     mutable int focus_ = kFocusAct0;
     mutable int boundFocus_ = -2;
+    mutable std::uint32_t boundChain_ = 0;
     mutable std::uint32_t boundFx_ = 0;
     mutable const StripSpec* boundPlugin_ = nullptr;
     mutable const StripSpec* boundStrip_ = nullptr;

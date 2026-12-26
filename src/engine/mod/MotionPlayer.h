@@ -93,7 +93,14 @@ public:
     }
     // Before ModMatrix::applyBlock.
     void process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix,
-                 const double* trackOriginsPpq = nullptr) noexcept;
+                 const double* trackOriginsPpq = nullptr,
+                 const std::array<std::uint8_t, kTracks>* activeTrackPatterns = nullptr) noexcept;
+    bool processBackgroundRacks(const BlockContext& ctx, const BlockBuffers::Timing& timing, int focusedRack,
+                                std::uint16_t emitMask,
+                                const std::array<std::array<std::uint8_t, kTracks>, kScenes>& rackTrackPatterns,
+                                const std::array<const double*, kScenes>& rackOriginsPpq, fxbank::FxSlotBank& fx,
+                                ParamStateSink& sink,
+                                const std::array<double, kScenes>* rackPatternStartPpq = nullptr) noexcept;
     bool processBackgroundRacks(const BlockContext& ctx, const BlockBuffers::Timing& timing, int focusedRack,
                                 std::uint16_t emitMask, const std::array<std::uint8_t, kScenes>& rackPatterns,
                                 const std::array<const double*, kScenes>& rackOriginsPpq, fxbank::FxSlotBank& fx,
@@ -127,7 +134,19 @@ private:
         std::int8_t fxType = -1;
         std::int16_t fxSlot = -1;
     };
-    static void releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept;
+    static constexpr int kGlobalSendSlots = base::kSendBuses * base::kSendChainMax;
+    static constexpr int kGlobalSendKeys = kGlobalSendSlots * base::kKnobs;
+    struct SendModAccum
+    {
+        std::array<float, kGlobalSendKeys> amount{};
+        std::array<std::int8_t, kGlobalSendKeys> type{};
+        std::uint32_t activeMask = 0;
+    };
+    static void releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlotBank& fx, ParamStateSink& sink,
+                               bool deferSendRelease) noexcept;
+    void releaseBackgroundRackInternal(int rack, fxbank::FxSlotBank& fx, ParamStateSink& sink,
+                                       bool deferSendRelease) noexcept;
+    void commitAccumulatedSend(fxbank::FxSlotBank& fx, const SendModAccum& nextSend) noexcept;
 
     std::array<std::array<const MotionSet*, base::kPatterns>, kScenes> sets_{};
     std::array<Published, kMaxPublished> pub_{};
@@ -137,6 +156,14 @@ private:
     std::uint64_t refused_ = 0;
     std::array<std::array<BgPublished, kMaxPublished>, kScenes> bgPub_{};
     std::array<BgPublished, kMaxPublished> bgNext_{};
+    std::array<float, kMaxPublished> bgNextSendAmt_{};
+    std::array<std::array<float, kGlobalSendKeys>, kScenes> bgRackSendAmt_{};
+    std::array<std::uint32_t, kScenes> bgRackSendMask_{};
+    std::array<std::int8_t, kGlobalSendKeys> bgSendPrevType_{};
+    std::uint32_t bgSendPrevMask_ = 0;
+    std::array<float, kGlobalSendKeys> focusedSendOverride01_{};
+    std::uint32_t focusedSendMask_ = 0;
+    int focusedSendRack_ = -1;
     std::array<int, kScenes> bgCount_{};
     std::uint16_t installedRacksMask_ = 0;
     std::uint16_t bgPublishedMask_ = 0;

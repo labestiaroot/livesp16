@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 namespace plugin::clap
@@ -13,7 +14,6 @@ namespace
 {
 namespace fs = std::filesystem;
 constexpr const char* kStateExt = ".clapstate";
-constexpr std::size_t kMaxState = std::size_t {64} << 20; // a plug-in state larger than this is refused
 
 base::Result<void> ensureDir(const std::string& dir)
 {
@@ -27,17 +27,7 @@ base::Result<void> ensureDir(const std::string& dir)
 
 base::Result<void> writeFileAtomically(const std::string& path, std::span<const std::byte> bytes)
 {
-    const std::string tmp = path + ".tmp";
-    if (auto r = base::os::writeFileSynced(tmp, bytes); ! r)
-        return r;
-    if (auto r = base::os::replaceFile(tmp, path); ! r)
-    {
-        std::error_code ec;
-        fs::remove(tmp, ec);
-        return r;
-    }
-    const auto dir = fs::path(path).parent_path().string();
-    return base::os::syncDirectory(dir.empty() ? "." : dir);
+    return base::os::writeFileAtomicallyExclusive(path, bytes);
 }
 
 // ---- StateStore ----
@@ -91,6 +81,9 @@ std::vector<std::string> StateStore::ids() const
 
 base::Result<std::string> StateStore::put(std::span<const std::byte> state) const
 {
+    if (state.size() > kMaxState)
+        return base::Result<std::string>::failure("The plug-in state is too large",
+                                                  std::to_string(state.size()) + " bytes");
     const std::string id = base::Sha256::contentId(state);
     const std::string path = pathOf(id);
     std::error_code ec;

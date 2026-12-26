@@ -3,6 +3,7 @@
 #include "dsp/BlockOps.h"
 
 #include <array>
+#include <cmath>
 
 namespace engine::taps
 {
@@ -38,10 +39,12 @@ int firstAbove(const float* l, const float* r, int n, float thr) noexcept
         return -1;
     if (r == nullptr)
         r = l;
-    if (dsp::peakAbs(l, n) <= thr && (r == l || dsp::peakAbs(r, n) <= thr))
+    const float pl = dsp::peakAbs(l, n);
+    const float pr = r == l ? pl : dsp::peakAbs(r, n);
+    if (std::isfinite(pl) && pl <= thr && std::isfinite(pr) && pr <= thr)
         return -1;
     for (int i = 0; i < n; ++i)
-        if (absf(l[i]) > thr || absf(r[i]) > thr)
+        if (! std::isfinite(l[i]) || ! (absf(l[i]) <= thr) || ! std::isfinite(r[i]) || ! (absf(r[i]) <= thr))
             return i;
     return -1;
 }

@@ -81,6 +81,15 @@ void rotateTrack(model::Pattern& p, int track, StepRange r, int detents) noexcep
         }
     if (moved)
         std::sort(p.locks.begin(), p.locks.end(), model::StepLock::before);
+    bool movedOverrides = false;
+    for (auto& ov : p.stepExtras.overrides)
+        if (ov.track == t && inRange(ov.step, r))
+        {
+            ov.step = static_cast<std::uint8_t>(r.first + (ov.step - r.first + d) % r.count);
+            movedOverrides = true;
+        }
+    if (movedOverrides)
+        std::sort(p.stepExtras.overrides.begin(), p.stepExtras.overrides.end(), model::StepModifier::before);
 }
 
 int clearSteps(model::Pattern& p, int track, std::uint64_t steps)
@@ -94,6 +103,8 @@ int clearSteps(model::Pattern& p, int track, std::uint64_t steps)
         c = model::StepCell {};
     }
     std::erase_if(p.locks, [&](const model::StepLock& l) { return l.track == t && (steps >> l.step & 1u) != 0; });
+    std::erase_if(p.stepExtras.overrides, [&](const model::StepModifier& ov)
+                  { return ov.track == t && ov.step < base::kStepsPerPattern && ((steps >> ov.step) & 1u) != 0; });
     return n;
 }
 

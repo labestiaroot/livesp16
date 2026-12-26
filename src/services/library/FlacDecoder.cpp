@@ -1091,12 +1091,14 @@ Result<FlacDecodeOutput> decodeFlacDynamic(ByteSource& source, const FlacStreamM
         [&](const std::int32_t* const* ch, int srcChannels, int bps, int take, FlacDecodeOutput& out,
             Xxh64& hash) -> bool
         {
+            if (take < 0 || out.decodedFrames > std::numeric_limits<std::int64_t>::max() - take)
+                return false;
             const std::int64_t nextFrames = out.decodedFrames + take;
             if (maxMemoryBytes > 0)
             {
-                const std::size_t elemSize = wantInt16 ? sizeof(std::int16_t) : sizeof(float);
-                const std::int64_t est = nextFrames * static_cast<std::int64_t>(outChannels) * static_cast<std::int64_t>(elemSize);
-                if (est > maxMemoryBytes)
+                const std::uint64_t elemSize = wantInt16 ? sizeof(std::int16_t) : sizeof(float);
+                const std::uint64_t bytesPerFrame = static_cast<std::uint64_t>(outChannels) * elemSize;
+                if (static_cast<std::uint64_t>(nextFrames) > static_cast<std::uint64_t>(maxMemoryBytes) / bytesPerFrame)
                     return false;
             }
             hashBlockCanonical(hash, ch, srcChannels, take);

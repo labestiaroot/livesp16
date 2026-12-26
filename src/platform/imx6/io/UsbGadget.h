@@ -28,8 +28,7 @@ std::vector<std::string> usbGadgetCommand(hal::UsbDeviceMode want, hal::UsbDevic
 
 // Runs argv (PATH lookup) in `cwd`, in a process group of its own (a timeout kills the whole group), with none of this
 // process's descriptors above 2. The exit status; −1 when it could not run, was killed or timed out; kAbandoned when
-// `abandon` turned true first (the command is left to finish: killing usb_gadget.sh half-way could leave the port
-// with no gadget and the internal disk unmounted).
+// `abandon` turned true first (kills the child process group with SIGKILL and reaps it before returning).
 inline constexpr int kAbandoned = -2;
 int runCommand(const std::vector<std::string>& argv, const char* cwd, int timeoutMs,
                const std::atomic<bool>* abandon = nullptr);

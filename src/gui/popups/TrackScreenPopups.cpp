@@ -27,8 +27,10 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gui::popups
@@ -221,15 +223,20 @@ std::unique_ptr<PopupWidget> makeLfoDestination(const PopupSpec& s, ScreenHost& 
     ListRequest req;
     req.title = s.title;
     req.grouped = true;
+    auto owned = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+    owned->reserve(v->targets.size());
+    req.items.reserve(v->targets.size());
     for (std::size_t i = 0; i < v->targets.size(); ++i)
     {
         const auto& target = v->targets[i];
         const std::string_view group = ! target.group.empty() ? target.group : targetGroup(target.id);
-        req.items.push_back({target.name, group, {}, static_cast<int>(i)});
+        const auto& [name, grp] = owned->emplace_back(target.name, group);
+        req.items.push_back({name, grp, {}, static_cast<int>(i)});
     }
     req.current = v->none ? 0 : v->current;
     const int t = track0(h);
-    req.onChoose = [&h, t](int, const ListItem& it) { h.command({cmd::kLfoSetTarget, t, 0, it.value}); };
+    req.onChoose = [&h, t, owned](int, const ListItem& it) { h.command({cmd::kLfoSetTarget, t, 0, it.value}); };
+    req.onCancel = [owned]() {};
     return std::make_unique<ListPopup>(std::move(req));
 }
 

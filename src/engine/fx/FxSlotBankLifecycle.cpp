@@ -50,6 +50,7 @@ int FxSlotBank::allocateTrackChain(int rack, int track) noexcept
     allocatedChainsMask_[static_cast<std::size_t>(chain >> 6)] |=
         (std::uint64_t{1} << static_cast<unsigned>(chain & 63));
     cell = static_cast<std::int8_t>(chain);
+    ++mapGeneration_;
     pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = false;
     const bool midiDisabled = ((midiMasks_[static_cast<std::size_t>(rack)] >> track) & 1u) != 0;
     for (int u = 0; u < kInsertUnits; ++u)
@@ -108,6 +109,7 @@ bool FxSlotBank::releaseTrackChain(int rack, int track) noexcept
             markReleaseCandidate(p);
     }
     cell = -1;
+    ++mapGeneration_;
     pendingChainRelease_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] = false;
     allocatedChainsMask_[static_cast<std::size_t>(chain >> 6)] &=
         ~(std::uint64_t{1} << static_cast<unsigned>(chain & 63));
@@ -286,6 +288,7 @@ void FxSlotBank::build(const ::fx::EffectRegistry& registry, std::span<const std
     instances_ = instances;
     for (auto& row : fxMap_)
         row.fill(-1);
+    ++mapGeneration_;
     for (auto& row : pendingChainRelease_)
         row.fill(false);
     for (auto& chainRow : trackLockState_)
@@ -582,6 +585,7 @@ bool FxSlotBank::prepare(double sampleRate, int maxBlock)
         physicalSlot(sparseMasterSlot(u)).setDisabled(f.masterDisabled);
     for (auto& row : fxMap_)
         row.fill(-1);
+    ++mapGeneration_;
     for (auto& row : pendingChainRelease_)
         row.fill(false);
     for (auto& chainRow : trackLockState_)

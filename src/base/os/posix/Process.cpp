@@ -31,7 +31,7 @@ Result<Child> Child::spawn(const std::string& exe, const std::vector<std::string
     int out = -1;
     if (! outputPath.empty())
     {
-        out = ::open(outputPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        out = ::open(outputPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
         if (out < 0)
             return Result<Child>::failure("Could not start a helper process", outputPath + ": " + std::strerror(errno));
     }

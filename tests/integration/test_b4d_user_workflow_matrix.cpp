@@ -793,7 +793,7 @@ TEST_CASE("WF-D2-08: DeviceView device.fx expanded visual, 3/3/2/2/3 reorder, Fx
     // Open device.fx, inspect rendered FolderTabs + missing CLAP slot safety.
     REQUIRE(domain::selectChainFxPlugin(rig.bus, 0, {domain::ChainTarget::Track, 0, 2}, "missing.plugin.id",
                                         "Missing Fx", "/nonexistent/missing.clap"));
-    REQUIRE(rig.gui.router().command({"device.openSlot", engine::fxbank::insertSlot(0, 2), 0, 0}));
+    REQUIRE(rig.gui.router().command({"device.openGlobalSlot", engine::fxbank::insertSlot(0, 2), 0, 0}));
     rig.frame();
     CHECK(rig.gui.shell().current().id == "device.fx");
     CHECK(hasText(rig.dl, "TRK"));

@@ -44,10 +44,15 @@ bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, 
 {
     if (slot < 0 || slot >= engine::fxbank::kFxSlots || scene < 0 || scene >= base::kScenes)
         return false;
-    // SSOT-04: the first install resolves the strip-mod bus; later ones reuse the published pair.
-    const bool first = busSlot_.load(std::memory_order_acquire) < 0;
+    // SSOT-04: resolve the rack-isolated StripPlugModBus slot deterministically on the message thread (zero race
+    // against audio-thread sparse chain allocation). Rack/Send/Master slots (48..102) keep their canonical index;
+    // Track inserts (0..47) map to dedicated per-(scene, track, unit) slots so cross-rack plugins never collide.
+    const int busSlot = engine::mod::busFxSlotFor(scene, slot);
+    const bool validBus = busSlot >= 0 && busSlot < engine::mod::kBusFxSlots;
+    const int existingSlot = busSlot_.load(std::memory_order_acquire);
+    const bool first = existingSlot < 0;
     engine::mod::StripPlugModBus* bus = nullptr;
-    if (first)
+    if (validBus && first)
         bus = engine::mod::StripPlugModRegistry::findBus(&bridge);
     retain();
     // installRaw frees the message's object (our new reference) when the queue is full.
@@ -57,12 +62,19 @@ bool PluginEffect::installInto(engine::bridge::EngineBridge& bridge, int scene, 
     // Published (release) BEFORE the scene bit is OR-ed in: drainStripMods() loads the mask acquire, so a
     // set bit guarantees the bus and slot it pops with are visible — a premature OR would leave a stale bit
     // the audio thread could pop events through for a slot that never took the install.
-    if (first)
+    if (validBus)
     {
-        bus_.store(bus, std::memory_order_release);
-        busSlot_.store(slot, std::memory_order_release);
+        if (first && bus != nullptr)
+        {
+            bus_.store(bus, std::memory_order_release);
+            busSlot_.store(busSlot, std::memory_order_release);
+            busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
+        }
+        else if (! first && existingSlot == busSlot)
+        {
+            busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
+        }
     }
-    busSceneMask_.fetch_or(static_cast<std::uint16_t>(1u << scene), std::memory_order_release);
     return true;
 }
 
@@ -120,17 +132,27 @@ void PluginEffect::drainStripMods() noexcept
         return;
     auto* const bus = bus_.load(std::memory_order_acquire);
     const int slot = busSlot_.load(std::memory_order_acquire);
-    if (bus == nullptr || slot < 0)
+    if (bus == nullptr || slot < 0 || slot >= engine::mod::kBusFxSlots)
         return;
-    const std::uint8_t targetScene = bus->targetSceneFx(slot);
-    if (targetScene >= base::kScenes || ((mask >> targetScene) & 1u) == 0)
+    constexpr int kSharedFxSlotBase = engine::mod::kBusTrackInsertSlots + base::kRackBuses * base::kRackChainMax;
+    const bool sharedSlot = slot >= kSharedFxSlotBase && slot < base::kTotalFxChainSlots;
+    const std::uint16_t targetMask = bus->targetSceneMaskFx(slot);
+    if (! sharedSlot && (targetMask & mask) == 0u)
         return;
+    if (! bus->hasFx(slot))
+    {
+        if (sharedSlot && targetMask != 0u)
+            bus->clearTargetSceneMaskFx(slot, targetMask);
+        return;
+    }
     engine::mod::StripPlugMod ev {};
     while (bus->popFx(slot, ev))
     {
         if (ev.scene < base::kScenes && ((mask >> ev.scene) & 1u) != 0)
             applyStripMod(ev);
     }
+    if (! bus->hasFx(slot))
+        bus->clearTargetSceneMaskFx(slot, sharedSlot ? targetMask : mask);
 }
 
 void PluginEffect::applyStripMod(const engine::mod::StripPlugMod& ev) noexcept
@@ -273,7 +295,7 @@ bool PluginEffect::pendingWake() const noexcept
         return false;
     auto* const bus = bus_.load(std::memory_order_acquire);
     const int slot = busSlot_.load(std::memory_order_acquire);
-    return bus != nullptr && slot >= 0 && bus->hasFx(slot);
+    return bus != nullptr && slot >= 0 && slot < engine::mod::kBusFxSlots && bus->hasFx(slot);
 }
 
 engine::BlockContext PluginEffect::blockOf(const ::fx::ProcessContext& ctx) noexcept

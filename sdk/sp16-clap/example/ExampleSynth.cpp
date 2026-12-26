@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The freesp16 SDK example: a small polyphonic CLAP synth for PLUGIN tracks, showing what the host uses —
+// The SP16:LIVE SDK example: a small polyphonic CLAP synth for PLUGIN tracks, showing what the host uses —
 //   note-ports (CLAP dialect preferred, MIDI accepted), a stereo audio output, params with text, state (versioned
 //   binary), tail (the release), remote-controls (one page of 8: the six encoders get slots 1–6, SHIFT 7–8),
 //   bundled presets (preset-discovery, location PLUGIN) and org.sixteen.screen/2 (ExampleScreen.cpp).
@@ -22,9 +22,16 @@ namespace
 {
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER,
                                  CLAP_PLUGIN_FEATURE_STEREO, nullptr};
-const clap_plugin_descriptor_t kDescriptor = {
-    CLAP_VERSION, kPluginId, "Example Synth", "freesp16 SDK", "https://github.com/freesp16", "", "",
-    "1.0.0", "The freesp16 SDK's example synth", kFeatures};
+const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION,
+                                              kPluginId,
+                                              "Example Synth",
+                                              "freesp16 SDK",
+                                              "https://github.com/labestiaroot/livesp16",
+                                              "",
+                                              "",
+                                              "1.0.0",
+                                              "The SP16:LIVE SDK's example synth",
+                                              kFeatures};
 
 Plugin& self(const clap_plugin_t* p) { return *static_cast<Plugin*>(p->plugin_data); }
 

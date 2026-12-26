@@ -29,16 +29,17 @@ inline bool appliesFxLocks(const notes::NoteEvent& e) noexcept
            (e.kind == notes::NoteKind::On || e.kind == notes::NoteKind::Half || e.kind == notes::NoteKind::LockOnly);
 }
 
-// The FxStepLocks of one step for a bank whose insert slots hold `type0` / `type1` (pending types).
-inline fxbank::FxStepLocks fxStepLocks(const notes::LockSet* locks, int type0, int type1) noexcept
+// The FxStepLocks of one step for a bank whose insert slots hold `type0` / `type1` / `type2` (pending types).
+inline fxbank::FxStepLocks fxStepLocks(const notes::LockSet* locks, int type0, int type1, int type2 = -1) noexcept
 {
     fxbank::FxStepLocks l;
     l.type[0] = static_cast<std::int8_t>(type0);
     l.type[1] = static_cast<std::int8_t>(type1);
+    l.type[2] = static_cast<std::int8_t>(type2);
     if (locks == nullptr || locks->values == nullptr)
         return l;
     constexpr std::uint8_t kMaxLockChange = static_cast<std::uint8_t>(model::LockChange::Ring);
-    for (int u = 0; u < 2; ++u) // Fx1 + Fx2 p-lock units
+    for (int u = 0; u < 2; ++u) // Fx1 + Fx2 p-lock units (model::LockSlot does not define Fx3P1..Fx3P6 yet)
         for (int k = 0; k < kFxLocksPerUnit; ++k)
         {
             const int slot = kFxLockFirst + kFxLocksPerUnit * u + k;
@@ -74,14 +75,17 @@ template <class Bank> int applyFxLocks(const notes::NoteRouter& router, Bank& ba
             const int r = e.rack & (base::kRacks - 1);
             const int p0 = bank.insertSlotForRack(r, t, 0);
             const int p1 = bank.insertSlotForRack(r, t, 1);
+            const int p2 = bank.insertSlotForRack(r, t, 2);
             const int type0 = p0 >= 0 ? bank.physicalSlot(p0).pending() : -1;
             const int type1 = p1 >= 0 ? bank.physicalSlot(p1).pending() : -1;
-            bank.applyTrackStepLocks(r, t, fxStepLocks(e.locks, type0, type1));
+            const int type2 = p2 >= 0 ? bank.physicalSlot(p2).pending() : -1;
+            bank.applyTrackStepLocks(r, t, fxStepLocks(e.locks, type0, type1, type2));
         }
         else
         {
             bank.applyStepLocks(t, fxStepLocks(e.locks, bank.slot(fxbank::insertSlot(t, 0)).pending(),
-                                               bank.slot(fxbank::insertSlot(t, 1)).pending()));
+                                               bank.slot(fxbank::insertSlot(t, 1)).pending(),
+                                               bank.slot(fxbank::insertSlot(t, 2)).pending()));
         }
         ++n;
     }

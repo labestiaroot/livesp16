@@ -5,7 +5,7 @@
     tools/gen/gen_app_info.py --check PROGRAM          print the note of a built program (exit 1 without one)
 
 Called by src/app/CMakeLists.txt. The output defines one object in the section .note.appinfo, which the assembler marks
-SHT_NOTE and the linker maps into a PT_NOTE segment, so the boot menu (github.com/freesp16/bootmenu, docs/apps.md
+SHT_NOTE and the linker maps into a PT_NOTE segment, so the boot menu (sp16boot / bootmenu, docs/apps.md
 "Name, version and icon inside the program") finds it through the program headers alone; strip keeps it.
 
 Note layout (little-endian, 4-byte aligned; the standard ELF note header, then the descriptor):

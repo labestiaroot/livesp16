@@ -4,9 +4,12 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <limits>
+#include <random>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -17,9 +20,16 @@ namespace base::os
 {
 namespace
 {
+namespace fs = std::filesystem;
+
 Error ioError(const char* what, const std::string& path)
 {
     return Error {what, path + ": " + std::strerror(errno)};
+}
+
+Error ioErrorWithErrno(const char* what, const std::string& path, int errNo)
+{
+    return Error{what, path + ": " + std::strerror(errNo)};
 }
 
 bool writeAll(int fd, const std::byte* p, std::size_t n) noexcept
@@ -33,10 +43,34 @@ bool writeAll(int fd, const std::byte* p, std::size_t n) noexcept
                 continue;
             return false;
         }
+        if (w == 0)
+        {
+            errno = EIO;
+            return false;
+        }
         p += w;
         n -= static_cast<std::size_t>(w);
     }
     return true;
+}
+
+bool fsyncFd(int fd) noexcept
+{
+    int r = 0;
+    do
+        r = ::fsync(fd);
+    while (r != 0 && errno == EINTR);
+    return r == 0;
+}
+
+std::string makeExclusiveTempPath(const std::string& path)
+{
+    std::random_device rd;
+    const std::uint32_t randVal = rd();
+    char suffix[64]{};
+    std::snprintf(suffix, sizeof(suffix), ".tmp-%ld-%08x", static_cast<long>(::getpid()),
+                  static_cast<unsigned int>(randVal));
+    return path + suffix;
 }
 
 // Unescapes the octal escapes of /proc/self/mountinfo ("\040" = space).
@@ -59,7 +93,7 @@ std::string unescape(const char* s)
 
 Result<void> writeFileSynced(const std::string& path, std::span<const std::byte> bytes)
 {
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0)
         return ioError("Could not write a file", path);
     const bool ok = writeAll(fd, bytes.data(), bytes.size()) && ::fdatasync(fd) == 0;
@@ -71,16 +105,296 @@ Result<void> writeFileSynced(const std::string& path, std::span<const std::byte>
     return {};
 }
 
+Result<void> writeFileAtomicallyExclusive(std::string_view path, std::span<const std::byte> bytes)
+{
+    const std::string pathStr(path);
+    constexpr int kMaxAttempts = 8;
+    std::string tmp;
+    int fd = -1;
+    int lastErr = 0;
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt)
+    {
+        tmp = makeExclusiveTempPath(pathStr);
+        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+        if (fd >= 0)
+            break;
+        lastErr = errno;
+        if (lastErr != EEXIST)
+            return ioErrorWithErrno("Could not write a file", tmp, lastErr);
+    }
+    if (fd < 0)
+        return ioErrorWithErrno("Could not write a file", pathStr, lastErr);
+
+    bool ok = writeAll(fd, bytes.data(), bytes.size()) && fsyncFd(fd);
+    int errNo = ok ? 0 : errno;
+    if (::close(fd) != 0 && ok)
+    {
+        ok = false;
+        errNo = errno;
+    }
+    if (! ok)
+    {
+        ::unlink(tmp.c_str());
+        return ioErrorWithErrno("Could not write a file", tmp, errNo);
+    }
+    if (auto r = replaceFile(tmp, pathStr); ! r)
+    {
+        ::unlink(tmp.c_str());
+        return r;
+    }
+    const auto dir = fs::path(pathStr).parent_path().string();
+    return syncDirectory(dir.empty() ? "." : dir);
+}
+
+Result<std::string> makePrivateTempDir(std::string_view parent, std::string_view prefix)
+{
+    std::string tmpl = (fs::path(parent) / (std::string(prefix) + "XXXXXX")).string();
+    if (::mkdtemp(tmpl.data()) == nullptr)
+    {
+        return Result<std::string>::failure("Cannot create private temporary directory",
+                                            "mkdtemp failed in " + std::string(parent) + ": " + std::strerror(errno));
+    }
+    if (::chmod(tmpl.c_str(), S_IRWXU) != 0)
+    {
+        const int e = errno;
+        ::rmdir(tmpl.c_str());
+        return Result<std::string>::failure("Cannot secure private temporary directory",
+                                            "chmod(0700) failed on " + tmpl + ": " + std::strerror(e));
+    }
+    return tmpl;
+}
+
+Result<void> copyFileExclusiveCapped(std::string_view srcPath, std::string_view dstPath, std::size_t maxBytes)
+{
+    const std::string srcStr(srcPath);
+    const std::string dstStr(dstPath);
+    const int inFd = ::open(srcStr.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (inFd < 0)
+        return ioError("Could not read a file", srcStr);
+    struct stat64 st
+    {
+    };
+    if (::fstat64(inFd, &st) != 0)
+    {
+        const int e = errno;
+        ::close(inFd);
+        return ioErrorWithErrno("Could not read a file", srcStr, e);
+    }
+    if (! S_ISREG(st.st_mode))
+    {
+        const int e = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+        ::close(inFd);
+        return ioErrorWithErrno("Could not read a file", srcStr, e);
+    }
+    const int outFd = ::open(dstStr.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (outFd < 0)
+    {
+        const int e = errno;
+        ::close(inFd);
+        return ioErrorWithErrno("Could not write a file", dstStr, e);
+    }
+
+    std::byte buf[16384];
+    std::size_t copied = 0;
+    bool ok = true;
+    std::string errPath;
+    int errNo = 0;
+    while (copied < maxBytes)
+    {
+        const std::size_t want = std::min(sizeof(buf), maxBytes - copied);
+        const ssize_t r = ::read(inFd, buf, want);
+        if (r < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            ok = false;
+            errPath = srcStr;
+            errNo = errno;
+            break;
+        }
+        if (r == 0)
+            break;
+        if (! writeAll(outFd, buf, static_cast<std::size_t>(r)))
+        {
+            ok = false;
+            errPath = dstStr;
+            errNo = errno;
+            break;
+        }
+        copied += static_cast<std::size_t>(r);
+    }
+    if (ok && ! fsyncFd(outFd))
+    {
+        ok = false;
+        errPath = dstStr;
+        errNo = errno;
+    }
+    ::close(inFd);
+    if (::close(outFd) != 0 && ok)
+    {
+        ok = false;
+        errPath = dstStr;
+        errNo = errno;
+    }
+    if (! ok)
+    {
+        ::unlink(dstStr.c_str());
+        return ioErrorWithErrno("Could not write a file", errPath, errNo);
+    }
+    return {};
+}
+
+Result<void> copyRegularFileAtomically(std::string_view src, std::string_view dst, const CopyStepObserver& onStep)
+{
+    const std::string srcStr(src);
+    const std::string dstStr(dst);
+    const int srcFd = ::open(srcStr.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (srcFd < 0)
+        return ioError("Could not read a file", srcStr);
+    struct stat64 st
+    {
+    };
+    if (::fstat64(srcFd, &st) != 0)
+    {
+        const int e = errno;
+        ::close(srcFd);
+        return ioErrorWithErrno("Could not read a file", srcStr, e);
+    }
+    if (! S_ISREG(st.st_mode))
+    {
+        ::close(srcFd);
+        return ioErrorWithErrno("Could not read a file", srcStr, EINVAL);
+    }
+
+    const fs::path dstPath(dstStr);
+    const fs::path parent = dstPath.parent_path().empty() ? fs::path(".") : dstPath.parent_path();
+    std::random_device rd;
+    std::string tmpStr;
+    int dstFd = -1;
+    constexpr int kMaxTmpAttempts = 64;
+    for (int attempt = 0; attempt < kMaxTmpAttempts; ++attempt)
+    {
+        char hex[17]{};
+        std::snprintf(hex, sizeof hex, "%08x%08x", static_cast<unsigned>(rd()), static_cast<unsigned>(rd()));
+        tmpStr = (parent /
+                  (dstPath.filename().string() + ".tmp-" + std::to_string(static_cast<long>(::getpid())) + "-" + hex))
+                     .string();
+        dstFd = ::open(tmpStr.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (dstFd >= 0)
+            break;
+        if (errno != EEXIST)
+        {
+            const int e = errno;
+            ::close(srcFd);
+            return ioErrorWithErrno("Could not write a file", dstStr, e);
+        }
+    }
+    if (dstFd < 0)
+    {
+        ::close(srcFd);
+        return ioErrorWithErrno("Could not write a file", dstStr, EEXIST);
+    }
+
+    if (onStep)
+        onStep("write", tmpStr);
+    bool ok = true;
+    int errNo = 0;
+    const std::string* errPath = &srcStr;
+    std::vector<std::byte> buffer(1u << 20);
+    while (ok)
+    {
+        const ssize_t got = ::read(srcFd, buffer.data(), buffer.size());
+        if (got < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            ok = false;
+            errNo = errno;
+            errPath = &srcStr;
+            break;
+        }
+        if (got == 0)
+            break;
+        if (! writeAll(dstFd, buffer.data(), static_cast<std::size_t>(got)))
+        {
+            ok = false;
+            errNo = errno;
+            errPath = &tmpStr;
+            break;
+        }
+    }
+    ::close(srcFd);
+
+    if (ok)
+    {
+        if (! fsyncFd(dstFd))
+        {
+            ok = false;
+            errNo = errno;
+            errPath = &tmpStr;
+        }
+        else if (onStep)
+            onStep("fsync", tmpStr);
+    }
+    if (::close(dstFd) != 0 && ok)
+    {
+        ok = false;
+        errNo = errno;
+        errPath = &tmpStr;
+    }
+    if (ok && ::rename(tmpStr.c_str(), dstStr.c_str()) != 0)
+    {
+        ok = false;
+        errNo = errno;
+        errPath = &dstStr;
+    }
+    if (! ok)
+    {
+        ::unlink(tmpStr.c_str());
+        return ioErrorWithErrno("Could not copy a file", *errPath, errNo);
+    }
+    if (onStep)
+        onStep("rename", dstStr);
+    if (auto synced = syncDirectory(parent.string()); ! synced)
+        return synced;
+    if (onStep)
+        onStep("fsync-dir", dstPath.parent_path().string());
+    return {};
+}
+
 Result<std::vector<std::byte>> readFile(const std::string& path, std::size_t maxBytes)
 {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return ioError("Could not read a file", path);
+    struct stat64 st
+    {
+    };
+    if (::fstat64(fd, &st) != 0)
+    {
+        const auto err = ioError("Could not read a file", path);
+        ::close(fd);
+        return err;
+    }
+    if (! S_ISREG(st.st_mode))
+    {
+        errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+        const auto err = ioError("Could not read a file", path);
+        ::close(fd);
+        return err;
+    }
     std::vector<std::byte> data;
     std::byte buf[65536];
     for (;;)
     {
-        const ssize_t r = ::read(fd, buf, sizeof buf);
+        if (data.size() > maxBytes)
+        {
+            ::close(fd);
+            return Result<std::vector<std::byte>>::failure("The file is too large", path);
+        }
+        const std::size_t rem = maxBytes - data.size();
+        const std::size_t want = rem >= sizeof buf ? sizeof buf : rem + 1;
+        const ssize_t r = ::read(fd, buf, want);
         if (r < 0)
         {
             if (errno == EINTR)

@@ -4,7 +4,9 @@
 #include "base/os/Process.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace plugin::scan
@@ -84,8 +86,10 @@ ElfInfo parse(std::span<const std::byte> bytes, std::string& error)
     const auto shentsize = r.u(w ? 0x3a : 0x2e, 2);
     const auto shnum = r.u(w ? 0x3c : 0x30, 2);
     std::vector<Section> sections;
-    for (std::uint64_t i = 0; i < shnum && shentsize > 0; ++i)
+    for (std::uint64_t i = 0; i < shnum; ++i)
     {
+        if (shentsize == 0 || i > (std::numeric_limits<std::uint64_t>::max() - shoff) / shentsize)
+            break;
         const std::uint64_t s = shoff + i * shentsize;
         if (! r.has(s, shentsize))
             break;
@@ -107,8 +111,11 @@ ElfInfo parse(std::span<const std::byte> bytes, std::string& error)
             continue;
         if (sec.type == kShtDynsym)
         {
+            if (! r.has(sec.offset, sec.size))
+                continue;
+            const std::uint64_t secEnd = sec.offset + sec.size;
             const std::uint64_t ent = sec.entsize != 0 ? sec.entsize : (w ? 24 : 16); // lint-ok: Elf_Sym size
-            for (std::uint64_t o = sec.offset; ent > 0 && o + ent <= sec.offset + sec.size && r.has(o, ent); o += ent)
+            for (std::uint64_t o = sec.offset; ent > 0 && ent <= secEnd - o && r.has(o, ent); o += ent)
             {
                 const auto name = r.u(o, 4);
                 const auto infoByte = static_cast<std::uint8_t>(r.u(o + (w ? 4 : 12), 1));
@@ -128,8 +135,11 @@ ElfInfo parse(std::span<const std::byte> bytes, std::string& error)
         }
         else if (sec.type == kShtDynamic)
         {
+            if (! r.has(sec.offset, sec.size))
+                continue;
+            const std::uint64_t secEnd = sec.offset + sec.size;
             const std::uint64_t ent = w ? 16 : 8; // lint-ok: Elf_Dyn size
-            for (std::uint64_t o = sec.offset; o + ent <= sec.offset + sec.size && r.has(o, ent); o += ent)
+            for (std::uint64_t o = sec.offset; ent <= secEnd - o && r.has(o, ent); o += ent)
             {
                 const auto tag = static_cast<std::int64_t>(r.u(o, w ? 8 : 4));
                 if (tag == 0)
@@ -140,13 +150,26 @@ ElfInfo parse(std::span<const std::byte> bytes, std::string& error)
         }
         else if (sec.type == kShtVerneed)
         {
+            constexpr std::size_t kMaxVernauxTotal = 4096;
+            std::size_t vernauxTotal = 0;
             std::uint64_t vn = sec.offset;
             for (int guard = 0; guard < 4096 && r.has(vn, 16); ++guard) // lint-ok: Elf_Verneed size
             {
                 const auto cnt = r.u(vn + 2, 2);
-                std::uint64_t aux = vn + r.u(vn + 8, 4);
+                const auto auxOff = r.u(vn + 8, 4);
+                if (auxOff > std::numeric_limits<std::uint64_t>::max() - vn)
+                {
+                    error = "malformed ELF verneed offset";
+                    return info;
+                }
+                std::uint64_t aux = vn + auxOff;
                 for (std::uint64_t k = 0; k < cnt && r.has(aux, 16); ++k) // lint-ok: Elf_Vernaux size
                 {
+                    if (++vernauxTotal > kMaxVernauxTotal)
+                    {
+                        error = "ELF verneed auxiliary entry budget exceeded";
+                        return info;
+                    }
                     const std::string v = r.str(st->offset, st->size, r.u(aux + 8, 4));
                     int major = 0, minor = 0;
                     if (std::sscanf(v.c_str(), "GLIBC_%d.%d", &major, &minor) >= 1 &&
@@ -156,12 +179,12 @@ ElfInfo parse(std::span<const std::byte> bytes, std::string& error)
                         info.glibcMinor = minor;
                     }
                     const auto next = r.u(aux + 12, 4);
-                    if (next == 0)
+                    if (next == 0 || next > std::numeric_limits<std::uint64_t>::max() - aux)
                         break;
                     aux += next;
                 }
                 const auto next = r.u(vn + 12, 4);
-                if (next == 0)
+                if (next == 0 || next > std::numeric_limits<std::uint64_t>::max() - vn)
                     break;
                 vn += next;
             }

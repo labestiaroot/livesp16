@@ -2,7 +2,10 @@
 
 #include <clap/version.h>
 
+#include <array>
 #include <filesystem>
+#include <type_traits>
+#include <vector>
 
 namespace plugin::clap
 {
@@ -40,6 +43,35 @@ void releaseEntry(const clap_plugin_entry_t& entry)
     users.erase(it);
     entry.deinit();
 }
+// Immortal static storage: constructs T in-place once and intentionally omits ~T() so process-exit teardown
+// never destroys quarantined shared_ptrs (calling entry_->deinit() / dlclose() on a wedged audio thread would
+// be fatal) and never performs a throwing heap allocation.
+template <typename T> union Immortal
+{
+    T value;
+    Immortal() noexcept(std::is_nothrow_default_constructible_v<T>) : value() {}
+    Immortal(const Immortal&) = delete;
+    Immortal& operator=(const Immortal&) = delete;
+    ~Immortal() noexcept {}
+};
+
+std::mutex& quarantineMutex() noexcept
+{
+    static Immortal<std::mutex> m;
+    return m.value;
+}
+
+std::vector<std::shared_ptr<Dso>>& quarantinedDsos() noexcept
+{
+    static Immortal<std::vector<std::shared_ptr<Dso>>> v;
+    return v.value;
+}
+
+std::array<std::shared_ptr<Dso>, 16>& quarantineFallback() noexcept
+{
+    static Immortal<std::array<std::shared_ptr<Dso>, 16>> fb;
+    return fb.value;
+}
 } // namespace
 
 std::string clapInitPath(const std::string& binary)
@@ -62,6 +94,31 @@ DsoRegistry::DsoRegistry()
     // The shared statics exist before any registry, so they outlive every one (static registries included).
     static_cast<void>(libraryMutex());
     static_cast<void>(entryUsers());
+    static_cast<void>(quarantineMutex());
+    static_cast<void>(quarantinedDsos());
+    static_cast<void>(quarantineFallback());
+}
+
+void DsoRegistry::quarantineLeakedDso(std::shared_ptr<Dso> dso)
+{
+    if (! dso)
+        return;
+    std::lock_guard lock(quarantineMutex());
+    try
+    {
+        quarantinedDsos().push_back(std::move(dso));
+    }
+    catch (...)
+    {
+        for (auto& slot : quarantineFallback())
+        {
+            if (! slot)
+            {
+                slot = std::move(dso);
+                return;
+            }
+        }
+    }
 }
 
 Dso::~Dso()
@@ -101,8 +158,9 @@ base::Result<std::shared_ptr<Dso>> DsoRegistry::acquire(const std::string& path)
     if (auto it = failed_.find(path); it != failed_.end())
         return it->second;
 
-    auto fail = [&](std::string message, std::string detail) -> base::Result<std::shared_ptr<Dso>> {
-        base::Error e {std::move(message), std::move(detail)};
+    auto fail = [&](std::string message, std::string detail) -> base::Result<std::shared_ptr<Dso>>
+    {
+        base::Error e{std::move(message), std::move(detail)};
         failed_[path] = e;
         return e;
     };

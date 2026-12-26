@@ -70,11 +70,18 @@ void TrackPanel::drawSignalCard(DrawList& dl, const UiContext& ctx, int idx, int
     }
     else if (cd.id == "ampEnvelope")
     {
-        EnvelopeEditor::drawThumb(dl, ctx, {body.x + 8.0f, body.y + 12.0f, body.w - 16.0f, body.h - 24.0f},
-                                  envelopeModel(t, ink));
+        const auto m = envelopeModel(t, ink);
+        EnvelopeEditor::drawThumb(dl, ctx, {body.x + 8.0f, body.y + 12.0f, body.w - 16.0f, body.h - 24.0f}, m);
         const int a = static_cast<int>(std::lround(trackParam(*host_, "env.attack", t)));
         const int rVal = static_cast<int>(std::lround(trackParam(*host_, "env.release", t, 64)));
-        cardFoot_[1].format("A:%d  R:%d", a, rVal);
+        if (m.isAdsrActive())
+        {
+            const int dVal = static_cast<int>(std::lround(trackParam(*host_, "env.decay", t, 0)));
+            const int sVal = static_cast<int>(std::lround(trackParam(*host_, "env.sustain", t, 127)));
+            cardFoot_[1].format("A:%d D:%d S:%d R:%d", a, dVal, sVal, rVal);
+        }
+        else
+            cardFoot_[1].format("A:%d  R:%d", a, rVal);
         dl.text(r.x + 12.0f, r.bottom() - 18.0f, Align::Left, TextStyleId::Caption, p.text2, cardFoot_[1].view());
     }
     else if (cd.id == "lfo")

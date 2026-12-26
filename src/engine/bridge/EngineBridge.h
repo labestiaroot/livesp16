@@ -39,7 +39,8 @@ struct SampleBuffer;
 namespace engine
 {
 class Engine;
-}
+struct PatternFxMapFeed;
+} // namespace engine
 
 namespace engine::bridge
 {
@@ -129,8 +130,10 @@ public:
     std::size_t queuedApprox() const noexcept { return msgs_.sizeApprox() + (hasPending_ ? 1u : 0u); }
     std::uint64_t engineBlock() const noexcept { return block_.load(std::memory_order_acquire); }
     std::uint64_t switchSeq() const noexcept { return switchSeq_.load(std::memory_order_acquire); }
+    PatternFxMapFeed patternFxMapFeed() const noexcept;
     int activePatternFor(int scene, int track) const noexcept;
     int queuedPatternFor(int scene, int track) const noexcept;
+    int physicalFxSlot(int scene, int logicalSlot) const noexcept;
 
 private:
     struct Held

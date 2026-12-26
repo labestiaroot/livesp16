@@ -80,6 +80,7 @@ L0_4 = [
     "base", "hal", "dsp", "presets", "model", "params", "fx",
     "engine", "edit", "audio", "midi", "sync", "plugin", "services",
 ]
+OS_SUBDIRS = ("linux", "posix", "windows", "macos", "android")
 
 DAG_RULES: dict[str, list[str]] = {
     "base/os": ["base/os", "base/Compiler.h", "base/Result.h"],
@@ -103,6 +104,10 @@ DAG_RULES: dict[str, list[str]] = {
     "gui": ["base", "viewmodel", "params", "hal"],
     "app": L0_4 + ["domain", "surface", "viewmodel", "gui", "platform"],
     "platform/shared/linux": ["base", "hal", "platform/shared"],
+    "platform/shared/posix": ["base", "hal", "platform/shared"],
+    "platform/shared/windows": ["base", "hal", "platform/shared"],
+    "platform/shared/macos": ["base", "hal", "platform/shared"],
+    "platform/shared/android": ["base", "hal", "platform/shared"],
     "platform/shared": ["base", "hal"],
     "platform/*": ["base", "hal", "platform/shared"],
 }
@@ -317,15 +322,31 @@ def dag_module_of(rel_src_path: str) -> str:
         return "base/os"
     if parts[0] == "platform":
         if len(parts) > 2 and parts[1] == "shared":
-            return "platform/shared/linux" if parts[2] == "linux" else "platform/shared"
+            if parts[2] in OS_SUBDIRS:
+                return f"platform/shared/{parts[2]}"
+            return "platform/shared"
         if len(parts) > 1:
             return "platform/" + parts[1]
     return parts[0]
 
 
 def dag_allowed(src_module: str, target_inc: str) -> bool:
-    if src_module == "platform/shared" and target_inc.startswith("platform/shared/linux"):
+    if src_module == "platform/shared" and any(
+        target_inc == f"platform/shared/{os_name}" or target_inc.startswith(f"platform/shared/{os_name}/")
+        for os_name in OS_SUBDIRS
+    ):
         return False
+    if src_module.startswith("platform/shared/"):
+        src_os = src_module.split("/", 2)[2]
+        if src_os in OS_SUBDIRS and any(
+            other_os != src_os
+            and (
+                target_inc == f"platform/shared/{other_os}"
+                or target_inc.startswith(f"platform/shared/{other_os}/")
+            )
+            for other_os in OS_SUBDIRS
+        ):
+            return False
     if target_inc == src_module or target_inc.startswith(src_module + "/"):
         return True
     key = (

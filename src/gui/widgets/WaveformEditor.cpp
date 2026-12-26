@@ -53,12 +53,13 @@ const WaveOverview::Level* pickLevel(const WaveOverview& o, double framesPerColu
 {
     const WaveOverview::Level* best = nullptr;
     for (const auto& l : o.levels) // the coarsest level whose bin is still ≤ one column
-        if (l.bins > 0 && l.framesPerBin <= framesPerColumn * 1.01 &&
-            (best == nullptr || l.framesPerBin > best->framesPerBin))
+        if (l.bins > 0 && l.framesPerBin > 0.0 && std::isfinite(l.framesPerBin) &&
+            l.framesPerBin <= framesPerColumn * 1.01 && (best == nullptr || l.framesPerBin > best->framesPerBin))
             best = &l;
     if (best == nullptr) // zoomed past the finest level: use the finest
         for (const auto& l : o.levels)
-            if (l.bins > 0 && (best == nullptr || l.framesPerBin < best->framesPerBin))
+            if (l.bins > 0 && l.framesPerBin > 0.0 && std::isfinite(l.framesPerBin) &&
+                (best == nullptr || l.framesPerBin < best->framesPerBin))
                 best = &l;
     return best;
 }
@@ -136,12 +137,13 @@ void rawSpan(const WaveOverview& o, std::int64_t i0, std::int64_t i1, float& lo,
 {
     if (i1 <= i0)
         return;
-    if (o.ch != nullptr && o.ch[0] != nullptr)
-        for (int c = 0; c < o.channels; ++c)
+    for (int c = 0; c < o.channels; ++c)
+    {
+        if (o.ch != nullptr && o.ch[c] != nullptr)
             minMax(o.ch[c] + i0, static_cast<int>(i1 - i0), lo, hi);
-    else if (o.ch16 != nullptr && o.ch16[0] != nullptr)
-        for (int c = 0; c < o.channels; ++c)
+        else if (o.ch16 != nullptr && o.ch16[c] != nullptr)
             minMax(o.ch16[c] + i0, static_cast<int>(i1 - i0), lo, hi);
+    }
 }
 
 // The exact min / max of the trace over frames [a, b]: its two ends, the samples between them — whole bins from the
@@ -220,7 +222,7 @@ void WaveformEditor::drawColumns(DrawList& dl, const WaveOverview& o, double f0,
     Pyramid pyramid;
     const bool exact = pyramidOf(o, pyramid);
     const auto* level = exact ? nullptr : pickLevel(o, per);
-    if (! exact && level == nullptr)
+    if (! exact && (level == nullptr || ! (level->framesPerBin > 0.0) || ! std::isfinite(level->framesPerBin)))
         return;
     const bool hasRaw = ((o.ch != nullptr && o.ch[0] != nullptr) || (o.ch16 != nullptr && o.ch16[0] != nullptr)) &&
                         o.channels > 0 && o.frames > 0;

@@ -776,35 +776,6 @@ TEST_CASE("b7b GuiHost: forwards focused track changes and redraws on every Focu
     REQUIRE(snap != nullptr);
     double now = 1000.0;
 
-    // 1. Focused-track forwarding, wrap masking, and unchanged-skip behavior.
-    settleIdle(gui, surface, now);
-    CHECK(engine.engine().focusedTrack() == 0);
-    CHECK(snap->valid == 0u);
-    CHECK(snap->fxSlot == 0xFFFFu);
-
-    gui.shell().state().selectedTrack = 5;
-    gui.frame(surface, now += 1.0);
-    CHECK(engine.engine().focusedTrack() == 4);
-
-    gui.shell().state().selectedTrack = 17; // (17 - 1) & 15 == 0
-    gui.frame(surface, now += 1.0);
-    CHECK(engine.engine().focusedTrack() == 0);
-
-    gui.shell().state().selectedTrack = 0; // (0 - 1) & 15 == 15
-    gui.frame(surface, now += 1.0);
-    CHECK(engine.engine().focusedTrack() == 15);
-
-    // Unchanged selectedTrack (track0 == lastFocusedTrack_ == 15) must not overwrite focusedTrack again.
-    engine.engine().setFocusedTrack(7);
-    gui.frame(surface, now += 1.0);
-    CHECK(engine.engine().focusedTrack() == 7);
-
-    // Restore track 1 (0-based 0) and settle before testing each focusedModEqual clause in isolation.
-    gui.shell().state().selectedTrack = 1;
-    settleIdle(gui, surface, now);
-    CHECK(engine.engine().focusedTrack() == 0);
-    REQUIRE_FALSE(engine.feed().playing);
-
     auto expectRedrawThenIdle = [&](const char* label)
     {
         CAPTURE(label);
@@ -827,6 +798,13 @@ TEST_CASE("b7b GuiHost: forwards focused track changes and redraws on every Focu
         CHECK(gui.framesDrawn() == before + 1u);
     };
 
+    // 1. Initial idle snapshot before any audio block, then (a) valid: 0 -> 1.
+    settleIdle(gui, surface, now);
+    CHECK(engine.engine().focusedTrack() == 0);
+    CHECK(snap->valid == 0u);
+    CHECK(snap->fxSlot == 0xFFFFu);
+    REQUIRE_FALSE(engine.feed().playing);
+
     // (a) valid: 0 -> 1
     processSilentBlocks(engine, 2);
     expectRedrawThenIdle("valid");
@@ -834,6 +812,45 @@ TEST_CASE("b7b GuiHost: forwards focused track changes and redraws on every Focu
     CHECK(snap->rack == 0u);
     CHECK(snap->track == 0u);
     CHECK(snap->fxSlot == 0xFFFFu);
+
+    // Drain any remaining installProject() messages so single-block SelectedTrack messages apply immediately.
+    for (int i = 0; i < 16 && engine.bridge().queuedApprox() > 0; ++i)
+    {
+        engine.collect();
+        processSilentBlocks(engine, 1);
+    }
+    settleIdle(gui, surface, now);
+
+    // 2. W6-P1-1: Focused-track forwarding via ControlId::SelectedTrack, wrap masking, and unchanged-skip behavior.
+    gui.shell().state().selectedTrack = 5;
+    gui.frame(surface, now += 1.0);
+    processSilentBlocks(engine, 1);
+    CHECK(engine.engine().focusedTrack() == 4);
+
+    gui.shell().state().selectedTrack = 17; // (17 - 1) & 15 == 0
+    gui.frame(surface, now += 1.0);
+    processSilentBlocks(engine, 1);
+    CHECK(engine.engine().focusedTrack() == 0);
+
+    gui.shell().state().selectedTrack = 0; // (0 - 1) & 15 == 15
+    gui.frame(surface, now += 1.0);
+    processSilentBlocks(engine, 1);
+    CHECK(engine.engine().focusedTrack() == 15);
+
+    // Unchanged selectedTrack (track0 == lastPostedFocusedTrack_ == 15) must not overwrite focusedTrack again.
+    engine.engine().setFocusedTrack(7);
+    gui.frame(surface, now += 1.0);
+    processSilentBlocks(engine, 1);
+    CHECK(engine.engine().focusedTrack() == 7);
+
+    // Restore track 1 (0-based 0) and settle before testing remaining focusedModEqual clauses in isolation.
+    gui.shell().state().selectedTrack = 1;
+    gui.frame(surface, now += 1.0);
+    processSilentBlocks(engine, 1);
+    settleIdle(gui, surface, now);
+    CHECK(engine.engine().focusedTrack() == 0);
+    CHECK(snap->track == 0u);
+    REQUIRE_FALSE(engine.feed().playing);
 
     // (b) rack: 0 -> 2
     engine.engine().setFocusedRack(2);
@@ -847,16 +864,17 @@ TEST_CASE("b7b GuiHost: forwards focused track changes and redraws on every Focu
     settleIdle(gui, surface, now);
     CHECK(snap->rack == 0u);
 
-    // (c) track: 0 -> 3 (settle after GuiHost forwards track0, then publish new feed while shell is idle)
+    // (c) track: 0 -> 3 (settle after GuiHost posts ControlId::SelectedTrack, then audio block drains + publishes feed)
     gui.shell().state().selectedTrack = 4;
     settleIdle(gui, surface, now);
-    CHECK(engine.engine().focusedTrack() == 3);
     CHECK(snap->track == 0u);
     processSilentBlocks(engine, 1);
+    CHECK(engine.engine().focusedTrack() == 3);
     expectRedrawThenIdle("track");
     CHECK(snap->track == 3u);
 
     gui.shell().state().selectedTrack = 1;
+    gui.frame(surface, now += 1.0);
     processSilentBlocks(engine, 1);
     settleIdle(gui, surface, now);
     engine.collect();

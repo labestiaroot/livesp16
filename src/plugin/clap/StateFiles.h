@@ -18,6 +18,8 @@
 
 namespace plugin::clap
 {
+inline constexpr std::size_t kMaxState = 64u * 1024u * 1024u; // 64 MiB cap shared across state I/O
+
 base::Result<void> writeFileAtomically(const std::string& path, std::span<const std::byte> bytes);
 
 class StateStore

@@ -95,8 +95,9 @@ private:
     bool lastCpuHigh_ = false;
     UiSyncCache uiSyncCache_{};
     engine::UiFeed frameFeed_{};
+    engine::PatternFxMapFeed frameMapFeed_{};
     viewmodel::FocusedModSnapshot focusedMod_{};
     viewmodel::FocusedModSnapshot lastFocusedMod_{};
-    int lastFocusedTrack_ = -1;
+    int lastPostedFocusedTrack_ = -1;
 };
 } // namespace app

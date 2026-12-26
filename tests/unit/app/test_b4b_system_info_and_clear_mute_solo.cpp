@@ -234,19 +234,21 @@ TEST_CASE("PR-B4B: mixer.clearMuteSolo clears active rack tracks and all rack bu
     CHECK(bus.history().undoDepth() == 0);
     CHECK(host.toasts.empty());
 
-    // Only an inactive rack's track muted: still a no-op (tracks are cleared on the active rack; buses across all).
+    // An inactive rack's track muted is cleared too (P2-27: symmetric cross-rack track clear).
     auto p = model::newProject();
     p->settings.currentScene = 2;
     p->scenes[0].tracks[1].mute = true; // inactive rack track
     host.ui.scene = 3;                  // FrameState::current() follows host.ui.scene (1-based -> rack 2)
     bus.replaceProject(std::move(p));
-    CHECK_FALSE(router.command({"mixer.clearMuteSolo"}));
-    CHECK(bus.history().undoDepth() == 0);
-    CHECK(host.toasts.empty());
-    CHECK(bus.project().scenes[0].tracks[1].mute);
+    REQUIRE(router.command({"mixer.clearMuteSolo"}));
+    CHECK(bus.history().undoDepth() == 1);
+    REQUIRE(host.toasts.size() == 1);
+    CHECK(host.toasts.back() == "MUTE / SOLO CLEARED");
+    CHECK_FALSE(bus.project().scenes[0].tracks[1].mute);
 
-    // Dirty active rack tracks (mute + solo) and multiple rack buses (mute + solo) across racks.
+    // Dirty tracks across racks (mute + solo) and multiple rack buses (mute + solo) across racks.
     auto pDirty = std::make_unique<model::Project>(bus.project());
+    pDirty->scenes[0].tracks[1].mute = true; // inactive rack track
     pDirty->scenes[2].tracks[0].mute = true;
     pDirty->scenes[2].tracks[3].solo = true;
     pDirty->scenes[2].tracks[5].mute = true;
@@ -260,10 +262,11 @@ TEST_CASE("PR-B4B: mixer.clearMuteSolo clears active rack tracks and all rack bu
     const auto depthBefore = bus.history().undoDepth();
     REQUIRE(router.command({"mixer.clearMuteSolo"}));
     CHECK(bus.history().undoDepth() == depthBefore + 1);
-    REQUIRE(host.toasts.size() == 1);
+    REQUIRE(host.toasts.size() == 2);
     CHECK(host.toasts.back() == "MUTE / SOLO CLEARED");
 
-    // Active rack tracks & all rack buses are cleared; inactive rack track stays muted.
+    // Tracks and rack buses are cleared symmetrically across all racks.
+    CHECK_FALSE(bus.project().scenes[0].tracks[1].mute);
     CHECK_FALSE(bus.project().scenes[2].tracks[0].mute);
     CHECK_FALSE(bus.project().scenes[2].tracks[3].solo);
     CHECK_FALSE(bus.project().scenes[2].tracks[5].mute);
@@ -272,12 +275,11 @@ TEST_CASE("PR-B4B: mixer.clearMuteSolo clears active rack tracks and all rack bu
     CHECK_FALSE(bus.project().scenes[2].bus.solo);
     CHECK_FALSE(bus.project().scenes[7].bus.mute);
     CHECK_FALSE(bus.project().scenes[7].bus.solo);
-    CHECK(bus.project().scenes[0].tracks[1].mute);
 
     // Calling again immediately is a no-op with no extra undo step or toast.
     CHECK_FALSE(router.command({"mixer.clearMuteSolo"}));
     CHECK(bus.history().undoDepth() == depthBefore + 1);
-    CHECK(host.toasts.size() == 1);
+    CHECK(host.toasts.size() == 2);
 
     // Single Undo restores every cleared track and rack bus flag atomically.
     REQUIRE(bus.undo());
@@ -301,7 +303,7 @@ TEST_CASE("PR-B4B: mixer.clearMuteSolo clears active rack tracks and all rack bu
     CHECK_FALSE(bus.project().scenes[2].bus.solo);
     CHECK_FALSE(bus.project().scenes[7].bus.mute);
     CHECK_FALSE(bus.project().scenes[7].bus.solo);
-    CHECK(bus.project().scenes[0].tracks[1].mute);
+    CHECK_FALSE(bus.project().scenes[0].tracks[1].mute);
 }
 
 TEST_CASE("PR-B4B: openDeviceSlot always routes to device.fx across Track, Scene/Rack, SendA, SendB and Master",

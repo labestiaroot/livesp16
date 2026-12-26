@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-02-audio-dsp-plugins
 title: "SP16:LIVE Atlas 02 — Audio Path, DSP, Built-In FX & External CLAP Plugin Hosting"
-version: "0.0.1"
+version: "1.0.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-22"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -104,7 +104,7 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
   - **Stage A (`stripTrackCell` -> `endTracksSingleRack` / `endTracksMultiRack`):** Processes `Source -> Track Insert Chain -> Pan -> Mute Ramp -> Dual Send A/B Taps -> Fader` via NEON `F32x4` SoA strip kernels (`StripKernels.cpp`), summing into **`16` `RackBus` buffers (`b.rackBus[0..15]`)** plus Dual `Send A` / `Send B` accumulators. Send tap point is selectable per Track (`send.preFader` / `send.preFaderB`) and per RackBus (`rack.sendAPreFader` / `rack.sendBPreFader`): **pre-fader** = post-FX/pre-fader (still gated by Rack Mute) vs **post-fader** (default) (ADR-TWL-09).
   - **Stage B (`processRacks` / `stripRack` -> `endRacks`):** Runs Rack FX (`16 x 3` units) and RackBus strips -> `mainBus` + Dual `Send A/B` -> `processSend` (Send A + Send B return faders) -> `processMaster` (Master FX chain + Send returns + Input Monitor + `b.aux` metronome added post-master per `Mixer.cpp:1816-1820` + `SoftLimiter` + Output Trim; `b.phonesAux` isolated preview never enters `b.master`) -> `hooks_.xyFx` (`src/engine/mix/Mixer.h:63`) strictly before `masterRamp_` and before `afs_.processMaster(b)` (`src/engine/mix/Mixer.cpp:1813-1815`, `ADR-DSP-LIFECYCLE` section 6.1) -> `OutputRouterStage` (`MAIN`, `OUT 3-8`, `PHONES`, `FilterSend`, and `RackBus` `OutAssign` routing). `Mixer::processRacks` employs a `>= 2` active Rack FX unit gate (`waveActiveRackFx >= 2` / `activeRackFx >= 2`) before delegating to `ForkJoin`, bypassing helper thread synchronization overhead when <= 1 Rack FX unit is active (`BUG-05`).
 - **Sparse `FxSlotBank` (`src/engine/fx/FxSlotBank.h/.cpp`, `src/engine/fx/FxSlotState.h`, `src/fx/EffectRegistry.cpp`):**
-  - **Two-Space Logical / Physical Sparse Layout (PR #166, Pro Groovebox `3/3/2/2/3`):** Maps **`103` logical slots** (`0..47`: `16` tracks x `3` inserts; `48..95`: `16` racks x `3` units; `96..97`: `Send A` x `2`; `98..99`: `Send B` x `2`; `100..102`: `Master` x `3`) onto **`439` physical sparse slots** (`0..383`: `128` pooled 3-unit track chains leased via `fxMap_[rack][track]`; `384..431`: `16` Rack buses x `3`; `432..433`: `Send A` x `2`; `434..435`: `Send B` x `2`; `436..438`: `Master` x `3`).
+  - **Two-Space Logical / Physical Sparse Layout (PR #166, Pro Groovebox `3/3/2/2/3`):** Maps **`103` logical slots** (`0..47`: `16` tracks x `3` inserts; `48..95`: `16` racks x `3` units; `96..97`: `Send A` x `2`; `98..99`: `Send B` x `2`; `100..102`: `Master` x `3`) onto **`439` physical sparse slots** (`0..383`: `128` pooled 3-unit track chains leased via `fxMap_[rack][track]`; `384..431`: `16` Rack buses x `3`; `432..433`: `Send A` x `2`; `434..435`: `Send B` x `2`; `436..438`: `Master` x `3`), exposed read-only via `FxSlotBank::mapLogicalToPhysical(int rack, int logicalSlot) const noexcept` (`O(1)` RT-safe, returns `-1` if unallocated or out of range).
   - Bitset `sparseActiveSlotsMask_[7]` (`448 >= 439` bits) enables `O(active)` scanning via `std::countr_zero`.
   - **`24` Built-In Effects (`EffectRegistry.cpp:12-35`):** `AutoFilter`, `Chorus`, `Compressor`, `Distortion`, `Ducker`, `Flanger`, `GainTest`, `InsertDelay`, `LoFi`, `MasterLimiter`, `MultiDelay`, `MultiModeFilter`, `MultiReverb`, `None`, `ParametricEq`, `Phaser`, `Plugin` (CLAP FX wrapper, latency compensation up to `8,192` frames), `Reverb`, `Saturator`, `SendDelay`, `StudioComp`, `StudioEq`, `Utility`, and `VintagePitch`, supporting `FxInstances::OnDemand` (via `DevicePool` + `EngineBridge::prefetchFx`) or `AllTypes`.
 - **`SidechainGraph` (`src/engine/fx/SidechainGraph.h/.cpp`):** Compiles a topological DAG across **`147` keyed bus sources** (`128` Track FX chains `0..127` + `16` Rack buses `128..143` + `Send A` `144` + `Send B` `145` + `Master` `146`) x **`3` taps** (`PostFader`, `PreFader`, `PostInsert`) = **`441` double-buffered stereo taps** (PR #166). Sorts intra-tier acyclic waves across Tier A (Tracks), Tier B (RackBuses), and Tier C (Send -> Master), deterministically breaks self-edges/upstream/cycle back-edges onto `N-1`, validates routes via non-mutating iterative DFS over all `275` logical endpoints (`kLogicalNodes = 275`), and supports muted/ghost key masking (`setMutedMask`, `ghostKeyRacksMask`). **ADR-TWL-09 BOMB #1:** Rack Mute/Solo gates child Track contribution to `rackBus`, Track Send A/B taps, Track Direct Out, and Sidechain PostFader taps, while **preserving** Sidechain PreFader Ghost Key subscription and the real Zero-Cost Gate when settled closed with no ghost key or FX tails.
@@ -199,7 +199,7 @@ The `two-layer` engine upgrades the legacy single-scene 34-slot signal flow into
 
 ## 4. External CLAP Plugin Host (`src/plugin/`, `sp16plugins` SPEC 0.2), Presets (`src/presets/`) & Secondary Audio (`src/audio/`)
 
-> **Important `v0.2.0` Architecture Fact:** `livesp16` **`v0.2.0`** hosts **external CLAP plugins** (`third_party/clap`, `0% JUCE`, zero `LV2`/`liblilv`, zero embedded Zynthian catalogs) conforming to **[`sp16plugins` SPEC 0.2](../sp16plugins-compliance.md)** across both `PLUGIN` tracks (`track.plugin`) and FX slots (`fx.pluginSelect`), paired with unified preset storage in `src/presets/`. In `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json`, `zynCatalog` reports `pluginsCount: 0`, `pagesCount: 0`.
+> **Important `v1.0.0` Architecture Fact:** `livesp16` **`v1.0.0`** hosts **external CLAP plugins** (`third_party/clap`, `0% JUCE`, zero `LV2`/`liblilv`, zero embedded Zynthian catalogs) conforming to **[`sp16plugins` SPEC 0.2](../sp16plugins-compliance.md)** across both `PLUGIN` tracks (`track.plugin`) and FX slots (`fx.pluginSelect`), paired with unified preset storage in `src/presets/`. In `dist/livesp16-atlas/index/livesp16-ui-and-params-map.json`, `zynCatalog` reports `pluginsCount: 0`, `pagesCount: 0`.
 
 ```mermaid
 flowchart LR

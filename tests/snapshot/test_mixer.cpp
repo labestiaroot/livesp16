@@ -1,6 +1,7 @@
 // MIXER v2 (Two-Layer Layer 1 Racks <-> Layer 2 Tracks, compact 5-item rail, GR bar) and its CLR mute/solo header.
 #include "snapshot/Fixture.h"
 
+#include "gui/core/CommandIds.h"
 #include "gui/core/Layout.h"
 #include "gui/core/Touch.h"
 #include "gui/screens/effects/FxView.h"
@@ -96,9 +97,15 @@ TEST_CASE("snapshot.mixer: the touch fader covers the whole 0-127 volume range",
         const auto r = gui::ChannelStrip::d2MeterRect(gui::ChannelStrip::d2Rect(3, kD2StripTop, kD2StripH));
         const float cx = r.x + r.w / 2;
         const float mid = r.y + r.h / 2;
+        fx.cmds.clear();
         dragVolume(fx, 3, cx, mid, r.y - 20);
+        CHECK(std::any_of(fx.cmds.begin(), fx.cmds.end(), [](const gui::UiCommand& c)
+                          { return c.id == gui::cmd::kRackSetVolume && c.a == 2 && c.b == 127; }));
         CHECK(fx.shell->state().racks[2].volume == 127);
+        fx.cmds.clear();
         dragVolume(fx, 3, cx, r.y + 8, r.y + r.h + 20); // full span in PR-B4A Relative pickup mode
+        CHECK(std::any_of(fx.cmds.begin(), fx.cmds.end(), [](const gui::UiCommand& c)
+                          { return c.id == gui::cmd::kRackSetVolume && c.a == 2 && c.b == 0; }));
         CHECK(fx.shell->state().racks[2].volume == 0);
     }
     // Layer 2 (Tracks) on PR-D2 Mixer: dragging fader 3 updates track.volume to 127 and 0.

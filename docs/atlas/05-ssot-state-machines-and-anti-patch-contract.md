@@ -1,11 +1,11 @@
 ---
 id: 05-ssot-state-machines-and-anti-patch-contract
 title: 'SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract'
-version: '0.0.1'
-git_commit: 'dde77161cf19'
+version: '1.0.0'
+git_commit: 'c3c798c5cc29'
 parent: "./INDEX.md"
 status: active
-date: '2026-12-22'
+date: '2026-12-26'
 ssot_campaign: 'SSOT-01..SSOT-10 CLOSED — PR #117..#122 (5c6dca44..ee33cb0a)'
 wiring_invariants: 'SSOT-W1..SSOT-W3 — D1..D7 multi-model re-audit; track.exchange retired (PR-H2 3d4a28cb/f8eef801)'
 clean_room_policy: 'INV-FW-03'
@@ -23,7 +23,7 @@ clean_room_policy: 'INV-FW-03'
 
 ## 1. Executive Summary & Hybrid 3x Consensus Audit Methodology
 
-This chapter codifies the **single source of truth (SSOT) state-machine contract** for `SP16:LIVE` (`livesp16` `v0.0.1`, audit commit `e3bbd3a9`). It is the result of a **hybrid 9-scope audit (W1..W9)** that exhaustively traced ownership, read/write edges, and state duplication across all **19/19 `src/` modules** and **1,047 indexed files** (`1,030` src + `388` tests at baseline `7c0cd0b4b368`, expanding to `1,047` files under the audit corpus). The audit was executed under a **multi-pass consensus protocol** to eliminate single-reviewer bias:
+This chapter codifies the **single source of truth (SSOT) state-machine contract** for `SP16:LIVE` (`livesp16` `v1.0.0`, originally audited at `e3bbd3a9`, synced to `c3c798c5cc29`). It is the result of a **hybrid 9-scope audit (W1..W9)** that exhaustively traced ownership, read/write edges, and state duplication across all **19/19 `src/` modules** and **1,047 indexed files** (`1,030` src + `388` tests at baseline `7c0cd0b4b368`, expanding to `1,047` files under the audit corpus). The audit was executed under a **multi-pass consensus protocol** to eliminate single-reviewer bias:
 
 | Pass | Scope Coverage | Consensus | Method |
 | :--- | :--- | :--- | :--- |
@@ -86,7 +86,7 @@ Each scope below documents what it **OWNS**, **READS**, **WRITES**, and **NEEDS*
 - **Touch Strip USER1/USER2 Two-Layer Targets:** TRACK | RACK | SEND layer selectors exposing Rack (`rack.volume/pan/send/sendB/fx1..3`) and Send (`project.send*Volume, sendA/B.fx1..2`) targets in Ribbon, MotionPlayer, TouchStripScreen, and MotionScreen (preserving `sizeof(EngineMsg) <= 32`). State resides in `Ribbon` / `MotionPlayer` under Owner 4 / Owner 2.
 | **W3** | `plugin/`, `engine/bridge/`, `audio/` | CLAP `Instance`/`Host`/`DsoRegistry`, `EngineBridge` (SPSC 4096 / MPSC 256 / RetireQueue 1024), `SecondaryBridge`, `DeviceManager`, `PluginTracks`, `PluginFxSlots` | `EngineBridge` install queue, `InstanceProcess` audio | `EngineBridge` installs, CLAP process calls, retire queue | Owner 1 (plugin state via bundle), Owner 2 (audio thread) |
 | **W4** | `engine/{seq,transport,scene,midi_rt}`, `midi/`, `sync/` | `Sequencer`, `ScenePatternSwitcher`, `ChainPlayer`, `Arranger`, `Transport`, `OutScheduler`, `PortManager`, `ProDjLinkListener`, `MidiStage` | Transport playing state, pattern scope, `EngineBridge` | `EventQueue` (slice), MIDI out, transport tempo/phase | Owner 1 (pattern/scene), Owner 2 (Engine step order) |
-| **W5** | `domain/`, `model/`, `edit/`, `params/`, `presets/`, `viewmodel/` | `Project`, `Scene`==Rack, `RackBus`, `Track`, `Pattern`, `CommandBus`, `Performer`, `EngineSync`, `FrameOps`, params catalogue (95), presets | `EngineBridge` feedback, `UiFeed` (read-only display) | `CommandBus` commands, `EngineSync` -> bridge, autosave triggers | Owner 2 (audio state via UiFeed), Owner 3 (storage) |
+| **W5** | `domain/`, `model/`, `edit/`, `params/`, `presets/`, `viewmodel/` | `Project`, `Scene`==Rack, `RackBus`, `Track`, `Pattern`, `CommandBus`, `Performer`, `EngineSync`, `FrameOps`, params catalogue (112), presets | `EngineBridge` feedback, `UiFeed` (read-only display) | `CommandBus` commands, `EngineSync` -> bridge, autosave triggers | Owner 2 (audio state via UiFeed), Owner 3 (storage) |
 | **W6** | `hal/`, `platform/*`, `base/`, `services/` | `CodecGroup`, `CodecMap`, `Imx6AudioSystem`, `SystemMonitor`, `PanelLink`, `SamplePool`, `PreviewService`, `Autosave`, `AtomicWriter`, `Log` | Hardware registers, `/proc/stat`, storage volumes | Telemetry JSON, log sinks, sample pool bytes, OS tuning | Owner 3 (self), Owner 1 (bundle save) |
 | **W7** | `app/` | `Bootstrap`, `UiSync`, `FrameAfsAndRack`, `FrameMixerAndTransport`, `FrameSceneManager`, `SurfaceHost`, `SampleHost`, `GuiHost`, `UtilitySync`, `BrowsePart` | `EngineBridge`, `UiFeed`, `SystemMonitor`, `CommandBus` | Engine install retries, UI sync, bootstrap wiring | Owners 1-4 (composition root) |
 | **W8** | `surface/` | `InputRouter`, `PadModes`, `LampModel`, `StepKeys`, `ShellPort`, `EncoderAccel` | `UiFeed` (playStep), `Engine` (via focus), `Performer` | Pad triggers (MPSC 256 live notes), lamp TX, mute/solo commands | Owner 4 (focus), Owner 1 (mute/solo via CommandBus) |

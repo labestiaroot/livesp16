@@ -11,9 +11,13 @@
 namespace engine
 {
 Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated once, here)
-    : fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),            // rt-ok: constructor
+                 // clang-format off
+    : stripModBusStore_(std::make_unique<mod::StripPlugModBus>()),                             // rt-ok: constructor
+      stripModBus_(*stripModBusStore_),                                                        // rt-ok: constructor
+      fxScenesStore_(std::make_unique<std::array<fxbank::FxSlotState, kScenes>>()),            // rt-ok: constructor
       fxScenes_(*fxScenesStore_), sidechainGraph_(std::make_unique<fxbank::SidechainGraph>()), // rt-ok: constructor
       flightRecorder_(std::make_unique<RtFlightRecorder>())                                    // rt-ok: constructor
+// clang-format on
 {
     b_ = std::make_unique<BlockBuffers>();                      // rt-ok: constructor
     inputTap_ = std::make_unique<base::capture::CaptureRing>(); // rt-ok: constructor
@@ -21,6 +25,7 @@ Engine::Engine() // rt-ok: message thread (the engine's buffers are allocated on
     inCollect_ = std::make_unique<std::array<Block, kInputs>>(); // rt-ok: constructor
     inReady_ = std::make_unique<std::array<Block, kInputs>>();   // rt-ok: constructor
     outBlock_ = std::make_unique<std::array<Block, kOutputs>>(); // rt-ok: constructor
+    router_.setFocusedTrackMirror(&focusedTrack_);
     midi_.attach(this);
 }
 
@@ -127,11 +132,12 @@ void Engine::prepare(const EngineConfig& config) // rt-ok: message thread (alloc
     b_->activeTracksMask.fill(0);
     b_->activeRacksMask = 0;
     b_->activeTrackPattern.fill(0);
-    feedAcc_.sceneTriggeredMask = 0;
-    feedAcc_.rackClip = 0;
-    for (auto& k : feedAcc_.rackPeak)
-        k[0] = k[1] = 0.0f;
-    std::fill(std::begin(feedAcc_.rackGrDb), std::end(feedAcc_.rackGrDb), 0.0f);
+    feedAcc_ = UiFeed{};
+    feed_.store(feedAcc_);
+    mapFeedAcc_ = PatternFxMapFeed{};
+    mapFeed_.store(mapFeedAcc_);
+    lastSwitcherMapGen_ = switcher_.mapGeneration();
+    lastFxMapGen_ = fx_.mapGeneration();
     outputs_.prepare(fs);
     outputs_.setTopology(config.topology);
     afs_.prepare(fs, config.topology.analogLoop || config.topology.invertAnalogReturn);
@@ -189,7 +195,9 @@ void Engine::installScene(const scene::SceneImage& im) noexcept
         sources_.setRackInput(s, t, tr.input);
         sources_.setChokeGroup(s, t, tr.chokeGroup);
         sources_.setPlayback(s, t, tr.playback);
-        voicePool_.setEnvParams(s, t, tr.env, ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
+        const double bpm = ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm();
+        sources_.envelopes().setParams(s, t, tr.env, bpm);
+        voicePool_.setEnvParams(s, t, tr.env, bpm);
     }
     for (int p = 0; p < seq::kPatterns; ++p)
     {
@@ -315,7 +323,7 @@ void Engine::activateScene(int s) noexcept
             src.setSample(samples_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)]);
             src.setPlayback(playback_.at(s, t));
             src.setSliceMap(m);
-            sources_.envelopes().setParams(t, env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)],
+            sources_.envelopes().setParams(s, t, env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)],
                                            ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm());
         }
         slicePads_.setMap(t, m);
@@ -394,8 +402,7 @@ void Engine::setEnvelope(int s, int t, const mod::AmpEnvParams& p) noexcept
     env_[static_cast<std::size_t>(s)][static_cast<std::size_t>(t)] = p;
     const double bpm = ctx_.bpm > 0.0 ? ctx_.bpm : transport_.bpm();
     voicePool_.setEnvParams(s, t, p, bpm);
-    if (s == currentScene())
-        sources_.envelopes().setParams(t, p, bpm);
+    sources_.envelopes().setParams(s, t, p, bpm);
 }
 
 int Engine::heardOffset(std::int64_t timeNs) const noexcept

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 namespace platform::imx6
 {
@@ -24,11 +25,18 @@ std::string pcmSetting(const hal::PlatformSettings& s, const char* key, const ch
     return v == "none" || v == "0" ? std::string() : v;
 }
 
-// A linear gain setting: `fallback` when absent, else clamped to [0, most].
+// A linear gain setting: `fallback` when absent, malformed, or non-finite, else clamped to [0, most].
 float gainSetting(const hal::PlatformSettings& s, const char* key, float fallback = 0.5f, float most = 1.0f)
 {
     const auto v = shared::setting(s, key);
-    return v.empty() ? fallback : std::clamp(static_cast<float>(std::strtod(v.c_str(), nullptr)), 0.0f, most);
+    if (v.empty())
+        return fallback;
+    char* end = nullptr;
+    const double parsed = std::strtod(v.c_str(), &end);
+    if (end == v.c_str() || ! std::isfinite(parsed) ||
+        std::fabs(parsed) > static_cast<double>(std::numeric_limits<float>::max()))
+        return fallback;
+    return std::clamp(static_cast<float>(parsed), 0.0f, most);
 }
 } // namespace
 

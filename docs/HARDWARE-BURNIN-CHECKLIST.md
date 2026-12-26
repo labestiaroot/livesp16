@@ -5,7 +5,7 @@ version: "1.0.0"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (NXP i.MX6Q, Linux 3.0.101, armel softfp <= GLIBC_2.13)"
 status: active
-date: "2026-12-27"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -124,7 +124,7 @@ Monitor **`StatusRow` (`BOTH`)** and `/tmp/livesp16/telemetry.json` between scen
 - [ ] Toggle Rack `MUTE` / `SOLO` (`MUTE + Pad` / `Hold MUTE + Pad`) and verify muted Racks drop to zero DSP cost (**`-90 dBFS`** Main / **`-120 dBFS`** Phones idle sleep) and unmute sample-accurately on the beat.
 - [ ] Press **`STOP`** once (`StopAction::Loops`: `2 ms` loop fade, tails ring) and twice (`StopAction::All`: clean full silence).
 
-### 3.2 `DeviceChain` (`6/4/4/4/6`), Studio DSP, `SidechainGraph`, `XyFx` & CLAP (`sp16plugins` SPEC 0.2)
+### 3.2 `DeviceChain` (`3/3/2/2/3`), Studio DSP, `SidechainGraph`, `XyFx` & CLAP (`sp16plugins` SPEC 0.2)
 - [ ] Open `BUSES` (`device.matrix`) and `DEVICE CHAIN FX` (`device.fx`): insert Studio DSP (`Utility`, `Studio EQ` FFT, `Studio Comp` with external sidechain key, `Auto Filter`, `Saturator` 2×, `Multi Delay` / `Multi Reverb` live algorithm crossfade, `Master Limiter`), reorder (`<`/`>`), and confirm cyclic sidechain routes (`A -> B -> A`) are rejected cleanly.
 - [ ] Open **`XY FX`** (`xyfx`) from ContextBar: sweep 2D pad across stateless and stateful (`LOOPER` / `BEAT REPEAT` / `TAPE STOP` / `SPIRAL`, `705,600 B` off-RT supervisor install) effects, testing `HOLD`, `LATCH`, `BYPASS`, and Touch Strip binding (`0` XRUNs).
 - [ ] Load an `armel` `.clap` instrument/effect from `<USB>/Plugins/` (`sp16plugins` SPEC 0.2): verify `org.sixteen.screen/1` & `/2`, `6`-encoder `RemoteControls`, `SAVE PRESET` to `<USB>/Presets/Plugins/`, and clean hot-swap / `2 s` tail ring-out.
@@ -179,7 +179,7 @@ Perform this test **last** as it powers down the hardware unit.
 | `Pro DJ Link` (`UDP 50000–50002`, IPv4-only) | `____ peers / ____ BPM` | `[ ]` |
 | 16 Pads, Touch `RX[0x2C..0x2F]`, Touch Strip (`CDC-SPI-32`), Encoders | `All OK` | `[ ]` |
 | Stress: `16×16` Racks, `48` Voices, `-90/-120 dBFS` Idle-Sleep | `0 XRUNs / Sleep OK` | `[ ]` |
-| Stress: `DeviceChain` (`6/4/4/4/6`), `XyFx`, CLAP (`SPEC 0.2`) | `0 XRUNs / CLAP OK` | `[ ]` |
+| Stress: `DeviceChain` (`3/3/2/2/3`), `XyFx`, CLAP (`SPEC 0.2`) | `0 XRUNs / CLAP OK` | `[ ]` |
 | Stress: `LiveSampler` (Retro, Overdub, Auto-Slice) & `H-1`/`H-9` Save | `Atomic save OK` | `[ ]` |
 | Shutdown: `POWER` (`RX[5] bit 4`) -> `RED-09` -> `rc=76` Standby | `Clean power-off + resume` | `[ ]` |
 

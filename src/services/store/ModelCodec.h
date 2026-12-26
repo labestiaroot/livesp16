@@ -13,6 +13,8 @@
 #pragma once
 
 #include "model/Reflect.h"
+#include "model/SliceTable.h"
+#include "params/Params.h"
 #include "services/store/Cbor.h"
 
 #include <algorithm>
@@ -266,6 +268,12 @@ template <typename T> constexpr bool isValidEnumValue(std::int64_t v) noexcept
         return v >= 0 && v <= static_cast<std::int64_t>(model::LockChange::Ring);
     else if constexpr (std::is_same_v<T, model::LfoShape>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::LfoShape::Pulse12);
+    else if constexpr (std::is_same_v<T, model::LfoTriggerMode>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::LfoTriggerMode::OneShot);
+    else if constexpr (std::is_same_v<T, model::LfoTriggerOn>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::LfoTriggerOn::Both);
+    else if constexpr (std::is_same_v<T, model::lfo::SyncTable>)
+        return v >= 0 && v <= static_cast<std::int64_t>(model::lfo::SyncTable::Musical);
     else if constexpr (std::is_same_v<T, model::PresetOrigin>)
         return v >= 0 && v <= static_cast<std::int64_t>(model::PresetOrigin::Init);
     else if constexpr (std::is_same_v<T, model::TrackRate>)
@@ -459,6 +467,15 @@ inline void sanitizeEffectSlot(model::EffectSlot& slot, const std::string& slotP
         report.warn(slotPath + ".type", "invalid EffectType (reset to Off)");
         slot.type = model::EffectType::Off;
     }
+    for (std::size_t k = 0; k < slot.params.size(); ++k)
+    {
+        const double v = slot.params[k];
+        if (! std::isfinite(v) || v < 0.0 || v > 1.0)
+        {
+            report.warn(slotPath + ".params[" + std::to_string(k) + "]", "out of range (clamped)");
+            slot.params[k] = std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+        }
+    }
     if (static_cast<std::uint8_t>(slot.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
     {
         report.warn(slotPath + ".preset.origin", "invalid PresetOrigin (reset to None)");
@@ -476,6 +493,16 @@ inline void sanitizeEffectSlot(model::EffectSlot& slot, const std::string& slotP
         {
             report.warn(slotPath + ".memory[" + std::to_string(m) + "].type", "invalid EffectType (reset to Off)");
             mem.type = model::EffectType::Off;
+        }
+        for (std::size_t k = 0; k < mem.params.size(); ++k)
+        {
+            const double v = mem.params[k];
+            if (! std::isfinite(v) || v < 0.0 || v > 1.0)
+            {
+                report.warn(slotPath + ".memory[" + std::to_string(m) + "].params[" + std::to_string(k) + "]",
+                            "out of range (clamped)");
+                mem.params[k] = std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+            }
         }
         if (static_cast<std::uint8_t>(mem.preset.origin) > static_cast<std::uint8_t>(model::PresetOrigin::Init))
         {
@@ -738,6 +765,11 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
         {
             auto& track = scene.tracks[static_cast<std::size_t>(t)];
             const std::string trackPath = rackPath + ".tracks[" + std::to_string(t) + "]";
+            if (track.colour < 0 || track.colour >= model::kPaletteColours)
+            {
+                report.warn(trackPath + ".colour", "out of range (clamped)");
+                track.colour = std::clamp(track.colour, 0, model::kPaletteColours - 1);
+            }
             if (static_cast<std::uint8_t>(track.type) > static_cast<std::uint8_t>(model::TrackType::Plugin))
             {
                 report.warn(trackPath + ".type", "invalid TrackType (reset to Sample)");
@@ -776,10 +808,56 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 report.warn(trackPath + ".ampEnv.releaseCurve", "invalid EnvelopeCurve (reset to Linear)");
                 track.ampEnv.releaseCurve = model::EnvelopeCurve::Linear;
             }
+            if (! std::isfinite(track.ampEnv.decay) || track.ampEnv.decay < 0.0 || track.ampEnv.decay > 1.0)
+            {
+                report.warn(trackPath + ".ampEnv.decay", "out of range (clamped)");
+                track.ampEnv.decay = std::isfinite(track.ampEnv.decay) ? std::clamp(track.ampEnv.decay, 0.0, 1.0) : 0.0;
+            }
+            if (! std::isfinite(track.ampEnv.sustain) || track.ampEnv.sustain < 0.0 || track.ampEnv.sustain > 1.0)
+            {
+                report.warn(trackPath + ".ampEnv.sustain", "out of range (clamped)");
+                track.ampEnv.sustain =
+                    std::isfinite(track.ampEnv.sustain) ? std::clamp(track.ampEnv.sustain, 0.0, 1.0) : 1.0;
+            }
             if (static_cast<std::uint8_t>(track.lfo.shape) > static_cast<std::uint8_t>(model::LfoShape::Pulse12))
             {
                 report.warn(trackPath + ".lfo.shape", "invalid LfoShape (reset to Sine)");
                 track.lfo.shape = model::LfoShape::Sine;
+            }
+            if (static_cast<std::uint8_t>(track.lfo.triggerMode) >
+                static_cast<std::uint8_t>(model::LfoTriggerMode::OneShot))
+            {
+                report.warn(trackPath + ".lfo.triggerMode", "invalid LfoTriggerMode (reset to Retrigger)");
+                track.lfo.triggerMode = model::LfoTriggerMode::Retrigger;
+            }
+            if (static_cast<std::uint8_t>(track.lfo.triggerOn) > static_cast<std::uint8_t>(model::LfoTriggerOn::Both))
+            {
+                report.warn(trackPath + ".lfo.triggerOn", "invalid LfoTriggerOn (reset to Pad)");
+                track.lfo.triggerOn = model::LfoTriggerOn::Pad;
+            }
+            if (static_cast<std::uint8_t>(track.lfo.syncTable) >
+                static_cast<std::uint8_t>(model::lfo::SyncTable::Musical))
+            {
+                report.warn(trackPath + ".lfo.syncTable", "invalid SyncTable (reset to Steps)");
+                track.lfo.syncTable = model::lfo::SyncTable::Steps;
+            }
+            if (! std::isfinite(track.lfo.speed) || track.lfo.speed < 0.0 ||
+                track.lfo.speed > static_cast<double>(model::lfo::kKnobMax))
+            {
+                report.warn(trackPath + ".lfo.speed", "out of range (clamped)");
+                track.lfo.speed = std::isfinite(track.lfo.speed)
+                                      ? std::clamp(track.lfo.speed, 0.0, static_cast<double>(model::lfo::kKnobMax))
+                                      : 21.0;
+            }
+            if (track.lfo.phaseOffset < 0 || track.lfo.phaseOffset > 127)
+            {
+                report.warn(trackPath + ".lfo.phaseOffset", "out of range (clamped)");
+                track.lfo.phaseOffset = std::clamp(track.lfo.phaseOffset, 0, 127);
+            }
+            if (track.lfo.randomSeedCount < 0 || track.lfo.randomSeedCount > 127)
+            {
+                report.warn(trackPath + ".lfo.randomSeedCount", "out of range (clamped)");
+                track.lfo.randomSeedCount = std::clamp(track.lfo.randomSeedCount, 0, 127);
             }
             for (int k = 0; k < model::kLfoTargets; ++k)
             {
@@ -797,6 +875,49 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                 }
             }
             model::normalizeLfo(track.lfo);
+            // Sanitize legacy scalar `lfo.depth` (0..127) AFTER `normalizeLfo()` so negative legacy depths
+            // (e.g. -150 -> targets[0].depth = -100) are promoted into bipolar `targets[0].depth` before
+            // clamping the legacy mirror to [0, 127].
+            if (track.lfo.depth < 0 || track.lfo.depth > 127)
+            {
+                report.warn(trackPath + ".lfo.depth", "out of range (clamped)");
+                track.lfo.depth = std::clamp(track.lfo.depth, 0, 127);
+            }
+            {
+                auto& slices = track.slices;
+                constexpr int kMaxSlices = model::slice::kTableSlices;
+                if (slices.gridCount < 1 || slices.gridCount > kMaxSlices)
+                {
+                    report.warn(trackPath + ".slices.gridCount", "out of range (clamped)");
+                    slices.gridCount = std::clamp(slices.gridCount, 1, kMaxSlices);
+                }
+                if (slices.windowOffset < 0 || slices.windowOffset > slices.gridCount - 1)
+                {
+                    report.warn(trackPath + ".slices.windowOffset", "out of range (clamped)");
+                    slices.windowOffset = std::clamp(slices.windowOffset, 0, slices.gridCount - 1);
+                }
+                if (slices.colours.size() > static_cast<std::size_t>(kMaxSlices))
+                {
+                    report.warn(trackPath + ".slices.colours", "truncated to " + std::to_string(kMaxSlices));
+                    slices.colours.resize(static_cast<std::size_t>(kMaxSlices));
+                }
+                bool colourClamped = false;
+                for (auto& col : slices.colours)
+                {
+                    if (col < -1 || col > model::kPaletteColours - 1)
+                    {
+                        col = std::clamp<std::int64_t>(col, -1, model::kPaletteColours - 1);
+                        colourClamped = true;
+                    }
+                }
+                if (colourClamped)
+                    report.warn(trackPath + ".slices.colours", "out of range (clamped)");
+                if ((slices.grids.size() & 1u) != 0)
+                {
+                    report.warn(trackPath + ".slices.grids", "odd length (dropped trailing element)");
+                    slices.grids.pop_back();
+                }
+            }
             if (static_cast<std::uint8_t>(track.plugin.mark.origin) >
                 static_cast<std::uint8_t>(model::PresetOrigin::Init))
             {
@@ -873,7 +994,20 @@ inline void sanitizeProject(model::Project& project, DecodeReport& report)
                         locksModified = true;
                         continue;
                     }
-                    if (! std::isfinite(lock.value))
+                    if (const auto* spec = params::forLock(lock.slot))
+                    {
+                        if (! std::isfinite(lock.value))
+                        {
+                            lock.value = spec->defaultValue;
+                            locksModified = true;
+                        }
+                        else if (lock.value < spec->minValue || lock.value > spec->maxValue)
+                        {
+                            lock.value = std::clamp(lock.value, spec->minValue, spec->maxValue);
+                            locksModified = true;
+                        }
+                    }
+                    else if (! std::isfinite(lock.value))
                     {
                         lock.value = 0.0;
                         locksModified = true;

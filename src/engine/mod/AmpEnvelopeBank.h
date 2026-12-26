@@ -40,6 +40,7 @@
 // stored or locked value"); setParams keeps the stored values unmodulated.
 #pragma once
 
+#include "base/Limits.h"
 #include "engine/Block.h"
 #include "engine/mod/AmpEnvelopeKernels.h"
 #include "engine/mod/AmpEnvelopeParams.h"
@@ -78,8 +79,16 @@ public:
 
     void prepare(double sampleRate) noexcept; // message thread: tables + every lane idle with ENV-011 defaults
     void setTempo(double bpm) noexcept;       // sync lengths; recomputes only when bpm changed (≤ once per block)
+    void setFocusedRack(int rack) noexcept;
+    void setParams(int rack, int lane, const AmpEnvParams& p, double bpm) noexcept;
+    const AmpEnvParams& params(int rack, int lane) const noexcept
+    {
+        const auto ri = static_cast<std::size_t>(rack & (base::kScenes - 1));
+        const auto li = (lane >= 0 && lane < N) ? static_cast<std::size_t>(lane) : std::size_t{0};
+        return rackBase_[ri][li];
+    }
     void setParams(int lane, const AmpEnvParams&, double bpm) noexcept;
-    const AmpEnvParams& params(int lane) const noexcept { return base_[static_cast<std::size_t>(lane)]; }
+    const AmpEnvParams& params(int lane) const noexcept { return params(focusedRack_, lane); }
     // The matrix's modulation of VELOCITY / ATTACK / HOLD / RELEASE / DECAY / SUSTAIN (others: ignored); null = none.
     void setModulation(int lane, AmpEnvField field, const ModValue* v) noexcept;
     // The index `field` plays at for a stored or locked `index` (the modulation applied; tests).
@@ -169,6 +178,9 @@ private:
     std::array<bool, N> gateNote_{};
     std::array<std::int32_t, N> noteId_{}; // the sounding note's id (an Off of another id is ignored)
     // Parameters and the queued events of this block.
+    int focusedRack_ = 0;
+    double lastBpm_ = 120.0;
+    std::array<std::array<AmpEnvParams, N>, base::kScenes> rackBase_{};
     std::array<AmpEnvParams, N> base_{};
     std::array<std::array<ModValue, kAmpEnvModSlots>, N> mod_{}; // Velocity, Attack, Hold, Release, Decay, Sustain
     std::array<std::uint8_t, N> modMask_{};                      // bit slot = field is modulated

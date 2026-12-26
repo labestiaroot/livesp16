@@ -33,6 +33,7 @@
 #include "engine/notes/TrackSettings.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <span>
 
@@ -128,7 +129,14 @@ public:
     // Parameter changes of the [scene][track] settings; type and input changes of the current scene reach the sinks.
     void setTrackParam(int scene, int track, TrackField, float value) noexcept;
     void setPadMode(PadMode) noexcept;
-    void setSelected(int track) noexcept { pads_.selected = static_cast<std::uint8_t>(track & kTrackMask); }
+    void setSelected(int track) noexcept
+    {
+        const auto t = static_cast<std::uint8_t>(track & kTrackMask);
+        pads_.selected = t;
+        if (focusedTrackMirror_ != nullptr)
+            focusedTrackMirror_->store(t, std::memory_order_relaxed);
+    }
+    void setFocusedTrackMirror(std::atomic<std::uint8_t>* mirror) noexcept { focusedTrackMirror_ = mirror; }
     void setShift(bool held) noexcept { pads_.shift = held; }
     void setScene(int scene) noexcept;
     void setFocusedRack(int rack) noexcept;
@@ -242,6 +250,7 @@ private:
     mix::Mixer* mixer_ = nullptr;
     LiveHitSink* liveHits_ = nullptr;
     voice::SlicePadLocks* slicePads_ = nullptr;
+    std::atomic<std::uint8_t>* focusedTrackMirror_ = nullptr;
     int scene_ = 0;
     int focusedRack_ = 0;
     bool focusedRackDiverged_ = false;

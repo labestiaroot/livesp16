@@ -756,13 +756,37 @@ private:
         const float aw = 1.0f / static_cast<float>(atlas_.width()), ah = 1.0f / static_cast<float>(atlas_.height());
         for (const auto& c : list.commands())
         {
+            const bool hasClip = c.clip.w > 0.0f && c.clip.h > 0.0f;
+            const float cl0 = hasClip ? ox + c.clip.x * s : 0.0f;
+            const float ct0 = hasClip ? oy + c.clip.y * s : 0.0f;
+            const float cr0 = hasClip ? ox + c.clip.right() * s : 0.0f;
+            const float cb0 = hasClip ? oy + c.clip.bottom() * s : 0.0f;
             if (c.op == DrawCmd::Op::Image)
             {
                 if (c.image == nullptr || c.rect.w <= 0.0f || c.rect.h <= 0.0f)
                     continue;
-                ensureBatch(BatchKind::Image, true, c.image);
                 const float x0 = ox + c.rect.x * s, y0 = oy + c.rect.y * s;
-                emitTexQuad(x0, y0, x0 + c.rect.w * s, y0 + c.rect.h * s, 0, 0, 1, 1, c.argb);
+                const float iw = c.rect.w * s, ih = c.rect.h * s;
+                const float x1 = x0 + iw, y1 = y0 + ih;
+                if (hasClip)
+                {
+                    const float qx0 = std::max(x0, cl0);
+                    const float qy0 = std::max(y0, ct0);
+                    const float qx1 = std::min(x1, cr0);
+                    const float qy1 = std::min(y1, cb0);
+                    if (qx1 <= qx0 || qy1 <= qy0)
+                        continue;
+                    const float invW = 1.0f / iw, invH = 1.0f / ih;
+                    const float u0 = (qx0 - x0) * invW, v0 = (qy0 - y0) * invH;
+                    const float u1 = (qx1 - x0) * invW, v1 = (qy1 - y0) * invH;
+                    ensureBatch(BatchKind::Image, true, c.image);
+                    emitTexQuad(qx0, qy0, qx1, qy1, u0, v0, u1, v1, c.argb);
+                }
+                else
+                {
+                    ensureBatch(BatchKind::Image, true, c.image);
+                    emitTexQuad(x0, y0, x1, y1, 0, 0, 1, 1, c.argb);
+                }
                 continue;
             }
             if (c.op == DrawCmd::Op::Text)
@@ -776,11 +800,6 @@ private:
                     pen -= c.align == Align::Centre ? w * 0.5f : w;
                 }
                 const float baseline = oy + c.rect.y * s + m.baselineBelowCentre();
-                const bool hasClip = c.clip.w > 0.0f && c.clip.h > 0.0f;
-                const float cl0 = hasClip ? ox + c.clip.x * s : 0.0f;
-                const float ct0 = hasClip ? oy + c.clip.y * s : 0.0f;
-                const float cr0 = hasClip ? ox + c.clip.right() * s : 0.0f;
-                const float cb0 = hasClip ? oy + c.clip.bottom() * s : 0.0f;
                 for (std::size_t i = 0; i < text.size();)
                 {
                     const auto* g = atlas_.find(c.style, nextCodepoint(text, i));
@@ -828,16 +847,35 @@ private:
             const float r = std::min(c.radius * s, std::min(hw, hh));
             if (c.op == DrawCmd::Op::Fill && r <= 0.0f)
             {
+                float qx0 = x0, qy0 = y0, qx1 = x0 + 2.0f * hw, qy1 = y0 + 2.0f * hh;
+                if (hasClip)
+                {
+                    qx0 = std::max(qx0, cl0);
+                    qy0 = std::max(qy0, ct0);
+                    qx1 = std::min(qx1, cr0);
+                    qy1 = std::min(qy1, cb0);
+                    if (qx1 <= qx0 || qy1 <= qy0)
+                        continue;
+                }
                 const bool opaque = (c.argb >> 24) == 0xFFu;
                 ensureBatch(BatchKind::Solid, ! opaque, nullptr);
-                emitSolidQuad(x0, y0, x0 + 2.0f * hw, y0 + 2.0f * hh, c.argb);
+                emitSolidQuad(qx0, qy0, qx1, qy1, c.argb);
                 continue;
             }
-            ensureBatch(BatchKind::Rounded, true, nullptr);
             const float cx = x0 + hw, cy = y0 + hh;
             const float grow = sw * 0.5f + 1.0f; // room for the outline and the anti-aliased edge
-            emitRoundedQuad(x0 - grow, y0 - grow, x0 + 2.0f * hw + grow, y0 + 2.0f * hh + grow, cx, cy, hw, hh, r, sw,
-                            c.argb);
+            float qx0 = x0 - grow, qy0 = y0 - grow, qx1 = x0 + 2.0f * hw + grow, qy1 = y0 + 2.0f * hh + grow;
+            if (hasClip)
+            {
+                qx0 = std::max(qx0, cl0);
+                qy0 = std::max(qy0, ct0);
+                qx1 = std::min(qx1, cr0);
+                qy1 = std::min(qy1, cb0);
+                if (qx1 <= qx0 || qy1 <= qy0)
+                    continue;
+            }
+            ensureBatch(BatchKind::Rounded, true, nullptr);
+            emitRoundedQuad(qx0, qy0, qx1, qy1, cx, cy, hw, hh, r, sw, c.argb);
         }
         if (! batches_.empty())
         {

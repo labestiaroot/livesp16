@@ -8,8 +8,11 @@
 #include <alsa/asoundlib.h>
 
 #include <cerrno>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 namespace platform::shared::linux_alsa
 {
@@ -256,6 +259,15 @@ AlsaPcmDevice::~AlsaPcmDevice() { stop(); }
 R AlsaPcmDevice::open(hal::AudioDeviceInfo info, const std::string& name, const hal::AudioRequest& rq,
                       const base::threads::ThreadMap& map, base::threads::Role role)
 {
+    if (! std::isfinite(rq.rate) || rq.rate < 1.0 ||
+        rq.rate > static_cast<double>(std::numeric_limits<unsigned>::max() - 1u))
+        return R::failure("Invalid audio sample rate", name);
+    if (rq.periodFrames <= 0 || rq.periods <= 0)
+        return R::failure("Invalid audio buffer geometry", name);
+    const auto reqPeriod = static_cast<std::uint64_t>(rq.periodFrames);
+    const auto reqPeriods = static_cast<std::uint64_t>(rq.periods);
+    if (reqPeriod > static_cast<std::uint64_t>(std::numeric_limits<snd_pcm_uframes_t>::max()) / reqPeriods)
+        return R::failure("Invalid audio buffer geometry", name);
     std::unique_ptr<AlsaPcmDevice> d(new AlsaPcmDevice(std::move(info), map, role));
     d->playback_ = std::make_unique<Pcm>();
     if (int e = snd_pcm_open(&d->playback_->pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, 0); e < 0)
@@ -264,11 +276,13 @@ R AlsaPcmDevice::open(hal::AudioDeviceInfo info, const std::string& name, const 
         const char* why = e == -EBUSY ? "The audio device is in use by another program" : "Cannot open the audio device";
         return R::failure(why, alsaError(name.c_str(), e));
     }
-    Params p {static_cast<unsigned>(rq.rate + 0.5), static_cast<snd_pcm_uframes_t>(rq.periodFrames),
-              static_cast<snd_pcm_uframes_t>(rq.periodFrames) * static_cast<snd_pcm_uframes_t>(rq.periods)};
+    Params p{static_cast<unsigned>(rq.rate + 0.5), static_cast<snd_pcm_uframes_t>(reqPeriod),
+             static_cast<snd_pcm_uframes_t>(reqPeriod * reqPeriods)};
     if (auto r = configure(d->playback_->pcm, rq.outputChannels, d->playback_->format, d->playback_->channels, p);
         ! r)
         return r.error();
+    if (p.period == 0 || p.buffer < p.period)
+        return R::failure("The audio device returned an invalid buffer geometry", name);
 
     if (rq.inputChannels != 0)
     {

@@ -21,7 +21,7 @@
 //
 // Threads: everything but prepare() runs on the audio thread, inside the engine block, in this order:
 //   sequencer/router (triggers, step locks)  →  sources call set()/clear()  →  applyBlock() once  →  voices
-// Fixed arrays (16 tracks × 8 destination slots × the sources); nothing allocates, locks or does I/O. Dirty flags: a
+// Fixed arrays (16 tracks × 16 destination slots × the sources); nothing allocates, locks or does I/O. Dirty flags: a
 // slot is applied when its value changed, when it was touched (touch(): the destination's base changed — a step
 // lock, a scene switch) or once when its last source was cleared (release); free slots cost nothing.
 #pragma once

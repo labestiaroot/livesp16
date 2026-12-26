@@ -105,8 +105,8 @@ public:
     // Restarts, locks, one value per LFO → the matrix (and optional CLAP strip-mod callbacks).
     void prepareSeqModBlock(const BlockContext& ctx, std::uint16_t emitRacksMask) noexcept;
     void process(const BlockContext& ctx, int scene, std::span<const notes::NoteEvent> events, ModMatrix& matrix,
-                 TrackPlugModPush pushTrack = nullptr, FxPlugModPush pushFx = nullptr,
-                 void* plugUser = nullptr) noexcept;
+                 TrackPlugModPush pushTrack = nullptr, FxPlugModPush pushFx = nullptr, void* plugUser = nullptr,
+                 const fxbank::FxSlotBank* fx = nullptr) noexcept;
     // Concurrent background-rack LFO processing (rack-explicit, no focusedRack() fallback when processing rack r).
     void processBackgroundRacks(const BlockContext& ctx, int focusedScene, std::span<const notes::NoteEvent> events,
                                 fxbank::FxSlotBank& fx, ParamStateSink& sink, TrackPlugModPush pushTrack = nullptr,
@@ -156,6 +156,14 @@ private:
         float lastVal = -1.0f;
         bool active = false;
     };
+    static constexpr int kGlobalSendSlots = base::kSendBuses * base::kSendChainMax;
+    static constexpr int kGlobalSendKeys = kGlobalSendSlots * base::kKnobs;
+    struct SendModAccum
+    {
+        std::array<float, kGlobalSendKeys> amount{};
+        std::array<std::int8_t, kGlobalSendKeys> type{};
+        std::uint32_t activeMask = 0;
+    };
     static bool hasSeqModTarget(const LfoParams& p) noexcept;
     bool isTrackActive(int track, const LfoParams& p) const noexcept;
     void updateActiveBit(int scene, int track) noexcept;
@@ -199,6 +207,9 @@ private:
     std::array<std::uint16_t, kScenes> bgAppliedMask_{};
     std::uint16_t bgActiveRacksMask_ = 0;
     std::uint16_t bgAppliedRacksMask_ = 0;
+    std::array<std::int8_t, kGlobalSendKeys> bgSendPrevType_{};
+    std::uint32_t bgSendPrevMask_ = 0;
+    bool focusedSendValid_ = false;
 };
 
 // The engine's track destinations (ModMatrix::applyBlock → ParamStateSink), on top of their stored or locked base and

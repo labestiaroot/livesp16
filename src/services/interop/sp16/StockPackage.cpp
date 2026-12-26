@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <map>
 #include <set>
 #include <system_error>
@@ -49,9 +50,10 @@ std::string uniqueName(std::string name, std::set<std::string>& used)
     const auto dot = name.find_last_of('.');
     const std::string stem = dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
     const std::string ext = dot == std::string::npos || dot == 0 ? std::string() : name.substr(dot);
-    for (int n = 1;; ++n)
+    for (int n = 1; n <= static_cast<int>(kMaxZipEntries) + 1; ++n)
         if (auto c = stem + " (" + std::to_string(n) + ")" + ext; used.insert(lower(c)).second)
             return c;
+    return {};
 }
 
 // Calls f(node, track) for every node, `track` the index of the TrackData it is in (-1: none), with the importer's
@@ -113,16 +115,28 @@ bool sameContents(const StockPackage& package, const fs::path& folder)
     std::error_code ec;
     if (package.scenePack)
     {
-        auto have = readSmall(folder / std::string(kScenePackIdEntry), kMaxPrjBytes);
+        const auto idPath = folder / std::string(kScenePackIdEntry);
+        const auto idStatus = fs::symlink_status(idPath, ec);
+        if (ec || ! fs::is_regular_file(idStatus))
+            return false;
+        auto have = readSmall(idPath, kMaxPrjBytes);
         if (! have)
             return false;
         auto tree = readContainer(have.value());
-        return tree && tree.value() == *package.scenePack;
+        if (! tree || ! (tree.value() == *package.scenePack))
+            return false;
     }
     for (const auto& f : package.files)
     {
+        if (! isPlainEntryName(f.name))
+            return false;
         const auto p = folder / f.name;
-        if (! fs::is_regular_file(p, ec) || fs::file_size(p, ec) != f.data.size())
+        ec.clear();
+        const auto st = fs::symlink_status(p, ec);
+        if (ec || ! fs::is_regular_file(st))
+            return false;
+        const auto sz = fs::file_size(p, ec);
+        if (ec || sz != f.data.size())
             return false;
         auto have = readSmall(p, f.data.size() + 1);
         if (! have || have.value() != f.data)
@@ -148,7 +162,9 @@ std::string stemOf(const fs::path& file)
 
 Result<StockPackage> readPackage(std::span<const std::byte> bytes)
 {
-    auto zip = readZip(bytes, kMaxEntryBytes);
+    if (bytes.size() > kMaxPackageBytes)
+        return Result<StockPackage>::failure("The package is too large", std::to_string(bytes.size()) + " bytes");
+    auto zip = readZip(bytes, kMaxEntryBytes, kMaxTotalInflatedBytes);
     if (! zip)
         return zip.error();
     StockPackage out;
@@ -239,20 +255,49 @@ Result<StockPackage> packTree(const Node& project, std::string_view name, const 
             Packed p;
             if (auto sample = locate ? locate(original) : std::nullopt)
             {
-                if (sample->data.size() > static_cast<std::size_t>(INT32_MAX))
+                constexpr auto kMaxInt32 = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
+                const std::size_t reserved = scene >= 0 ? 2u : 1u;
+                const std::size_t needed = sample->sidecar ? 2u : 1u;
+                if (out.files.size() > kMaxZipEntries - reserved ||
+                    needed > kMaxZipEntries - reserved - out.files.size() || out.files.size() > kMaxInt32 - needed)
+                {
+                    failure = Result<StockPackage>::failure("Too many files for one package", original);
+                    return;
+                }
+                if (sample->data.size() > kMaxInt32)
                 {
                     failure = Result<StockPackage>::failure("A sample is too large for a package", original);
                     return;
                 }
+                if (sample->sidecar && sample->sidecar->size() > kMaxInt32)
+                {
+                    failure = Result<StockPackage>::failure("A sample sidecar is too large for a package", original);
+                    return;
+                }
                 p.entry = uniqueName(fileNameOf(original), used);
-                p.size = static_cast<std::int32_t>(sample->data.size());
-                out.files.push_back({p.entry, std::move(sample->data), kSampleLevel});
+                if (p.entry.empty())
+                {
+                    failure = Result<StockPackage>::failure("Too many colliding sample names in the package", original);
+                    return;
+                }
                 if (sample->sidecar)
                 {
                     auto datName = p.entry + std::string(kSidecarSuffix);
-                    used.insert(lower(datName));
+                    if (! isPlainEntryName(datName) || ! used.insert(lower(datName)).second)
+                    {
+                        failure =
+                            Result<StockPackage>::failure("A sample sidecar name collides in the package", datName);
+                        return;
+                    }
+                    p.size = static_cast<std::int32_t>(sample->data.size());
                     p.adjunct = static_cast<std::int32_t>(sample->sidecar->size());
+                    out.files.push_back({p.entry, std::move(sample->data), kSampleLevel});
                     out.files.push_back({std::move(datName), std::move(*sample->sidecar), kSidecarLevel});
+                }
+                else
+                {
+                    p.size = static_cast<std::int32_t>(sample->data.size());
+                    out.files.push_back({p.entry, std::move(sample->data), kSampleLevel});
                 }
             }
             else if (report != nullptr)
@@ -310,6 +355,8 @@ Result<Node> unpackSamples(const StockPackage& package, const fs::path& folder)
     // Crash-safe (FAT32): each sample via unique tmp + fsync + rename + dir sync, never in-place overwrite.
     for (const auto& f : package.files)
     {
+        if (! isPlainEntryName(f.name))
+            return Result<Node>::failure("The package holds a file in a folder or with an unsafe name", f.name);
         const std::span<const std::byte> view =
             f.data.empty() ? std::span<const std::byte>() : std::span<const std::byte>(f.data.data(), f.data.size());
         auto w = store::AtomicWriter::writeFileAtomically(folder / f.name, view);
@@ -352,6 +399,10 @@ struct Unpacked
 
 Result<Unpacked> unpackFile(const fs::path& file, const fs::path& diskRoot, StockPackage& package)
 {
+    std::error_code ec;
+    const auto sz = fs::file_size(file, ec);
+    if (! ec && sz > kMaxPackageBytes)
+        return Result<Unpacked>::failure("The package is too large", std::to_string(sz) + " bytes");
     auto bytes = base::os::readFile(file.string(), kMaxPackageBytes);
     if (! bytes)
         return Result<Unpacked>::failure("Could not read " + file.filename().string(), bytes.error().detail);

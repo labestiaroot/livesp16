@@ -4,11 +4,8 @@
 #include "base/os/File.h"
 #include "services/library/Locations.h"
 
-#include <atomic>
-#include <fstream>
 #include <string>
 #include <system_error>
-#include <vector>
 
 namespace services::library
 {
@@ -42,8 +39,6 @@ bool within(const fs::path& inner, const fs::path& outer)
     const auto rel = a.lexically_relative(b);
     return ! rel.empty() && *rel.begin() != "..";
 }
-
-std::atomic<unsigned> tmpSerial {0};
 } // namespace
 
 fs::path FileOps::uniqueChild(const fs::path& folder, const std::string& fileName)
@@ -63,7 +58,7 @@ fs::path FileOps::uniqueChild(const fs::path& folder, const std::string& fileNam
 Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
 {
     std::error_code ec;
-    if (isDir(source))
+    if (fs::is_directory(fs::symlink_status(source, ec)))
     {
         if (! fs::create_directory(target, ec))
             return fail("create", target, ec);
@@ -82,52 +77,11 @@ Result FileOps::copyTo(const fs::path& source, const fs::path& target) const
             return base::Error {"Cannot copy " + source.filename().string(), synced.error().detail};
         return target;
     }
-    std::ifstream in(source, std::ios::binary);
-    if (! in)
-        return fail("read", source, std::errc::no_such_file_or_directory);
-    fs::path tmp;
-    do
-        tmp = target.parent_path() / (target.filename().string() + ".tmp-" + std::to_string(tmpSerial.fetch_add(1)));
-    while (present(tmp));
-    bool ok = true;
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (! out)
-            return fail("write", target, std::errc::permission_denied);
-        step("write", tmp);
-        std::vector<char> buffer(1 << 20);
-        while (ok && in)
-        {
-            in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-            const auto got = in.gcount();
-            if (got > 0 && ! out.write(buffer.data(), got))
-                ok = false;
-        }
-        ok = ok && ! in.bad() && static_cast<bool>(out.flush());
-    }
-    std::string why;
-    if (ok)
-    {
-        if (auto synced = base::os::syncFile(tmp.string()))
-            step("fsync", tmp);
-        else
-            ok = false, why = synced.error().detail;
-    }
-    if (ok)
-    {
-        fs::rename(tmp, target, ec);
-        ok = ! ec;
-    }
-    if (! ok)
-    {
-        std::error_code ignore;
-        fs::remove(tmp, ignore);
-        return ec ? fail("copy", source, ec) : Result(base::Error {"Cannot copy " + source.filename().string(), why});
-    }
-    step("rename", target);
-    if (auto synced = base::os::syncDirectory(target.parent_path().string()); ! synced)
-        return base::Error {"Cannot copy " + source.filename().string(), synced.error().detail};
-    step("fsync-dir", target.parent_path());
+    base::os::CopyStepObserver onStep;
+    if (observer_)
+        onStep = [this](std::string_view s, const std::string& p) { step(s, fs::path(p)); };
+    if (auto r = base::os::copyRegularFileAtomically(source.string(), target.string(), onStep); ! r)
+        return base::Error{"Cannot copy " + source.filename().string(), r.error().detail};
     return target;
 }
 

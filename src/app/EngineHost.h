@@ -65,6 +65,7 @@ public:
     int outputPairs() const noexcept { return pairs_; } // device channel pairs with an engine port
     int inputChannels() const noexcept { return inputs_; }
     engine::UiFeed feed() const noexcept { return engine_->uiFeed(); }
+    engine::PatternFxMapFeed patternFxMapFeed() const noexcept { return engine_->patternFxMapFeed(); }
     // Message thread, once per UI frame: frees what the engine retired, services the FX instances and XyFx supervisor.
     void poll();
     void collect() { poll(); }
@@ -94,13 +95,13 @@ private:
     std::unique_ptr<engine::parallel::ForkJoin> forkJoin_;
     base::os::Thread dspThread_;
     bool padsDirect_ = false;
-    std::array<float*, engine::Engine::kOutputs> out_ {};
-    std::array<const float*, engine::Engine::kInputs> in_ {};
+    std::array<float*, engine::Engine::kOutputs> out_{};
+    std::array<const float*, engine::Engine::kInputs> in_{};
     int pairs_ = 1, inputs_ = 0;
     std::uint16_t availableOutputs_ = 1;
     bool unit_ = false;
-    std::atomic<int> sendPair_ {0}, returnPair_ {0};
-    std::atomic<int> outputLatency_ {0};
-    std::atomic<audio::bridge::BridgeSet*> bridges_ {nullptr};
+    std::atomic<int> sendPair_{0}, returnPair_{0};
+    std::atomic<int> outputLatency_{0};
+    std::atomic<audio::bridge::BridgeSet*> bridges_{nullptr};
 };
 } // namespace app

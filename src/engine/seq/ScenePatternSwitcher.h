@@ -112,7 +112,8 @@ struct SwitchResult
     bool sceneChanged = false; // … and it changed the scene
     bool masksChanged = false; // the pattern mute/solo masks to send to the mixer (at `frame`)
     int frame = 0;
-    float tempo = 0.0f; // > 0: SetTempo to send (scene BPM, SCN-004)
+    float tempo = 0.0f;                  // > 0: SetTempo to send (scene BPM, SCN-004)
+    std::uint16_t switchedRacksMask = 0; // bit r = rack/scene r switched this block
     bool muteLatchCommitted = false;
     std::uint16_t committedRackMuteMask = 0;
     std::array<std::uint16_t, base::kRacks> committedTrackMuteMask{};
@@ -186,6 +187,7 @@ public:
     std::uint8_t lastSwitchFrame() const noexcept { return lastSwitchFrame_; }
     std::uint16_t playingRacksMask() const noexcept { return playingRacksMask_; }
     std::uint32_t patternVersion() const noexcept { return patternVersion_; }
+    std::uint32_t mapGeneration() const noexcept { return mapGeneration_; }
     int patternLength(int scene, int pattern) const noexcept
     {
         return length_[scene & kSceneMask][pattern & kPatternMask];
@@ -214,7 +216,7 @@ private:
     void switchTo(double at, int frame, SwitchResult& r) noexcept;
     bool hasScopedPending() const noexcept { return scopedPendingScenesMask_ != 0; }
     bool hasArmedMutes() const noexcept;
-    void applyScopedQueue() noexcept;
+    std::uint16_t applyScopedQueue() noexcept;
     double lengthQuarters(int scene, int pattern) const noexcept
     {
         return static_cast<double>(length_[scene][pattern]) * kQuartersPerStep;
@@ -235,6 +237,7 @@ private:
     std::uint16_t scopedPendingScenesMask_ = 0;
     std::uint16_t playingRacksMask_ = 0xFFFFu;
     std::uint32_t patternVersion_ = 1;
+    std::uint32_t mapGeneration_ = 1;
     std::uint8_t lastSwitchFrame_ = 0;
     std::uint16_t armedRackMuteMask_ = 0;
     std::array<std::uint16_t, base::kRacks> armedTrackMuteMask_{};

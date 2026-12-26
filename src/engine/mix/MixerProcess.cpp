@@ -59,7 +59,8 @@ float SoftLimiter::shape(float x) const noexcept
 
 void SoftLimiter::processChannel(float* x, int n) const noexcept
 {
-    if (dsp::peakAbs(x, n) <= threshold_)
+    const float peak = dsp::peakAbs(x, n);
+    if (std::isfinite(peak) && peak <= threshold_)
         return; // transparent below −3 dBFS: nothing to do (the usual block)
     for (int i = 0; i < n; ++i)
         x[i] = shape(x[i]);

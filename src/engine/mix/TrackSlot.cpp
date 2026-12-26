@@ -153,6 +153,8 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
                     forkJoin_->recordSkippedWorker();
                 job(this, wave);
             }
+            if (sources_ != nullptr)
+                sources_->reconcileFadeMasks();
         }
         if (managedParallel)
         {
@@ -176,6 +178,8 @@ void TrackSlots::process(BlockBuffers& b, const Hooks& hooks) noexcept
                 forkJoin_->recordSkippedWorker();
             job(this, kAllTracks);
         }
+        if (sources_ != nullptr)
+            sources_->reconcileFadeMasks();
         if (managedParallel)
         {
             fx_->commitParallelSlotUpdates();
@@ -284,6 +288,8 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
                     forkJoin_->recordSkippedWorker();
                 singleRackJob(this, wave);
             }
+            if (sources_ != nullptr)
+                sources_->reconcileFadeMasks();
         }
         if (managedParallel)
         {
@@ -307,6 +313,8 @@ void TrackSlots::processSingleRack(int rack, BlockBuffers& b, std::uint16_t awak
                 forkJoin_->recordSkippedWorker();
             singleRackJob(this, kAllTracks);
         }
+        if (sources_ != nullptr)
+            sources_->reconcileFadeMasks();
         if (managedParallel)
         {
             fx_->commitParallelSlotUpdates();
@@ -539,6 +547,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
             forkJoin_->recordSkippedWorker();
         multiRackJob(&ctx, work);
     }
+    if (sources_ != nullptr)
+        sources_->reconcileFadeMasks();
     if (managedParallel)
     {
         fx_->commitParallelSlotUpdates();
@@ -646,6 +656,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         if (forkJoin_ != nullptr)
             forkJoin_->recordSkippedWorker();
         multiRackJob(&baseCtx, static_cast<std::uint32_t>(workRacksMask));
+        if (sources_ != nullptr)
+            sources_->reconcileFadeMasks();
         if (mixer_ != nullptr)
             mixer_->endTracksMultiRack(b, workRacksMask);
         return;
@@ -656,6 +668,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
     {
         forkJoin_->recordSkippedWorker();
         multiRackJob(&baseCtx, static_cast<std::uint32_t>(workRacksMask));
+        if (sources_ != nullptr)
+            sources_->reconcileFadeMasks();
         if (mixer_ != nullptr)
             mixer_->endTracksMultiRack(b, workRacksMask);
         return;
@@ -767,6 +781,8 @@ void TrackSlots::processMultiRack(std::uint16_t workRacksMask, BlockBuffers& b,
         forkJoin_->recordSkippedWorker();
         flatMultiRackJob(&fctx, 3u);
     }
+    if (sources_ != nullptr)
+        sources_->reconcileFadeMasks();
 
     if (managedParallel)
     {

@@ -26,7 +26,8 @@ constexpr unsigned long kReqSetTimer = 0x40017001UL;    // u8: 0 = off, 1 = on (
 constexpr unsigned long kReqSetInterval = 0x40047002UL; // u32 ms
 constexpr unsigned long kReqSetBits = 0x40027003UL;     // u16 word size
 constexpr unsigned long kReqSetBytes = 0x40047004UL;    // u32 transfer size
-constexpr unsigned long kReqStripReset = 0x40017006UL;  // u8: capacitive converter reset
+// CDC-SPI-32: the capacitive converter reset ioctl is intentionally omitted because it causes a 2,000 ms blocking
+// kernel msleep stall and must never be issued to /dev/cdc_spi2.0.
 constexpr unsigned long kReqSetEndian = 0x40017009UL;   // u8
 constexpr unsigned long kReqTransfer = 0x40107000UL;    // SpiTransfer: one TX frame
 
@@ -50,7 +51,7 @@ struct SpiStep
 inline constexpr SpiStep kPanelSteps[] = {
     {"set bits", kReqSetBits, 32, 2},     {"set endian", kReqSetEndian, 1, 1},
     {"set bytes", kReqSetBytes, 128, 4},  {"set interval", kReqSetInterval, 3, 4}};
-// Matches stock EP085_Main_R CdcImpl_initSpi (0x00384364): set 32-bit word without CDC_IOC_WR_RESET (2 s msleep stall).
+// Matches stock EP085_Main_R CdcImpl_initSpi (0x00384364): set 32-bit word without strip reset (2 s msleep stall).
 inline constexpr SpiStep kStripSteps[] = {
     {"set bits", kReqSetBits, 32, 2}, {"set bytes", kReqSetBytes, 4, 4}, {"set interval", kReqSetInterval, 3, 4}};
 

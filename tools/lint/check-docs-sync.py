@@ -16,6 +16,23 @@ FORBIDDEN_PATTERN = re.compile(r"[Ll]ive\s+[Ss]ixteen|LiveSP16|LiveSixteen")
 FORBIDDEN_LEGACY_NAME = re.compile(r"freesp16|\bfreesp\b", re.IGNORECASE)
 PR_TOKEN_RE = re.compile(r"#(\d+)\b")
 MAX_PR_TOKENS_PER_LINE = 8
+CMAKE_PROJECT_RE = re.compile(
+    r"project\s*\(\s*livesp16\b[^)]*\bVERSION\s+([0-9]+\.[0-9]+\.[0-9]+)\b",
+    re.S,
+)
+
+
+def read_cmake_version(repo_root: Path) -> str | None:
+    cmake_path = repo_root / "CMakeLists.txt"
+    if not cmake_path.is_file():
+        return None
+    try:
+        text = cmake_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    uncommented = "\n".join(re.sub(r"#.*$", "", line) for line in text.splitlines())
+    match = CMAKE_PROJECT_RE.search(uncommented)
+    return match.group(1) if match else None
 
 
 def normalize_git_path(path: str) -> str:
@@ -212,6 +229,14 @@ def check_atlas(repo_root: Path, errors: list[str]) -> None:
     screens = data.get("screens", [])
     popups = data.get("popups", [])
 
+    cmake_version = read_cmake_version(repo_root)
+    if cmake_version is not None:
+        doc_version = data.get("version")
+        if doc_version != cmake_version:
+            errors.append(
+                f"atlas version mismatch: doc={doc_version} cmake={cmake_version}"
+            )
+
     if metrics.get("screensCount") != len(screens):
         errors.append(
             f"atlas: screensCount {metrics.get('screensCount')} != len(screens) {len(screens)}"
@@ -291,9 +316,13 @@ def check_manifest(repo_root: Path, args, errors: list[str], json_result: dict) 
     if args.manifest:
         manifest_path = Path(args.manifest)
     else:
-        candidate = repo_root / "dist" / "livesp16-atlas" / "index" / "livesp16-manifest.json"
-        if candidate.is_file():
-            manifest_path = candidate
+        for candidate in (
+            repo_root / "dist" / "livesp16-atlas" / "index" / "livesp16-manifest.json",
+            repo_root.parent.parent / "dist" / "livesp16-atlas" / "index" / "livesp16-manifest.json",
+        ):
+            if candidate.is_file():
+                manifest_path = candidate
+                break
     if manifest_path is None:
         if args.require_manifest:
             errors.append("manifest required but not found")
@@ -324,6 +353,18 @@ def check_manifest(repo_root: Path, args, errors: list[str], json_result: dict) 
 
     metrics = data.get("metrics", {})
     m_metrics = manifest.get("metrics", manifest)
+
+    cmake_version = read_cmake_version(repo_root)
+    man_version = manifest.get("version")
+    doc_version = data.get("version")
+    if cmake_version is not None and man_version != cmake_version:
+        errors.append(
+            f"manifest version mismatch: manifest={man_version} cmake={cmake_version}"
+        )
+    elif doc_version is not None and man_version is not None and doc_version != man_version:
+        errors.append(
+            f"manifest version mismatch: doc={doc_version} manifest={man_version}"
+        )
 
     doc_commit = data.get("gitCommit")
     base_commit = metrics.get("baselineManifestCommit")

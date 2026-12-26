@@ -2,7 +2,9 @@
 #include "engine/Engine.h"
 #include "engine/midi_rt/MidiStage.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine::midi_rt
 {
@@ -20,14 +22,18 @@ constexpr std::array<LockSlot, base::kMidiNotesPerStep> kNoteLocks{LockSlot::Mid
 int lockOr(const notes::NoteEvent& e, LockSlot slot, int fallback) noexcept
 {
     float v = 0.0f;
-    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v))
-        return static_cast<int>(std::lround(v));
+    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) && std::isfinite(v))
+    {
+        const double d = std::clamp(static_cast<double>(v), static_cast<double>(std::numeric_limits<int>::min()),
+                                    static_cast<double>(std::numeric_limits<int>::max()));
+        return static_cast<int>(std::lround(d));
+    }
     return fallback;
 }
 float lockOr(const notes::NoteEvent& e, LockSlot slot, float fallback) noexcept
 {
     float v = 0.0f;
-    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v))
+    if (e.locks != nullptr && e.locks->values != nullptr && e.locks->get(static_cast<int>(slot), v) && std::isfinite(v))
         return v;
     return fallback;
 }
@@ -206,7 +212,15 @@ void MidiStage::trackOut(const BlockContext& ctx, std::uint32_t ports) noexcept
         int vel = lockOr(e, LockSlot::MidiVelocity, static_cast<int>(s.velocity));
         vel = vel > 0 ? vel : (e.velocity > 0 ? e.velocity : 100); // OFF = the pad / step velocity
         const float steps = lockOr(e, LockSlot::MidiLength, s.length);
-        const auto length = static_cast<std::int64_t>(std::llround(static_cast<double>(steps) * framesPerStep));
+        std::int64_t length = 0;
+        if (std::isfinite(steps) && steps > 0.0f && std::isfinite(framesPerStep) && framesPerStep > 0.0)
+        {
+            constexpr double kMaxFrames = 9223372036854774784.0; // largest double < 2^63
+            const double prod = static_cast<double>(steps) * framesPerStep;
+            if (std::isfinite(prod) && prod > 0.0)
+                length = prod >= kMaxFrames ? std::numeric_limits<std::int64_t>::max()
+                                            : static_cast<std::int64_t>(std::llround(prod));
+        }
         const int root = lockOr(e, LockSlot::MidiNote, static_cast<int>(s.notes[0])) + e.semitones;
         const int chord = (rackMono[ri] >> t & 1u) ? kAs1Tx.maxNotes : kGenericTx.maxNotes;
         std::array<int, base::kMidiNotesPerStep> played{-1, -1, -1, -1};

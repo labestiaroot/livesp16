@@ -4,6 +4,7 @@
 #include "model/MusicTime.h"
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <vector>
 
@@ -11,6 +12,16 @@ namespace engine::mod
 {
 namespace
 {
+constexpr int sendAccumKey(int logicalSlot, int knob) noexcept
+{
+    const int si = logicalSlot - fxbank::kSendASlotBase;
+    if (si < 0 || si >= (fxbank::kSendBuses * fxbank::kSendUnits) || knob < 0 || knob >= base::kKnobs)
+        return -1;
+    return si * base::kKnobs + knob;
+}
+static_assert(fxbank::kSendBuses * fxbank::kSendUnits == base::kSendBuses * base::kSendChainMax);
+static_assert(fxbank::kSendBuses * fxbank::kSendUnits * base::kKnobs <= 32, "send mask fits in uint32_t");
+
 constexpr bool isFiniteD(double x) noexcept
 {
     return (x - x) == 0.0;
@@ -151,31 +162,135 @@ void MotionPlayer::releaseAll(ModMatrix& matrix) noexcept
         matrix.clear(pub_[static_cast<std::size_t>(i)].track, pub_[static_cast<std::size_t>(i)].dest,
                      ModSource::Motion);
     count_ = 0;
+    focusedSendMask_ = 0;
+    focusedSendOverride01_.fill(0.0f);
+    focusedSendRack_ = -1;
 }
 
 void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& timing, ModMatrix& matrix,
-                           const double* trackOriginsPpq) noexcept
+                           const double* trackOriginsPpq,
+                           const std::array<std::uint8_t, kTracks>* activeTrackPatterns) noexcept
 {
-    const MotionSet* set = ctx.playing && ! timing.preCount ? installed(timing.scene, timing.pattern) : nullptr;
-    if (set == nullptr)
+    if (! ctx.playing || timing.preCount)
     {
         if (count_ > 0)
             releaseAll(matrix);
         return;
     }
+
     int n = 0;
-    const double steps = wrapPatternSteps(ctx.ppqStart, timing.patternStartPpq, set->length);
-    playhead_ = steps;
-    for (const auto& lane : set->lanes)
+    std::uint32_t nextFocusedSendMask = 0;
+    std::array<float, kGlobalSendKeys> nextFocusedSendOverride{};
+
+    if (activeTrackPatterns == nullptr)
     {
-        if (n == kMaxPublished)
-            break;
-        const double laneStep = evalLaneStep(*set, lane, ctx.ppqStart, steps, timing.patternStartPpq, trackOriginsPpq);
-        if (matrix.set(lane.track, lane.dest, ModSource::Motion, ModKind::Override, motionValueAt(lane, laneStep)))
-            next_[static_cast<std::size_t>(n++)] = {lane.track, lane.dest};
-        else
-            ++refused_;
+        const MotionSet* set = installed(timing.scene, timing.pattern);
+        if (set == nullptr)
+        {
+            if (count_ > 0)
+                releaseAll(matrix);
+            return;
+        }
+        const double steps = wrapPatternSteps(ctx.ppqStart, timing.patternStartPpq, set->length);
+        playhead_ = steps;
+        for (const auto& lane : set->lanes)
+        {
+            if (n == kMaxPublished)
+                break;
+            const double laneStep =
+                evalLaneStep(*set, lane, ctx.ppqStart, steps, timing.patternStartPpq, trackOriginsPpq);
+            const float val01 = motionValueAt(lane, laneStep);
+            if (matrix.set(lane.track, lane.dest, ModSource::Motion, ModKind::Override, val01))
+            {
+                next_[static_cast<std::size_t>(n++)] = {lane.track, lane.dest};
+                const FxKnob knob = fxKnobOf(lane.dest);
+                if (knob.unit >= 0 && (knob.scope == FxKnobScope::SendA || knob.scope == FxKnobScope::SendB))
+                {
+                    const int ls =
+                        knob.scope == FxKnobScope::SendA ? fxbank::sendASlot(knob.unit) : fxbank::sendBSlot(knob.unit);
+                    const int key = sendAccumKey(ls, knob.k);
+                    if (key >= 0)
+                    {
+                        nextFocusedSendOverride[static_cast<std::size_t>(key)] = val01;
+                        nextFocusedSendMask |= (std::uint32_t{1} << static_cast<unsigned>(key));
+                    }
+                }
+            }
+            else
+                ++refused_;
+        }
     }
+    else
+    {
+        bool playheadUpdated = false;
+        std::uint16_t remaining = static_cast<std::uint16_t>((1u << kTracks) - 1u);
+        while (remaining != 0)
+        {
+            const int t0 = std::countr_zero(remaining);
+            const std::uint8_t pat =
+                static_cast<std::uint8_t>((*activeTrackPatterns)[static_cast<std::size_t>(t0)] & (base::kPatterns - 1));
+            std::uint16_t groupMask = 0;
+            for (std::uint16_t m = remaining; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
+            {
+                const int t = std::countr_zero(m);
+                const std::uint8_t tp = static_cast<std::uint8_t>((*activeTrackPatterns)[static_cast<std::size_t>(t)] &
+                                                                  (base::kPatterns - 1));
+                if (tp == pat)
+                    groupMask = static_cast<std::uint16_t>(groupMask | (1u << t));
+            }
+            remaining = static_cast<std::uint16_t>(remaining & ~groupMask);
+
+            const MotionSet* set = installed(timing.scene, pat);
+            if (set == nullptr)
+                continue;
+            const double steps = wrapPatternSteps(ctx.ppqStart, timing.patternStartPpq, set->length);
+            if (! playheadUpdated || (groupMask & 1u) != 0)
+            {
+                playhead_ = steps;
+                playheadUpdated = true;
+            }
+            for (const auto& lane : set->lanes)
+            {
+                if (lane.track >= kTracks || ((groupMask >> lane.track) & 1u) == 0)
+                    continue;
+                if (n == kMaxPublished)
+                    break;
+                const double laneStep =
+                    evalLaneStep(*set, lane, ctx.ppqStart, steps, timing.patternStartPpq, trackOriginsPpq);
+                const float val01 = motionValueAt(lane, laneStep);
+                if (matrix.set(lane.track, lane.dest, ModSource::Motion, ModKind::Override, val01))
+                {
+                    next_[static_cast<std::size_t>(n++)] = {lane.track, lane.dest};
+                    const FxKnob knob = fxKnobOf(lane.dest);
+                    if (knob.unit >= 0 && (knob.scope == FxKnobScope::SendA || knob.scope == FxKnobScope::SendB))
+                    {
+                        const int ls = knob.scope == FxKnobScope::SendA ? fxbank::sendASlot(knob.unit)
+                                                                        : fxbank::sendBSlot(knob.unit);
+                        const int key = sendAccumKey(ls, knob.k);
+                        if (key >= 0)
+                        {
+                            nextFocusedSendOverride[static_cast<std::size_t>(key)] = val01;
+                            nextFocusedSendMask |= (std::uint32_t{1} << static_cast<unsigned>(key));
+                        }
+                    }
+                }
+                else
+                    ++refused_;
+            }
+        }
+        if (n == 0 && count_ == 0)
+        {
+            focusedSendMask_ = 0;
+            focusedSendOverride01_.fill(0.0f);
+            focusedSendRack_ = timing.scene & (kScenes - 1);
+            return;
+        }
+    }
+
+    focusedSendMask_ = nextFocusedSendMask;
+    focusedSendOverride01_ = nextFocusedSendOverride;
+    focusedSendRack_ = timing.scene & (kScenes - 1);
+
     // Released: what was published last block and is not any more.
     for (int i = 0; i < count_; ++i)
     {
@@ -191,7 +306,32 @@ void MotionPlayer::process(const BlockContext& ctx, const BlockBuffers::Timing& 
     count_ = n;
 }
 
-void MotionPlayer::releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept
+void MotionPlayer::commitAccumulatedSend(fxbank::FxSlotBank& fx, const SendModAccum& nextSend) noexcept
+{
+    for (std::uint32_t m = nextSend.activeMask; m != 0; m &= m - 1u)
+    {
+        const int key = std::countr_zero(m);
+        const auto ki = static_cast<std::size_t>(key);
+        const int ls = fxbank::kSendASlotBase + (key / base::kKnobs);
+        const int knob = key % base::kKnobs;
+        if (nextSend.type[ki] >= 0)
+            fx.setSlotModulation(ls, static_cast<int>(nextSend.type[ki]), knob, nextSend.amount[ki]);
+    }
+    for (std::uint32_t m = bgSendPrevMask_ & ~nextSend.activeMask; m != 0; m &= m - 1u)
+    {
+        const int key = std::countr_zero(m);
+        const auto ki = static_cast<std::size_t>(key);
+        const int ls = fxbank::kSendASlotBase + (key / base::kKnobs);
+        const int knob = key % base::kKnobs;
+        if (bgSendPrevType_[ki] >= 0)
+            fx.setSlotModulation(ls, static_cast<int>(bgSendPrevType_[ki]), knob, 0.0f);
+    }
+    bgSendPrevMask_ = nextSend.activeMask;
+    bgSendPrevType_ = nextSend.type;
+}
+
+void MotionPlayer::releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlotBank& fx, ParamStateSink& sink,
+                                  bool deferSendRelease) noexcept
 {
     const FxKnob knob = fxKnobOf(p.dest);
     if (knob.unit >= 0)
@@ -200,6 +340,11 @@ void MotionPlayer::releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlot
         {
             if (knob.scope == FxKnobScope::Track)
                 fx.setTrackModulation(rack, p.track, knob.unit, static_cast<int>(p.fxType), knob.k, 0.0f);
+            else if (knob.scope == FxKnobScope::SendA || knob.scope == FxKnobScope::SendB)
+            {
+                if (! deferSendRelease && p.fxSlot >= 0)
+                    fx.setSlotModulation(static_cast<int>(p.fxSlot), static_cast<int>(p.fxType), knob.k, 0.0f);
+            }
             else if (p.fxSlot >= 0)
                 fx.setSlotModulation(static_cast<int>(p.fxSlot), static_cast<int>(p.fxType), knob.k, 0.0f);
         }
@@ -208,24 +353,58 @@ void MotionPlayer::releaseBgEntry(int rack, const BgPublished& p, fxbank::FxSlot
         sink.releaseRack(rack, p.track, p.dest);
 }
 
-void MotionPlayer::releaseBackgroundRack(int rack, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept
+void MotionPlayer::releaseBackgroundRackInternal(int rack, fxbank::FxSlotBank& fx, ParamStateSink& sink,
+                                                 bool deferSendRelease) noexcept
 {
     const int r = rack & (kScenes - 1);
     const auto ri = static_cast<std::size_t>(r);
     for (int i = 0; i < bgCount_[ri]; ++i)
-        releaseBgEntry(r, bgPub_[ri][static_cast<std::size_t>(i)], fx, sink);
+        releaseBgEntry(r, bgPub_[ri][static_cast<std::size_t>(i)], fx, sink, true);
     bgCount_[ri] = 0;
+    bgRackSendMask_[ri] = 0;
+    bgRackSendAmt_[ri].fill(0.0f);
     bgPublishedMask_ = static_cast<std::uint16_t>(bgPublishedMask_ & ~(1u << r));
+    if (! deferSendRelease && bgSendPrevMask_ != 0)
+    {
+        SendModAccum nextSend{};
+        nextSend.type = bgSendPrevType_;
+        for (int other = 0; other < kScenes; ++other)
+        {
+            const auto oi = static_cast<std::size_t>(other);
+            for (std::uint32_t m = bgRackSendMask_[oi]; m != 0; m &= m - 1u)
+            {
+                const int key = std::countr_zero(m);
+                const auto ki = static_cast<std::size_t>(key);
+                if (bgSendPrevType_[ki] >= 0)
+                {
+                    nextSend.amount[ki] += bgRackSendAmt_[oi][ki];
+                    nextSend.activeMask |= (std::uint32_t{1} << static_cast<unsigned>(key));
+                }
+            }
+        }
+        commitAccumulatedSend(fx, nextSend);
+    }
+}
+
+void MotionPlayer::releaseBackgroundRack(int rack, fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept
+{
+    releaseBackgroundRackInternal(rack, fx, sink, false);
 }
 
 void MotionPlayer::releaseAllBackground(fxbank::FxSlotBank& fx, ParamStateSink& sink) noexcept
 {
-    if (bgPublishedMask_ == 0)
+    if (bgPublishedMask_ == 0 && bgSendPrevMask_ == 0)
         return;
     for (int r = 0; r < kScenes; ++r)
     {
         if (bgCount_[static_cast<std::size_t>(r)] > 0)
-            releaseBackgroundRack(r, fx, sink);
+            releaseBackgroundRackInternal(r, fx, sink, true);
+    }
+    if (bgSendPrevMask_ != 0)
+    {
+        SendModAccum empty{};
+        empty.type.fill(-1);
+        commitAccumulatedSend(fx, empty);
     }
 }
 
@@ -245,6 +424,15 @@ void MotionPlayer::reset() noexcept
     bgCount_.fill(0);
     bgPub_ = {};
     bgNext_ = {};
+    bgNextSendAmt_.fill(0.0f);
+    for (auto& row : bgRackSendAmt_)
+        row.fill(0.0f);
+    bgRackSendMask_.fill(0);
+    bgSendPrevType_.fill(-1);
+    bgSendPrevMask_ = 0;
+    focusedSendOverride01_.fill(0.0f);
+    focusedSendMask_ = 0;
+    focusedSendRack_ = -1;
     bgPublishedMask_ = 0;
 }
 
@@ -254,16 +442,32 @@ bool MotionPlayer::processBackgroundRacks(const BlockContext& ctx, const BlockBu
                                           fxbank::FxSlotBank& fx, ParamStateSink& sink,
                                           const std::array<double, kScenes>* rackPatternStartPpq) noexcept
 {
+    std::array<std::array<std::uint8_t, kTracks>, kScenes> rackTrackPatterns{};
+    for (int r = 0; r < kScenes; ++r)
+        rackTrackPatterns[static_cast<std::size_t>(r)].fill(rackPatterns[static_cast<std::size_t>(r)]);
+    return processBackgroundRacks(ctx, timing, focusedRack, emitMask, rackTrackPatterns, rackOriginsPpq, fx, sink,
+                                  rackPatternStartPpq);
+}
+
+bool MotionPlayer::processBackgroundRacks(
+    const BlockContext& ctx, const BlockBuffers::Timing& timing, int focusedRack, std::uint16_t emitMask,
+    const std::array<std::array<std::uint8_t, kTracks>, kScenes>& rackTrackPatterns,
+    const std::array<const double*, kScenes>& rackOriginsPpq, fxbank::FxSlotBank& fx, ParamStateSink& sink,
+    const std::array<double, kScenes>* rackPatternStartPpq) noexcept
+{
     focusedRack &= (kScenes - 1);
-    if (bgPublishedMask_ == 0 && (installedRacksMask_ & ~(1u << focusedRack)) == 0)
+    if (bgPublishedMask_ == 0 && bgSendPrevMask_ == 0 && (installedRacksMask_ & ~(1u << focusedRack)) == 0)
         return false;
 
     bool releasedFocused = false;
     if (bgCount_[static_cast<std::size_t>(focusedRack)] > 0)
     {
-        releaseBackgroundRack(focusedRack, fx, sink);
+        releaseBackgroundRackInternal(focusedRack, fx, sink, true);
         releasedFocused = true;
     }
+
+    SendModAccum nextSend{};
+    nextSend.type.fill(-1);
 
     for (int r = 0; r < kScenes; ++r)
     {
@@ -271,125 +475,145 @@ bool MotionPlayer::processBackgroundRacks(const BlockContext& ctx, const BlockBu
             continue;
         const auto ri = static_cast<std::size_t>(r);
         const bool active = ctx.playing && ! timing.preCount && ((emitMask >> r) & 1u) != 0;
-        const MotionSet* set = active ? installed(r, rackPatterns[ri]) : nullptr;
-        if (set == nullptr)
+        if (! active)
         {
             if (bgCount_[ri] > 0)
-                releaseBackgroundRack(r, fx, sink);
+                releaseBackgroundRackInternal(r, fx, sink, true);
             continue;
         }
         const double patStart = rackPatternStartPpq != nullptr ? (*rackPatternStartPpq)[ri] : timing.patternStartPpq;
-        const double sharedSteps = wrapPatternSteps(ctx.ppqStart, patStart, set->length);
         const double* origins = rackOriginsPpq[ri];
         int n = 0;
-        for (const auto& lane : set->lanes)
+        std::uint16_t remaining = static_cast<std::uint16_t>((1u << kTracks) - 1u);
+        while (remaining != 0)
         {
-            if (lane.track >= kTracks || lane.dest >= kNoDest)
+            const int t0 = std::countr_zero(remaining);
+            const std::uint8_t pat =
+                static_cast<std::uint8_t>(rackTrackPatterns[ri][static_cast<std::size_t>(t0)] & (base::kPatterns - 1));
+            std::uint16_t groupMask = 0;
+            for (std::uint16_t m = remaining; m != 0; m = static_cast<std::uint16_t>(m & (m - 1u)))
+            {
+                const int t = std::countr_zero(m);
+                const std::uint8_t tp = static_cast<std::uint8_t>(rackTrackPatterns[ri][static_cast<std::size_t>(t)] &
+                                                                  (base::kPatterns - 1));
+                if (tp == pat)
+                    groupMask = static_cast<std::uint16_t>(groupMask | (1u << t));
+            }
+            remaining = static_cast<std::uint16_t>(remaining & ~groupMask);
+
+            const MotionSet* set = installed(r, pat);
+            if (set == nullptr)
                 continue;
-            int existingIdx = -1;
-            for (int j = 0; j < n; ++j)
+            const double sharedSteps = wrapPatternSteps(ctx.ppqStart, patStart, set->length);
+            for (const auto& lane : set->lanes)
             {
-                if (bgNext_[static_cast<std::size_t>(j)].track == lane.track &&
-                    bgNext_[static_cast<std::size_t>(j)].dest == lane.dest)
+                if (lane.track >= kTracks || lane.dest >= kNoDest || ((groupMask >> lane.track) & 1u) == 0)
+                    continue;
+                int existingIdx = -1;
+                for (int j = 0; j < n; ++j)
                 {
-                    existingIdx = j;
-                    break;
+                    if (bgNext_[static_cast<std::size_t>(j)].track == lane.track &&
+                        bgNext_[static_cast<std::size_t>(j)].dest == lane.dest)
+                    {
+                        existingIdx = j;
+                        break;
+                    }
                 }
-            }
-            if (existingIdx < 0 && n == kMaxPublished)
-            {
-                ++refused_;
-                continue;
-            }
-            const double laneStep = evalLaneStep(*set, lane, ctx.ppqStart, sharedSteps, patStart, origins);
-            float val01 = motionValueAt(lane, laneStep);
-            if (! (val01 == val01))
-                val01 = 0.0f;
-            const FxKnob knob = fxKnobOf(lane.dest);
-            if (knob.unit >= 0)
-            {
-                if (knob.scope == FxKnobScope::Track)
+                if (existingIdx < 0 && n == kMaxPublished)
                 {
-                    const int p = fx.insertSlotForRack(r, lane.track, knob.unit);
-                    const int type = p >= 0 ? fx.physicalSlot(p).pending() : -1;
-                    if (p < 0 || type < 0)
-                        continue;
-                    const BgPublished* prev = nullptr;
-                    for (int j = 0; j < bgCount_[ri]; ++j)
-                    {
-                        const auto& e = bgPub_[ri][static_cast<std::size_t>(j)];
-                        if (e.track == lane.track && e.dest == lane.dest)
-                        {
-                            prev = &e;
-                            break;
-                        }
-                    }
-                    if (prev != nullptr && prev->fxType >= 0 &&
-                        (prev->fxType != static_cast<std::int8_t>(type) ||
-                         prev->fxSlot != static_cast<std::int16_t>(p)))
-                    {
-                        fx.setTrackModulation(r, lane.track, knob.unit, static_cast<int>(prev->fxType), knob.k, 0.0f);
-                    }
-                    const float amount = val01 - fx.effectiveTrack(r, lane.track, knob.unit, knob.k);
-                    fx.setTrackModulation(r, lane.track, knob.unit, type, knob.k, amount);
-                    const BgPublished rec{lane.track, lane.dest, static_cast<std::int8_t>(type),
-                                          static_cast<std::int16_t>(p)};
-                    if (existingIdx >= 0)
-                        bgNext_[static_cast<std::size_t>(existingIdx)] = rec;
-                    else
-                        bgNext_[static_cast<std::size_t>(n++)] = rec;
-                }
-                else
-                {
-                    int s = -1;
-                    if (knob.scope == FxKnobScope::Rack)
-                        s = fxbank::rackSlot(r, knob.unit);
-                    else if (knob.scope == FxKnobScope::SendA)
-                        s = fxbank::sendASlot(knob.unit);
-                    else if (knob.scope == FxKnobScope::SendB)
-                        s = fxbank::sendBSlot(knob.unit);
-                    const int type = s >= 0 ? fx.slot(s).pending() : -1;
-                    if (s < 0 || type < 0)
-                        continue;
-                    const BgPublished* prev = nullptr;
-                    for (int j = 0; j < bgCount_[ri]; ++j)
-                    {
-                        const auto& e = bgPub_[ri][static_cast<std::size_t>(j)];
-                        if (e.track == lane.track && e.dest == lane.dest)
-                        {
-                            prev = &e;
-                            break;
-                        }
-                    }
-                    if (prev != nullptr && prev->fxType >= 0 && prev->fxSlot >= 0 &&
-                        (prev->fxType != static_cast<std::int8_t>(type) ||
-                         prev->fxSlot != static_cast<std::int16_t>(s)))
-                    {
-                        fx.setSlotModulation(static_cast<int>(prev->fxSlot), static_cast<int>(prev->fxType), knob.k,
-                                             0.0f);
-                    }
-                    const float amount = val01 - fx.effective(s, knob.k);
-                    fx.setSlotModulation(s, type, knob.k, amount);
-                    const BgPublished rec{lane.track, lane.dest, static_cast<std::int8_t>(type),
-                                          static_cast<std::int16_t>(s)};
-                    if (existingIdx >= 0)
-                        bgNext_[static_cast<std::size_t>(existingIdx)] = rec;
-                    else
-                        bgNext_[static_cast<std::size_t>(n++)] = rec;
-                }
-            }
-            else
-            {
-                if (sink.modulateRack(r, lane.track, lane.dest, ModValue{0.0f, val01, true}))
-                {
-                    const BgPublished rec{lane.track, lane.dest, -1, -1};
-                    if (existingIdx >= 0)
-                        bgNext_[static_cast<std::size_t>(existingIdx)] = rec;
-                    else
-                        bgNext_[static_cast<std::size_t>(n++)] = rec;
-                }
-                else
                     ++refused_;
+                    continue;
+                }
+                const double laneStep = evalLaneStep(*set, lane, ctx.ppqStart, sharedSteps, patStart, origins);
+                float val01 = motionValueAt(lane, laneStep);
+                if (! (val01 == val01))
+                    val01 = 0.0f;
+                const FxKnob knob = fxKnobOf(lane.dest);
+                if (knob.unit >= 0)
+                {
+                    if (knob.scope == FxKnobScope::Track)
+                    {
+                        const int p = fx.insertSlotForRack(r, lane.track, knob.unit);
+                        const int type = p >= 0 ? fx.physicalSlot(p).pending() : -1;
+                        if (p < 0 || type < 0)
+                            continue;
+                        const BgPublished* prev = nullptr;
+                        for (int j = 0; j < bgCount_[ri]; ++j)
+                        {
+                            const auto& e = bgPub_[ri][static_cast<std::size_t>(j)];
+                            if (e.track == lane.track && e.dest == lane.dest)
+                            {
+                                prev = &e;
+                                break;
+                            }
+                        }
+                        if (prev != nullptr && prev->fxType >= 0 &&
+                            (prev->fxType != static_cast<std::int8_t>(type) ||
+                             prev->fxSlot != static_cast<std::int16_t>(p)))
+                        {
+                            fx.setTrackModulation(r, lane.track, knob.unit, static_cast<int>(prev->fxType), knob.k,
+                                                  0.0f);
+                        }
+                        const float amount = val01 - fx.effectiveTrack(r, lane.track, knob.unit, knob.k);
+                        fx.setTrackModulation(r, lane.track, knob.unit, type, knob.k, amount);
+                        const BgPublished rec{lane.track, lane.dest, static_cast<std::int8_t>(type),
+                                              static_cast<std::int16_t>(p)};
+                        const int outIdx = existingIdx >= 0 ? existingIdx : n++;
+                        bgNext_[static_cast<std::size_t>(outIdx)] = rec;
+                        bgNextSendAmt_[static_cast<std::size_t>(outIdx)] = 0.0f;
+                    }
+                    else
+                    {
+                        const bool isGlobalSend = knob.scope == FxKnobScope::SendA || knob.scope == FxKnobScope::SendB;
+                        int s = -1;
+                        if (knob.scope == FxKnobScope::Rack)
+                            s = fxbank::rackSlot(r, knob.unit);
+                        else if (knob.scope == FxKnobScope::SendA)
+                            s = fxbank::sendASlot(knob.unit);
+                        else if (knob.scope == FxKnobScope::SendB)
+                            s = fxbank::sendBSlot(knob.unit);
+                        const int type = s >= 0 ? fx.slot(s).pending() : -1;
+                        if (s < 0 || type < 0)
+                            continue;
+                        const BgPublished* prev = nullptr;
+                        for (int j = 0; j < bgCount_[ri]; ++j)
+                        {
+                            const auto& e = bgPub_[ri][static_cast<std::size_t>(j)];
+                            if (e.track == lane.track && e.dest == lane.dest)
+                            {
+                                prev = &e;
+                                break;
+                            }
+                        }
+                        if (! isGlobalSend && prev != nullptr && prev->fxType >= 0 && prev->fxSlot >= 0 &&
+                            (prev->fxType != static_cast<std::int8_t>(type) ||
+                             prev->fxSlot != static_cast<std::int16_t>(s)))
+                        {
+                            fx.setSlotModulation(static_cast<int>(prev->fxSlot), static_cast<int>(prev->fxType), knob.k,
+                                                 0.0f);
+                        }
+                        const float amount = val01 - fx.effective(s, knob.k);
+                        if (! isGlobalSend)
+                            fx.setSlotModulation(s, type, knob.k, amount);
+                        const BgPublished rec{lane.track, lane.dest, static_cast<std::int8_t>(type),
+                                              static_cast<std::int16_t>(s)};
+                        const int outIdx = existingIdx >= 0 ? existingIdx : n++;
+                        bgNext_[static_cast<std::size_t>(outIdx)] = rec;
+                        bgNextSendAmt_[static_cast<std::size_t>(outIdx)] = isGlobalSend ? amount : 0.0f;
+                    }
+                }
+                else
+                {
+                    if (sink.modulateRack(r, lane.track, lane.dest, ModValue{0.0f, val01, true}))
+                    {
+                        const BgPublished rec{lane.track, lane.dest, -1, -1};
+                        const int outIdx = existingIdx >= 0 ? existingIdx : n++;
+                        bgNext_[static_cast<std::size_t>(outIdx)] = rec;
+                        bgNextSendAmt_[static_cast<std::size_t>(outIdx)] = 0.0f;
+                    }
+                    else
+                        ++refused_;
+                }
             }
         }
 
@@ -403,15 +627,59 @@ bool MotionPlayer::processBackgroundRacks(const BlockContext& ctx, const BlockBu
                        bgNext_[static_cast<std::size_t>(j)].dest == p.dest;
             }
             if (! kept)
-                releaseBgEntry(r, p, fx, sink);
+                releaseBgEntry(r, p, fx, sink, true);
         }
         std::copy_n(bgNext_.begin(), n, bgPub_[ri].begin());
         bgCount_[ri] = n;
+        bgRackSendMask_[ri] = 0;
+        bgRackSendAmt_[ri].fill(0.0f);
+        for (int j = 0; j < n; ++j)
+        {
+            const auto& rec = bgNext_[static_cast<std::size_t>(j)];
+            const FxKnob knob = fxKnobOf(rec.dest);
+            if (knob.unit >= 0 && (knob.scope == FxKnobScope::SendA || knob.scope == FxKnobScope::SendB) &&
+                rec.fxType >= 0)
+            {
+                const int key = sendAccumKey(static_cast<int>(rec.fxSlot), knob.k);
+                if (key >= 0)
+                {
+                    const auto ki = static_cast<std::size_t>(key);
+                    const float amt = bgNextSendAmt_[static_cast<std::size_t>(j)];
+                    bgRackSendAmt_[ri][ki] += amt;
+                    bgRackSendMask_[ri] |= (std::uint32_t{1} << static_cast<unsigned>(key));
+                    nextSend.amount[ki] += amt;
+                    nextSend.type[ki] = rec.fxType;
+                    nextSend.activeMask |= (std::uint32_t{1} << static_cast<unsigned>(key));
+                }
+            }
+        }
         if (n > 0)
             bgPublishedMask_ = static_cast<std::uint16_t>(bgPublishedMask_ | (1u << r));
         else
             bgPublishedMask_ = static_cast<std::uint16_t>(bgPublishedMask_ & ~(1u << r));
     }
+
+    if (ctx.playing && ! timing.preCount && focusedSendRack_ == focusedRack && focusedSendMask_ != 0 &&
+        (bgSendPrevMask_ != 0 || nextSend.activeMask != 0))
+    {
+        for (std::uint32_t m = focusedSendMask_; m != 0; m &= m - 1u)
+        {
+            const int key = std::countr_zero(m);
+            const auto ki = static_cast<std::size_t>(key);
+            const int ls = fxbank::kSendASlotBase + (key / base::kKnobs);
+            const int knob = key % base::kKnobs;
+            const int type = fx.slot(ls).pending();
+            if (type >= 0)
+            {
+                nextSend.amount[ki] += focusedSendOverride01_[ki] - fx.effective(ls, knob);
+                nextSend.type[ki] = static_cast<std::int8_t>(type);
+                nextSend.activeMask |= (std::uint32_t{1} << static_cast<unsigned>(key));
+            }
+        }
+    }
+
+    if (bgSendPrevMask_ != 0 || nextSend.activeMask != 0)
+        commitAccumulatedSend(fx, nextSend);
     return releasedFocused;
 }
 } // namespace engine::mod

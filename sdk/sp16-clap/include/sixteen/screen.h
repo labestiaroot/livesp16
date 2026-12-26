@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: MIT
  *
- * org.sixteen.screen/2 — a CLAP plug-in's own body screen on a freesp16 PLUGIN track.
+ * org.sixteen.screen/2 — a CLAP plug-in's own body screen on an SP16:LIVE PLUGIN track.
  *
  * Version 2 of the "org.sixteen.screen/1" extension of PR #16 (hdslave), changed as the v2 plan (§10.2) asks:
  *   - every struct starts with its size and version, so later versions can add fields;

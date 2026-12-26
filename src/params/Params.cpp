@@ -125,6 +125,16 @@ template <typename T> void fromParam(T& out, double v) noexcept
                 out = static_cast<T>(std::round(v));
         }
     }
+    else if constexpr (std::is_floating_point_v<T>)
+    {
+        if (! std::isfinite(v))
+        {
+            out = T{};
+            return;
+        }
+        const auto cast = static_cast<T>(v);
+        out = std::isfinite(cast) ? cast : (v > 0.0 ? std::numeric_limits<T>::max() : std::numeric_limits<T>::lowest());
+    }
     else
         out = std::isfinite(v) ? static_cast<T>(v) : T{};
 }

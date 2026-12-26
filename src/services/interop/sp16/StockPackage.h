@@ -38,8 +38,8 @@ inline constexpr std::string_view kPackageExtension = ".tpkg", kScenePackExtensi
 inline constexpr std::string_view kScenePackIdEntry = "uid.spid";
 inline constexpr std::string_view kTempUrlPrefix = "$Int0/%Tmp/";
 inline constexpr std::string_view kImportedFolder = "[Imported]";
-inline constexpr std::size_t kMaxPackageBytes = std::size_t {1} << 30; // lint-ok: 1 GiB, read in memory
-// Per-entry inflated cap is StockZip.h kMaxEntryBytes (64 MiB, zip bomb guard); readPackage enforces it.
+inline constexpr std::size_t kMaxPackageBytes = 128u * 1024u * 1024u; // 128 MiB, read in memory (P0-04)
+// Per-entry (64 MiB) and cumulative (128 MiB) inflated caps live in StockZip.h; readPackage enforces both.
 inline constexpr int kSampleLevel = 1, kSidecarLevel = 5;               // the unit's deflate levels
 
 struct StockPackage

@@ -63,6 +63,8 @@ std::vector<std::string> split(std::string_view s)
 // `file` (canonical) lies inside `root` (canonical): a symbolic link on the disk does not lead off it.
 bool within(const fs::path& file, const fs::path& root)
 {
+    if (root.empty())
+        return false;
     auto f = file.begin();
     for (auto r = root.begin(); r != root.end(); ++r, ++f)
     {
@@ -232,6 +234,7 @@ std::optional<StockSample> StockDisk::locate(const std::string& url, MigrationRe
         return std::nullopt;
 
     std::optional<StockSample> hit;
+    fs::path hitRoot;
     for (const auto& root : bases)
     {
         for (const auto d : dirs)
@@ -249,6 +252,7 @@ std::optional<StockSample> StockDisk::locate(const std::string& url, MigrationRe
                 return std::nullopt;
             }
             hit = StockSample {f, false, std::nullopt};
+            hitRoot = root;
             break;
         }
         if (hit)
@@ -260,6 +264,15 @@ std::optional<StockSample> StockDisk::locate(const std::string& url, MigrationRe
         if (const auto it = index_.find(lower(rest.filename().string())); it != index_.end())
         {
             hit = StockSample {it->second, true, std::nullopt};
+            const auto cHit = canonicalOr(it->second);
+            for (const auto& v : options_.volumes)
+                if (! v.root.empty() && within(cHit, canonicalOr(v.root)))
+                {
+                    hitRoot = v.root;
+                    break;
+                }
+            if (hitRoot.empty() && ! options_.diskRoot.empty() && within(cHit, canonicalOr(options_.diskRoot)))
+                hitRoot = options_.diskRoot;
             report.add(Severity::Approx, where, "string \"" + url + "\"", it->second.generic_string(),
                        "found by file name only", Evidence::Assumed);
         }
@@ -268,15 +281,30 @@ std::optional<StockSample> StockDisk::locate(const std::string& url, MigrationRe
         return std::nullopt;
 
     const auto dat = fs::path(hit->file.string() + ".dat");
-    if (isFile(dat))
+    std::error_code datEc;
+    const auto datStatus = fs::symlink_status(dat, datEc);
+    if (! datEc && fs::is_symlink(datStatus))
     {
-        auto bytes = base::os::readFile(dat.string(), kMaxWavDatBytes + 1);
-        auto parsed = bytes ? parseWavDat(bytes.value()) : Result<WavDat>(bytes.error());
-        if (parsed)
-            hit->sidecar = parsed.value();
+        report.add(Severity::Lost, where + ".dat", dat.generic_string(), "", "a sidecar link (refused)",
+                   Evidence::Documented);
+    }
+    else if (! datEc && fs::is_regular_file(datStatus))
+    {
+        if (hitRoot.empty() || ! within(canonicalOr(dat), canonicalOr(hitRoot)))
+        {
+            report.add(Severity::Lost, where + ".dat", dat.generic_string(), "",
+                       "a sidecar that leaves the disk (refused)", Evidence::Documented);
+        }
         else
-            report.add(Severity::Info, where + ".dat", parsed.error().message, "", "unreadable sidecar (ignored)",
-                       Evidence::Documented);
+        {
+            auto bytes = base::os::readFile(dat.string(), kMaxWavDatBytes + 1);
+            auto parsed = bytes ? parseWavDat(bytes.value()) : Result<WavDat>(bytes.error());
+            if (parsed)
+                hit->sidecar = parsed.value();
+            else
+                report.add(Severity::Info, where + ".dat", parsed.error().message, "", "unreadable sidecar (ignored)",
+                           Evidence::Documented);
+        }
     }
     return hit;
 }

@@ -187,7 +187,7 @@ TEST_CASE("b7a.r3.app: EffectsDevice is the single unconditional SSOT owner of d
 
         // Case B: Track scope with pinned activeBus = 4 ( != sh.track() 0 ), pinnedRack = 3, activeUnit = 2.
         const int globalTrack4Unit2 = domain::toGlobalFxSlot({domain::ChainTarget::Track, 4, 2});
-        REQUIRE(gui.shell().command({"device.openSlot", globalTrack4Unit2, 0, 4}));
+        REQUIRE(gui.shell().command({"device.openGlobalSlot", globalTrack4Unit2, 0, 4}));
         REQUIRE(st.deviceMatrixRack == 3);
         const auto* dirtyTrack = static_cast<const gui::screens::DeviceSlotView*>(gui.router().view("fx.deviceSlot"));
         REQUIRE(dirtyTrack != nullptr);

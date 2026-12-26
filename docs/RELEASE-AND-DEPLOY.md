@@ -28,18 +28,18 @@ Because `bootmenu` isolates each slot's persistence folder (`livesp16-data/`, `l
    ```bash
    python3 tools/release/check-release.py --verify X.Y.Z
    ```
-4. Merge those changes into `main`.
+4. Merge those changes into `two-layer` (or `main` for Classic Base).
 
 ### Option A — Trigger via Git Tag (CLI)
 ```bash
-git checkout main && git pull
-git tag v0.1.0
-git push origin v0.1.0
+git checkout two-layer && git pull
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 ### Option B — Trigger from the GitHub Web UI (No CLI needed)
 1. Open the repository on GitHub -> **Actions** -> **release** -> **Run workflow**.
-2. Enter `version` (for example `0.1.0` or `0.1.0-rc.1`).
+2. Enter `version` (for example `1.0.0` or `1.0.0-rc`).
 3. Keep `draft` checked (recommended) to review the generated release notes and assets before clicking **Publish release** in the GitHub Releases page.
 
 ---
@@ -61,7 +61,7 @@ Both scripts validate that the binary is a 32-bit little-endian ARM ELF (`EM_ARM
 
 **B. Deploy an official release to a specific USB drive:**
 ```powershell
-.\scripts\deploy-sp16.ps1 -Mode usb -Source release -Tag v0.1.0 -Drive E: -Eject
+.\scripts\deploy-sp16.ps1 -Mode usb -Source release -Channel twl -Tag v1.0.0 -Drive E: -Eject
 ```
 
 **C. Deploy directly over Ethernet SSH (`bootmenu` Dropbear dev image, link-local `169.254.16.16`):**

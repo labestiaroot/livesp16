@@ -18,7 +18,7 @@
 
 namespace hal
 {
-// key=value settings the platform reads (freesp16.conf on the unit, the command line / config file on the desktop).
+// key=value settings the platform reads (livesp16.conf on the unit, the command line / config file on the desktop).
 using PlatformSettings = std::map<std::string, std::string>;
 
 class Platform

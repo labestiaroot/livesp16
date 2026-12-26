@@ -106,7 +106,7 @@ find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 add_test(NAME "app: app-info note" COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/gen/gen_app_info.py --check
                                            $<TARGET_FILE:livesp16>)
 set_tests_properties("app: app-info note" PROPERTIES LABELS "unit:app" PASS_REGULAR_EXPRESSION
-                     "app-info: Live Sixteen ${PROJECT_VERSION} \\(org\\.livesp16\\.app\\), icon 128 x 128")
+                     "app-info: SP16:LIVE ${PROJECT_VERSION} \\(org\\.livesp16\\.app\\), icon 128 x 128")
 
 # CLAP host (src/plugin): the test plug-ins are built as .clap modules next to each other; the tests load them.
 set(APP_CLAP_FIXTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/clap-fixtures)
@@ -156,10 +156,21 @@ file(GLOB APP_INTEGRATION_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/
 if(APP_INTEGRATION_SOURCES)
     add_executable(tests_integration ${APP_INTEGRATION_SOURCES})
     target_link_libraries(tests_integration PRIVATE app::app app::gui app::fx app::services app::plugin Catch2::Catch2WithMain)
+    if(TARGET app_platform_imx6_io)
+        target_link_libraries(tests_integration PRIVATE app::platform_imx6_io)
+        target_compile_definitions(tests_integration PRIVATE APP_HAS_IMX6_IO=1)
+    endif()
     target_include_directories(tests_integration PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}
                                                           ${CMAKE_CURRENT_SOURCE_DIR}/unit/services)
     target_compile_definitions(tests_integration PRIVATE APP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
                                                              APP_ARTIFACT_DIR="${APP_TEST_ARTIFACTS}")
+    if(TARGET clap_probe_tool)
+        add_dependencies(tests_integration clap_behaviour_fixture clap_effect_fixture sp16_example_synth
+                         clap_screen1_fixture clap_crash_fixture clap_hang_fixture clap_probe_tool)
+        target_compile_definitions(tests_integration PRIVATE CLAP_PROBE_TOOL="$<TARGET_FILE:clap_probe_tool>"
+                                                             CLAP_FIXTURE_DIR="${APP_CLAP_FIXTURE_DIR}")
+        target_include_directories(tests_integration PRIVATE ${PROJECT_SOURCE_DIR}/sdk/sp16-clap/example)
+    endif()
     app_target_defaults(tests_integration)
     catch_discover_tests(tests_integration TEST_PREFIX "integration: " DISCOVERY_MODE ${APP_DISCOVERY_MODE}
                          PROPERTIES LABELS "integration")

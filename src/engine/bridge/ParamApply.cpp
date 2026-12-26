@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace engine::bridge
 {
@@ -14,7 +15,11 @@ using params::ParamId;
 
 int roundi(float v) noexcept
 {
-    return std::isfinite(v) ? static_cast<int>(std::lround(v)) : 0;
+    if (! std::isfinite(v))
+        return 0;
+    const double d = std::clamp(static_cast<double>(v), static_cast<double>(std::numeric_limits<int>::min()),
+                                static_cast<double>(std::numeric_limits<int>::max()));
+    return static_cast<int>(std::lround(d));
 }
 template <class T> T clampTo(float v, int lo, int hi) noexcept
 {
@@ -100,7 +105,7 @@ bool lfo(Engine& e, Where w, ParamId id, float v) noexcept
     switch (id)
     {
     case ParamId::LfoSpeed:
-        p.speed = v < 0.0f ? 0.0f : (v > model::lfo::kKnobMax ? model::lfo::kKnobMax : v);
+        p.speed = std::isfinite(v) ? (v < 0.0f ? 0.0f : (v > model::lfo::kKnobMax ? model::lfo::kKnobMax : v)) : 0.0f;
         break;
     case ParamId::LfoDepth:
         p.depth = clampTo<std::uint8_t>(v, 0, 127);
@@ -241,7 +246,7 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         const Where s = sceneOf(scope);
         if (! s.ok)
             return false;
-        e.switcher().setSceneBpm(s.scene, v > 0.0f ? v : 0.0f);
+        e.switcher().setSceneBpm(s.scene, std::isfinite(v) && v > 0.0f ? v : 0.0f);
         return true;
     }
     case ParamId::RackVolume:
@@ -312,7 +317,7 @@ bool applyParam(Engine& e, ParamId id, base::Scope scope, float v) noexcept
         e.sequencer().setSwing(roundi(v));
         return true;
     case ParamId::ProjectTempo:
-        if (! (v > 0.0f))
+        if (! std::isfinite(v) || ! (v > 0.0f))
             return false;
         e.transport().setTempo(static_cast<double>(v));
         return true;

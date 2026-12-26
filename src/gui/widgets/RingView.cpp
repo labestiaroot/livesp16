@@ -40,6 +40,8 @@ void dashedRect(DrawList& dl, RectF r, float w, std::uint32_t c)
 
 double RingView::framesPerColumn() const noexcept
 {
+    if (feed_.sampleRate <= 0)
+        return 1.0;
     const double bpm = feed_.bpm > 1 ? feed_.bpm : 120.0;
     const double bar = 4.0 * 60.0 / bpm * feed_.sampleRate;
     return 8.0 * bar / kColumns;
@@ -47,7 +49,10 @@ double RingView::framesPerColumn() const noexcept
 
 float RingView::xOf(std::int64_t frame) const noexcept
 {
-    return kNowX + static_cast<float>(static_cast<double>(frame - now_) / framesPerColumn()) * kPitch;
+    const double fpc = framesPerColumn();
+    if (fpc <= 0.0 || ! std::isfinite(fpc))
+        return kNowX;
+    return kNowX + static_cast<float>(static_cast<double>(frame - now_) / fpc) * kPitch;
 }
 
 void RingView::reset() noexcept

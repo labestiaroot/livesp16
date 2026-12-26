@@ -145,40 +145,9 @@ bool EffectsPart::setDeviceSidechain(const gui::UiCommand& c)
     return true;
 }
 
-bool EffectsPart::openDeviceSlot(const gui::UiCommand& c)
+bool EffectsPart::openResolvedDeviceSlot(int scopeVal, int unitIndex, int rack, int pinnedRack, int track,
+                                         int pinnedBus)
 {
-    int scopeVal = c.a;
-    int unitIndex = c.b;
-    const bool isGlobal = (c.a >= 5 && c.a < domain::kTotalLogicalFxSlots);
-    int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : sh.scene();
-    int pinnedRack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : -1;
-    int track = sh.track();
-    int pinnedBus = -1;
-    if (isGlobal)
-    {
-        const auto decoded = domain::fromGlobalFxSlot(c.a);
-        unitIndex = decoded.unitIndex;
-        switch (decoded.target)
-        {
-        case domain::ChainTarget::Master:
-            scopeVal = static_cast<int>(gui::screens::DeviceScope::Master);
-            break;
-        case domain::ChainTarget::Rack:
-            scopeVal = static_cast<int>(gui::screens::DeviceScope::Scene);
-            rack = decoded.busIndex;
-            pinnedRack = decoded.busIndex;
-            break;
-        case domain::ChainTarget::Track:
-            scopeVal = static_cast<int>(gui::screens::DeviceScope::Track);
-            track = decoded.busIndex;
-            pinnedBus = decoded.busIndex;
-            break;
-        case domain::ChainTarget::Send:
-            scopeVal = static_cast<int>(decoded.busIndex == 1 ? gui::screens::DeviceScope::SendB
-                                                              : gui::screens::DeviceScope::SendA);
-            break;
-        }
-    }
     domain::ChainAddress addr{};
     if (! resolveDeviceAddress(scopeVal, unitIndex, rack, track, addr))
         return false;
@@ -205,6 +174,46 @@ bool EffectsPart::openDeviceSlot(const gui::UiCommand& c)
         busPageIdx = 2;
     }
     return sh.ctx.host->open("device.fx");
+}
+
+bool EffectsPart::openDeviceSlot(const gui::UiCommand& c)
+{
+    const int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : sh.scene();
+    const int pinnedRack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : -1;
+    return openResolvedDeviceSlot(c.a, c.b, rack, pinnedRack, sh.track(), -1);
+}
+
+bool EffectsPart::openDeviceGlobalSlot(const gui::UiCommand& c)
+{
+    if (c.a < 0 || c.a >= domain::kTotalLogicalFxSlots)
+        return false;
+    int rack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : sh.scene();
+    int pinnedRack = (c.c > 0 && c.c <= base::kRacks) ? (c.c - 1) : -1;
+    int track = sh.track();
+    int pinnedBus = -1;
+    const auto decoded = domain::fromGlobalFxSlot(c.a);
+    int scopeVal = -1;
+    switch (decoded.target)
+    {
+    case domain::ChainTarget::Master:
+        scopeVal = static_cast<int>(gui::screens::DeviceScope::Master);
+        break;
+    case domain::ChainTarget::Rack:
+        scopeVal = static_cast<int>(gui::screens::DeviceScope::Scene);
+        rack = decoded.busIndex;
+        pinnedRack = decoded.busIndex;
+        break;
+    case domain::ChainTarget::Track:
+        scopeVal = static_cast<int>(gui::screens::DeviceScope::Track);
+        track = decoded.busIndex;
+        pinnedBus = decoded.busIndex;
+        break;
+    case domain::ChainTarget::Send:
+        scopeVal = static_cast<int>(decoded.busIndex == 1 ? gui::screens::DeviceScope::SendB
+                                                          : gui::screens::DeviceScope::SendA);
+        break;
+    }
+    return openResolvedDeviceSlot(scopeVal, decoded.unitIndex, rack, pinnedRack, track, pinnedBus);
 }
 
 void registerEffects(UiRouter& r, Shared& sh)
@@ -309,6 +318,7 @@ void registerEffects(UiRouter& r, Shared& sh)
                      return true;
                  });
     r.addCommand("device.openSlot", [part](const gui::UiCommand& c) { return part->openDeviceSlot(c); });
+    r.addCommand("device.openGlobalSlot", [part](const gui::UiCommand& c) { return part->openDeviceGlobalSlot(c); });
     r.addCommand("device.openDefault",
                  [part](const gui::UiCommand&)
                  {

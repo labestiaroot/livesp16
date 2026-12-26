@@ -1,6 +1,7 @@
 // SEQUENCE (sequence/Commands.md): view "sequence" (the selected track's cells of the current pattern, the playing
 // step) and the commands seq.shift, seq.confirmClear, seq.quantize over
 // domain/StepEdits.
+#include "app/EngineHost.h"
 #include "app/SurfaceHost.h"
 #include "app/views/track/TrackShared.h"
 
@@ -46,12 +47,20 @@ struct SequencePart
     Shared& sh;
     gui::screens::SequenceView view;
 
+    int resolvedPattern(int track) const noexcept
+    {
+        const int tr = track & (base::kTracks - 1);
+        return sh.ctx.surface != nullptr ? sh.ctx.surface->router().steps().editPatternFor(sh.scene(), tr)
+                                         : sh.pattern();
+    }
+
     const gui::screens::SequenceView* fill()
     {
         const auto& p = sh.project();
         const auto& scene = p.scenes[static_cast<std::size_t>(sh.scene())];
-        const auto& pat = scene.patterns[static_cast<std::size_t>(sh.pattern())];
         const int t = sh.track();
+        const int patIdx = resolvedPattern(t);
+        const auto& pat = scene.patterns[static_cast<std::size_t>(patIdx)];
         const auto& seq = scene.tracks[static_cast<std::size_t>(t)].seq;
         view.length = std::clamp(pat.length, base::kMinPatternSteps, base::kStepsPerPattern);
         const auto& cells = pat.cells[static_cast<std::size_t>(t)];
@@ -79,7 +88,43 @@ struct SequencePart
             else if (l.slot == model::LockSlot::RetriggerSpeed)
                 v.retrigSpeed = value;
         }
-        view.playStep = sh.playStep(view.length, &view.playFraction);
+        const auto grid = model::trackloop::makeGrid(pat.trackLoops, t, view.length);
+        if (grid.isOwn)
+        {
+            view.playStep = 0;
+            view.playFraction = 0.0f;
+            engine::UiFeed liveFeed{};
+            const engine::UiFeed* feed = sh.ctx.frameFeed;
+            if (feed == nullptr && sh.ctx.engine != nullptr)
+            {
+                liveFeed = sh.ctx.engine->feed();
+                feed = &liveFeed;
+            }
+            const bool patPlaying =
+                feed != nullptr &&
+                (feed->pattern == patIdx ||
+                 (sh.ctx.surface != nullptr && sh.ctx.surface->performer().activePatternFor(sh.scene(), t) == patIdx));
+            if (feed != nullptr && feed->playing && feed->ppq >= 0.0 &&
+                static_cast<int>(feed->focusedRack) == sh.scene() && patPlaying)
+            {
+                const double heardPpq =
+                    (feed->heardPpq > 0.0 || feed->patternStartPpq > 0.0) ? feed->heardPpq : feed->ppq;
+                const double relPpq = heardPpq - feed->focusedTrackOriginPpq;
+                const int ownStep = model::trackloop::stepAt(grid, relPpq);
+                view.playStep = ownStep + 1;
+                const double sPpq = grid.stepPpq > 0.0 ? grid.stepPpq : 0.25;
+                const double per =
+                    grid.periodPpq > 0.0 ? grid.periodPpq : static_cast<double>(std::max(1, grid.len)) * sPpq;
+                const std::int64_t cycle = model::trackloop::floorDivNear(relPpq, per);
+                const double inCycle = relPpq - static_cast<double>(cycle) * per;
+                const std::int64_t k = std::clamp<std::int64_t>(model::trackloop::floorDivNear(inCycle, sPpq), 0,
+                                                                std::max<std::int64_t>(1, grid.pointsPerPeriod) - 1);
+                const double frac = (inCycle - static_cast<double>(k) * sPpq) / sPpq;
+                view.playFraction = static_cast<float>(std::clamp(frac, 0.0, 1.0));
+            }
+        }
+        else
+            view.playStep = sh.playStep(view.length, &view.playFraction);
         const auto ti = static_cast<std::size_t>(t);
         const auto span = model::trackloop::effectiveLoop(static_cast<int>(pat.trackLoops.start[ti]),
                                                           static_cast<int>(pat.trackLoops.length[ti]), view.length);
@@ -93,6 +138,9 @@ struct SequencePart
         view.phaseReset = static_cast<std::uint8_t>(reset) <= static_cast<std::uint8_t>(model::PhaseReset::Bars16)
                               ? static_cast<int>(reset)
                               : static_cast<int>(model::PhaseReset::Free);
+        view.trackCond = static_cast<std::uint8_t>(pat.stepExtras.trackCond[ti]);
+        view.trackProb = pat.stepExtras.trackProb[ti];
+        view.hasTrackDefaults = true;
         for (int s = 0; s < base::kStepsPerPattern; ++s)
         {
             const auto si = static_cast<std::size_t>(s);
@@ -101,13 +149,14 @@ struct SequencePart
         }
         bool canRand = false;
         if (sh.ctx.surface != nullptr)
-            canRand = sh.ctx.surface->performer().canRandomizeSlices(sh.scene(), sh.pattern(), t);
+            canRand = sh.ctx.surface->performer().canRandomizeSlices(sh.scene(), patIdx, t);
         else if (scene.tracks[ti].type == model::TrackType::Sample &&
                  domain::slice::sliceCount(scene.tracks[ti].slices) >= 2)
         {
             for (int s = 0; s < view.length; ++s)
             {
-                if (cells[static_cast<std::size_t>(s)].trig == model::Trig::Full)
+                const auto trig = cells[static_cast<std::size_t>(s)].trig;
+                if (trig == model::Trig::Full || trig == model::Trig::Half)
                 {
                     canRand = true;
                     break;
@@ -120,16 +169,14 @@ struct SequencePart
 
     domain::TrackPattern at(int track) const noexcept
     {
-        return {sh.scene(), sh.pattern(), track & (base::kTracks - 1)};
+        const int tr = track & (base::kTracks - 1);
+        return {sh.scene(), resolvedPattern(tr), tr};
     }
 
     domain::TrackPattern resolveEdit(int trackArg) const noexcept
     {
-        const int sc = sh.scene();
         const int tr = (trackArg >= 0 ? trackArg : sh.track()) & (base::kTracks - 1);
-        const int pat =
-            sh.ctx.surface != nullptr ? sh.ctx.surface->router().steps().editPatternFor(sc, tr) : sh.pattern();
-        return {sc, pat, tr};
+        return {sh.scene(), resolvedPattern(tr), tr};
     }
 
     template <class Fn> auto withPerformer(Fn&& fn) const

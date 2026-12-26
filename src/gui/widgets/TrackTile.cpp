@@ -66,7 +66,12 @@ std::string_view TrackTile::middleTruncate(std::string_view name, float maxW, Te
         if (measure(style, v) <= maxW)
             return v;
     }
-    return name.substr(0, 1);
+    if (name.empty())
+        return {};
+    std::size_t len = 1;
+    while (len < name.size() && (static_cast<unsigned char>(name[len]) & 0xC0u) == 0x80u)
+        ++len;
+    return name.substr(0, len);
 }
 
 void TrackTile::draw(DrawList& dl, const UiContext& ctx, RectF b, const TrackTileModel& m)

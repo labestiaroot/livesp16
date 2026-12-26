@@ -171,32 +171,40 @@ TEST_CASE("dsp.peakAbs: dsp::peakAbs and dsp::vec::peakAbs SSOT parity plus reve
         checkParity(onlySub, 3);
     }
 
-    // NaN inputs: SSOT parity only (SSE2 _mm_max_ps propagates NaN per lane, NEON may differ,
-    // so scalar/vector identity — both NaN or exact equal — is the portable contract).
+    // NaN inputs (P1-03): any NaN sample makes peakAbs return +Inf so downstream
+    // SoftLimiter/InputStage guards never bypass invalid audio; scalar/vec SSOT must match.
     {
         const float q = std::numeric_limits<float>::quiet_NaN();
         const float withNaN[] = {0.25f, q, -0.5f, q, 0.125f};
-        checkParity(withNaN, 5);
         {
             const float a = dsp::peakAbs(withNaN, 5);
             const float b = dsp::vec::peakAbs(withNaN, 5);
             INFO("withNaN scalar=" << a << " vec=" << b);
-            CHECK(std::isnan(a) == std::isnan(b));
-            if (! std::isnan(a) && ! std::isnan(b))
-                CHECK(a == b);
+            CHECK(std::isinf(a));
+            CHECK(a > 0.0f);
+            CHECK(std::isinf(b));
+            CHECK(b > 0.0f);
         }
         const float allNaN[] = {q, q, q, q, q};
-        checkParity(allNaN, 5);
         {
             const float a = dsp::peakAbs(allNaN, 5);
             const float b = dsp::vec::peakAbs(allNaN, 5);
             INFO("allNaN scalar=" << a << " vec=" << b);
-            CHECK(std::isnan(a) == std::isnan(b));
-            if (! std::isnan(a) && ! std::isnan(b))
-                CHECK(a == b);
+            CHECK(std::isinf(a));
+            CHECK(a > 0.0f);
+            CHECK(std::isinf(b));
+            CHECK(b > 0.0f);
         }
         const float tailNaN[] = {0.1f, 0.2f, 0.3f, 0.4f, q};
-        checkParity(tailNaN, 5);
+        {
+            const float a = dsp::peakAbs(tailNaN, 5);
+            const float b = dsp::vec::peakAbs(tailNaN, 5);
+            INFO("tailNaN scalar=" << a << " vec=" << b);
+            CHECK(std::isinf(a));
+            CHECK(a > 0.0f);
+            CHECK(std::isinf(b));
+            CHECK(b > 0.0f);
+        }
     }
 
     // Canonical reverb sleep/wake levels (PR-E1D-3 SSOT: dsp::reverb is the single source of truth).
@@ -216,6 +224,8 @@ TEST_CASE("dsp.peakAbs: dsp::peakAbs and dsp::vec::peakAbs SSOT parity plus reve
         const float q = std::numeric_limits<float>::quiet_NaN();
         const float nl[] = {q, q};
         const float sr[] = {0.125f, -0.25f};
-        CHECK(dsp::reverb::stereoPeakAbs(nl, sr, 2) == 0.25f);
+        const float nanStereo = dsp::reverb::stereoPeakAbs(nl, sr, 2);
+        CHECK(std::isinf(nanStereo));
+        CHECK(nanStereo > 0.0f);
     }
 }

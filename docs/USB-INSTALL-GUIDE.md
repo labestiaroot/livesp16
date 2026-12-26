@@ -1,11 +1,11 @@
 ---
 id: livesp16-usb-install-guide
 title: "SP16:LIVE — End-User FAT32 USB Installation Guide (Zero-Flash via bootmenu)"
-version: "0.0.1"
+version: "1.0.0"
 app_id: "org.livesp16.app"
 target_hardware: "Pioneer DJ TORAIZ SP-16 (Stock Firmware v1.60, Unmodified NAND)"
 status: active
-date: "2026-12-22"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -19,14 +19,14 @@ clean_room_policy: "INV-FW-03"
 
 ### English (5 Steps)
 1. Format a USB stick as **FAT32 (MBR)** and place `bootmenu` `v1.3.0+`'s **`autoexec.bin`** at its root.
-2. Download **`SP16:LIVE`** (`nightly-twl` / `v0.0.1` `livesp16-nightly-twl-armel.*`, or deploy directly with `scripts/deploy-sp16.ps1` / `scripts/deploy-sp16.sh`) and verify its `SHA256SUMS` checksum.
+2. Download **`SP16:LIVE`** (`nightly-twl` / `v1.0.0` `livesp16-nightly-twl-armel.*`, or deploy directly with `scripts/deploy-sp16.ps1` / `scripts/deploy-sp16.sh`) and verify its `SHA256SUMS` checksum.
 3. Copy the executable **`livesp16-twl`** (or `livesp16` for Classic Base) to the **root** of the USB stick next to `autoexec.bin`.
 4. *(Optional)* Copy `armel softfp` `.clap` plug-ins (`sp16plugins` SPEC 0.2) into `<USB>/Plugins/` and shared presets into `<USB>/Presets/`.
 5. Power on the SP-16, plug the USB stick into the top-panel **`USB-A`** port, and select **`SP16:LIVE`** in `bootmenu`.
 
 ### Español (Resumen Rápido en 5 Pasos)
 1. Formatea una memoria USB en **FAT32 (MBR)** y copia el archivo **`autoexec.bin`** de `bootmenu` `v1.3.0+` en la raíz.
-2. Descarga **`SP16:LIVE`** (`nightly-twl` / `v0.0.1`, o despliega en un comando con `scripts/deploy-sp16.ps1` / `scripts/deploy-sp16.sh`) y verifica su hash `SHA256SUMS`.
+2. Descarga **`SP16:LIVE`** (`nightly-twl` / `v1.0.0`, o despliega en un comando con `scripts/deploy-sp16.ps1` / `scripts/deploy-sp16.sh`) y verifica su hash `SHA256SUMS`.
 3. Copia el ejecutable **`livesp16-twl`** (o `livesp16` para Classic Base) en la **raíz** del USB junto a `autoexec.bin`.
 4. *(Opcional)* Copia plugins `.clap` `armel softfp` (`sp16plugins` SPEC 0.2) en `<USB>/Plugins/` y presets compartidos en `<USB>/Presets/`.
 5. Enciende la SP-16, inserta el USB en el puerto **`USB-A`** superior y elige **`SP16:LIVE`** en `bootmenu`. Para volver al firmware original en cualquier momento, retira el USB o elige **`Official SP-16 software`** en el menú.

@@ -167,8 +167,9 @@ base::Result<void> writeSampleBufferWavAtomic(const fs::path& target, const dsp:
                         v = buffer.ch16[c][frameIdx];
                     else
                     {
-                        const float fv = buffer.ch[c][frameIdx];
-                        const double scaled = std::isfinite(fv) ? static_cast<double>(fv) * 32768.0 : 0.0;
+                        const float raw = buffer.ch[c][frameIdx];
+                        const float fv = std::isfinite(raw) ? std::clamp(raw, -1.0f, 1.0f) : 0.0f;
+                        const double scaled = static_cast<double>(fv) * 32768.0;
                         v = static_cast<std::int16_t>(std::clamp<long long>(std::llround(scaled), kMinS16, kMaxS16));
                     }
                     put16(p, static_cast<std::uint16_t>(v));
@@ -176,8 +177,9 @@ base::Result<void> writeSampleBufferWavAtomic(const fs::path& target, const dsp:
                 }
                 else if (format == WavBitDepth::Pcm24)
                 {
-                    const float fv = buffer.sampleAt(c, frameIdx);
-                    const double scaled = std::isfinite(fv) ? static_cast<double>(fv) * 8388608.0 : 0.0;
+                    const float raw = buffer.sampleAt(c, frameIdx);
+                    const float fv = std::isfinite(raw) ? std::clamp(raw, -1.0f, 1.0f) : 0.0f;
+                    const double scaled = static_cast<double>(fv) * 8388608.0;
                     const auto v =
                         static_cast<std::int32_t>(std::clamp<long long>(std::llround(scaled), kMinS24, kMaxS24));
                     const auto u = static_cast<std::uint32_t>(v);
@@ -188,8 +190,9 @@ base::Result<void> writeSampleBufferWavAtomic(const fs::path& target, const dsp:
                 }
                 else if (format == WavBitDepth::Pcm32)
                 {
-                    const float fv = buffer.sampleAt(c, frameIdx);
-                    const double scaled = std::isfinite(fv) ? static_cast<double>(fv) * 2147483648.0 : 0.0;
+                    const float raw = buffer.sampleAt(c, frameIdx);
+                    const float fv = std::isfinite(raw) ? std::clamp(raw, -1.0f, 1.0f) : 0.0f;
+                    const double scaled = static_cast<double>(fv) * 2147483648.0;
                     const auto v =
                         static_cast<std::int32_t>(std::clamp<long long>(std::llround(scaled), kMinS32, kMaxS32));
                     put32(p, static_cast<std::uint32_t>(v));

@@ -215,7 +215,7 @@ bool DeviceMatrixBody::tapTracksTab(const RectF& body, const DeviceMatrixView* m
     if (host_->state().padMuteView != UiState::PadMuteView::None)
     {
         const bool solo = host_->state().padMuteView == UiState::PadMuteView::Solo;
-        host_->command({solo ? "track.toggleSolo" : "track.toggleMute", row0});
+        host_->command({solo ? "track.toggleSoloInRack" : "track.toggleMuteInRack", effectiveRack(mv), row0});
         return true;
     }
 

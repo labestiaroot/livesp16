@@ -600,8 +600,9 @@ TEST_CASE("cov4 SystemArea: ExtAudioHost rows, inputsView states, removable volu
     CHECK(sv1->user[0][1].path == "PLUGIN \xE2\x80\xBA #42");
     CHECK(sv1->user[0][2].path == "FX \xE2\x80\xBA #7");
 
-    // registerSystemArea() does not register "touch." command prefix (reported to L1).
-    CHECK_FALSE(router.hasCommand("touch.calibrate"));
+    // W6-P0-1: registerSystemArea() registers both live touch calibration commands.
+    CHECK(router.hasCommand("touch.calibrate"));
+    CHECK(router.hasCommand("touch.calibrationPoint"));
 
     app::AppContext emptyCtx;
     app::UiRouter emptyRouter;
@@ -1470,8 +1471,13 @@ TEST_CASE(
     {
         auto host = makeHost(/*maxLive=*/0, /*rssLimitMb=*/1);
         host->frame(0, 0, -1);
+#if defined(__linux__)
+        REQUIRE(host->livePluginCount() == 0);
+        CHECK(host->lastError() == "Memory ceiling reached (DDR3 guard)");
+#else
         if (host->livePluginCount() == 0)
             CHECK(host->lastError() == "Memory ceiling reached (DDR3 guard)");
+#endif
     }
 
     {

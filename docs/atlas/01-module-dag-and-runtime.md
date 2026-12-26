@@ -1,10 +1,10 @@
 ---
 id: livesp16-atlas-01-dag-runtime
 title: "SP16:LIVE Atlas 01 — 19-Module Dependency DAG, Real-Time Threading & Lock-Free Runtime"
-version: "0.0.1"
+version: "1.0.0"
 parent: "./INDEX.md"
 status: active
-date: "2026-12-22"
+date: "2026-12-25"
 clean_room_policy: "INV-FW-03"
 ---
 
@@ -21,7 +21,7 @@ clean_room_policy: "INV-FW-03"
 ```mermaid
 flowchart TB
     APP["app\nComposition Root: Bootstrap · Loop · Hosts · Views"]
-    GUI["gui\n61 Screen Records · 43 Popups · Shell · GlesRenderer / SoftRasterizer"]
+    GUI["gui\n46 Active Screens (53 Records / 45 IDs + utility) · 66 Popups (42 AST) · Shell · GlesRenderer / SoftRasterizer"]
     SURF["surface\nInputRouter · PadModes · StepKeys · LampRules"]
     DOM["domain\nPerformer · EngineSync · PadTriggers · Recorder · FxPresets · PowerPolicy"]
     PLAT["platform/*\nimx6 · linux · headless · shared · shared/linux"]
@@ -35,7 +35,7 @@ flowchart TB
     ENG["engine (RT)\nEngine · Mixer · AnalogFilterSlot · Sequencer · LiveSampler · ForkJoin"]
     FX["fx (RT)\nFxSlotBank · 24 Built-in Effects + Plugin FX · EffectRegistry"]
     DSP["dsp (RT)\nSampleBuffer · Asrc · Filters · Stretchers · Kernels"]
-    PARAMS["params\ncatalogue.def (95 params)"]
+    PARAMS["params\ncatalogue.def (112 params)"]
     MODEL["model\nProject · Scene · Pattern · Track · fields.def"]
     HAL["hal\nAudio · Display · Gles2 · Input · Midi · System"]
     BASE["base + base/os\nRT Queues · ThreadMap · OS Boundary · FPSCR.FZ|DN"]
@@ -103,40 +103,49 @@ flowchart TB
 
 ### Exact Module Inventory, Corpus Baseline & [`check-deps.py`](../../tools/lint/check-deps.py) Allow-List
 
-> **Corpus Baseline Note (`dde77161cf19`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,130` src files [`526 .cpp` + `604 .h`] + `547` test files = `387,848` LOC, `10,901` functions, `1,843` classes, `14,299` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,121` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,121 + 9 = 1,130`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
+> **Corpus Baseline Note (`c3c798c5cc29`):** All numeric counts below match `dist/livesp16-atlas/index/livesp16-manifest.json` (`1,139` src files [`528 .cpp` + `611 .h`] + `618` test files = `465,811` LOC, `11,515` functions, `1,902` classes, `15,714` callgraph edges, `0` DAG violations, `0` RT-lint findings). The `19` canonical modules account for `1,130` files while `src/viewmodel/` (activated in `PR-R2` `#136` and `PR-F1` `#145`) holds `9` C++ files (`1,130 + 9 = 1,139`), enforced by `check-deps.py` (`["base", "model", "params", "domain"]`).
 
 | Module | `src/` Files | Indexed LOC | Functions | Classes | Allowed Includes (`check-deps.py` `RULES`) |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`base/os`** | *(part of `base`)* | — | — | — | `base/os`, `base/Compiler.h`, `base/Result.h` (strict OS boundary inside `base`) |
-| **`base`** | `68` | `6,707` | `484` | `73` | `base` only (`rt/` queues, `threads/`, `simd/`, `Limits.h`, `Scope`) |
+| **`base`** | `68` | `7,065` | `491` | `73` | `base` only (`rt/` queues, `threads/`, `simd/`, `Limits.h`, `Scope`) |
 | **`hal`** | `11` | `1,119` | `68` | `62` | `base` (abstract hardware traits: `Audio.h`, `Board.h`, `Display.h`, `Gles2.h`, `Input.h`, `Midi.h`, `Platform.h`, `System.h`) |
 | **`dsp`** | `49` | `8,892` | `541` | `83` | `base` (RT-safe kernels, ASRC, filters, stretchers, `SampleBuffer`) |
 | **`presets`** | `2` | `885` | `41` | `5` | `base` (`PresetFiles`: unified `Presets/Plugins` & `Presets/FX` atomic store) |
-| **`model`** | `18` | `2,258` | `113` | `87` | `base` (`Project`, `Scene`, `Pattern`, `Track`, `RibbonLaw`, `fields.def`, `Reflect.h`) |
-| **`params`** | `7` | `1,214` | `55` | `14` | `base`, `model` (`catalogue.def` — `95` parameters; typed `Ids.h/.cpp` & `Formatters.h`) |
-| **`fx`** | `90` | `18,654` | `924` | `123` | `base`, `dsp`, `params` (`EffectBase`, `FxSlotBank` descriptors, `24` built-in FX + `Plugin` FX wrapper) |
-| **`engine`** | `169` | `36,487` | `2,136` | `286` | `base`, `dsp`, `fx`, `model`, `params` (hard real-time audio engine) |
-| **`edit`** | `11` | `1,827` | `207` | `35` | `base`, `model`, `params` (`CommandBus`, `UndoStack`, `ChangeSet`) |
+| **`model`** | `19` | `2,904` | `133` | `96` | `base` (`Project`, `Scene`, `Pattern`, `Track`, `RibbonLaw`, `fields.def`, `Reflect.h`) |
+| **`params`** | `7` | `1,242` | `55` | `14` | `base`, `model` (`catalogue.def` — `112` parameters; typed `Ids.h/.cpp` & `Formatters.h`) |
+| **`fx`** | `90` | `19,077` | `940` | `125` | `base`, `dsp`, `params` (`EffectBase`, `FxSlotBank` descriptors, `24` built-in FX + `Plugin` FX wrapper) |
+| **`engine`** | `171` | `42,963` | `2,300` | `303` | `base`, `dsp`, `fx`, `model`, `params` (hard real-time audio engine) |
+| **`edit`** | `11` | `2,030` | `231` | `37` | `base`, `model`, `params` (`CommandBus`, `UndoStack`, `ChangeSet`) |
 | **`audio`** | `15` | `2,774` | `142` | `32` | `base`, `hal`, `dsp`, `engine` (`DeviceManager`, `SecondaryBridge`, `MasterRateConverter`) |
-| **`midi`** | `10` | `1,508` | `65` | `19` | `base`, `hal`, `engine` (`PortManager`, `Merge`, `Writer`, `DinBudget`) |
-| **`sync`** | `4` | `642` | `45` | `8` | `base`, `hal`, `engine` (`ProDjLinkListener`, `ProDjLinkFollower`, `PdjlPackets`) |
-| **`plugin`** | `43` | `8,314` | `462` | `55` | `base`, `hal`, `engine`, `presets` (external CLAP host `sp16plugins` SPEC 0.2, `InstanceProcess`, `PluginTracks`, `Scanner`) |
-| **`services`** | `69` | `18,022` | `785` | `180` | `base`, `hal`, `model`, `params`, `edit`, `dsp` (`store/`, `interop/sp16/`, `library/`, `analysis/`) |
-| **`domain`** | `41` | `8,983` | `579` | `64` | All `L0..L4` modules (`base`, `hal`, `dsp`, `presets`, `model`, `params`, `fx`, `engine`, `edit`, `audio`, `midi`, `sync`, `plugin`, `services`) |
-| **`surface`** | `14` | `2,784` | `137` | `28` | `base`, `hal`, `domain` (`InputRouter`, `PadModes`, `StepKeys`, `LampModel`, `LampRules`) |
-| **`viewmodel`** | `9` | *(pure projections)* | — | — | `base`, `model`, `params`, `domain` (`TransportView`, `UiStateView`, `FeedsView`, `ArrangerView`, `MixerView`, `DeviceMatrixView`, `SceneManagerView`, `XyFxView`) |
-| **`gui`** | `264` | `44,555` | `2,166` | `385` | `base`, `viewmodel`, `params`, `hal` (`61` screen records, `43` popups, `Shell`, `Navigator`, renderers) |
-| **`platform/*`** | `131` | `17,627` | `1,027` | `160` | `platform/shared`: `base`, `hal` (never `platform/shared/linux`); `platform/shared/linux` & `platform/<p>`: `base`, `hal`, `platform/shared` |
-| **`app`** | `105` | `21,606` | `915` | `124` | `L0..L4` + `domain`, `surface`, `viewmodel`, `gui`, `platform` (composition root) |
+| **`midi`** | `10` | `1,566` | `65` | `19` | `base`, `hal`, `engine` (`PortManager`, `Merge`, `Writer`, `DinBudget`) |
+| **`sync`** | `4` | `655` | `45` | `8` | `base`, `hal`, `engine` (`ProDjLinkListener`, `ProDjLinkFollower`, `PdjlPackets`) |
+| **`plugin`** | `43` | `8,563` | `469` | `56` | `base`, `hal`, `engine`, `presets` (external CLAP host `sp16plugins` SPEC 0.2, `InstanceProcess`, `PluginTracks`, `Scanner`) |
+| **`services`** | `69` | `18,686` | `787` | `180` | `base`, `hal`, `model`, `params`, `edit`, `dsp` (`store/`, `interop/sp16/`, `library/`, `analysis/`) |
+| **`domain`** | `43` | `10,061` | `628` | `64` | All `L0..L4` modules (`base`, `hal`, `dsp`, `presets`, `model`, `params`, `fx`, `engine`, `edit`, `audio`, `midi`, `sync`, `plugin`, `services`) |
+| **`surface`** | `14` | `3,303` | `152` | `28` | `base`, `hal`, `domain` (`InputRouter`, `PadModes`, `StepKeys`, `LampModel`, `LampRules`) |
+| **`viewmodel`** | `9` | `566` | `15` | `26` | `base`, `model`, `params`, `domain` (`TransportView`, `UiStateView`, `FeedsView`, `ArrangerView`, `MixerView`, `DeviceMatrixView`, `SceneManagerView`, `XyFxView`) |
+| **`gui`** | `268` | `54,064` | `2,425` | `404` | `base`, `viewmodel`, `params`, `hal` (`46` active screens / `53` records, `66` runtime popups / `42` AST, `Shell`, `Navigator`, renderers) |
+| **`platform/*`** | `131` | `17,671` | `1,027` | `160` | `platform/shared`: `base`, `hal` (never `platform/shared/linux`); `platform/shared/linux` & `platform/<p>`: `base`, `hal`, `platform/shared` |
+| **`app`** | `105` | `23,789` | `960` | `127` | `L0..L4` + `domain`, `surface`, `viewmodel`, `gui`, `platform` (composition root) |
 
 ### Real-Time Lint Scope ([`tools/lint/rt-lint.py`](../../tools/lint/rt-lint.py))
 
-`tools/lint/rt-lint.py` audits **`333` real-time files (`68,433` lines)** with **`0` findings** across:
+`tools/lint/rt-lint.py` audits **`336` real-time files (`75,425` lines)** with **`0` findings** across:
 
 - `src/engine/`, `src/dsp/`, `src/fx/`, `src/base/rt/`, `src/audio/bridge/`
 - Audio-thread CLAP files: `src/plugin/clap/InstanceProcess.cpp`, `src/plugin/clap/Events.*`, `src/plugin/adapters/`
 
 Banned in all RT-linted code (unless explicitly annotated `// rt-ok: <reason>` for message-thread setup methods): `new`/`delete`, `malloc`/`calloc`/`realloc`/`free`, `make_unique`/`make_shared`, container growth (`push_back`, `emplace_back`, `resize`, `insert`, `reserve`, `emplace`), `std::string`/`std::wstring`, `std::function`, mutexes/locks/condition variables, `printf`/streams, file I/O, and `throw`.
+
+### OS-Boundary Hardened File Primitives ([`tools/lint/lint-specifics.py`](../../tools/lint/lint-specifics.py))
+
+All direct POSIX system headers (`<fcntl.h>`, `<sys/stat.h>`, `<unistd.h>`) remain confined to `src/base/os/<os>/` and `src/platform/`. Hardened file-I/O primitives are centralized in [`src/base/os/File.h`](../../src/base/os/File.h) / [`src/base/os/linux/File.cpp`](../../src/base/os/linux/File.cpp) and consumed by `plugin::clap::StateFiles`, `plugin::scan::Scanner`, and `services::library::FileOps`:
+
+- `base::os::writeFileAtomicallyExclusive()` — random `.tmp-<pid>-<8hex>` sibling created with `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC` (`0644`), `EINTR`-safe write + `fsync`, atomic `rename`, and `syncDirectory`.
+- `base::os::makePrivateTempDir()` — `mkdtemp` + `chmod(0700)` (`rmdir` cleanup on failure) for isolated probe session directories.
+- `base::os::copyFileExclusiveCapped()` — non-followed regular-file read (`O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` + `fstat64`/`S_ISREG`) capped at `maxBytes` into an exclusive `0600` destination + `fsync`.
+- `base::os::copyRegularFileAtomically()` — regular non-symlink source check (`O_NONBLOCK` + `fstat64`/`S_ISREG`), exclusive `0600` random `.tmp-<pid>-<16hex>` sibling, `EINTR`-safe streaming copy + `fsync` + atomic `rename` + `syncDirectory` with optional `CopyStepObserver` (`"write"`, `"fsync"`, `"rename"`, `"fsync-dir"`).
 
 ---
 

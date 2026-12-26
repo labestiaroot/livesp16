@@ -142,6 +142,17 @@ struct EngineConfig
     double measuredCyclesScale = 1.0;
 };
 
+namespace detail
+{
+constexpr std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> filledTrackGrid(std::int8_t v) noexcept
+{
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> grid{};
+    for (auto& row : grid)
+        row.fill(v);
+    return grid;
+}
+} // namespace detail
+
 // What the UI shows of the engine (meters, play positions, transport), published once per device period through a
 // SeqLock (wait-free for the audio thread; the UI's load() retries over a concurrent store). Peaks are the max |x|
 // over the period's blocks (tracks post-fader, the send return, the master after the limiter; mix::MeterBlock order),
@@ -201,6 +212,16 @@ struct UiFeed
     std::array<std::uint16_t, base::kRacks> muteLatchCommittedTrackMask{};
 };
 static_assert(std::is_trivially_copyable_v<UiFeed>);
+
+// Cold snapshot of per-rack/track active & queued patterns plus sparse FX chain assignments, published via its own
+// SeqLock only when switcher or FX map generation changes (0 ns steady-state overhead in publishFeed()).
+struct PatternFxMapFeed
+{
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> activeTrackPattern = detail::filledTrackGrid(0);
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> queuedTrackPattern = detail::filledTrackGrid(-1);
+    std::array<std::array<std::int8_t, base::kTracks>, base::kRacks> fxMap = detail::filledTrackGrid(-1);
+};
+static_assert(std::is_trivially_copyable_v<PatternFxMapFeed>);
 
 class Engine
 {
@@ -412,6 +433,7 @@ public:
 
     // ---- the UI feed (any thread) ----
     UiFeed uiFeed() const noexcept { return feed_.load(); }
+    PatternFxMapFeed patternFxMapFeed() const noexcept { return mapFeed_.load(); }
 
     // ---- the input tap (AUDIO INPUT BPM: domain/InputBpm; AUDIO IN sync: app/AudioBeatSync) ----
     // AUDIO IN SOURCE (an input code, model/InputCodes.h; UTILITY › SYNC, not the sampler's SOURCE; a mono code is
@@ -433,6 +455,10 @@ private:
     void publishFeed() noexcept;    // end of every process()
     base::rt::SeqLock<UiFeed> feed_{};
     UiFeed feedAcc_{};
+    base::rt::SeqLock<PatternFxMapFeed> mapFeed_{};
+    PatternFxMapFeed mapFeedAcc_{};
+    std::uint32_t lastSwitcherMapGen_ = 0;
+    std::uint32_t lastFxMapGen_ = 0;
     std::unique_ptr<base::capture::CaptureRing> inputTap_;
     std::atomic<int> inputTapUsers_{0};
     std::atomic<int> inputTapSource_{0}; // LINE IN
@@ -474,7 +500,8 @@ private:
     mod::TrackModSink modSink_;
     mod::MotionPlayer motion_;
     mod::Ribbon ribbon_;
-    mod::StripPlugModBus stripModBus_{};
+    std::unique_ptr<mod::StripPlugModBus> stripModBusStore_;
+    mod::StripPlugModBus& stripModBus_;
     fxbank::FxSlotBank fx_;
     fxbank::XyFx xyFx_;
     std::atomic<std::uint16_t> xyAvailableOutputs_{1};

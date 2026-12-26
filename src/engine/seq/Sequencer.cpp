@@ -74,24 +74,39 @@ Sequencer::Sequencer() noexcept = default;
 
 void Sequencer::clearSuppress() noexcept
 {
-    suppress_.fill(0);
-    suppressNext_.fill(0);
-    supBase_ = 0;
+    for (auto& row : suppress_)
+        row.fill(0);
+    for (auto& row : suppressNext_)
+        row.fill(0);
+    for (auto& row : supBase_)
+        row.fill(0);
     for (auto& rack : ownSuppress_)
         for (auto& ring : rack)
             ring.clear();
 }
 
-void Sequencer::advancePass(long long pass) noexcept
+void Sequencer::advancePass(int rack, int track, long long pass) noexcept
 {
-    if (pass == supBase_)
+    const auto ri = static_cast<std::size_t>(rack & kSceneMask);
+    const auto ti = static_cast<std::size_t>(track & kTrackMask);
+    long long& base = supBase_[ri][ti];
+    if (pass <= base)
         return;
-    if (pass == supBase_ + 1)
-        suppress_ = suppressNext_;
+    if (pass == base + 1)
+        suppress_[ri][ti] = suppressNext_[ri][ti];
     else
-        suppress_.fill(0);
-    suppressNext_.fill(0);
-    supBase_ = pass;
+        suppress_[ri][ti] = 0;
+    suppressNext_[ri][ti] = 0;
+    base = pass;
+}
+
+long long Sequencer::concurrentGridBase(double startPpq) noexcept
+{
+    const double alignedSteps = startPpq / kStepPpq;
+    const auto roundedSteps = model::trackloop::floorExact(alignedSteps + 0.5);
+    const double alignDiff = alignedSteps - static_cast<double>(roundedSteps);
+    const bool startGridAligned = startPpq >= 0.0 && alignDiff > -1e-6 && alignDiff < 1e-6;
+    return startGridAligned ? static_cast<long long>(roundedSteps) : 0LL;
 }
 
 void Sequencer::prepare(double sampleRate) noexcept
@@ -499,6 +514,9 @@ void Sequencer::collect(const BlockContext& ctx, const BlockBuffers::Timing& tim
                 {
                     prevTrackOriginPpq_[ri][ti] = trackOriginPpq_[ri][ti];
                     trackOriginPpq_[ri][ti] = switchPpq;
+                    suppress_[ri][ti] = 0;
+                    suppressNext_[ri][ti] = 0;
+                    supBase_[ri][ti] = 0;
                 }
             }
         }
@@ -565,23 +583,29 @@ bool Sequencer::shouldFireStep(int rack, int track, int step, std::uint64_t pass
     float probDelta = 0.0f;
     bool stepMuted = false;
     if (lfoStage_ != nullptr && lfoStage_->hasSeqMod(rack, track))
-    {
         lfoStage_->evalSeqMod(rack, track, probDelta, stepMuted);
-    }
-    else if (modMatrix_ != nullptr && (rack & kSceneMask) == cur_.scene)
+    if (modMatrix_ != nullptr && (rack & kSceneMask) == cur_.scene)
     {
         const auto pv = modMatrix_->value(track, params::ParamId::SeqStepProb);
         if (pv.hasOverride || pv.offset01 != 0.0f)
-            probDelta = pv.hasOverride ? (pv.override01 * 200.0f - 100.0f) : (pv.offset01 * 100.0f);
+        {
+            const float mmDelta =
+                pv.hasOverride ? ((pv.override01 * 200.0f - 100.0f) + pv.offset01 * 100.0f) : (pv.offset01 * 100.0f);
+            if (isFiniteF(mmDelta))
+                probDelta += mmDelta;
+        }
         const auto mv = modMatrix_->value(track, params::ParamId::SeqStepMute);
-        if (mv.hasOverride ? (mv.override01 >= 0.5f) : (mv.offset01 > 0.0f))
+        if (mv.hasOverride ? ((mv.override01 + mv.offset01) >= 0.5f) : (mv.offset01 > 0.0f))
             stepMuted = true;
     }
 
     if (stepMuted)
         return false;
 
-    const int delta = static_cast<int>(model::trackloop::floorExact(static_cast<double>(probDelta) + 0.5));
+    if (! isFiniteF(probDelta))
+        probDelta = 0.0f;
+    const float clampedDelta = std::clamp(probDelta, -200.0f, 200.0f);
+    const int delta = static_cast<int>(model::trackloop::floorExact(static_cast<double>(clampedDelta) + 0.5));
     const int eff = static_cast<int>(baseProb) + delta;
     if (eff <= 0)
         return false;
@@ -623,7 +647,12 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
     if (static_cast<long long>(nHi) - static_cast<long long>(nLo) > kMaxGridPerSegment)
         nHi = nLo + kMaxGridPerSegment;
     if (current)
-        advancePass(w.pass + floorDiv(static_cast<long long>(nLo), len)); // the oldest grid pass that can still fire
+    {
+        const long long passLo = w.pass + floorDiv(static_cast<long long>(nLo), len);
+        for (int t = 0; t < kTracks; ++t)
+            if (((pd->ownGridMask >> t) & 1u) == 0)
+                advancePass(w.scene, t, passLo); // the oldest grid pass that can still fire
+    }
     const double p0 = p0_, ppf = ppf_;
     const double offsetPpq = kStepPpq / kOffsetsPerStep;
     const auto& offsets = trackOffset_[ri];
@@ -651,7 +680,8 @@ void Sequencer::emit(const Where& w, double a, double b, bool current, notes::No
                 continue;
             if (current)
             {
-                auto& rec = pass == supBase_ ? suppress_[ti] : pass == supBase_ + 1 ? suppressNext_[ti] : noBits;
+                const long long supBase = supBase_[ri][ti];
+                auto& rec = pass == supBase ? suppress_[ri][ti] : pass == supBase + 1 ? suppressNext_[ri][ti] : noBits;
                 if ((rec >> s & 1u) != 0)
                 {
                     rec &= ~(std::uint64_t{1} << s); // the live hit already sounded this pass
@@ -702,25 +732,11 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                                int frameEnd) noexcept
 {
     const double lo = a - kEpsPpq, hi = b - kEpsPpq;
-    if (current)
-    {
-        const PatternData* curPd = installed(w.scene, w.pattern);
-        const int curLen = curPd != nullptr && curPd->length > 0 ? curPd->length : kDefaultLength;
-        int nLoCur = static_cast<int>(model::trackloop::ceilExact((lo - w.start - swing_ - kStepPpq) / kStepPpq));
-        const int nMinCur = w.first ? 0 : -curLen;
-        if (nLoCur < nMinCur)
-            nLoCur = nMinCur;
-        advancePass(w.pass + floorDiv(static_cast<long long>(nLoCur), curLen));
-    }
     const double p0 = p0_, ppf = ppf_;
     const double offsetPpq = kStepPpq / kOffsetsPerStep;
     const auto& patTable = current ? activeTrackPattern_ : prevTrackPattern_;
     std::uint64_t noBits = 0;
-    const double alignedSteps = w.start / kStepPpq;
-    const auto roundedSteps = model::trackloop::floorExact(alignedSteps + 0.5);
-    const double alignDiff = alignedSteps - static_cast<double>(roundedSteps);
-    const bool startGridAligned = w.start >= 0.0 && alignDiff > -1e-6 && alignDiff < 1e-6;
-    const long long baseStep = startGridAligned ? static_cast<long long>(roundedSteps) : 0LL;
+    const long long baseStep = concurrentGridBase(w.start);
 
     for (int r = 0; r < kRacks; ++r)
     {
@@ -750,7 +766,14 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                 nLo = nMin;
             if (static_cast<long long>(nHi) - static_cast<long long>(nLo) > kMaxGridPerSegment)
                 nHi = nLo + kMaxGridPerSegment;
-            const long long gridBase = (r == w.scene && pat == w.pattern) ? 0LL : baseStep;
+            const bool isBg = (r != w.scene || pat != w.pattern);
+            const long long gridBase = isBg ? baseStep : 0LL;
+            if (current)
+            {
+                const long long passLo = isBg ? floorDiv(gridBase + static_cast<long long>(nLo), len)
+                                              : (w.pass + floorDiv(static_cast<long long>(nLo), len));
+                advancePass(r, t, passLo);
+            }
 
             for (int n = nLo; n < nHi; ++n)
             {
@@ -766,19 +789,20 @@ void Sequencer::emitConcurrent(const Where& w, double a, double b, bool current,
                 const double at = grid + off * offsetPpq;
                 if (at < lo || at >= hi)
                     continue;
-                const long long pass = (r == w.scene && pat == w.pattern)
-                                           ? (w.pass + floorDiv(static_cast<long long>(n), len))
-                                           : floorDiv(idx, len);
+                const long long pass = isBg ? floorDiv(idx, len) : (w.pass + floorDiv(static_cast<long long>(n), len));
                 const auto passIndex = static_cast<std::uint64_t>(pass >= 0 ? pass : 0);
-                if (current && r == w.scene)
+                if (current)
                 {
-                    auto& rec = pass == supBase_ ? suppress_[ti] : pass == supBase_ + 1 ? suppressNext_[ti] : noBits;
+                    const long long supBase = supBase_[ri][ti];
+                    auto& rec = pass == supBase       ? suppress_[ri][ti]
+                                : pass == supBase + 1 ? suppressNext_[ri][ti]
+                                                      : noBits;
                     if ((rec >> s & 1u) != 0)
                     {
                         rec &= ~(std::uint64_t{1} << s);
                         continue;
                     }
-                    if ((erase_ >> t & 1u) != 0)
+                    if (r == w.scene && (erase_ >> t & 1u) != 0)
                     {
                         push(EngineEvent::Kind::ErasedStep, t, s, 0, 0, EngineEvent::kOriginLive, {}, r, pat);
                         continue;
@@ -868,7 +892,7 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
         // SEQ-047: the first hit while stopped starts the transport and is recorded on step 1 (it sounded now, so
         // step 1 must not sound again when the pass starts).
         startRequest_ = true;
-        suppress_[static_cast<std::size_t>(track)] |= 1u;
+        suppress_[static_cast<std::size_t>(recScene & kSceneMask)][static_cast<std::size_t>(track)] |= 1u;
         push(EngineEvent::Kind::RecordedHit, track, 0, e.velocity, 0, EngineEvent::kOriginLive, pitch, recScene,
              recPattern);
         return;
@@ -886,9 +910,11 @@ void Sequencer::onLiveHit(const notes::NoteEvent& e, bool pitched) noexcept
     Where target = before ? prev_ : cur_;
     if (concurrentRacks_)
     {
-        target.scene = recScene;
-        target.pattern =
+        const int targetPat =
             before ? prevTrackPattern_[static_cast<std::size_t>(rack)][static_cast<std::size_t>(track)] : recPattern;
+        target.concurrentBg = (recScene != target.scene || targetPat != target.pattern);
+        target.scene = recScene;
+        target.pattern = targetPat;
     }
     record(track, e.velocity, hit, target, ! before, origin, pitch);
 }
@@ -903,16 +929,17 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
         return;
     }
     const int len = pd != nullptr && pd->length > 0 ? pd->length : kDefaultLength;
-    const double steps = (hitPpq - w.start) / kStepPpq;
+    const long long gridBase = w.concurrentBg ? concurrentGridBase(w.start) : 0LL;
+    const double steps = static_cast<double>(gridBase) + (hitPpq - w.start) / kStepPpq;
     // Before the run's first step (the count-in's end, the sub-frame before a RESTART boundary): quantised as the end
     // of a "pass −1", kept only when it lands on step 1 (wrapped); up to one step early. In a later pass a hit before
     // the pass start (heard before the wrap, taken after it) is the previous pass's: the grid continues.
     const bool early = steps < 0.0 && w.first;
     if (early && steps < -1.0)
         return;
-    const double passBase =
-        early ? -static_cast<double>(len) : static_cast<double>(model::trackloop::floorExact(steps / len)) * len;
-    const double pos = steps - passBase; // 0 ≤ pos < len
+    const long long passStartIdx =
+        early ? -static_cast<long long>(len) : model::trackloop::floorExact(steps / len) * static_cast<long long>(len);
+    const double pos = steps - static_cast<double>(passStartIdx); // 0 ≤ pos < len
     const double swingSteps = swing_ / kStepPpq;
     const auto q = quantizeHit(pos, len, gridIn24ths(quantize_, len), swingSteps);
     if (early && ! q.wrapped)
@@ -920,19 +947,26 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
 
     // When does the stored trigger play? (in steps from this pass's start; a wrapped one in the next pass)
     const bool offsetLocked = q.offset24 != 0; // the recorder writes an OFF SET lock only for a non-zero offset
-    const auto& offsets = trackOffset_[static_cast<std::size_t>(w.scene)];
-    const int off = offsetLocked ? q.offset24 : offsets[static_cast<std::size_t>(track)];
+    const auto ri = static_cast<std::size_t>(w.scene & kSceneMask);
+    const auto ti = static_cast<std::size_t>(track & kTrackMask);
+    const auto& offsets = trackOffset_[ri];
+    const int off = offsetLocked ? q.offset24 : offsets[ti];
     const double plays = (q.wrapped ? len : 0) + q.step + ((q.step & 1) != 0 ? swingSteps : 0.0) +
                          static_cast<double>(off) / kOffsetsPerStep;
     if (current && plays > pos + 1e-9 && ! (early && plays < len)) // (early: a negative offset never plays in pass 0)
     {
-        const long long n = static_cast<long long>(passBase) + q.step + (q.wrapped ? len : 0); // its grid index
-        const long long pass = w.pass + floorDiv(n, len);
+        const long long n = passStartIdx + q.step + (q.wrapped ? len : 0); // its grid index
+        const long long hitPass = w.concurrentBg ? floorDiv(passStartIdx, len) : (w.pass + floorDiv(passStartIdx, len));
+        const long long pass = w.concurrentBg ? floorDiv(n, len) : (w.pass + floorDiv(n, len));
+        advancePass(w.scene, track, hitPass);
+        const long long supBase = supBase_[ri][ti];
+        if (q.step < 0 || q.step >= 64)
+            return;
         const auto bit = std::uint64_t{1} << q.step;
-        if (pass == supBase_)
-            suppress_[static_cast<std::size_t>(track)] |= bit;
-        else if (pass == supBase_ + 1)
-            suppressNext_[static_cast<std::size_t>(track)] |= bit;
+        if (pass == supBase)
+            suppress_[ri][ti] |= bit;
+        else if (pass == supBase + 1)
+            suppressNext_[ri][ti] |= bit;
     }
     push(EngineEvent::Kind::RecordedHit, track, q.step, velocity, q.offset24, origin, pitch, w.scene, w.pattern);
 }

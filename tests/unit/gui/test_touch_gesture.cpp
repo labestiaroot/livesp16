@@ -201,6 +201,9 @@ struct TouchRig
             cmds.push_back({std::string(c.id), c.a, c.b, c.c});
             if (c.id == gui::cmd::kSceneFocus && shell != nullptr)
                 shell->state().focusedScene = c.a;
+            else if (c.id == gui::cmd::kRackSetVolume && shell != nullptr && c.a >= 0 &&
+                     c.a < static_cast<int>(shell->state().racks.size()))
+                shell->state().racks[static_cast<std::size_t>(c.a)].volume = std::clamp(c.b, 0, 127);
             return true;
         };
         shell = std::make_unique<gui::Shell>(std::move(cfg));
@@ -867,8 +870,10 @@ TEST_CASE("touch gesture 6: MixerScreen zero-jump taps, no double-tap reset, rel
         const float cx = mr.x + mr.w * 0.5f;
         const float mid = mr.y + mr.h * 0.5f;
         rig.shell->state().racks[0].volume = 100;
+        rig.cmds.clear();
         rig.drag(cx, mid, cx, mid - 100.0f);
         rig.frame();
+        CHECK(rig.countCmd(gui::cmd::kRackSetVolume) >= 1);
         CHECK(rig.shell->state().racks[0].volume > 100);
         CHECK(rig.shell->state().racks[0].volume <= 127);
     }
@@ -905,8 +910,10 @@ TEST_CASE("touch gesture 6: MixerScreen zero-jump taps, no double-tap reset, rel
         const auto mr = chanMeter(1);
         const float cx = mr.x + mr.w * 0.5f;
         rig.shell->state().racks[0].volume = 100;
+        rig.cmds.clear();
         rig.setShift(true);
         rig.touchEvent(cx, mr.y + 6.0f, gui::touch::kDown);
+        CHECK(rig.countCmd(gui::cmd::kRackSetVolume) >= 1);
         CHECK(rig.shell->state().racks[0].volume > 100);
         rig.touchEvent(cx, mr.y + 6.0f, gui::touch::kUp);
         rig.setShift(false);

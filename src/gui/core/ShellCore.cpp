@@ -194,6 +194,8 @@ void Shell::enterScreen(double nowMs)
 
 bool Shell::open(std::string_view id)
 {
+    if (const auto* top = topPopup(); top != nullptr && top->blocksHome() && nav_.resolve(id) != nullptr)
+        return false;
     // A guarded body is asked before a screen change; popups and the current screen pass.
     if (leaveGuard_ != nullptr && nav_.hasCurrent() && id != nav_.current().id && nav_.resolve(id) != nullptr &&
         ! leaveGuard_->mayLeave(id))

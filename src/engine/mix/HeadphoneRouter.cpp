@@ -5,6 +5,8 @@
 #include "dsp/GainLaw.h"
 #include "engine/mix/RouterKernels.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace engine::mix
@@ -136,7 +138,12 @@ void HeadphoneRouter::setMode(AssignMode m) noexcept
 
 void HeadphoneRouter::setLevel(float index) noexcept
 {
-    const int i = static_cast<int>(index < 0.0f ? index - 0.5f : index + 0.5f);
+    int i = 0;
+    if (std::isfinite(index))
+    {
+        const double d = std::clamp(static_cast<double>(index), 0.0, 127.0);
+        i = static_cast<int>(d + 0.5);
+    }
     level_.setTarget(levelGain(i), 0);
 }
 

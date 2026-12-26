@@ -5,7 +5,7 @@
 #
 #   scripts/armel-check.sh [toolchain image]
 #   scripts/armel-check.sh [--build-only|--test-only] [--image <image>] [--shard <k>/<n>]
-#   Env: SP16_TOOLCHAIN_IMAGE, CCACHE_HOST_DIR, ARMEL_MODE (all|build-only|test-only),
+#   Env: SP16_TOOLCHAIN_IMAGE, SP16_BUILD_ROOT, CCACHE_HOST_DIR, ARMEL_MODE (all|build-only|test-only),
 #        ARMEL_SHARD_INDEX (1-based), ARMEL_SHARD_TOTAL
 set -euo pipefail
 
@@ -63,6 +63,17 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
+host_build_dir=""
+if [ -n "${SP16_BUILD_ROOT:-}" ]; then
+  build_root="${SP16_BUILD_ROOT%/}"
+  case "$build_root" in
+    */livesp16) host_build_dir="${build_root}/armel-headless" ;;
+    *) host_build_dir="${build_root}/livesp16/armel-headless" ;;
+  esac
+elif [[ "$root" == /mnt/c/* ]]; then
+  host_build_dir="${HOME}/builds/livesp16/armel-headless"
+fi
+
 docker_args=(
   --rm
   -v "$root":/w
@@ -73,6 +84,14 @@ docker_args=(
   -e ARMEL_SHARD_INDEX="$shard_index"
   -e ARMEL_SHARD_TOTAL="$shard_total"
 )
+
+if [ -n "$host_build_dir" ]; then
+  mkdir -p "$host_build_dir"
+  docker_args+=(
+    -v "$host_build_dir":/b
+    -e ARMEL_BUILD_DIR=/b
+  )
+fi
 
 if [ -n "${CCACHE_HOST_DIR:-}" ]; then
   mkdir -p "$CCACHE_HOST_DIR"
@@ -87,8 +106,9 @@ if [ -n "${CCACHE_HOST_DIR:-}" ]; then
 fi
 
 docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
+  build_dir="${ARMEL_BUILD_DIR:-build/armel-headless}"
   cleanup() {
-    chown -R "$HOST_UID:$HOST_GID" build/armel-headless ${CCACHE_DIR:+/ccache} 2>/dev/null || true
+    chown -R "$HOST_UID:$HOST_GID" "$build_dir" ${CCACHE_DIR:+/ccache} 2>/dev/null || true
   }
   trap cleanup EXIT
   ulimit -c 0 # the crash-isolation tests crash a probe on purpose: no qemu core files in the tree
@@ -99,14 +119,19 @@ docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
       ccache_cmake_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
     fi
 
-    cmake --preset armel-headless "${ccache_cmake_args[@]}" >/dev/null
-    cmake --build --preset armel-headless
+    if [ "$build_dir" = "build/armel-headless" ]; then
+      cmake --preset armel-headless "${ccache_cmake_args[@]}" >/dev/null
+      cmake --build --preset armel-headless
+    else
+      cmake --preset armel-headless -B "$build_dir" -DAPP_DELIVERABLES_DIR="$build_dir/deliverables/armel-headless" "${ccache_cmake_args[@]}" >/dev/null
+      cmake --build "$build_dir"
+    fi
     if [ -n "${CCACHE_DIR:-}" ]; then
       ccache -s
     fi
 
-    glibc_bins=(build/armel-headless/src/app/livesp16)
-    for t in build/armel-headless/tests/tests_* build/armel-headless/tests/golden/tests_golden; do
+    glibc_bins=("$build_dir/src/app/livesp16")
+    for t in "$build_dir"/tests/tests_* "$build_dir/tests/golden/tests_golden"; do
       case "$t" in *.cmake) continue ;; esac
       [ -f "$t" ] && [ -x "$t" ] || continue
       glibc_bins+=("$t")
@@ -130,7 +155,7 @@ docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
 
   # tests_golden runs every committed golden case bit-exact (parity) on the NEON build.
   all_tests=()
-  for t in build/armel-headless/tests/tests_* build/armel-headless/tests/golden/tests_golden; do
+  for t in "$build_dir"/tests/tests_* "$build_dir/tests/golden/tests_golden"; do
     case "$t" in *.cmake) continue ;; esac
     [ -f "$t" ] && [ -x "$t" ] || continue
     all_tests+=("$t")
@@ -183,12 +208,12 @@ docker run "${docker_args[@]}" "$image" bash -euo pipefail -c '
 
   if [ "$ARMEL_SHARD_INDEX" -eq 1 ]; then
     mkdir -p /tmp/bench
-    "$qemu_bin" -L /opt/sp16/sysroot build/armel-headless/src/app/livesp16 --run_seconds=1 --audio_device=null | tail -1
+    "$qemu_bin" -L /opt/sp16/sysroot "$build_dir/src/app/livesp16" --run_seconds=1 --audio_device=null | tail -1
     # Project open/save under emulation (not the A9 timing: the unit measures that, HIL), the round trip on the ABI.
-    "$qemu_bin" -L /opt/sp16/sysroot build/armel-headless/tests/bench_project 1 /tmp/bench || status=1
+    "$qemu_bin" -L /opt/sp16/sysroot "$build_dir/tests/bench_project" 1 /tmp/bench || status=1
     # The FX and engine benches on the ABI (smoke: timings under qemu are relative only; the unit enforces, HIL).
     for b in bench_fx bench_engine; do
-      "$qemu_bin" -L /opt/sp16/sysroot "build/armel-headless/tests/$b" 0 "/tmp/bench/$b" >"/tmp/$b.txt" 2>&1 || { status=1; cat "/tmp/$b.txt"; }
+      "$qemu_bin" -L /opt/sp16/sysroot "$build_dir/tests/$b" 0 "/tmp/bench/$b" >"/tmp/$b.txt" 2>&1 || { status=1; cat "/tmp/$b.txt"; }
       printf "%-48s %s lines\n" "$b" "$(grep -c "^BENCH " "/tmp/$b.txt" || true)"
     done
   fi

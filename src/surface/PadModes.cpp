@@ -153,6 +153,7 @@ void PadModes::onModeKey(PadMode m)
 {
     if (m == PadMode::Slice && mode_ != PadMode::Slice && selectedIsNoteTrack())
         return;                                                     // manual p.49
+    armMuteMode_ = false;
     mode_ = (m == mode_ || m == PadMode::Play) ? PadMode::Play : m; // UI-104: the lit key turns its mode off
     if (mode_ != PadMode::Slice)
     {
