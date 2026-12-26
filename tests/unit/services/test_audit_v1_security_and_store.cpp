@@ -533,3 +533,122 @@ TEST_CASE("audit-v1 P2-17/P2-18/P2-19: ModelCodec sanitizeProject clamps ampEnv,
         CHECK(out.slices == tr.slices);
     }
 }
+
+TEST_CASE("audit-v1 M16: ModelCodec sanitizeProject and sanitizeEffectSlot clamp NaN/Inf/out-of-range FX params",
+          "[services][audit-v1][codec]")
+{
+    const double qnan = std::numeric_limits<double>::quiet_NaN();
+    const double pinf = std::numeric_limits<double>::infinity();
+
+    auto poisonParams = [&](std::array<double, base::kKnobs>& params)
+    {
+        params[0] = qnan;
+        params[1] = pinf;
+        params[2] = -0.5;
+        params[3] = 1.5;
+        params[4] = 0.25;
+        params[5] = 0.75;
+    };
+    auto checkClamped = [](const std::array<double, base::kKnobs>& params)
+    {
+        CHECK(params[0] == 0.0);
+        CHECK(params[1] == 0.0);
+        CHECK(params[2] == 0.0);
+        CHECK(params[3] == 1.0);
+        CHECK(params[4] == Catch::Approx(0.25));
+        CHECK(params[5] == Catch::Approx(0.75));
+    };
+
+    auto p = model::newProject();
+    auto& trackFx = p->scenes[0].tracks[0].chainSlot(0);
+    trackFx.type = model::EffectType::Chorus;
+    poisonParams(trackFx.params);
+
+    model::EffectSettings mem{};
+    mem.type = model::EffectType::Reverb;
+    poisonParams(mem.params);
+    trackFx.memory.push_back(mem);
+
+    p->sendChainSlot(0).type = model::EffectType::SendDelay;
+    poisonParams(p->sendChainSlot(0).params);
+
+    p->sendBChainSlot(0).type = model::EffectType::Reverb;
+    poisonParams(p->sendBChainSlot(0).params);
+
+    p->masterChainSlot(0).type = model::EffectType::StudioEq;
+    poisonParams(p->masterChainSlot(0).params);
+
+    p->scenes[0].bus.deviceChain[0].type = model::EffectType::Compressor;
+    poisonParams(p->scenes[0].bus.deviceChain[0].params);
+
+    store::DecodeReport report;
+    store::sanitizeProject(*p, report);
+
+    CHECK(report.warnings.size() >= 24u);
+    checkClamped(p->scenes[0].tracks[0].chainSlot(0).params);
+    REQUIRE(p->scenes[0].tracks[0].chainSlot(0).memory.size() == 1u);
+    checkClamped(p->scenes[0].tracks[0].chainSlot(0).memory[0].params);
+    checkClamped(p->sendChainSlot(0).params);
+    checkClamped(p->sendBChainSlot(0).params);
+    checkClamped(p->masterChainSlot(0).params);
+    checkClamped(p->scenes[0].bus.deviceChain[0].params);
+
+    // Direct sanitizeEffectSlot check as well.
+    model::EffectSlot standalone{};
+    standalone.type = model::EffectType::Distortion;
+    poisonParams(standalone.params);
+    store::DecodeReport slotReport;
+    store::sanitizeEffectSlot(standalone, "standalone", slotReport);
+    CHECK(slotReport.warnings.size() == 4u);
+    checkClamped(standalone.params);
+}
+
+TEST_CASE("audit-v1 M11: StockZip::readZip rejects traversal dot-segment entry names '..' and '.'",
+          "[services][audit-v1][zip]")
+{
+    CHECK_FALSE(isPlainEntryName(".."));
+    CHECK_FALSE(isPlainEntryName("."));
+
+    auto makePatchedZip = [](std::string_view placeholder, std::string_view replacement)
+    {
+        REQUIRE(placeholder.size() == replacement.size());
+        ZipEntry e;
+        e.name = std::string(placeholder);
+        e.data = {std::byte{'x'}, std::byte{'y'}, std::byte{'z'}};
+        e.level = 0;
+        auto packed = writeZip(std::span<const ZipEntry>(&e, 1));
+        REQUIRE(packed.ok());
+        auto bytes = std::move(packed.value());
+
+        // Patch entry name in both local file header (offset 30) and central directory record (dirAt + 46).
+        constexpr std::size_t kLocalNameOff = 30u;
+        constexpr std::size_t kEndSize = 22u;
+        constexpr std::size_t kCentralNameOff = 46u;
+        REQUIRE(bytes.size() > kLocalNameOff + placeholder.size() + kEndSize);
+        const std::size_t endOff = bytes.size() - kEndSize;
+        const auto dirAt = static_cast<std::size_t>(readLe32(bytes, endOff + 16u));
+        REQUIRE(dirAt + kCentralNameOff + placeholder.size() <= endOff);
+
+        auto patchAt = [&](std::size_t off)
+        {
+            for (std::size_t k = 0; k < placeholder.size(); ++k)
+            {
+                REQUIRE(bytes[off + k] == static_cast<std::byte>(placeholder[k]));
+                bytes[off + k] = static_cast<std::byte>(replacement[k]);
+            }
+        };
+        patchAt(kLocalNameOff);
+        patchAt(dirAt + kCentralNameOff);
+        return bytes;
+    };
+
+    const auto dotDotZip = makePatchedZip("aa", "..");
+    auto resDotDot = readZip(dotDotZip, 4096u, 4096u);
+    REQUIRE_FALSE(resDotDot.ok());
+    CHECK(resDotDot.error().message.find("unsafe name") != std::string::npos);
+
+    const auto singleDotZip = makePatchedZip("a", ".");
+    auto resSingleDot = readZip(singleDotZip, 4096u, 4096u);
+    REQUIRE_FALSE(resSingleDot.ok());
+    CHECK(resSingleDot.error().message.find("unsafe name") != std::string::npos);
+}

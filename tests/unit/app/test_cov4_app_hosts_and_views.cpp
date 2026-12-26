@@ -1471,8 +1471,13 @@ TEST_CASE(
     {
         auto host = makeHost(/*maxLive=*/0, /*rssLimitMb=*/1);
         host->frame(0, 0, -1);
+#if defined(__linux__)
+        REQUIRE(host->livePluginCount() == 0);
+        CHECK(host->lastError() == "Memory ceiling reached (DDR3 guard)");
+#else
         if (host->livePluginCount() == 0)
             CHECK(host->lastError() == "Memory ceiling reached (DDR3 guard)");
+#endif
     }
 
     {

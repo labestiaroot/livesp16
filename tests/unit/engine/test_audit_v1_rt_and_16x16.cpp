@@ -344,8 +344,9 @@ TEST_CASE("audit_v1.p1_02: ForkJoin::run never double-executes helper job during
         }
     };
 
-    // Exercise tight races across immediate teardown, short spin, and futex-sleep windows.
-    for (int iter = 0; iter < 120; ++iter)
+    // Exercise tight races across immediate teardown, zero-work completion hand-off, short spin, and futex-sleep
+    // windows so the narrow race between worker done_ store and hasWorker() clear is hit deterministically (M3).
+    for (int iter = 0; iter < 1000; ++iter)
     {
         engine::parallel::ForkJoin fj;
         std::thread worker([&]() { fj.workerLoop(); });
@@ -353,13 +354,22 @@ TEST_CASE("audit_v1.p1_02: ForkJoin::run never double-executes helper job during
             std::this_thread::yield();
 
         State st{};
-        st.delayUs = (iter % 3 == 0) ? 0 : ((iter % 3 == 1) ? 40 : 150);
+        const int timingMode = iter % 5;
+        st.delayUs = (timingMode == 1) ? 5 : ((timingMode == 2) ? 25 : 0);
 
-        // Racing stopper thread triggers stop() as soon as the helper enters (or right alongside hand-off).
+        // Racing stopper thread triggers stop() right as the helper signals completion (with alternating
+        // tight-spin, yield, and immediate hand-off schedules).
         std::thread stopper(
             [&]()
             {
-                if ((iter & 1) == 0)
+                const int stopMode = iter % 3;
+                if (stopMode == 0)
+                {
+                    while (! st.helperEntered.load(std::memory_order_acquire) && fj.hasWorker())
+                    {
+                    }
+                }
+                else if (stopMode == 1)
                 {
                     while (! st.helperEntered.load(std::memory_order_acquire) && fj.hasWorker())
                         std::this_thread::yield();
@@ -490,6 +500,9 @@ TEST_CASE("audit_v1.p1_05: StripPlugModBus isolates Rack 0 Track 1 FX1 and Rack 
     CHECK(slotR0 != slotR1);
     CHECK(engine::mod::busFxSlotFor(0, -1) == -1);
     CHECK(engine::mod::busFxSlotFor(0, base::kTotalFxChainSlots) == -1);
+    CHECK(engine::mod::busFxSlotFor(-1, 0) == -1);
+    CHECK(engine::mod::busFxSlotFor(base::kScenes, 0) == -1);
+    CHECK(engine::mod::busFxSlotFor(99, 0) == -1);
 
     // Exhaustive bijection check: all 16 scenes x 48 track insert slots are pairwise disjoint
     // and never collide with global Rack/Send/Master slots (48..102).
@@ -906,6 +919,82 @@ TEST_CASE("audit_v1.p1_32: Sequencer suppress_ and suppressNext_ are isolated pe
     CHECK(r2WrapHits == 0);
 }
 
+TEST_CASE("audit_v1.m5: polymetric rack wraps never clear another rack's live-record suppression",
+          "[audit-v1][engine][seq][16x16]")
+{
+    seqtest::Rig rig;
+    rig.seq.setConcurrentRacks(true);
+    rig.seq.setRecordArmed(true);
+    rig.seq.setRecordQuantize(model::QuantizeUnit::Step);
+
+    // Rack 0 and Rack 1 have length 4 (1.0 PPQ/pass -> wrap at PPQ 1.0, 2.0, 3.0 across passes 0..3).
+    // Rack 2 has length 16 (4.0 PPQ/pass -> stays on pass 0 across PPQ 0.0..3.99) with Track 3 triggers at
+    // steps 0, 4 (PPQ 1.0), 8 (PPQ 2.0), and 12 (PPQ 3.0).
+    const model::Pattern shortPat = seqtest::pattern(4, 3, {0});
+    const model::Pattern longPat = seqtest::pattern(16, 3, {0, 4, 8, 12});
+    rig.setPattern(0, 0, shortPat);
+    rig.setPattern(1, 0, shortPat);
+    rig.setPattern(2, 0, longPat);
+
+    rig.clock.play(0.0);
+
+    engine::notes::NoteEvent liveHit{};
+    liveHit.rack = 2u;
+    liveHit.track = 3u;
+    liveHit.velocity = 110u;
+    liveHit.kind = engine::notes::NoteKind::On;
+    liveHit.source = engine::notes::NoteSource::Pad;
+    liveHit.frame = 0u;
+
+    // Pass 0 -> 1 wrap of Rack 0/1 at PPQ 1.0: record a live hit on Rack 2 right before Step 4 (PPQ 1.0).
+    rig.runUntilPpq(0.90);
+    rig.hits.clear();
+    rig.seq.onLiveHit(liveHit, false);
+    REQUIRE((rig.seq.recordedThisPass(2, 3) & (std::uint64_t{1} << 4)) != 0u);
+
+    // Advance past PPQ 1.0: Rack 1 wraps pass 0->1 and fires Step 0, while Rack 2 Step 4 MUST stay suppressed!
+    rig.runUntilPpq(1.15);
+    int r1Pass1 = 0;
+    int r2Step4 = 0;
+    for (const auto& h : rig.hits)
+    {
+        if (h.e.kind == engine::notes::NoteKind::On && h.e.source == engine::notes::NoteSource::Sequencer &&
+            h.e.track == 3u)
+        {
+            if (h.e.rack == 1u)
+                ++r1Pass1;
+            else if (h.e.rack == 2u)
+                ++r2Step4;
+        }
+    }
+    CHECK(r1Pass1 == 1);
+    CHECK(r2Step4 == 0);
+
+    // Pass 1 -> 2 wrap of Rack 0/1 at PPQ 2.0: record a live hit on Rack 2 right before Step 8 (PPQ 2.0).
+    rig.runUntilPpq(1.90);
+    rig.hits.clear();
+    rig.seq.onLiveHit(liveHit, false);
+    REQUIRE((rig.seq.recordedThisPass(2, 3) & (std::uint64_t{1} << 8)) != 0u);
+
+    // Advance past PPQ 2.0: Rack 1 wraps pass 1->2 and fires Step 0, while Rack 2 Step 8 MUST stay suppressed!
+    rig.runUntilPpq(2.15);
+    int r1Pass2 = 0;
+    int r2Step8 = 0;
+    for (const auto& h : rig.hits)
+    {
+        if (h.e.kind == engine::notes::NoteKind::On && h.e.source == engine::notes::NoteSource::Sequencer &&
+            h.e.track == 3u)
+        {
+            if (h.e.rack == 1u)
+                ++r1Pass2;
+            else if (h.e.rack == 2u)
+                ++r2Step8;
+        }
+    }
+    CHECK(r1Pass2 == 1);
+    CHECK(r2Step8 == 0);
+}
+
 // ================================================================================================
 // P2-11: SendA / SendB multi-rack additive modulation (LfoStage & MotionPlayer)
 // ================================================================================================
@@ -1286,4 +1375,60 @@ TEST_CASE("audit_v1.p2_16: publishFeed focusedTrackOriginPpq tracks both setFocu
     CHECK(eng->focusedTrack() == 0);
     stepEngineProcess(*eng);
     CHECK(eng->uiFeed().focusedTrackOriginPpq == Catch::Approx(originT0));
+}
+
+// ================================================================================================
+// M9: UiFeed::focusedMod isolates focused rack from active Scene 0 ModMatrix modulation
+// ================================================================================================
+
+TEST_CASE("audit_v1.m9: publishFeed focusedMod does not leak Scene 0 LFO modulation when focusedRack != currentScene",
+          "[audit-v1][engine][mod][16x16]")
+{
+    auto eng = std::make_unique<engine::Engine>();
+    eng->prepare(engine::EngineConfig{});
+    eng->lfos().setConcurrentRacks(true);
+
+    // Configure active LFO modulation on Scene 0 Track 0 (Level & Pitch, depth 100, fast Square wave).
+    engine::mod::LfoParams lp{};
+    lp.shape = engine::mod::LfoShape::Square;
+    lp.speed = 120.0f;
+    lp.phase = 0;
+    lp.mode = model::LfoTriggerMode::Free;
+    lp.targets[0].dest = params::ParamId::TrackVolume;
+    lp.targets[0].depth = 100;
+    lp.targets[0].kind = engine::mod::LfoTargetKind::Catalogue;
+    lp.targets[1].dest = params::ParamId::PlaybackPitch;
+    lp.targets[1].depth = 100;
+    lp.targets[1].kind = engine::mod::LfoTargetKind::Catalogue;
+    eng->lfos().setParams(0, 0, lp);
+
+    eng->setFocusedRack(0);
+    eng->setFocusedTrack(0);
+    eng->transport().command(engine::TransportCmd{engine::TransportCmd::Play, 0.0});
+    for (int i = 0; i < 4; ++i)
+        stepEngineProcess(*eng);
+
+    // Positive control: while focused on Scene 0 (== currentScene), Scene 0 LFO modulation populates focusedMod.
+    const auto feedR0 = eng->uiFeed();
+    REQUIRE(feedR0.focusedMod.valid == 1u);
+    REQUIRE(feedR0.focusedMod.rack == 0u);
+    REQUIRE(feedR0.focusedMod.trackMask != 0u);
+
+    // Switch focus to Rack 1 while Scene 0 remains currentScene and continues playing with active LFO modulation.
+    eng->setFocusedRack(1);
+    for (int i = 0; i < 4; ++i)
+        stepEngineProcess(*eng);
+
+    const auto feedR1 = eng->uiFeed();
+    CHECK(feedR1.focusedMod.valid == 1u);
+    CHECK(feedR1.focusedMod.rack == 1u);
+    CHECK(feedR1.focusedMod.trackMask == 0u);
+    CHECK(feedR1.focusedMod.rackMask == 0u);
+    CHECK(feedR1.focusedMod.fxMask == 0u);
+    for (float v : feedR1.focusedMod.trackVal01)
+        CHECK(v == 0.0f);
+    for (float v : feedR1.focusedMod.rackVal01)
+        CHECK(v == 0.0f);
+    for (float v : feedR1.focusedMod.fxVal01)
+        CHECK(v == 0.0f);
 }

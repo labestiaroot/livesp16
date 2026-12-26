@@ -70,6 +70,29 @@ TEST_CASE("imx6 lamps: colour x level is scaled to the panel's full scale, mono 
     CHECK(f.data()[kTxBrightnessOffset] == 4);
 }
 
+TEST_CASE("audit-v1 M2: TxFrame::setRgb clamps raw RGB bytes to kRgbFullScale (74) and preserves sub-clamp values",
+          "[audit-v1][imx6]")
+{
+    TxFrame f;
+    f.setRgb(0x10, 255, 200, 75);
+    const auto* p = f.data() + rgbOffset(0x10);
+    CHECK(p[0] == kRgbFullScale);
+    CHECK(p[1] == kRgbFullScale);
+    CHECK(p[2] == kRgbFullScale);
+
+    f.setRgb(0x11, 10, 40, 74);
+    const auto* q = f.data() + rgbOffset(0x11);
+    CHECK(q[0] == 10);
+    CHECK(q[1] == 40);
+    CHECK(q[2] == 74);
+
+    // Out-of-range channels must be ignored cleanly without corrupting the TX frame.
+    f.setRgb(-1, 255, 255, 255);
+    f.setRgb(kRgbChannels, 255, 255, 255);
+    f.finish();
+    CHECK(txOk(f));
+}
+
 TEST_CASE("imx6 lamps: the schedule sends on change at most every 10 ms, else the 4 Hz heartbeat")
 {
     LampSchedule s;
@@ -116,7 +139,7 @@ TEST_CASE("imx6 lamps: HardMute marks every frame at once; standby sends dark fr
     CHECK(out.hardMuted());
     CHECK(out.data()[rgbOffset(0x11)] == 0);
     CHECK(txOk(out));
-    s.publish(lit); // ignored from now on
+    s.publish(lit);                        // ignored from now on
     REQUIRE(s.take(300 * kMs, out, wait)); // resent on the heartbeat
     CHECK(out.standby());
     CHECK(out.data()[rgbOffset(0x11)] == 0);
@@ -227,10 +250,11 @@ TEST_CASE("imx6 touch: the factory map matches v1's, setCalibration's affine map
 
 TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
 {
-    auto frame = [](int position, bool contact) {
+    auto frame = [](int position, bool contact)
+    {
         const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
-        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
-                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+        return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                           static_cast<std::uint8_t>(word >> 8), 0, 0};
     };
     for (int p : {0, 1, 64, 127})
     {
@@ -255,14 +279,15 @@ TEST_CASE("imx6 strip: contact, moves and release from the 4-byte CDC frames")
 
 TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, release and idle", "[imx6][strip]")
 {
-    auto frame = [](int position, bool contact) {
+    auto frame = [](int position, bool contact)
+    {
         const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
-        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
-                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+        return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                           static_cast<std::uint8_t>(word >> 8), 0, 0};
     };
 
     StripDecoder d;
-    hal::StripEvent e {};
+    hal::StripEvent e{};
 
     // Inactive, no contact -> false.
     CHECK_FALSE(d.wouldEmit(frame(20, false).data()));
@@ -280,7 +305,8 @@ TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, 
     CHECK((e.contact && e.position == 64));
     CHECK_FALSE(d.wouldEmit(frame(64, true).data()));
 
-    // Release (contact == false while previously touched): default releaseFrames = 1 emits on 1st lift frame, then idle -> false.
+    // Release (contact == false while previously touched): default releaseFrames = 1 emits on 1st lift frame, then idle
+    // -> false.
     CHECK(d.wouldEmit(frame(0, false).data()));
     REQUIRE(d.decode(frame(0, false).data(), 4, e));
     CHECK((! e.contact && e.position == 64));
@@ -295,8 +321,9 @@ TEST_CASE("imx6 strip: wouldEmit tracks contact onset, steady repeat, movement, 
     CHECK(d.wouldEmit(frame(50, true).data()));
 }
 
-TEST_CASE("imx6 lamps: hasPending reflects initial state, quiet/same-frame publish, distinct publish, HardMute and Standby",
-          "[imx6][lamps]")
+TEST_CASE(
+    "imx6 lamps: hasPending reflects initial state, quiet/same-frame publish, distinct publish, HardMute and Standby",
+    "[imx6][lamps]")
 {
     LampSchedule s;
     TxFrame out, lit, other;
@@ -347,7 +374,7 @@ TEST_CASE("imx6 touch: spike rejection, screen deadband, 3-frame lift recovery, 
 {
     paneltest::RxFrame f;
     TouchDecoder d;
-    hal::TouchEvent e {};
+    hal::TouchEvent e{};
     std::int64_t t = 0;
 
     // 4 stable samples bring touch down at (400, 240).
@@ -406,17 +433,17 @@ TEST_CASE("imx6 touch: spike rejection, screen deadband, 3-frame lift recovery, 
     CHECK_FALSE(d.down());
 }
 
-TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and monotonic extreme sweeps",
-          "[imx6][strip]")
+TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and monotonic extreme sweeps", "[imx6][strip]")
 {
-    auto frame = [](int position, bool contact) {
+    auto frame = [](int position, bool contact)
+    {
         const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
-        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
-                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+        return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                           static_cast<std::uint8_t>(word >> 8), 0, 0};
     };
 
     StripDecoder d;
-    hal::StripEvent e {};
+    hal::StripEvent e{};
     std::int64_t t = 1;
 
     // Land at 64.
@@ -457,19 +484,21 @@ TEST_CASE("imx6 strip: 1-frame dropout recovery, edge-glitch rejection, and mono
     }
 }
 
-TEST_CASE("imx6 strip BUG3: default StripConfig releaseFrames == 1 and explicit StripConfig{.releaseFrames = 2} multi-frame release",
+TEST_CASE("imx6 strip BUG3: default StripConfig releaseFrames == 1 and explicit StripConfig{.releaseFrames = 2} "
+          "multi-frame release",
           "[imx6][strip][bug3]")
 {
-    auto frame = [](int position, bool contact) {
+    auto frame = [](int position, bool contact)
+    {
         const unsigned word = static_cast<unsigned>(position) | (contact ? 0x8000u : 0u);
-        return std::array<std::uint8_t, 4> {static_cast<std::uint8_t>(0x7f - (word & 0xff)),
-                                            static_cast<std::uint8_t>(word >> 8), 0, 0};
+        return std::array<std::uint8_t, 4>{static_cast<std::uint8_t>(0x7f - (word & 0xff)),
+                                           static_cast<std::uint8_t>(word >> 8), 0, 0};
     };
 
-    CHECK(StripConfig {}.releaseFrames == 1);
+    CHECK(StripConfig{}.releaseFrames == 1);
 
-    StripDecoder d(StripConfig {.releaseFrames = 2});
-    hal::StripEvent e {};
+    StripDecoder d(StripConfig{.releaseFrames = 2});
+    hal::StripEvent e{};
     std::int64_t t = 1;
 
     REQUIRE(d.decode(frame(72, true).data(), t++, e));

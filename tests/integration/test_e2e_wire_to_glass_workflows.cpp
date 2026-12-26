@@ -473,12 +473,14 @@ TEST_CASE("wire-to-glass e2e: Case 8 — all registered runtime popups open, ren
     {
         CAPTURE(id);
         const bool opened = rig.gui->shell().open(id);
-        if (opened)
-            ++openedCount;
+        CHECK(opened);
+        if (! opened)
+            continue;
+        ++openedCount;
         rig.renderFrame();
         verifyGlassAndLamps(rig);
 
-        // Interact with open popup: encoder turn, selector turn, safe tap, then dismiss via Back.
+        // Interact ONLY with genuinely opened popups: encoder turn, selector turn, safe tap, then dismiss via Back.
         rig.control(Kind::Turn, Control::Knob1, 1);
         rig.control(Kind::Turn, Control::Selector, 1);
         rig.tapCanvas(640.0f, 384.0f);
@@ -488,7 +490,7 @@ TEST_CASE("wire-to-glass e2e: Case 8 — all registered runtime popups open, ren
         rig.renderFrame(300.0); // allow popup close fade to complete
         CHECK(rig.gui->shell().popupDepth() == 0);
     }
-    CHECK(openedCount >= 30);
+    CHECK(openedCount == static_cast<int>(popupIds.size()));
     verifyGlassAndLamps(rig);
 }
 
@@ -631,23 +633,87 @@ TEST_CASE("wire-to-glass e2e: Case 10 — Live Sampling and Sample Edit full aud
     REQUIRE(rig.samples->currentSample(0, 0) != nullptr);
     REQUIRE(rig.samples->currentSample(0, 0)->frames > 256);
 
-    // Set a non-trivial region for sample.trim, then apply all 5 real SampleEdit commands through UiRouter!
+    // Set a non-trivial region for sample.trim, then apply all 5 real SampleEdit commands through UiRouter
+    // and assert real waveform mutations after EVERY edit!
     const auto scopeR0T0 = base::Scope::ofTrack(base::SceneIndex{0}, base::TrackIndex{0});
-    const auto totalFrames = rig.samples->currentSample(0, 0)->frames;
+    const auto beforeFrames = rig.samples->currentSample(0, 0)->frames;
     REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackStart, scopeR0T0, 64.0)));
     REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::PlaybackLength, scopeR0T0,
-                                                             static_cast<double>(totalFrames - 128))));
+                                                             static_cast<double>(beforeFrames - 128))));
 
-    for (std::string_view cmd : {gui::cmd::kSampleTrim, gui::cmd::kSampleNormalize, gui::cmd::kSampleFadeIn,
-                                 gui::cmd::kSampleFadeOut, gui::cmd::kSampleReverse})
+    auto applySampleEditAndSync = [&](std::string_view cmd) -> const dsp::SampleBuffer*
     {
         CAPTURE(cmd);
         REQUIRE(rig.gui->router().command({cmd, 0, 0}));
         rig.samples->workers().drain();
         rig.samples->frame();
         rig.drainBridge();
-        REQUIRE(rig.samples->currentSample(0, 0) != nullptr);
-    }
+        const auto* b = rig.samples->currentSample(0, 0);
+        REQUIRE(b != nullptr);
+        return b;
+    };
+    auto regionPeak = [](const dsp::SampleBuffer& b, std::int64_t from, std::int64_t count)
+    {
+        float p = 0.0f;
+        const std::int64_t end = std::min(b.frames, from + count);
+        for (std::int64_t i = std::max<std::int64_t>(0, from); i < end; ++i)
+            p = std::max(p, std::fabs(b.sampleAt(0, i)));
+        return p;
+    };
+    auto regionRms = [](const dsp::SampleBuffer& b, std::int64_t from, std::int64_t count)
+    {
+        double sumSq = 0.0;
+        const std::int64_t lo = std::max<std::int64_t>(0, from);
+        const std::int64_t hi = std::min(b.frames, lo + count);
+        for (std::int64_t i = lo; i < hi; ++i)
+        {
+            const double s = static_cast<double>(b.sampleAt(0, i));
+            sumSq += s * s;
+        }
+        return hi > lo ? static_cast<float>(std::sqrt(sumSq / static_cast<double>(hi - lo))) : 0.0f;
+    };
+
+    // 1) Trim: reduces frame count strictly to the trimmed region.
+    const auto* afterTrim = applySampleEditAndSync(gui::cmd::kSampleTrim);
+    CHECK(afterTrim->frames < beforeFrames);
+    CHECK(afterTrim->frames == beforeFrames - 128);
+    const float preNormPeak = regionPeak(*afterTrim, 0, afterTrim->frames);
+    REQUIRE(preNormPeak > 0.1f);
+    REQUIRE(preNormPeak < 0.85f);
+
+    // 2) Normalize: boosts peak from ~0.60 up to -0.3 dB (~0.966).
+    const auto* afterNorm = applySampleEditAndSync(gui::cmd::kSampleNormalize);
+    const float postNormPeak = regionPeak(*afterNorm, 0, afterNorm->frames);
+    CHECK(postNormPeak > preNormPeak);
+    CHECK(postNormPeak == Catch::Approx(0.966f).margin(0.03f));
+
+    // 3) FadeIn: attenuates start sample to ~0 and reduces head RMS well below mid-buffer RMS.
+    const auto* afterFadeIn = applySampleEditAndSync(gui::cmd::kSampleFadeIn);
+    CHECK(std::fabs(afterFadeIn->sampleAt(0, 0)) < 1e-3f);
+    const float headRms = regionRms(*afterFadeIn, 0, 128);
+    const float midRmsIn = regionRms(*afterFadeIn, afterFadeIn->frames / 2, 128);
+    CHECK(headRms < midRmsIn * 0.5f);
+
+    // 4) FadeOut: attenuates final sample to ~0 and reduces tail RMS well below mid-buffer RMS.
+    const auto* afterFadeOut = applySampleEditAndSync(gui::cmd::kSampleFadeOut);
+    CHECK(std::fabs(afterFadeOut->sampleAt(0, afterFadeOut->frames - 1)) < 1e-3f);
+    const float tailRms = regionRms(*afterFadeOut, afterFadeOut->frames - 128, 128);
+    const float midRmsOut = regionRms(*afterFadeOut, afterFadeOut->frames / 2, 128);
+    CHECK(tailRms < midRmsOut * 0.5f);
+
+    // 5) Reverse: reverses exact sample ordering end-to-end.
+    std::vector<float> beforeReverse(static_cast<std::size_t>(afterFadeOut->frames));
+    for (std::int64_t i = 0; i < afterFadeOut->frames; ++i)
+        beforeReverse[static_cast<std::size_t>(i)] = afterFadeOut->sampleAt(0, i);
+    const auto* afterRev = applySampleEditAndSync(gui::cmd::kSampleReverse);
+    REQUIRE(afterRev->frames == static_cast<std::int64_t>(beforeReverse.size()));
+    const std::size_t revN = beforeReverse.size();
+    for (std::size_t i = 0; i < revN; i += std::max<std::size_t>(1u, revN / 32u))
+        CHECK(afterRev->sampleAt(0, static_cast<std::int64_t>(i)) ==
+              Catch::Approx(beforeReverse[revN - 1u - i]).margin(1e-3f));
+    CHECK(afterRev->sampleAt(0, 0) == Catch::Approx(beforeReverse.back()).margin(1e-3f));
+    CHECK(afterRev->sampleAt(0, static_cast<std::int64_t>(revN - 1u)) ==
+          Catch::Approx(beforeReverse.front()).margin(1e-3f));
 
     // Trigger edited sample via physical Pad1 in TrackView and verify audible non-silent finite PCM output!
     REQUIRE(rig.gui->router().command({"scene.focus", 0}));
@@ -712,8 +778,23 @@ TEST_CASE("wire-to-glass e2e: Case 11 — Step Keys Parameter-Locks and Live Mot
     rig.tap(Control::Stop);
     rig.processBlocks(4);
 
+    // Install a real continuous MotionLane on Track 0 ("track.volume", pattern 0) so MotionPlayer genuinely drives
+    // ModMatrix::set(0, TrackVolume, ModSource::Motion, Override) during playback, then add & record step motion locks.
+    {
+        auto projWithMotion = std::make_unique<model::Project>(rig.bus.project());
+        model::MotionLane volLane{};
+        volLane.param = "track.volume";
+        volLane.pattern = 0;
+        volLane.points = {{0.0, 35.0}, {4.0, 115.0}, {8.0, 45.0}, {12.0, 120.0}};
+        projWithMotion->scenes[0].tracks[0].motion.push_back(std::move(volLane));
+        rig.bus.replaceProject(std::move(projWithMotion));
+        rig.engine->sync().installProject(rig.bus.project());
+        rig.installSine(0, 0, 261.63, 1102u);
+        rig.drainBridge();
+    }
+
     // Open track.motion, add a Motion lane, write Motion automation locks across steps 0..7, verify
-    // ModMatrix/focusedMod receives live motion overrides during playback, then clear + undo!
+    // ModMatrix/focusedMod receives non-zero live motion overrides during playback, then clear + undo!
     REQUIRE(rig.gui->shell().open("track.motion"));
     rig.renderFrame();
     REQUIRE(rig.gui->router().command({gui::cmd::kMotionAddLane, 0, static_cast<int>(model::LockSlot::Volume)}));
@@ -732,11 +813,16 @@ TEST_CASE("wire-to-glass e2e: Case 11 — Step Keys Parameter-Locks and Live Mot
     CHECK(rig.bus.project().scenes[0].patterns[0].locks.size() >= locksBeforeMotion + 7u);
     rig.drainBridge();
 
-    // Play with MotionPlayer active and verify focusedMod updates + audio modulates cleanly.
+    // Play with MotionPlayer active and verify focusedMod has real non-zero Level modulation mask & value!
     rig.engine->bridge().transport(engine::TransportCmd::Play);
     CHECK(rig.processBlocks(24) > 1e-4f);
     const auto motionFeed = rig.engine->feed();
     CHECK(motionFeed.focusedMod.valid == 1u);
+    CHECK(motionFeed.focusedMod.rack == 0u);
+    CHECK(motionFeed.focusedMod.track == 0u);
+    const auto levelBit = std::uint32_t{1} << static_cast<unsigned>(engine::mod::ModTickSlot::Level);
+    CHECK((motionFeed.focusedMod.trackMask & levelBit) != 0u);
+    CHECK(motionFeed.focusedMod.trackVal01[static_cast<std::size_t>(engine::mod::ModTickSlot::Level)] > 0.0f);
     rig.engine->bridge().transport(engine::TransportCmd::Stop);
     rig.processBlocks(4);
 

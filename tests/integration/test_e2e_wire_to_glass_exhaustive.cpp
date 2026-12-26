@@ -16,6 +16,7 @@
 #include "app/UiRouter.h"
 #include "app/views/Areas.h"
 #include "base/Limits.h"
+#include "base/os/File.h"
 #include "base/os/Paths.h"
 #include "base/os/Process.h"
 #include "base/os/Thread.h"
@@ -524,23 +525,47 @@ struct E2eRig
     }
 };
 
+std::vector<std::uint32_t> captureBodyRoi(const platform::shared::MemorySurface& surface)
+{
+    const auto sz = surface.size();
+    const int yEnd = std::min(sz.height, 400);
+    std::vector<std::uint32_t> pixels;
+    pixels.reserve(static_cast<std::size_t>((sz.width / 4) * std::max(0, (yEnd - 48) / 4)));
+    for (int y = 48; y < yEnd; y += 4)
+        for (int x = 0; x < sz.width; x += 4)
+            pixels.push_back(surface.pixel(x, y) & 0x00FFFFFFu);
+    return pixels;
+}
+
+std::size_t countPixelDiff(const std::vector<std::uint32_t>& a, const std::vector<std::uint32_t>& b)
+{
+    const std::size_t n = std::min(a.size(), b.size());
+    std::size_t diff = 0;
+    for (std::size_t i = 0; i < n; ++i)
+        if (a[i] != b[i])
+            ++diff;
+    return diff;
+}
+
 void verifyGlassAndLamps(E2eRig& rig, bool requireNonZeroGlass = true)
 {
-    // 1. Real 800 x 480 MemorySurface glass must contain rendered non-zero pixels.
+    // 1. Real 800 x 480 MemorySurface glass must contain rendered non-zero pixels inside the body ROI (y in [48, 400)),
+    //    not just chrome header/footer bars.
     if (requireNonZeroGlass)
     {
         REQUIRE(rig.surface.frames() > 0u);
-        std::size_t nonZeroPixels = 0;
+        std::size_t bodyNonZeroPixels = 0;
         const auto sz = rig.surface.size();
-        for (int y = 0; y < sz.height; y += 4)
+        const int yEnd = std::min(sz.height, 400);
+        for (int y = 48; y < yEnd; y += 2)
         {
-            for (int x = 0; x < sz.width; x += 4)
+            for (int x = 0; x < sz.width; x += 2)
             {
                 if ((rig.surface.pixel(x, y) & 0x00FFFFFFu) != 0u)
-                    ++nonZeroPixels;
+                    ++bodyNonZeroPixels;
             }
         }
-        CHECK(nonZeroPixels > 50u);
+        CHECK(bodyNonZeroPixels > 50u);
     }
 
     // 2. LampModel hardware RGB clamp invariant: every control LED channel MUST be <= 74 (0x4A).
@@ -797,6 +822,25 @@ TEST_CASE("wire-to-glass e2e: all 46 active screens, touch gestures, TrackMenu F
         rig.renderFrame();
     }
 
+    // Verify distinct screens render genuinely distinct body ROI pixels (not static/frozen glass).
+    {
+        REQUIRE(rig.gui->shell().open("home"));
+        rig.renderFrame();
+        const auto homeBody = captureBodyRoi(rig.surface);
+
+        REQUIRE(rig.gui->shell().open("mixer"));
+        rig.renderFrame();
+        const auto mixerBody = captureBodyRoi(rig.surface);
+
+        REQUIRE(rig.gui->shell().open("device.matrix"));
+        rig.renderFrame();
+        const auto matrixBody = captureBodyRoi(rig.surface);
+
+        CHECK(countPixelDiff(homeBody, mixerBody) > 100u);
+        CHECK(countPixelDiff(mixerBody, matrixBody) > 100u);
+        CHECK(countPixelDiff(homeBody, matrixBody) > 100u);
+    }
+
     // 2..5 run on a clean E2eRig so the 46-screen stress interactions in section 1 never pollute Scene 0 / Track 1
     // mode.
     E2eRig cleanRig;
@@ -854,6 +898,7 @@ TEST_CASE("wire-to-glass e2e: all 46 active screens, touch gestures, TrackMenu F
         REQUIRE(cleanRig.gui->shell().strip().model().columns[0].spec != nullptr);
         const std::string fx3Col0(cleanRig.gui->shell().strip().model().columns[0].spec->label);
         CHECK_FALSE(fx3Col0.empty());
+        CHECK(fx2Col0 != fx3Col0); // Chorus (RATE) vs Reverb (PRE DELAY) must bind distinct strip columns
         verifyGlassAndLamps(cleanRig);
     }
 
@@ -1207,8 +1252,8 @@ TEST_CASE("wire-to-glass e2e: UiRouter production command parity gate", "[e2e][w
     E2eRig rig;
     const auto& router = rig.gui->router();
 
-    const std::array<std::string_view, 52> requiredCommands = {
-        // SystemArea (incl. W6-P0-1 touch calibration & bootmenu exit)
+    constexpr auto requiredCommands = std::to_array<std::string_view>({
+        // SystemArea (incl. W6-P0-1 touch calibration, bootmenu exit, audio/library/midi/ribbon, controllers/keyboard)
         "touch.calibrationPoint",
         "touch.calibrate",
         "system.exitBootmenu",
@@ -1216,11 +1261,16 @@ TEST_CASE("wire-to-glass e2e: UiRouter production command parity gate", "[e2e][w
         "library.selectLocation",
         "library.removeLocation",
         "midi.resetChannels",
+        "midi.noteOn",
+        "midi.noteOff",
+        "midi.outChannel",
         "ribbon.selectPlace",
         "ribbon.assignItem",
         "ribbon.assignExtra",
         "ribbon.deleteItem",
         "ribbon.pitchRange",
+        "controllers.select",
+        "keyboard.press",
         // FrameArea: Mixer / Rack (incl. W6-P2-1 rack.setVolume SSOT)
         gui::cmd::kRackSetVolume,
         "rack.setPan",
@@ -1239,19 +1289,37 @@ TEST_CASE("wire-to-glass e2e: UiRouter production command parity gate", "[e2e][w
         "mixer.armRackMute",
         "mixer.armTrackMute",
         "mixer.clearMuteSolo",
-        // FrameArea: Track / Scene / Pattern (incl. W6-P2-2 cross-rack bounds-checked commands)
+        // FrameArea: Track / Scene / Pattern / Steps (incl. W6-P2-2 cross-rack bounds-checked commands)
         "track.toggleMute",
         "track.toggleSolo",
         "track.toggleMuteInRack",
         "track.toggleSoloInRack",
+        "track.copy",
+        "track.copyTo",
+        "track.copyToScenes",
         gui::cmd::kTrackDelete,
         "track.paste",
         gui::cmd::kSceneFocus,
         "scene.selectGlobal",
-        gui::cmd::kPatternCycleScope,
         "scene.launchQuantize",
+        "scene.copy",
+        "scene.copyTo",
+        "scene.delete",
+        "scene.paste",
+        "scene.queue",
+        "scene.swap",
+        "pattern.copy",
+        gui::cmd::kPatternCycleScope,
+        "pattern.delete",
+        "pattern.paste",
+        "steps.copy",
+        "steps.delete",
+        "steps.paste",
         // FrameArea: Arranger & Edit
+        "arranger.append",
         "arranger.insertCurrent",
+        "arranger.copy",
+        "arranger.paste",
         "arranger.move",
         "arranger.duplicate",
         "arranger.delete",
@@ -1261,11 +1329,137 @@ TEST_CASE("wire-to-glass e2e: UiRouter production command parity gate", "[e2e][w
         "arranger.start",
         "edit.undo",
         "edit.redo",
-        // FrameArea: AFS, Transport & XY FX
+        // FrameArea: XY FX
+        "xyfx.bypass",
+        "xyfx.effect",
+        "xyfx.hold",
+        "xyfx.latch",
+        "xyfx.limiter",
+        "xyfx.looperSpeed",
+        "xyfx.mix",
+        "xyfx.option",
+        "xyfx.output",
+        "xyfx.release",
+        "xyfx.reverse",
+        "xyfx.strip",
+        "xyfx.touch",
+        "xyfx.tracks",
+        "xyfx.x",
+        "xyfx.xParam",
+        "xyfx.y",
+        "xyfx.yParam",
+        gui::cmd::kXyFxSetTargetRack,
+        // TrackArea: Browse
+        "browse.open",
+        "browse.resume",
+        "browse.focus",
+        "browse.preview",
+        "browse.toggle",
+        "browse.load",
+        "browse.unload",
+        "browse.delete",
+        "browse.setting",
+        "browse.search.kick",
+        // TrackArea: Sampling, Live Sampling & Offline Sample Edit
+        "sampling.screen",
+        "sampling.set",
+        "sampling.record",
+        "sampling.stop",
+        "sampling.selectTake",
+        "sampling.keep",
+        "sampling.discard",
+        "sampling.drop",
+        "sampling.autoTrim",
+        "sampling.autoNormalize",
+        "sampling.normalize",
+        "sampling.fadeIn",
+        "sampling.fadeOut",
+        "sampling.zeroCross",
+        "live.arm",
+        "live.disarm",
+        "live.screen",
+        "live.overdub",
+        "live.retro",
+        "live.save",
+        "live.unload",
+        "live.nudge",
+        "live.undoLayer",
+        "sample.edit",
+        "sample.trim",
+        "sample.normalize",
+        "sample.fadeIn",
+        "sample.fadeOut",
+        "sample.reverse",
+        // TrackArea: Device Chain, Device Matrix, FX & Plugins
+        "device.insert",
+        "device.remove",
+        "device.select",
+        "device.selectUnit",
+        "device.setScope",
+        "device.setSidechain",
+        "device.stepUnit",
+        "device.toggleBypass",
+        "device.openDefault",
+        "device.openSlot",
+        "device.openGlobalSlot",
+        "device.pluginSelect",
+        "device.plugin.editor",
+        "device.plugin.page",
+        "device.matrix.open",
+        "device.matrix.select",
+        "device.matrix.move",
+        "device.matrix.setRack",
+        "device.matrix.setOutput",
+        "device.matrix.toggleBypass",
+        "devices.open",
+        "fx.select",
+        "fx.type",
+        "fx.toggleBypass",
+        "fx.setMode",
+        "fx.meter",
+        "fx.pluginSelect",
+        "fx.plugin.editor",
+        "fx.plugin.page",
+        "fx.plugin.selector",
+        "fx.plugin.touch",
+        "plugin.select",
+        "plugin.rescan",
+        // TrackArea: Motion, Sequence, Slice & LFO
+        "motion.addLane",
+        "motion.clear",
+        "motion.clearStep",
+        "motion.confirmClearAll",
+        gui::cmd::kMotionSetLayer,
+        "seq.confirmClear",
+        "seq.quantize",
+        "seq.randomizeSlices",
+        "seq.recordQuantize",
+        "seq.setPhaseReset",
+        "seq.setStepCond",
+        "seq.setStepProb",
+        "seq.setTrackLoop",
+        "seq.setTrackRate",
+        "seq.shift",
+        "slice.add",
+        "slice.area",
+        "slice.auto",
+        "slice.delete",
+        "slice.move",
+        "slice.moveFine",
+        "slice.setColour",
+        "slice.setCount",
+        gui::cmd::kLfoSetTarget,
+        gui::cmd::kLfoClearTarget,
+        gui::cmd::kLfoSetTargetDepth,
+        gui::cmd::kLfoToggleLearn,
+        // FrameArea: AFS, Transport & Sync
         "afs.moveOwner",
         "transport.metronome",
-        gui::cmd::kXyFxSetTargetRack,
-    };
+        "transport.nudge",
+        "transport.nudgeReset",
+        "sync.beatOne",
+    });
+    STATIC_REQUIRE(requiredCommands.size() >= 100u);
 
     for (std::string_view cmd : requiredCommands)
     {
@@ -1314,16 +1508,16 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
             REQUIRE(rig.engine->bridge().postNote(n));
         };
 
-        // 1. Sweep ALL 22 non-Off model::EffectType values across compatible 3/3/2/2/3 DeviceChain targets.
-        const std::array<model::EffectType, 22> allEffects = {
+        // 1. Sweep ALL 21 built-in non-Off model::EffectType values across compatible 3/3/2/2/3 DeviceChain targets
+        //    (real CLAP EffectType::Plugin synth & FX hosting is verified end-to-end with PluginHost in Case 12).
+        const std::array<model::EffectType, 21> builtInEffects = {
             model::EffectType::Chorus,        model::EffectType::Flanger,         model::EffectType::Phaser,
             model::EffectType::ParametricEq2, model::EffectType::MultiModeFilter, model::EffectType::InsertDelay,
             model::EffectType::SendDelay,     model::EffectType::Reverb,          model::EffectType::LoFi,
             model::EffectType::Distortion,    model::EffectType::Compressor,      model::EffectType::Ducker,
-            model::EffectType::VintagePitch,  model::EffectType::Plugin,          model::EffectType::Utility,
-            model::EffectType::StudioEq,      model::EffectType::StudioComp,      model::EffectType::AutoFilter,
-            model::EffectType::Saturator,     model::EffectType::MasterLimiter,   model::EffectType::MultiDelay,
-            model::EffectType::MultiReverb,
+            model::EffectType::VintagePitch,  model::EffectType::Utility,         model::EffectType::StudioEq,
+            model::EffectType::StudioComp,    model::EffectType::AutoFilter,      model::EffectType::Saturator,
+            model::EffectType::MasterLimiter, model::EffectType::MultiDelay,      model::EffectType::MultiReverb,
         };
 
         // Enable Track 0 Send A/B so Send-only effects also receive live audio signal!
@@ -1336,10 +1530,30 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
             std::make_unique<edit::SetParam>(params::ParamId::ProjectSendBVolume, base::Scope::project(), 100.0)));
         rig.drainBridge();
 
-        int testedEffects = 0;
-        for (std::size_t idx = 0; idx < allEffects.size(); ++idx)
+        // Capture a deterministic dry PCM baseline on Track 0 to verify real DSP waveform transformation below.
+        auto captureBlocksL = [&](int blocks)
         {
-            const auto fxType = allEffects[idx];
+            std::vector<float> pcm;
+            pcm.reserve(static_cast<std::size_t>(blocks * engine::kBlockFrames));
+            for (int b = 0; b < blocks; ++b)
+            {
+                rig.processAudioBlocks(1);
+                pcm.insert(pcm.end(), rig.outBufs[0].begin(), rig.outBufs[0].end());
+            }
+            return pcm;
+        };
+        rig.engine->bridge().transport(engine::TransportCmd::HardStop);
+        rig.processAudioBlocks(6);
+        triggerPad(0, 0, 120);
+        const std::vector<float> dryPcm = captureBlocksL(4);
+        rig.engine->bridge().transport(engine::TransportCmd::HardStop);
+        rig.processAudioBlocks(6);
+
+        int testedEffects = 0;
+        bool verifiedTransform = false;
+        for (std::size_t idx = 0; idx < builtInEffects.size(); ++idx)
+        {
+            const auto fxType = builtInEffects[idx];
             CAPTURE(idx, static_cast<int>(fxType));
 
             // Mount on first compatible target in priority order: Track -> Rack -> Master -> Send.
@@ -1357,22 +1571,48 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
 
             REQUIRE(domain::chainTypeAllowed(addr.target, fxType));
             REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, fxType));
+            if (fxType == model::EffectType::Distortion)
+            {
+                CHECK(domain::setChainFxKnob(rig.bus, 0, addr, 0, 0.91)); // drive (non-default -> must commit)
+                CHECK(domain::setChainFxKnob(rig.bus, 0, addr, 5, 0.98)); // near-100% wet mix (non-default)
+            }
             // Service OnDemand FX instances before running audio blocks (zero RT alloc!).
             rig.engine->collect();
             rig.drainBridge();
             rig.engine->collect();
 
-            triggerPad(0, 0, 120);
-            const float peak = rig.processAudioBlocks(4);
-            CHECK(std::isfinite(peak));
-            CHECK(peak > 1e-5f);
+            if (fxType == model::EffectType::Distortion)
+            {
+                rig.engine->bridge().transport(engine::TransportCmd::HardStop);
+                rig.processAudioBlocks(6);
+                triggerPad(0, 0, 120);
+                const std::vector<float> wetPcm = captureBlocksL(4);
+                float maxDiff = 0.0f;
+                float wetPeak = 0.0f;
+                for (std::size_t i = 0; i < std::min(dryPcm.size(), wetPcm.size()); ++i)
+                {
+                    maxDiff = std::max(maxDiff, std::fabs(wetPcm[i] - dryPcm[i]));
+                    wetPeak = std::max(wetPeak, std::fabs(wetPcm[i]));
+                }
+                CHECK(wetPeak > 1e-5f);
+                CHECK(maxDiff > 1e-3f); // proves real DSP waveform transformation vs dry bypass!
+                verifiedTransform = true;
+            }
+            else
+            {
+                triggerPad(0, 0, 120);
+                const float peak = rig.processAudioBlocks(4);
+                CHECK(std::isfinite(peak));
+                CHECK(peak > 1e-5f);
+            }
 
             // Clear slot before next effect.
             REQUIRE(domain::selectChainFxType(rig.bus, 0, addr, model::EffectType::Off));
             rig.drainBridge();
             ++testedEffects;
         }
-        CHECK(testedEffects == 22);
+        CHECK(testedEffects == 21);
+        CHECK(verifiedTransform);
 
         // 2. Simultaneous full 3/3/2/2/3 DeviceChain + hot multi-rack gain -> Master Limiter prevents unbounded blowup.
         REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, model::EffectType::StudioEq));
@@ -1422,11 +1662,11 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
         REQUIRE(rig.bus.execute(std::make_unique<edit::SetParam>(params::ParamId::EnvRelease, scopeR0T0, 24.0)));
         REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 0, 0},
                                           model::EffectType::MultiModeFilter));
-        for (int mode = 0; mode < 3; ++mode)
+        for (int mode : {1, 2, 0})
         {
-            (void)domain::setChainFxOption(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, "type1", mode);
-            (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 0, 0.45);
-            (void)domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 1, 0.65);
+            CHECK(domain::setChainFxOption(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, "type1", mode));
+            CHECK(domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 0, 0.37 + 0.09 * mode));
+            CHECK(domain::setChainFxKnob(rig.bus, 0, {domain::ChainTarget::Track, 0, 0}, 1, 0.57 + 0.09 * mode));
             rig.drainBridge();
             triggerPad(0, 0, 110);
             CHECK(rig.processAudioBlocks(3) > 1e-5f);
@@ -1459,24 +1699,50 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
         rig.processAudioBlocks(4);
         rig.tap(Control::PadModeTrack);
 
-        // 5. Send A & B levels + pre/post fader + Sidechain/Ducker cross-track ducking.
+        // 5. Send A & B levels + pre/post fader + Sidechain/Ducker real cross-track gain reduction!
         REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendAPreFader, 0}));
         REQUIRE(rig.gui->router().command({gui::cmd::kRackToggleSendBPreFader, 0}));
-        REQUIRE(domain::selectChainFxType(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, model::EffectType::Ducker));
+        // Use clean Track 2 (zero attack / zero stretch latency / no insert FX) as the sidechain key into Track 1's
+        // Ducker, with steady sine samples for deterministic A/B ducking measurement independent of library WAVs.
+        rig.installSineSample(0, 2, 220.0, 601u);
+        rig.installSineSample(0, 1, 440.0, 602u);
+        const domain::ChainAddress duckerAddr{domain::ChainTarget::Track, 1, 0};
+        REQUIRE(domain::selectChainFxType(rig.bus, 0, duckerAddr, model::EffectType::Ducker));
+        CHECK(domain::setChainFxKnob(rig.bus, 0, duckerAddr, 0, 0.0005)); // ~22-sample free attack (< 1 block)
+        CHECK(domain::setChainFxKnob(rig.bus, 0, duckerAddr, 2, 0.73));   // sustained release (non-default)
+        CHECK(domain::setChainFxKnob(rig.bus, 0, duckerAddr, 5, 0.99));   // full depth (non-default)
         model::SidechainSource sc{};
         sc.kind = model::BusKind::Track;
-        sc.index = 0;
+        sc.index = 2;
         sc.rack = 0;
-        REQUIRE(domain::setDeviceSidechain(rig.bus, 0, {domain::ChainTarget::Track, 1, 0}, sc));
+        REQUIRE(domain::setDeviceSidechain(rig.bus, 0, duckerAddr, sc));
         rig.drainBridge();
-        triggerPad(0, 0, 127);
-        triggerPad(0, 1, 120);
-        CHECK(rig.processAudioBlocks(4) > 1e-5f);
+        rig.engine->collect();
 
-        // 6. TouchStrip pitch/repeat/FX modulation + AFS physical controls.
+        // Unducked baseline: Track 1 alone (Ducker idle, sidechain key Track 2 silent).
+        rig.engine->bridge().transport(engine::TransportCmd::HardStop);
+        rig.processAudioBlocks(8);
+        triggerPad(0, 1, 120);
+        rig.processAudioBlocks(3);
+        const float unduckedT1 = rig.engine->feed().peak[1][0];
+        REQUIRE(unduckedT1 > 0.05f);
+
+        // Ducked run: Track 2 sidechain key fires (> 0.063 kScTriggerOn) alongside Track 1 -> real gain reduction!
+        rig.engine->bridge().transport(engine::TransportCmd::HardStop);
+        rig.processAudioBlocks(8);
+        triggerPad(0, 2, 127);
+        triggerPad(0, 1, 120);
+        rig.processAudioBlocks(3);
+        REQUIRE(rig.engine->feed().peak[2][0] > 0.1f); // confirm sidechain key crossed kScTriggerOn (0.063)
+        const float duckedT1 = rig.engine->feed().peak[1][0];
+        CHECK(duckedT1 < unduckedT1 * 0.85f);
+
+        // 6. TouchStrip pitch/repeat/FX modulation + real mode transitions + AFS physical controls.
         for (int m = 0; m < 3; ++m)
         {
+            const int prevStripMode = rig.gui->surface().router().performer().stripMode();
             rig.tap(Control::StripMode);
+            CHECK(rig.gui->surface().router().performer().stripMode() != prevStripMode);
             rig.control(Kind::Press, Control::Pad1, 100);
             rig.control(Kind::Touch, Control::Strip, 40, hal::kSourceStrip);
             rig.control(Kind::Value, Control::Strip, 110, hal::kSourceStrip);
@@ -1485,7 +1751,9 @@ TEST_CASE("wire-to-glass e2e: full DSP engine sweep — all 22 EffectTypes, 3/3/
             rig.control(Kind::Release, Control::Pad1, 0);
         }
 
+        REQUIRE_FALSE(rig.bus.project().settings.afs.enabled);
         rig.tap(Control::AfsActive);
+        CHECK(rig.bus.project().settings.afs.enabled);
         for (Control afsCtrl : {Control::AfsDrive, Control::AfsCutoff, Control::AfsResonance, Control::AfsHpCutoff})
         {
             rig.control(Kind::Value, afsCtrl, 0);
@@ -1759,9 +2027,19 @@ TEST_CASE("wire-to-glass e2e: full app lifecycle — 16x16 ForkJoin polyphony, M
             REQUIRE(prep.ok());
             CHECK(persistCalled);
             CHECK(handoff.ready());
-            CHECK(fs::exists(receiptPath));
-            CHECK(fs::exists(standbyBundle));
-            CHECK(services::store::openBundle(standbyBundle).ok());
+            CHECK(fs::is_regular_file(receiptPath));
+            const auto receiptBytes = base::os::readFile(receiptPath.string());
+            REQUIRE(receiptBytes.ok());
+            CHECK(fs::is_directory(standbyBundle));
+            std::size_t bundleTotalBytes = 0;
+            for (const auto& entry : fs::recursive_directory_iterator(standbyBundle))
+                if (entry.is_regular_file())
+                    bundleTotalBytes += static_cast<std::size_t>(fs::file_size(entry.path()));
+            CHECK(bundleTotalBytes > 0u);
+            auto reopenedStandby = services::store::openBundle(standbyBundle);
+            REQUIRE(reopenedStandby.ok());
+            REQUIRE(reopenedStandby.value().project != nullptr);
+            CHECK(reopenedStandby.value().project->settings.tempo == Catch::Approx(rig.bus.project().settings.tempo));
         }
     }
     sampleLib.handles.clear();

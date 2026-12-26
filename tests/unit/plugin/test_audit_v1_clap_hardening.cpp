@@ -330,10 +330,27 @@ TEST_CASE(
     "audit-v1 P2-05/P2-08: Instance state/valueText, DsoRegistry quarantine, and BundledPresets safety invariants",
     "[plugin][audit-v1][p2-05][p2-08][instance][presets]")
 {
-    SECTION("DsoRegistry::quarantineLeakedDso tolerates nullptr and Instance saveSettledState/valueText/loadState stay "
-            "safe")
+    SECTION("DsoRegistry::quarantineLeakedDso retains a real loaded DSO and tolerates nullptr; Instance "
+            "saveSettledState/valueText/loadState stay safe")
     {
         DsoRegistry::quarantineLeakedDso(nullptr);
+
+        // Real non-null CLAP fixture DSO quarantine: even after local registry + handle drop, DSO stays alive.
+        std::weak_ptr<plugin::clap::Dso> quarantinedWeak;
+        {
+            DsoRegistry quarantineReg;
+            auto dsoRes = quarantineReg.acquire(plugintest::effectFixture());
+            REQUIRE(dsoRes.ok());
+            REQUIRE(dsoRes.value() != nullptr);
+            quarantinedWeak = dsoRes.value();
+            DsoRegistry::quarantineLeakedDso(std::move(dsoRes.value()));
+        }
+        CHECK_FALSE(quarantinedWeak.expired());
+        if (auto pinned = quarantinedWeak.lock())
+        {
+            CHECK(pinned->pluginFactory() != nullptr);
+            CHECK_FALSE(pinned->path().empty());
+        }
 
         DsoRegistry reg;
         auto instRes = Instance::create(reg, plugintest::effectFixture(), "test.stereo", Role::Effect);
