@@ -2,7 +2,7 @@
 id: 05-ssot-state-machines-and-anti-patch-contract
 title: 'SSOT State Machines, 19-Module Dataflow Graph & Anti-Patch Contract'
 version: '1.0.0'
-git_commit: 'ec6bed2feee5'
+git_commit: 'c3c798c5cc29'
 parent: "./INDEX.md"
 status: active
 date: '2026-12-26'
@@ -23,7 +23,7 @@ clean_room_policy: 'INV-FW-03'
 
 ## 1. Executive Summary & Hybrid 3x Consensus Audit Methodology
 
-This chapter codifies the **single source of truth (SSOT) state-machine contract** for `SP16:LIVE` (`livesp16` `v1.0.0`, originally audited at `e3bbd3a9`, synced to `ec6bed2feee5`). It is the result of a **hybrid 9-scope audit (W1..W9)** that exhaustively traced ownership, read/write edges, and state duplication across all **19/19 `src/` modules** and **1,047 indexed files** (`1,030` src + `388` tests at baseline `7c0cd0b4b368`, expanding to `1,047` files under the audit corpus). The audit was executed under a **multi-pass consensus protocol** to eliminate single-reviewer bias:
+This chapter codifies the **single source of truth (SSOT) state-machine contract** for `SP16:LIVE` (`livesp16` `v1.0.0`, originally audited at `e3bbd3a9`, synced to `c3c798c5cc29`). It is the result of a **hybrid 9-scope audit (W1..W9)** that exhaustively traced ownership, read/write edges, and state duplication across all **19/19 `src/` modules** and **1,047 indexed files** (`1,030` src + `388` tests at baseline `7c0cd0b4b368`, expanding to `1,047` files under the audit corpus). The audit was executed under a **multi-pass consensus protocol** to eliminate single-reviewer bias:
 
 | Pass | Scope Coverage | Consensus | Method |
 | :--- | :--- | :--- | :--- |
