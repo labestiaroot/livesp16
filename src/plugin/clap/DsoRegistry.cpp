@@ -4,6 +4,7 @@
 
 #include <array>
 #include <filesystem>
+#include <type_traits>
 #include <vector>
 
 namespace plugin::clap
@@ -42,24 +43,34 @@ void releaseEntry(const clap_plugin_entry_t& entry)
     users.erase(it);
     entry.deinit();
 }
-// Intentionally heap-leaked quarantine containers so process-exit teardown never destroys quarantined shared_ptrs
-// (calling entry_->deinit() / dlclose() on a DSO with a wedged audio thread would be fatal).
+// Immortal static storage: constructs T in-place once and intentionally omits ~T() so process-exit teardown
+// never destroys quarantined shared_ptrs (calling entry_->deinit() / dlclose() on a wedged audio thread would
+// be fatal) and never performs a throwing heap allocation.
+template <typename T> union Immortal
+{
+    T value;
+    Immortal() noexcept(std::is_nothrow_default_constructible_v<T>) : value() {}
+    Immortal(const Immortal&) = delete;
+    Immortal& operator=(const Immortal&) = delete;
+    ~Immortal() noexcept {}
+};
+
 std::mutex& quarantineMutex() noexcept
 {
-    static auto* m = new std::mutex();
-    return *m;
+    static Immortal<std::mutex> m;
+    return m.value;
 }
 
 std::vector<std::shared_ptr<Dso>>& quarantinedDsos() noexcept
 {
-    static auto* v = new std::vector<std::shared_ptr<Dso>>();
-    return *v;
+    static Immortal<std::vector<std::shared_ptr<Dso>>> v;
+    return v.value;
 }
 
 std::array<std::shared_ptr<Dso>, 16>& quarantineFallback() noexcept
 {
-    static auto* fb = new std::array<std::shared_ptr<Dso>, 16>();
-    return *fb;
+    static Immortal<std::array<std::shared_ptr<Dso>, 16>> fb;
+    return fb.value;
 }
 } // namespace
 
@@ -147,8 +158,9 @@ base::Result<std::shared_ptr<Dso>> DsoRegistry::acquire(const std::string& path)
     if (auto it = failed_.find(path); it != failed_.end())
         return it->second;
 
-    auto fail = [&](std::string message, std::string detail) -> base::Result<std::shared_ptr<Dso>> {
-        base::Error e {std::move(message), std::move(detail)};
+    auto fail = [&](std::string message, std::string detail) -> base::Result<std::shared_ptr<Dso>>
+    {
+        base::Error e{std::move(message), std::move(detail)};
         failed_[path] = e;
         return e;
     };

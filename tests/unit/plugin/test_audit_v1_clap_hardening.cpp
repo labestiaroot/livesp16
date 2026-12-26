@@ -335,11 +335,16 @@ TEST_CASE(
     {
         DsoRegistry::quarantineLeakedDso(nullptr);
 
-        // Real non-null CLAP fixture DSO quarantine: even after local registry + handle drop, DSO stays alive.
+        // Real non-null CLAP fixture DSO quarantine on a disposable temp copy (distinct inode so the shared
+        // effectFixture() DSO stays unquarantined for subsequent single-process tests like test_clap_host_rules).
+        ScopedTempDir quarantineTmp;
+        const fs::path copyPath = quarantineTmp.path / "quarantine_copy.clap";
+        fs::copy_file(plugintest::effectFixture(), copyPath);
+
         std::weak_ptr<plugin::clap::Dso> quarantinedWeak;
         {
             DsoRegistry quarantineReg;
-            auto dsoRes = quarantineReg.acquire(plugintest::effectFixture());
+            auto dsoRes = quarantineReg.acquire(copyPath.string());
             REQUIRE(dsoRes.ok());
             REQUIRE(dsoRes.value() != nullptr);
             quarantinedWeak = dsoRes.value();

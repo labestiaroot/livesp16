@@ -67,8 +67,12 @@ bool sameDevice(const std::string& a, const std::string& b) noexcept
 {
     if (a.empty() || b.empty())
         return false;
-    struct stat sa {};
-    struct stat sb {};
+    struct stat sa
+    {
+    };
+    struct stat sb
+    {
+    };
     return ::stat(a.c_str(), &sa) == 0 && ::stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
 }
 
@@ -86,6 +90,7 @@ bool isInternalDataPath(const std::string& dataPath, const std::string& internal
     }
     catch (...)
     {
+        return ! dataPath.starts_with("/media/");
     }
     return ! dataPath.starts_with("/media/");
 }

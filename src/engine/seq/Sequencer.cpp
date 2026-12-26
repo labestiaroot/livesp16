@@ -960,6 +960,8 @@ void Sequencer::record(int track, int velocity, double hitPpq, const Where& w, b
         const long long pass = w.concurrentBg ? floorDiv(n, len) : (w.pass + floorDiv(n, len));
         advancePass(w.scene, track, hitPass);
         const long long supBase = supBase_[ri][ti];
+        if (q.step < 0 || q.step >= 64)
+            return;
         const auto bit = std::uint64_t{1} << q.step;
         if (pass == supBase)
             suppress_[ri][ti] |= bit;
